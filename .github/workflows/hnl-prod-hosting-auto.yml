@@ -133,12 +133,43 @@ jobs:
           BACKUP="hnl-auto-backup-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           PREVIEW="hnl-auto-stage-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           PROMOTION_STARTED=0
+          # A newly released channel can serve a cached 404 while Hosting propagates.
+          # Require byte equality, with a fresh cache key per attempt and a hard deadline.
+          wait_public_sha() {
+            local url="$1" expected="$2" out="$3" label="$4"
+            local deadline=$((SECONDS+240)) attempt actual
+            for ((attempt=1; attempt<=48 && SECONDS<deadline; attempt++)); do
+              if curl -fsSL --connect-timeout 5 --max-time 15 -H 'Cache-Control: no-cache' "$url?verify=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$attempt-$(date +%s%N)" -o "$out.tmp"; then
+                actual="$(sha256sum "$out.tmp" | cut -d' ' -f1)"
+                if [[ "$actual" = "$expected" ]]; then
+                  mv "$out.tmp" "$out"
+                  printf '%s SHA256=%s PASS\n' "$label" "$actual"
+                  return 0
+                fi
+                echo "$label hash mismatch (attempt $attempt)" >&2
+              fi
+              sleep 5
+            done
+            rm -f "$out.tmp"
+            echo "$label verification failed after bounded retries; release blocked" >&2
+            return 1
+          }
+          read_entry() {
+            node -e 'const h=require("fs").readFileSync(process.argv[1],"utf8"); const entries=(h.match(/<script\b[^>]*>/gi)||[]).filter(t=>/\btype="module"/i.test(t)).map(t=>t.match(/\bsrc="([^"]+)"/i)?.[1]).filter(Boolean); if(entries.length!==1 || !/^\/assets\/[A-Za-z0-9_.-]+\.js$/.test(entries[0])) process.exit(1); process.stdout.write(entries[0]);' "$1"
+          }
           cleanup() {
             code=$?
             trap - EXIT
             if [ "$code" -ne 0 ] && [ "$PROMOTION_STARTED" -eq 1 ]; then
               echo 'Deployment verification failed: attempting Hosting-only rollback'
-              npx --yes firebase-tools@13.35.1 hosting:clone "hnlqltc:$BACKUP" hnlqltc:live --project com-example-qlct-61329 --non-interactive || echo 'ROLLBACK FAILED: operator intervention required'
+              if npx --yes firebase-tools@13.35.1 hosting:clone "hnlqltc:$BACKUP" hnlqltc:live --project com-example-qlct-61329 --non-interactive \
+                && wait_public_sha "$HOST/" "$OLD_SHA" "$RUNNER_TEMP/hnl-rollback.html" ROLLBACK_HTML \
+                && wait_public_sha "$HOST/sw-assets.json" "$OLD_MANIFEST_SHA" "$RUNNER_TEMP/hnl-rollback-manifest.json" ROLLBACK_MANIFEST \
+                && wait_public_sha "$HOST$OLD_ENTRY" "$OLD_ENTRY_SHA" "$RUNNER_TEMP/hnl-rollback-entry.js" ROLLBACK_ENTRY; then
+                echo 'Hosting-only rollback verified'
+              else
+                echo 'ROLLBACK FAILED: operator intervention required'
+              fi
             fi
             rm -f "$CREDENTIAL_FILE"
             exit "$code"
@@ -146,48 +177,56 @@ jobs:
           trap cleanup EXIT
 
           HOST='https://hnlqltc.web.app'
-          curl -fsSL --retry 5 "$HOST/?before=${GITHUB_RUN_ID}" -o "$RUNNER_TEMP/hnl-old.html"
+          curl -fsSL --retry 5 --max-time 30 "$HOST/?before=$GITHUB_RUN_ID" -o "$RUNNER_TEMP/hnl-old.html"
           grep -qi '<div id="root"' "$RUNNER_TEMP/hnl-old.html"
           OLD_SHA="$(sha256sum "$RUNNER_TEMP/hnl-old.html" | cut -d' ' -f1)"
+          OLD_ENTRY="$(read_entry "$RUNNER_TEMP/hnl-old.html")"
+          curl -fsSL --retry 5 --max-time 30 "$HOST/sw-assets.json?before=$GITHUB_RUN_ID" -o "$RUNNER_TEMP/hnl-old-manifest.json"
+          node -e 'const m=require(process.argv[1]);if(!Array.isArray(m.assets)||!m.assets.includes(process.argv[2]))process.exit(1)' "$RUNNER_TEMP/hnl-old-manifest.json" "$OLD_ENTRY"
+          OLD_MANIFEST_SHA="$(sha256sum "$RUNNER_TEMP/hnl-old-manifest.json" | cut -d' ' -f1)"
+          curl -fsSL --retry 5 --max-time 30 "$HOST$OLD_ENTRY" -o "$RUNNER_TEMP/hnl-old-entry.js"
+          OLD_ENTRY_SHA="$(sha256sum "$RUNNER_TEMP/hnl-old-entry.js" | cut -d' ' -f1)"
           npx --yes firebase-tools@13.35.1 hosting:clone "hnlqltc:live" "hnlqltc:$BACKUP" --project com-example-qlct-61329 --non-interactive | tee "$RUNNER_TEMP/hnl-backup.log"
           BACKUP_URL="$(grep -Eo 'https://hnlqltc--[A-Za-z0-9-]+\.web\.app' "$RUNNER_TEMP/hnl-backup.log" | head -1 || true)"
           test -n "$BACKUP_URL" || { echo 'Backup URL missing; stop before promotion'; exit 1; }
-          curl -fsSL --retry 8 --retry-all-errors --retry-delay 5 --retry-max-time 90 --max-time 15 "$BACKUP_URL/?verify=${GITHUB_RUN_ID}" -o "$RUNNER_TEMP/hnl-backup.html"
-          test "$(sha256sum "$RUNNER_TEMP/hnl-backup.html" | cut -d' ' -f1)" = "$OLD_SHA"
+          wait_public_sha "$BACKUP_URL/" "$OLD_SHA" "$RUNNER_TEMP/hnl-backup.html" BACKUP_HTML
+          wait_public_sha "$BACKUP_URL/sw-assets.json" "$OLD_MANIFEST_SHA" "$RUNNER_TEMP/hnl-backup-manifest.json" BACKUP_MANIFEST
+          wait_public_sha "$BACKUP_URL$OLD_ENTRY" "$OLD_ENTRY_SHA" "$RUNNER_TEMP/hnl-backup-entry.js" BACKUP_ENTRY
 
+          ENTRY="$(read_entry dist/index.html)"
+          node -e 'const m=require(process.argv[1]);if(!Array.isArray(m.assets)||!m.assets.includes(process.argv[2]))process.exit(1)' "$PWD/dist/sw-assets.json" "$ENTRY"
+          NEW_HTML_SHA="$(sha256sum dist/index.html | cut -d' ' -f1)"
+          NEW_MANIFEST_SHA="$(sha256sum dist/sw-assets.json | cut -d' ' -f1)"
+          NEW_ENTRY_SHA="$(sha256sum "dist$ENTRY" | cut -d' ' -f1)"
+          grep -qi '<div id="root"' dist/index.html
           npx --yes firebase-tools@13.35.1 hosting:channel:deploy "$PREVIEW" --config firebase.prod.json --project com-example-qlct-61329 --expires 1d --non-interactive | tee "$RUNNER_TEMP/hnl-preview.log"
           PREVIEW_URL="$(grep -Eo 'https://hnlqltc--[A-Za-z0-9-]+\.web\.app' "$RUNNER_TEMP/hnl-preview.log" | head -1 || true)"
           test -n "$PREVIEW_URL" || { echo 'Preview URL missing; stop before promotion'; exit 1; }
-          curl -fsSL --retry 8 --retry-all-errors --retry-delay 5 --retry-max-time 90 --max-time 15 "$PREVIEW_URL/?verify=${GITHUB_RUN_ID}" -o "$RUNNER_TEMP/hnl-preview.html"
-          grep -qi '<div id="root"' "$RUNNER_TEMP/hnl-preview.html"
-          test "$(sha256sum "$RUNNER_TEMP/hnl-preview.html" | cut -d' ' -f1)" = "$(sha256sum dist/index.html | cut -d' ' -f1)"
-          curl -fsSL --retry 8 --retry-all-errors --retry-delay 5 --retry-max-time 90 --max-time 15 "$PREVIEW_URL/sw-assets.json?release=${GITHUB_RUN_ID}" -o "$RUNNER_TEMP/hnl-preview-manifest.json"
-          cmp -s "$RUNNER_TEMP/hnl-preview-manifest.json" dist/sw-assets.json || { echo 'Preview manifest mismatch'; exit 1; }
-          ASSET="$(node -e "let m=require(process.argv[1]);process.stdout.write(m.assets.find(a=>a.endsWith('.js'))||'')" "$RUNNER_TEMP/hnl-preview-manifest.json")"
-          test -n "$ASSET"
-          curl -fsSL --retry 8 --retry-all-errors --retry-delay 5 --retry-max-time 90 --max-time 15 "$PREVIEW_URL$ASSET" -o "$RUNNER_TEMP/hnl-preview-asset.js"
-          test "$(sha256sum "$RUNNER_TEMP/hnl-preview-asset.js" | cut -d' ' -f1)" = "$(sha256sum "dist$ASSET" | cut -d' ' -f1)"
+          wait_public_sha "$PREVIEW_URL/" "$NEW_HTML_SHA" "$RUNNER_TEMP/hnl-preview.html" PREVIEW_HTML
+          wait_public_sha "$PREVIEW_URL/sw-assets.json" "$NEW_MANIFEST_SHA" "$RUNNER_TEMP/hnl-preview-manifest.json" PREVIEW_MANIFEST
+          wait_public_sha "$PREVIEW_URL$ENTRY" "$NEW_ENTRY_SHA" "$RUNNER_TEMP/hnl-preview-entry.js" PREVIEW_ENTRY
 
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$RELEASE_SHA" || { echo 'main moved before promotion'; exit 1; }
-          curl -fsSL --retry 3 "$HOST/?recheck=${GITHUB_RUN_ID}" -o "$RUNNER_TEMP/hnl-recheck.html"
+          curl -fsSL --retry 3 --max-time 30 "$HOST/?recheck=$GITHUB_RUN_ID" -o "$RUNNER_TEMP/hnl-recheck.html"
+          curl -fsSL --retry 3 --max-time 30 "$HOST/sw-assets.json?recheck=$GITHUB_RUN_ID" -o "$RUNNER_TEMP/hnl-recheck-manifest.json"
           test "$(sha256sum "$RUNNER_TEMP/hnl-recheck.html" | cut -d' ' -f1)" = "$OLD_SHA" || { echo 'LIVE changed since backup'; exit 1; }
+          test "$(sha256sum "$RUNNER_TEMP/hnl-recheck-manifest.json" | cut -d' ' -f1)" = "$OLD_MANIFEST_SHA" || { echo 'LIVE manifest changed since backup'; exit 1; }
 
           PROMOTION_STARTED=1
           npx --yes firebase-tools@13.35.1 hosting:clone "hnlqltc:$PREVIEW" hnlqltc:live --project com-example-qlct-61329 --non-interactive
-          VERIFIED=0
-          for i in $(seq 1 12); do
-            if curl -fsSL --max-time 20 "$HOST/?verify=${GITHUB_RUN_ID}-${i}" -o "$RUNNER_TEMP/hnl-live.html" \
-              && grep -qi '<div id="root"' "$RUNNER_TEMP/hnl-live.html" \
-              && test "$(sha256sum "$RUNNER_TEMP/hnl-live.html" | cut -d' ' -f1)" = "$(sha256sum dist/index.html | cut -d' ' -f1)" \
-              && curl -fsSL --max-time 20 "$HOST/sw-assets.json?verify=${GITHUB_RUN_ID}-${i}" -o "$RUNNER_TEMP/hnl-live-manifest.json" \
-              && cmp -s "$RUNNER_TEMP/hnl-live-manifest.json" dist/sw-assets.json; then VERIFIED=1; break; fi
-            sleep 3
-          done
-          test "$VERIFIED" = 1 || { echo 'LIVE smoke failed'; exit 1; }
+          wait_public_sha "$HOST/" "$NEW_HTML_SHA" "$RUNNER_TEMP/hnl-live.html" LIVE_HTML
+          wait_public_sha "$HOST/sw-assets.json" "$NEW_MANIFEST_SHA" "$RUNNER_TEMP/hnl-live-manifest.json" LIVE_MANIFEST
+          wait_public_sha "$HOST$ENTRY" "$NEW_ENTRY_SHA" "$RUNNER_TEMP/hnl-live-entry.js" LIVE_ENTRY
           PROMOTION_STARTED=0
           echo "BACKUP_URL=$BACKUP_URL" >> "$GITHUB_ENV"
           echo "PREVIEW_URL=$PREVIEW_URL" >> "$GITHUB_ENV"
           echo "RELEASE_SHA=$RELEASE_SHA" >> "$GITHUB_ENV"
+          echo "LIVE_ENTRY_PATH=$ENTRY" >> "$GITHUB_ENV"
+          echo "LIVE_ENTRY_SHA256=$NEW_ENTRY_SHA" >> "$GITHUB_ENV"
+          echo "LIVE_HTML_SHA256=$NEW_HTML_SHA" >> "$GITHUB_ENV"
+          echo "LIVE_MANIFEST_SHA256=$NEW_MANIFEST_SHA" >> "$GITHUB_ENV"
+          echo "BACKUP_ENTRY_SHA256=$OLD_ENTRY_SHA" >> "$GITHUB_ENV"
+          echo "PROD LIVE EXACT SOURCE $RELEASE_SHA BUILD $VITE_BUILD_ID ENTRY $ENTRY SHA256 $NEW_ENTRY_SHA PASS"
           echo 'Hosting-only PROD public smoke PASS. Authenticated runtime Golden NOT YET VERIFIED.'
 
       - name: Package exact-source FULL/PATCH and audit report
@@ -210,8 +249,10 @@ jobs:
             'HNL QLTC PROD Hosting-only auto release' \
             "REPO=$GITHUB_REPOSITORY" "SOURCE_SHA=$RELEASE_SHA" "BUILD_ID=$VITE_BUILD_ID" \
             "PATCH_BASE_SHA=$BASE" "BACKUP_URL=$BACKUP_URL" "PREVIEW_URL=$PREVIEW_URL" \
+            "LIVE_ENTRY_PATH=$LIVE_ENTRY_PATH" "LIVE_ENTRY_SHA256=$LIVE_ENTRY_SHA256" \
+            "LIVE_HTML_SHA256=$LIVE_HTML_SHA256" "LIVE_MANIFEST_SHA256=$LIVE_MANIFEST_SHA256" "BACKUP_ENTRY_SHA256=$BACKUP_ENTRY_SHA256" \
             'SCOPE=Firebase Hosting ONLY; no Firebase Rules, R2, Storage, AI Worker or data writes' \
-            'GATES=PR452 regression, TypeScript, Lint, Rules test, Stability, Security, Build, Preview hash, Public PROD smoke' \
+            'GATES=PR452 regression, TypeScript, Lint, Rules test, Stability, Security, Build, Backup/Preview/Live HTML, manifest and entry SHA256, Public PROD smoke' \
             'GOLDEN=Authenticated users/offline/reconnect/Windows/Android PENDING, not CERTIFIED' > "$OUT/REPORT.txt"
           ( cd "$OUT" && sha256sum HNL-QLTC-PROD-FULL-SOURCE.zip HNL-QLTC-PROD-PATCH.zip REPORT.txt changed-files.txt deleted-files.txt > SHA256SUMS.txt )
 
