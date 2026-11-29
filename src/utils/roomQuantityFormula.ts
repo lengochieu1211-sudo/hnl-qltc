@@ -103,3 +103,30 @@ export function assertBasicQuantityDraftCurrent(
     throw new Error('Danh sách hoặc KL con đã thay đổi. Cần đối chiếu lại phòng trước khi lưu.');
   }
 }
+
+/** Merge only operational stage edits onto latest known room. This protects new
+ * clients from overwriting structural fields, and does not grant new permissions.
+ * Legacy server writers still need a separate compatibility gate. */
+export function mergeBasicRoomOperationalStages<T extends {
+  id:string; status:string; inspectionStatus?:string; targetDate?:string; assignedTeam?:string; teamId?:string
+}>(existing:readonly T[], incoming:readonly T[]):T[] {
+  const validUnique = (rows:readonly T[]) => rows.every(s=>typeof s?.id==='string'&&s.id.trim()===s.id&&!!s.id)
+    && new Set(rows.map(s=>s.id)).size===rows.length;
+  if (!validUnique(existing)||!validUnique(incoming)) return [...existing];
+  const edits=new Map(incoming.map(row=>[row.id,row]));
+  return existing.map(row=>{
+    const edit=edits.get(row.id);
+    if(!edit)return row;
+    const next={...row};
+    for(const key of ['status','inspectionStatus','targetDate','assignedTeam','teamId'] as const){
+      if(!Object.prototype.hasOwnProperty.call(edit,key))continue;
+      const value=edit[key];
+      if(value===undefined){if(key!=='status')delete next[key];}
+      else if(typeof value==='string')Object.assign(next,{[key]:value});
+    }
+    if(!['Chưa làm','Đang làm','Đã hoàn thành'].includes(next.status)||
+      (next.inspectionStatus!==undefined&&!['Chưa nghiệm thu','Đạt nghiệm thu','Chưa đạt (Cần sửa)'].includes(next.inspectionStatus))||
+      (next.inspectionStatus==='Đạt nghiệm thu'&&next.status!=='Đã hoàn thành'))return row;
+    return next;
+  });
+}
