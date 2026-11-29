@@ -20,7 +20,6 @@ import {
   ArrowDown,
   Calculator,
   Sliders,
-  ChevronUp,
   ChevronDown,
   Edit2,
   Check,
@@ -1275,7 +1274,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
 
           {/* Custom Highlight Color Option (Collapsible) */}
           {!structureReadOnly && <div className="bg-slate-50/90 rounded-2xl border border-slate-200 overflow-hidden">
-            <button
+            <button aria-expanded={showColorPicker}
               type="button"
               onClick={() => setShowColorPicker(!showColorPicker)}
               className="w-full p-3 flex items-center justify-between text-left hover:bg-slate-100/80 transition-colors cursor-pointer"
@@ -1293,7 +1292,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
               </div>
               <div className="flex items-center gap-1 text-slate-500 text-xs font-semibold shrink-0">
                 <span>{showColorPicker ? 'Thu gọn' : 'Tùy chỉnh'}</span>
-                {showColorPicker ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                <ChevronDown data-open={showColorPicker} className="hnl-disclosure-chevron w-4 h-4" aria-hidden="true" />
               </div>
             </button>
 
@@ -1473,7 +1472,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       {/* Progress Status */}
                       <div>
-                        <span className="font-bold text-slate-600 block mb-1">▶ Tiến độ thi công:</span>
+                        <span className="font-bold text-slate-600 block mb-1">Tiến độ thi công:</span>
                         <div data-hnl-pc-v36-room-status="bulk" className="grid grid-cols-3 gap-1">
                           {(['Chưa làm', 'Đang làm', 'Đã hoàn thành'] as AcceptanceStatus[]).map((st) => (
                             <button
@@ -1492,7 +1491,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
 
                       {/* Inspection Status */}
                       <div>
-                        <span className="font-bold text-slate-600 block mb-1">▶ Nghiệm thu:</span>
+                        <span className="font-bold text-slate-600 block mb-1">Nghiệm thu:</span>
                         <div data-hnl-pc-v36-room-status="bulk" className="grid grid-cols-3 gap-1">
                           {(['Chưa nghiệm thu', 'Đạt nghiệm thu', 'Chưa đạt (Cần sửa)'] as RoomInspectionResult[]).map((st) => (
                             <button
@@ -1898,7 +1897,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
 
           {/* MATERIAL ESTIMATES LINKED FROM WAREHOUSE (Collapsible) */}
           <div className="bg-emerald-50/90 rounded-2xl border border-emerald-200/90 overflow-hidden">
-            <button
+            <button aria-expanded={showMaterialEstimates}
               type="button"
               onClick={() => setShowMaterialEstimates(!showMaterialEstimates)}
               className="w-full p-3.5 flex items-center justify-between text-left hover:bg-emerald-100/60 transition-colors cursor-pointer"
@@ -1923,7 +1922,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                   </span>
                 )}
                 <span>{showMaterialEstimates ? 'Thu gọn' : 'Chi tiết'}</span>
-                {showMaterialEstimates ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                <ChevronDown data-open={showMaterialEstimates} className="hnl-disclosure-chevron w-4 h-4" aria-hidden="true" />
               </div>
             </button>
 
@@ -2028,7 +2027,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
 
           {/* Zone Geometry Adjustments & 2-Point Redraw Option (Collapsible) */}
           {!structureReadOnly && <div className="bg-amber-50/80 rounded-2xl border border-amber-200/90 overflow-hidden">
-            <button
+            <button aria-expanded={showDimensionSettings}
               type="button"
               onClick={() => setShowDimensionSettings(!showDimensionSettings)}
               className="w-full p-3.5 flex items-center justify-between text-left hover:bg-amber-100/50 transition-colors cursor-pointer"
@@ -2041,7 +2040,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
               </div>
               <div className="flex items-center gap-1 text-amber-900 text-xs font-semibold shrink-0">
                 <span>{showDimensionSettings ? 'Thu gọn' : 'Tùy chỉnh'}</span>
-                {showDimensionSettings ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                <ChevronDown data-open={showDimensionSettings} className="hnl-disclosure-chevron w-4 h-4" aria-hidden="true" />
               </div>
             </button>
 
