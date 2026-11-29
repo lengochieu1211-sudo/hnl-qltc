@@ -718,3 +718,48 @@ html[data-hnl-theme="dark"] .hnl-crew-report-table tfoot td {
 @media (prefers-reduced-motion: reduce) {
   .hnl-disclosure-chevron { transition: none; }
 }
+
+/* Compact PC room editor: keep form fields aligned with their surrounding labels
+   in all three PC workspaces; do not resize touch controls or the map canvas. */
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  html [data-hnl-pc-v32-window="room-editor"] [data-hnl-pc-v32-region="room-form"] {
+    font-size: 11px;
+  }
+  html [data-hnl-pc-v32-window="room-editor"] [data-hnl-pc-v32-region="room-form"] label {
+    font-size: 11px !important;
+    line-height: 1.4;
+  }
+  html [data-hnl-pc-v32-window="room-editor"] [data-hnl-pc-v32-region="room-form"] :is(
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"]),
+    select, textarea
+  ) {
+    font-size: 11px !important;
+    line-height: 1.4;
+    min-height: var(--hnl-room-control-min-height, 30px) !important;
+    padding-block: 5px !important;
+  }
+  html [data-hnl-pc-v32-window="room-editor"] [data-hnl-pc-v32-region="room-form"] textarea {
+    --hnl-room-control-min-height: 48px;
+  }
+}
+
+
+/* Basic room quantity display: align stored read-only values, not new write controls. */
+[data-hnl-sub-quantity-group="true"] :is([data-hnl-subitem-readonly-quantity],[data-hnl-sub-unit-spacing="true"]) {
+  display: grid;
+  grid-template-columns: 4.25rem minmax(0,1fr);
+  gap: .375rem;
+  align-items: center;
+  min-width: 0;
+}
+[data-hnl-sub-quantity-group="true"] output {
+  display: block;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+  min-height: 30px;
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-hnl-sub-quantity-group="true"] :is([data-hnl-subitem-readonly-quantity],[data-hnl-sub-unit-spacing="true"]) {
+    max-width: calc(4.25rem + .375rem + 160px);
+  }
+}
