@@ -1790,7 +1790,6 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
       const matchesType = filterType === 'all' || item.type === filterType;
       const matchesKind = inventoryKindFilter === 'all'
         || (item.itemKind === 'equipment' ? 'equipment' : 'material') === inventoryKindFilter;
-      if (!matchesType || !matchesKind) return false;
       const matchesSearch = !q ||
         (item.itemKind === 'equipment' ? 'thiết bị' : 'vật tư').includes(q) ||
         item.materialName.toLocaleLowerCase('vi-VN').includes(q) ||
@@ -1799,7 +1798,8 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         item.handler.toLocaleLowerCase('vi-VN').includes(q) ||
         item.id.toLocaleLowerCase('vi-VN').includes(q) ||
         matchesWarehouseVoucherDate(item.date, q);
-      return matchesSearch && isWarehouseVoucherDateInRange(item.date, warehouseFromDate, warehouseToDate);
+      const matchesDateRange = isWarehouseVoucherDateInRange(item.date, warehouseFromDate, warehouseToDate);
+      return matchesType && matchesKind && matchesSearch && matchesDateRange;
     });
   }, [sortedInventory, filterType, inventoryKindFilter, searchTerm, warehouseFromDate, warehouseToDate, displayNames]);
 
