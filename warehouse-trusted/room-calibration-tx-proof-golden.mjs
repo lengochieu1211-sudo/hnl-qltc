@@ -7,7 +7,10 @@ import {initializeApp,deleteApp} from 'firebase/app';
 import {getAuth,connectAuthEmulator,signInWithEmailAndPassword} from 'firebase/auth';
 import {getFirestore,connectFirestoreEmulator,doc,updateDoc,terminate} from 'firebase/firestore';
 import {createFloorMetricCalibration} from '../src/utils/highlightMetricGeometry.ts';
-import {previewCalibrationProof,commitCalibrationProof} from './room-calibration-tx-proof.mjs';
+import {previewCalibrationProof,commitCalibrationProof,previewVerifiedCalibrationProof,commitVerifiedCalibrationProof} from './room-calibration-tx-proof.mjs';
+import {verifyFloorOriginal} from './room-calibration-source-proof.mjs';
+import {createHash} from 'node:crypto';
+import {createCanvas,loadImage} from '@napi-rs/canvas';
 const project='demo-hnl-qltc-calibration-tx';
 if(process.env.GCLOUD_PROJECT!==project||process.env.FIREBASE_PROJECT_ID!==project||process.env.FIRESTORE_EMULATOR_HOST!=='127.0.0.1:8080'||process.env.FIREBASE_AUTH_EMULATOR_HOST!=='127.0.0.1:9099')throw Error('EMULATOR_ONLY');
 const admin=adminApp({projectId:project}),db=adminDb(admin),authAdmin=adminAuth(admin);
@@ -84,6 +87,68 @@ try{
   await assert.rejects(()=>updateDoc(doc(owner.clientDb,'projects',pid,'rooms',linked.id),{workVolume:8,revision:2,updatedAt:Date.now(),updatedByUid:owner.uid}),/permission/i);
   assert.equal((await read(rref(linked.id))).workVolume,32);
  });
+ // Real PNG/JPEG encoded pixels, no mock dimension values. The in-process
+ // object map substitutes only the authenticated R2 transport, not the decoder.
+ const objects=new Map();
+ const source={readOriginal:async key=>objects.get(key),decodeOriginal:async bytes=>{const img=await loadImage(bytes);return {width:img.width,height:img.height};}};
+ const pixels=createCanvas(1000,500);pixels.getContext('2d').fillRect(0,0,1000,500);
+ const bytesByMime={'image/png':pixels.toBuffer('image/png'),'image/jpeg':pixels.toBuffer('image/jpeg')};
+ const makeVerifiedFloor=(id,mime='image/png',owner=id)=>{
+  const bytes=bytesByMime[mime],sha=createHash('sha256').update(bytes).digest('hex');
+  const path='projects/'+pid+'/floor-plans/'+owner+'/original.'+sha+'.'+(mime==='image/png'?'png':'jpg');
+  objects.set(path,{bytes,mimeType:mime});
+  return {...makeFloor(id),highlightMetricCalibration:null,storageProvider:'r2',storagePath:path,imageAssetOwnerFloorId:owner,imageAssetId:'floor-plan-asset:r2:'+path,storageMd5Hash:sha,imageFileSize:bytes.length,imageMimeType:mime,imageRevision:2,imageCloudRevision:2};
+ };
+ for(const mime of ['image/png','image/jpeg']){
+  await check('first calibration from real verified '+mime+' bytes',async()=>{
+   const id=mime==='image/png'?'verified-png':'verified-jpg';
+   const floor=makeVerifiedFloor(id,mime),room=makeRoom(id+'-R',id);
+   await fref(id).set(floor);await rref(room.id).set(room);
+   const p=await previewVerifiedCalibrationProof(args(owner,id),source);
+   assert.equal(p.calibration.sourceWidthPx,1000);assert.equal(p.calibration.sourceHeightPx,500);
+   assert.equal(p.changedRooms,1);assert.deepEqual(await read(fref(id)),floor);assert.deepEqual(await read(rref(room.id)),room);
+   const ack=await commitVerifiedCalibrationProof(args(owner,id,{expectedToken:p.token}),source);
+   assert.equal(ack.revision,2);assert.equal((await read(rref(room.id))).workVolume,32);assert.equal((await read(fref(id))).highlightMetricCalibration.sourceWidthPx,1000);
+  });
+ }
+ await check('shared original owner pointer verified without moving or copying image',async()=>{
+  const floor=makeVerifiedFloor('shared','image/png','owner-floor');
+  const verified=await verifyFloorOriginal({projectId:pid,floor,...source});
+  assert.equal(verified.width,1000);assert.equal(verified.storagePath,floor.storagePath);
+ });
+ await check('cross-project, thumbnail, forged hash, stale revision and missing bytes denied',async()=>{
+  const floor=makeVerifiedFloor('invalid');
+  for(const [change,reason] of [
+   [{storagePath:floor.storagePath.replace(pid,'other-project')},/ASSET_POINTER_MISMATCH/],
+   [{storagePath:floor.storagePath.replace('original.','thumb.')},/ASSET_POINTER_MISMATCH/],
+   [{storageMd5Hash:'a'.repeat(64)},/ASSET_POINTER_MISMATCH/],
+   [{imageCloudRevision:1},/ASSET_STALE_SOURCE/],
+   [{imageFileSize:floor.imageFileSize+1},/ASSET_BYTES_MISMATCH/]
+  ])await assert.rejects(()=>verifyFloorOriginal({projectId:pid,floor:{...floor,...change},...source}),reason);
+  objects.delete(floor.storagePath);
+  await assert.rejects(()=>verifyFloorOriginal({projectId:pid,floor,...source}),/ASSET_BYTES_MISMATCH/);
+ });
+ await check('changed bytes between preview and commit denied without any writes',async()=>{
+  const id='tamper',floor=makeVerifiedFloor(id),room=makeRoom(id+'-R',id);
+  await fref(id).set(floor);await rref(room.id).set(room);
+  const p=await previewVerifiedCalibrationProof(args(owner,id),source);
+  const original=objects.get(floor.storagePath),bad=Buffer.from(original.bytes);bad[20]^=1;objects.set(floor.storagePath,{...original,bytes:bad});
+  await assert.rejects(()=>commitVerifiedCalibrationProof(args(owner,id,{expectedToken:p.token}),source),/ASSET_HASH_MISMATCH/);
+  assert.deepEqual(await read(fref(id)),floor);assert.deepEqual(await read(rref(room.id)),room);
+ });
+ await check('first calibration rejects client dimensions and non-admin roles',async()=>{
+  const id='denied',floor=makeVerifiedFloor(id);await fref(id).set(floor);
+  await assert.rejects(()=>previewVerifiedCalibrationProof(args(owner,id,{input:{...input,width:999}}),source),/CALIBRATION_INVALID_INPUT/);
+  for(const actor of [editor,viewer])await assert.rejects(()=>previewVerifiedCalibrationProof(args(actor,id),source),/WAREHOUSE_ROLE_DENIED/);
+  assert.deepEqual(await read(fref(id)),floor);
+ });
+ await check('forged stored calibration dimensions rejected against verified image',async()=>{
+  const floor=makeVerifiedFloor('forged');
+  floor.highlightMetricCalibration=createFloorMetricCalibration(floor,{width:2000,height:1000},input.first,input.second,1,stamp);
+  await fref(floor.id).set(floor);
+  await assert.rejects(()=>previewVerifiedCalibrationProof(args(owner,floor.id),source),/CALIBRATION_SOURCE_CHANGED/);
+  assert.deepEqual(await read(fref(floor.id)),floor);
+ });
  // Known remaining blocker: current Rules permit higher client-supplied
  // revisions from an authorized legacy ADMIN. Demonstrate, do not call safe.
  const stored=await read(rref(linked.id));
@@ -93,4 +158,4 @@ try{
  console.log('KNOWN PROD BLOCKER '+blocker);
  console.log('CALIBRATION ATOMIC PROOF '+results.length+' PASS; NOT RELEASE READY');
 }catch(e){console.error(e);process.exitCode=1;}
-finally{await fs.mkdir('runtime-evidence/calibration-tx',{recursive:true});await fs.writeFile('runtime-evidence/calibration-tx/result.json',JSON.stringify({results,blocker,success:!process.exitCode,scope:'already-calibrated server transaction emulator only'},null,2));await Promise.allSettled(clients.map(async c=>{await terminate(c.clientDb);await deleteApp(c.app)}));await deleteAdmin(admin);}
+finally{await fs.mkdir('runtime-evidence/calibration-tx',{recursive:true});await fs.writeFile('runtime-evidence/calibration-tx/result.json',JSON.stringify({results,blocker,success:!process.exitCode,scope:'server transaction emulator with verified PNG/JPEG original fixture bytes; no live R2 or endpoint'},null,2));await Promise.allSettled(clients.map(async c=>{await terminate(c.clientDb);await deleteApp(c.app)}));await deleteAdmin(admin);}
