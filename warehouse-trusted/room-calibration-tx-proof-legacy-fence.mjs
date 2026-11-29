@@ -20,6 +20,8 @@ if(process.argv.includes('--generate')){
  assert(out.includes("&& (collectionName != 'inventory'")&&out.includes("!= 'project-transfer-in')"),'CREATE_SHAPE_CHANGED');
  const cfg=JSON.parse(await fs.readFile('firebase.rules-ci.json','utf8'));
  cfg.firestore.rules='firestore.legacy-fence-proof.rules';
+ cfg.functions={source:'warehouse-trusted'};
+ cfg.emulators.functions={host:'127.0.0.1',port:5001};
  await fs.writeFile(cfg.firestore.rules,out);
  await fs.writeFile('firebase.legacy-fence-proof.json',JSON.stringify(cfg,null,2));
  console.log('Generated disposable fixture only');
@@ -28,7 +30,9 @@ if(process.argv.includes('--generate')){
  const {getFirestore:adminDb}=await import('firebase-admin/firestore');
  const {getAuth:adminAuth}=await import('firebase-admin/auth');
  const {initializeApp,deleteApp}=await import('firebase/app');
- const {getAuth,connectAuthEmulator,signInWithEmailAndPassword}=await import('firebase/auth');
+ const {getAuth,connectAuthEmulator,signInWithEmailAndPassword,signOut}=await import('firebase/auth');
+ const {getFunctions,connectFunctionsEmulator,httpsCallable}=await import('firebase/functions');
+ if(process.env.P21_FUNCTIONS_EMULATOR_HOST!=='127.0.0.1:5001')throw Error('FUNCTIONS_EMULATOR_ONLY');
  const {getFirestore,connectFirestoreEmulator,doc,updateDoc,setDoc,deleteDoc,deleteField,disableNetwork,enableNetwork,terminate}=await import('firebase/firestore');
  const a=adminApp({projectId:project}),db=adminDb(a),auth=adminAuth(a);
  const pid='legacy-fence-'+Date.now(),root='projects/'+pid,stamp=Date.now();
@@ -39,7 +43,7 @@ if(process.argv.includes('--generate')){
   const app=initializeApp({projectId:project,apiKey:'demo-key',authDomain:project+'.firebaseapp.com'},role);
   const ca=getAuth(app),cd=getFirestore(app);clients.push({app,cd});
   connectAuthEmulator(ca,'http://127.0.0.1:9099',{disableWarnings:true});connectFirestoreEmulator(cd,'127.0.0.1',8080);
-  await signInWithEmailAndPassword(ca,email,password);return {email,uid:ca.currentUser.uid,cd};
+  await signInWithEmailAndPassword(ca,email,password);const functions=getFunctions(app,'asia-southeast1');connectFunctionsEmulator(functions,'127.0.0.1',5001);return {email,uid:ca.currentUser.uid,cd,ca,call: httpsCallable(functions,'hnlRoomStageProgressProofV1',{timeout:25000})};
  };
  const ref=(kind,id)=>db.doc(root+'/'+kind+'/'+id);
  const client=(who,kind,id)=>doc(who.cd,'projects',pid,kind,id);
@@ -95,6 +99,30 @@ if(process.argv.includes('--generate')){
    assert.deepEqual(final.quantityFormulaSettings,room.quantityFormulaSettings);
    assert.equal(final.workVolume,32);
   });
+  await check('authenticated Functions callable enforces role, allowlist, revision and revocation with managed Rules',async()=>{
+   const seed={...room,id:'RC'};await ref('rooms','RC').set(seed);
+   const request={projectId:pid,roomId:'RC',expectedRevision:2,expectedUpdatedAt:stamp,patches:[{id:'S',changes:{status:'Đang làm'}}]};
+   const same=async()=>assert.deepEqual(await read('rooms','RC'),seed);
+   const reject=async(fn,code)=>assert.rejects(fn,e=>e?.code==='functions/'+code);
+   await reject(()=>viewer.call(request),'permission-denied');
+   await reject(()=>editor.call({...request,actor:{uid:owner.uid}}),'invalid-argument');
+   await reject(()=>editor.call({...request,patches:[{id:'S',changes:{workVolume:1}}]}),'failed-precondition');
+   await same();
+   await signOut(viewer.ca);await reject(()=>viewer.call(request),'unauthenticated');await same();
+   const ack=(await editor.call(request)).data;assert.equal(ack.revision,3);assert.equal(ack.roomId,'RC');
+   const after=await read('rooms','RC');
+   assert.equal(after.workVolume,32);assert.deepEqual(after.categoryVolumes,seed.categoryVolumes);
+   assert.deepEqual(after.subItems,[{...seed.subItems[0],status:'Đang làm'}]);assert.deepEqual(after.quantityFormulaSettings,seed.quantityFormulaSettings);
+   assert.equal(after.updatedByUid,editor.uid);assert.equal(after.updatedAt,ack.updatedAt);
+   await reject(()=>owner.call(request),'failed-precondition');assert.deepEqual(await read('rooms','RC'),after);
+   await db.doc(root+'/members/'+editor.email).update({active:false});
+   const next={...request,expectedRevision:ack.revision,expectedUpdatedAt:ack.updatedAt,patches:[{id:'S',changes:{status:'Đã hoàn thành'}}]};
+   await reject(()=>editor.call(next),'permission-denied');assert.deepEqual(await read('rooms','RC'),after);
+   const done=(await owner.call(next)).data;assert.equal(done.revision,4);
+   const final=await read('rooms','RC');assert.equal(final.workVolume,32);
+   assert.deepEqual(final.subItems,[{...seed.subItems[0],status:'Đã hoàn thành'}]);
+   assert.deepEqual(final.quantityFormulaSettings,seed.quantityFormulaSettings);
+  });
  }catch(e){console.error(e);process.exitCode=1;}
- finally{await fs.mkdir('runtime-evidence/legacy-fence',{recursive:true});await fs.writeFile('runtime-evidence/legacy-fence/result.json',JSON.stringify({results,success:!process.exitCode,scope:'disposable Rules fixture, managed direct writes deliberately disabled; actual stage transaction proof exercised; operational UI migration still required; NO DEPLOY'},null,2));await Promise.allSettled(clients.map(async c=>{await terminate(c.cd);await deleteApp(c.app)}));await deleteAdmin(a);}
+ finally{await fs.mkdir('runtime-evidence/legacy-fence',{recursive:true});await fs.writeFile('runtime-evidence/legacy-fence/result.json',JSON.stringify({results,success:!process.exitCode,scope:'disposable Rules fixture, managed direct writes deliberately disabled; actual stage transaction and authenticated callable proof exercised; operational UI migration still required; NO DEPLOY'},null,2));await Promise.allSettled(clients.map(async c=>{await terminate(c.cd);await deleteApp(c.app)}));await deleteAdmin(a);}
 }
