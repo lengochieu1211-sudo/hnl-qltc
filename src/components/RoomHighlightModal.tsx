@@ -1575,7 +1575,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                 <div key={`${catName}-${catIdx}`} className="space-y-3 bg-slate-50/70 p-3 rounded-2xl border border-slate-100">
                   {/* Category Header */}
                   <div className="flex flex-col border-b border-slate-200 pb-2 mb-1 gap-2.5">
-                    <div className="flex flex-col gap-2 w-full min-w-0">
+                    <div data-hnl-room-category-title-row="true" className="flex flex-col gap-2 w-full min-w-0 xl:flex-row xl:items-center">
                       {/* Select to swap category */}
                       <select
                         disabled={structureReadOnly}
@@ -1610,7 +1610,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                             }
                           }
                         }}
-                        className="w-full font-black text-[13px] text-indigo-950 bg-indigo-50/80 hover:bg-indigo-100 border border-indigo-200 rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-3xs"
+                        className="w-full min-w-0 xl:flex-1 font-black text-[13px] text-indigo-950 bg-indigo-50/80 hover:bg-indigo-100 border border-indigo-200 rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-3xs"
                       >
                         {!activeWorkCategoryNameMap.has(catName.trim().toLocaleLowerCase('vi-VN')) && (
                           <option value="" disabled>⚠️ Đã xóa: {catName} — chọn hạng mục mới</option>
@@ -1620,13 +1620,14 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                         ))}
                       </select>
 
-                      <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                      <div data-hnl-room-category-inline-actions="true" className="flex w-full xl:w-auto xl:shrink-0 flex-wrap items-center justify-between gap-2 mt-0.5 xl:mt-0">
                         {/* Interactive Input Volume directly in the list */}
-                        <div className="flex items-center gap-1.5 shrink-0 bg-emerald-50/70 border border-emerald-100 rounded-xl px-2.5 py-1">
-                          <span className="text-[10px] font-extrabold text-emerald-800">Khối lượng:</span>
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full bg-emerald-50/70 border border-emerald-100 rounded-xl px-2.5 py-1">
+                          <span className="shrink-0 whitespace-nowrap text-[10px] font-extrabold text-emerald-800">KL:</span>
                           <ExpressionDisplayInput
                             type="text"
                             disabled={structureReadOnly}
+                            aria-label={`Khối lượng hạng mục chính ${catName}`}
                             placeholder="0"
                             value={volumeStrings[catName] !== undefined ? volumeStrings[catName] : (categoryVolumes[catName] !== undefined ? formatDecimal(categoryVolumes[catName]) : '')}
                             onChange={(e) => {
@@ -1687,31 +1688,37 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                             />
                           )}
                         </div>
+                        {!structureReadOnly && (
+                          <button data-hnl-room-add-subitem-inline="true" type="button"
+                            onClick={() => handleAddSubItem(catName)}
+                            className="hidden lg:inline-flex px-3 py-1.5 bg-white hover:bg-indigo-50 text-indigo-600 border border-indigo-200 border-dashed hover:border-indigo-300 font-bold rounded-xl text-[11px] items-center justify-center gap-1.5 transition-all cursor-pointer shadow-3xs active:scale-98">
+                            <Plus className="w-3.5 h-3.5" /><span>Thêm hạng mục con</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
 
-                  {/* "Thêm hạng mục con" button for this category */}
+                  {/* Mobile/tablet standalone action, same existing handler. */}
                   {!structureReadOnly && <button
-                    type="button"
+                    data-hnl-room-add-subitem-mobile="true" type="button"
                     onClick={() => handleAddSubItem(catName)}
-                    className="w-full py-2 bg-white hover:bg-indigo-50 text-indigo-600 border border-indigo-200 border-dashed hover:border-indigo-300 font-bold rounded-xl text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-3xs active:scale-98 mb-2"
+                    className="lg:hidden w-full lg:w-auto lg:px-4 py-2 bg-white hover:bg-indigo-50 text-indigo-600 border border-indigo-200 border-dashed hover:border-indigo-300 font-bold rounded-xl text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-3xs active:scale-98 mb-2"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Thêm hạng mục con</span>
                   </button>}
 
-                  <div className="hidden xl:grid xl:grid-cols-[minmax(0,1.55fr)_minmax(260px,0.85fr)_minmax(330px,1fr)] gap-3 px-3 py-2 rounded-xl border border-slate-200 bg-slate-100/80 text-[10px] font-extrabold uppercase tracking-wide text-slate-500">
+                  <div className="hidden xl:grid xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,1fr)] gap-3 px-3 py-2 rounded-xl border border-slate-200 bg-slate-100/80 text-[10px] font-extrabold uppercase tracking-wide text-slate-500">
                     <div>Hạng mục con &amp; đội thi công</div>
-                    <div>Tiến độ</div>
-                    <div>Nghiệm thu &amp; hạn hoàn thành</div>
+                    <div>Tiến độ · Nghiệm thu · Hạn hoàn thành</div>
                   </div>
 
                   <div className="space-y-3">
                     {itemsInCat.map((item) => {
                       const originalIndex = subItems.findIndex(s => s.id === item.id);
                       return (
-                        <div key={`${item.id}-${originalIndex}`} className="bg-white p-2.5 sm:p-3 rounded-xl border border-slate-200 shadow-2xs space-y-2.5 xl:space-y-0 xl:grid xl:grid-cols-[minmax(0,1.55fr)_minmax(260px,0.85fr)_minmax(330px,1fr)] xl:gap-3 xl:items-start overflow-x-hidden">
+                        <div data-hnl-room-subitem-card={item.id} key={`${item.id}-${originalIndex}`} className="bg-white p-2.5 sm:p-3 rounded-xl border border-slate-200 shadow-2xs space-y-2.5 xl:space-y-0 xl:grid xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,1fr)] xl:gap-3 xl:items-start overflow-x-hidden">
                           <div className="min-w-0 space-y-2 xl:min-h-[104px]">
                             <div className="flex items-center justify-between gap-1.5 min-w-0">
                             <div className="flex items-center gap-2 shrink-0">
@@ -1780,16 +1787,27 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                             ))}
                             </div>
 
-                            {/* Team stays directly below the sub-item name on PC/laptop/EXE so long team names remain visible. */}
-                            <div className="bg-slate-50 p-2 rounded-xl border border-slate-100 text-[10.5px]">
+                            {/* Read-only stored quantity and unit: no new writable fields or formula engine. */}
+                            <div data-hnl-sub-quantity-group="true" className="bg-emerald-50/40 p-2 rounded-xl border border-emerald-100 text-[10.5px]">
+                              <div data-hnl-subitem-readonly-quantity={item.id} className="flex items-center gap-1.5">
+                                <span className="shrink-0 whitespace-nowrap font-bold text-slate-600">KL con:</span>
+                                <output aria-label={'Khối lượng con '+item.name} className="min-w-0 rounded-lg border border-emerald-200 bg-white px-2 py-1.5 font-bold tabular-nums text-emerald-950">{typeof item.workVolume==='number' && Number.isFinite(item.workVolume) ? formatDecimal(item.workVolume) : 'Chưa có'}</output>
+                              </div>
+                              <div data-hnl-sub-unit-spacing="true" className="mt-1.5 flex items-center gap-1.5">
+                                <span className="shrink-0 whitespace-nowrap font-bold text-slate-600">ĐVT con:</span>
+                                <output aria-label={'Đơn vị con '+item.name} className="min-w-0 rounded-lg border border-emerald-200 bg-white px-2 py-1.5 font-bold text-emerald-950">{item.volumeUnit?.trim() || (getCategoryDisplayUnit(catName).warning ? 'Chưa xác định' : 'Theo chính ('+getCategoryDisplayUnit(catName).unit+')')}</output>
+                              </div>
+                            </div>
+                            <div data-hnl-sub-team-group="true" className="mt-3 bg-slate-50 p-2 rounded-xl border border-slate-100 text-[10.5px]">
                               <div className="flex items-center gap-1.5 mb-1.5">
                                 <User className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                                 <span className="font-bold text-slate-600">Đội thi công:</span>
                               </div>
+                              <div data-hnl-room-team-contact-row="true" className="flex min-w-0 flex-col gap-1.5 xl:flex-row xl:items-center">
                               <select
                                 value={item.assignedTeam || ''}
                                 onChange={(e) => handleUpdateSubItem(item.id, { assignedTeam: e.target.value })}
-                                className="w-full font-bold border border-slate-200 rounded-lg px-2 py-1.5 text-xs focus:ring-1 focus:ring-indigo-500 outline-none bg-white min-w-0"
+                                className="order-1 w-full min-w-0 xl:flex-1 font-bold border border-slate-200 rounded-lg px-2 py-1.5 text-xs focus:ring-1 focus:ring-indigo-500 outline-none bg-white"
                               >
                                 <option value="">-- Chọn đội (Quân số) --</option>
                                 {displayTeams.map((t) => (
@@ -1805,7 +1823,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                 const matchingTeam = displayTeams.find(t => t.name === item.assignedTeam);
                                 if (matchingTeam?.phone) {
                                   return (
-                                    <div className="mt-1.5 flex justify-end">
+                                    <div className="order-2 flex justify-end xl:shrink-0">
                                       <ContactMenu
                                         target={{ name: matchingTeam.leader || matchingTeam.name, phone: matchingTeam.phone }}
                                         context={{ type: 'room', shareText: `HNL QLTC – Liên hệ đội thi công\nĐội: ${matchingTeam.name}\nĐội trưởng: ${matchingTeam.leader || 'Chưa cập nhật'}\nSĐT: ${matchingTeam.phone}` }}
@@ -1816,12 +1834,14 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                 }
                                 return null;
                               })()}
+                              </div>
                             </div>
                           </div>
 
+                          <div data-hnl-room-pc-status-column="true" className="min-w-0 space-y-2 xl:space-y-2.5">
                           {/* Status buttons: Thi công */}
-                          <div className="xl:min-h-[104px]">
-                            <span className="text-[10.5px] font-bold text-slate-500 block mb-1">▶ Tiến độ thi công:</span>
+                          <div>
+                            <span className="text-[10.5px] font-bold text-slate-500 block mb-1">Tiến độ thi công:</span>
                             <div data-hnl-pc-v36-room-status="item" className="grid grid-cols-3 gap-1.5 mb-1.5">
                               {(['Chưa làm', 'Đang làm', 'Đã hoàn thành'] as AcceptanceStatus[]).map((st) => (
                                 <button
@@ -1845,8 +1865,8 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                           </div>
 
                           {/* Status buttons: Nghiệm thu */}
-                          <div className="pt-1.5 border-t border-slate-100 xl:border-t-0 xl:pt-0 xl:min-h-[104px]">
-                            <span className="text-[10.5px] font-bold text-indigo-700 block mb-1">▶ Nghiệm thu hạng mục này:</span>
+                          <div className="pt-2 border-t border-slate-200">
+                            <span className="text-[10.5px] font-bold text-indigo-700 block mb-1">Nghiệm thu hạng mục này:</span>
                             <div data-hnl-pc-v36-room-status="item" className="grid grid-cols-3 gap-1.5 mb-1.5">
                               {(['Chưa nghiệm thu', 'Đạt nghiệm thu', 'Chưa đạt (Cần sửa)'] as RoomInspectionResult[]).map((st) => (
                                 <button
@@ -1883,6 +1903,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                 className="flex-1 text-[10.5px] border border-slate-200 rounded-lg px-2 py-1 focus:ring-1 focus:ring-indigo-500 outline-none"
                               />
                             </div>
+                          </div>
                           </div>
                         </div>
                       );

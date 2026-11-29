@@ -313,17 +313,22 @@ assert(
   'Crew add/edit modal must fit the real viewport height and scroll only its body on laptop/EXE'
 );
 assert(
-  roomHighlightUiForPc.includes('xl:grid-cols-[minmax(0,1.55fr)_minmax(260px,0.85fr)_minmax(330px,1fr)]'),
-  'PC/laptop room inspection rows must use the aligned three-region desktop layout'
+  roomHighlightUiForPc.split('xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,1fr)]').length === 3
+    && roomHighlightUiForPc.includes('data-hnl-room-pc-status-column="true"'),
+  'PC/laptop room inspection headers and cards must use matching two-column DEV layout'
 );
 assert(
-  roomHighlightUiForPc.includes('Team stays directly below the sub-item name on PC/laptop/EXE') && roomHighlightUiForPc.includes('Hạng mục con &amp; đội thi công'),
-  'PC/laptop room inspection must place the construction team directly below the sub-item name so long team names remain visible'
+  roomHighlightUiForPc.indexOf('data-hnl-sub-quantity-group="true"') < roomHighlightUiForPc.indexOf('data-hnl-sub-team-group="true"')
+    && roomHighlightUiForPc.includes('Hạng mục con &amp; đội thi công'),
+  'Room inspection must retain the sub-item quantity and team together in the left region'
 );
 assert(
-  roomHighlightUiForPc.includes('className="mt-1.5 flex justify-end"') && roomHighlightUiForPc.includes('className="w-full font-bold border border-slate-200 rounded-lg'),
-  'Room inspection Contact action must sit below the full-width team selector instead of squeezing the team name'
+  roomHighlightUiForPc.includes('data-hnl-room-team-contact-row="true" className="flex min-w-0 flex-col gap-1.5 xl:flex-row xl:items-center"')
+    && roomHighlightUiForPc.includes('className="order-1 w-full min-w-0 xl:flex-1 font-bold border border-slate-200 rounded-lg')
+    && roomHighlightUiForPc.includes('className="order-2 flex justify-end xl:shrink-0"'),
+  'Contact action and team selector remain full width on touch, side by side on wide PC with shrinking selector'
 );
+assert(roomHighlightUiForPc.includes('data-hnl-room-add-subitem-inline="true"') && roomHighlightUiForPc.includes('data-hnl-room-add-subitem-mobile="true"'), 'Responsive Add stage controls must be retained');
 
 assert(workVolumeUi.includes('lg:max-w-[1100px]') && workVolumeUi.includes('left-0 lg:left-[84px]'), 'Work Volume editor must use desktop width while reserving the left rail');
 assert(warehouse.includes('lg:max-w-[1100px]') && warehouse.includes('left-0 lg:left-[84px]'), 'Warehouse editor must use desktop width while reserving the left rail');
