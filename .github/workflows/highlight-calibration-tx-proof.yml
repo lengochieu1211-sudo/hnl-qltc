@@ -37,9 +37,15 @@ jobs:
       - run: node --check warehouse-trusted/room-calibration-source-proof.mjs && node --check warehouse-trusted/room-calibration-tx-proof.mjs && node --check warehouse-trusted/room-calibration-tx-proof-golden.mjs
       - run: npx --yes firebase-tools@13.35.1 emulators:exec --config firebase.rules-ci.json --only auth,firestore --project demo-hnl-qltc-calibration-tx "npx --no-install tsx warehouse-trusted/room-calibration-tx-proof-golden.mjs"
       - name: Generate disposable legacy-write fence Rules
+        env:
+          GCLOUD_PROJECT: demo-hnl-qltc-stage-tx
+          FIREBASE_PROJECT_ID: demo-hnl-qltc-stage-tx
         run: node --check warehouse-trusted/room-calibration-tx-proof-legacy-fence.mjs && node warehouse-trusted/room-calibration-tx-proof-legacy-fence.mjs --generate && git diff --exit-code -- firestore.rules firebase.json package-lock.json warehouse-trusted/package-lock.json
       - name: Legacy client fence proof (no deploy)
-        run: npx --yes firebase-tools@13.35.1 emulators:exec --config firebase.legacy-fence-proof.json --only auth,firestore --project demo-hnl-qltc-calibration-tx "node warehouse-trusted/room-calibration-tx-proof-legacy-fence.mjs"
+        env:
+          GCLOUD_PROJECT: demo-hnl-qltc-stage-tx
+          FIREBASE_PROJECT_ID: demo-hnl-qltc-stage-tx
+        run: npx --yes firebase-tools@13.35.1 emulators:exec --config firebase.legacy-fence-proof.json --only auth,firestore --project demo-hnl-qltc-stage-tx "node warehouse-trusted/room-calibration-tx-proof-legacy-fence.mjs"
       - if: always()
         uses: actions/upload-artifact@v4
         with:
