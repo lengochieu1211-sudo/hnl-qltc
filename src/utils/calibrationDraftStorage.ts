@@ -23,6 +23,16 @@ export function readCalibrationDraft(key:string|null):CalibrationDraftRecord|nul
 /** No images, credentials, room quantities or queued cloud mutations are stored. */
 export function persistCalibrationDraft(key:string|null,record:CalibrationDraftRecord):boolean{
  if(!key)return false;
- try{const raw=JSON.stringify(record);if(!parseCalibrationDraft(raw))return false;localStorage.setItem(key,raw);return localStorage.getItem(key)===raw;}catch{return false;}
+ try{const raw=JSON.stringify(record);if(!parseCalibrationDraft(raw))return false;
+  // A pending submit must not be replaced by a newer image revision or another draft.
+  if(readCalibrationDraft(key)?.state==='submitted')return false;
+  localStorage.setItem(key,raw);return localStorage.getItem(key)===raw;}catch{return false;}
 }
 export function clearCalibrationDraft(key:string|null):void{if(key)try{localStorage.removeItem(key);}catch{/* no business data mutation */}}
+
+/** Clear only the exact submitted snapshot acknowledged by this attempt, never a newer draft. */
+export function acknowledgeCalibrationDraft(key:string|null,record:CalibrationDraftRecord):boolean{
+ if(!key||record.state!=='submitted')return false;
+ try{const current=readCalibrationDraft(key);if(!current||JSON.stringify(current)!==JSON.stringify(record))return false;
+  localStorage.removeItem(key);return localStorage.getItem(key)===null;}catch{return false;}
+}
