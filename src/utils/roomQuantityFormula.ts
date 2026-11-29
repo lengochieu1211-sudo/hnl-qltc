@@ -65,3 +65,41 @@ export function evaluateRoomQuantityFormula(input: string, variables: QuantityVa
     return invalid(error instanceof Error ? error.message : 'Công thức không hợp lệ.');
   }
 }
+
+/** Local form preflight for the Basic numeric snapshot only.
+ * Not a Firestore CAS or a replacement for old-client writer protection. */
+type QuantitySaveRoom = {
+  id?: string;
+  floorId?: string;
+  updatedAt?: number;
+  revision?: number;
+  deletedAt?: number | null;
+  subItems?: readonly {id: string; workVolume?: number}[];
+};
+
+export function assertBasicQuantityDraftCurrent(
+  opened: QuantitySaveRoom | null,
+  latest: QuantitySaveRoom | undefined,
+  edited: QuantitySaveRoom,
+): void {
+  if (!opened?.id) return; // Existing new-room creation path is unchanged.
+  const original = new Map((opened.subItems || []).map(item => [item.id, item.workVolume]));
+  const hasQuantityEdit = (edited.subItems || []).some(item => !Object.is(original.get(item.id), item.workVolume));
+  if (!hasQuantityEdit) return; // No new quantity mutation: preserve legacy form behavior.
+  if (!latest || latest.deletedAt != null || opened.id !== edited.id ||
+      latest.id !== opened.id || latest.floorId !== opened.floorId ||
+      edited.floorId !== opened.floorId ||
+      latest.updatedAt !== opened.updatedAt || latest.revision !== opened.revision) {
+    throw new Error('Phòng đã được cập nhật hoặc xóa trên thiết bị khác. Đóng và mở lại để đối chiếu trước khi lưu KL con.');
+  }
+  // Some legacy records lack revisions. Also compare the original child identity
+  // and values, to avoid accepting a changed list with identical old metadata.
+  const actual = latest.subItems || [];
+  const before = opened.subItems || [];
+  if (new Set(before.map(item => item.id)).size !== before.length ||
+      new Set((edited.subItems || []).map(item => item.id)).size !== (edited.subItems || []).length ||
+      actual.length !== before.length ||
+      actual.some((item,i) => item.id !== before[i].id || !Object.is(item.workVolume,before[i].workVolume))) {
+    throw new Error('Danh sách hoặc KL con đã thay đổi. Cần đối chiếu lại phòng trước khi lưu.');
+  }
+}
