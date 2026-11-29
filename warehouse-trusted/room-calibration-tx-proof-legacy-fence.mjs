@@ -72,8 +72,8 @@ if(process.argv.includes('--generate')){
    await deny(()=>setDoc(client(owner,'floor_plans','NEW'),{...floor,id:'NEW',revision:1}));
   });
   await check('trusted server transaction can still update protected record and preserve unknown fields',async()=>{
-   await db.runTransaction(async tx=>{const r=ref('rooms','R'),snap=await tx.get(r);assert.equal(snap.data().revision,2);tx.update(r,{workVolume:40,revision:3,updatedAt:stamp+1});});
-   const after=await read('rooms','R');assert.equal(after.workVolume,40);assert.equal(after.revision,3);assert.deepEqual(after.subItems,room.subItems);assert.deepEqual(after.quantityFormulaSettings,room.quantityFormulaSettings);
+   await db.runTransaction(async tx=>{const r=ref('rooms','R'),snap=await tx.get(r);assert.equal(snap.data().revision,2);tx.update(r,{subItems:[{...snap.data().subItems[0],status:'Đang làm'}],revision:3,updatedAt:stamp+1});});
+   const after=await read('rooms','R');assert.equal(after.workVolume,32);assert.deepEqual(after.categoryVolumes,room.categoryVolumes);assert.equal(after.revision,3);assert.deepEqual(after.subItems,[{...room.subItems[0],status:'Đang làm'}]);assert.deepEqual(after.quantityFormulaSettings,room.quantityFormulaSettings);
   });
  }catch(e){console.error(e);process.exitCode=1;}
  finally{await fs.mkdir('runtime-evidence/legacy-fence',{recursive:true});await fs.writeFile('runtime-evidence/legacy-fence/result.json',JSON.stringify({results,success:!process.exitCode,scope:'disposable Rules fixture, managed direct writes deliberately disabled; operational migration still required; NO DEPLOY'},null,2));await Promise.allSettled(clients.map(async c=>{await terminate(c.cd);await deleteApp(c.app)}));await deleteAdmin(a);}
