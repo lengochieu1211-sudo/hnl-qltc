@@ -6860,6 +6860,10 @@ function AuthenticatedApp() {
     updateAppData((prev) => {
       const currentFloor = prev.floorPlans.find(fp=>fp.id===id);
       const preview = updates.highlightMetricCalibration && currentFloor ? previewFloorCalibrationQuantities(currentFloor,updates.highlightMetricCalibration,prev.roomProgressList,prev.workVolumes) : null;
+      if (updates.highlightMetricCalibration && preview?.blockedReason) {
+        window.setTimeout(()=>alert(preview.blockedReason),0);
+        return prev;
+      }
       if (updates.highlightMetricCalibration && (!preview || !expectedPreviewToken || preview.token !== expectedPreviewToken)) {
         window.setTimeout(()=>alert('Mặt bằng hoặc khối lượng đã thay đổi sau khi xem trước. Chưa lưu tỷ lệ hay khối lượng; hãy mở lại Đo tỷ lệ.'),0);
         return prev;
