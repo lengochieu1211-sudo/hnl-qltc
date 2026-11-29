@@ -14,6 +14,11 @@ try{
   await page.locator('#launch').click();
   const canvas=page.locator('[data-hnl-floor-metric-calibration-canvas]');
   await canvas.waitFor();
+  await page.getByRole('button',{name:'Đóng bảng Đo tỷ lệ'}).click();
+  await canvas.waitFor({state:'detached'});
+  assert.equal(await page.evaluate(()=>window.fixture.calls()),0);
+  await page.locator('#launch').click();
+  await canvas.waitFor();
   const bounds=await canvas.boundingBox();
   // Right/bottom coordinates avoid the floating calibration panel.
   for(const [x,y] of [[0.75,0.75],[0.9,0.8]])await page.mouse.click(bounds.x+bounds.width*x,bounds.y+bounds.height*y);
