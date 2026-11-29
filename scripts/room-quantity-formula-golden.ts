@@ -153,7 +153,7 @@ assert.match(calibrationUi,/Khối lượng có công thức liên kết có th�
 assert.ok(calibrationUi.includes('data-hnl-calibration-quantity-preview'));
 assert.ok(calibrationUi.includes('onSave(floor.id,draft,preview.token)'));
 assert.ok(calibrationUi.includes('if (preview.blockedReason)'));
-assert.ok(calibrationUi.includes("disabled={!draft || !preview || !!preview.blockedReason || savePhase !== 'idle'}"));
+assert.ok(calibrationUi.includes("disabled={!draft || !preview || !!preview.blockedReason || savePhase !== 'idle' || !online}"));
 assert.doesNotMatch(calibrationUi,/Không thay đổi khối lượng đã nhập/);
 const mdLinked: RoomProgressItem={...room,workCategory:'Trần',workCategoryId:'cat1',workVolume:12,volumeUnit:'md',categoryVolumes:{'Trần':12},categoryVolumeUnits:{'Trần':'md'},quantityFormulaSettings:{'main:id:cat1':{expression:'L',auto:true,categoryKey:'id:cat1',unit:'md',value:12}}};
 const mdUpdated=recalculateLinkedRoomQuantities({...mdLinked,width:60},floor,[{...catalog[0],unit:'md'}]);

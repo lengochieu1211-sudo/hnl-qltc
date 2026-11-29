@@ -6857,6 +6857,7 @@ function AuthenticatedApp() {
   };
 
   const handleUpdateFloorPlan = (id: string, updates: Partial<FloorPlan>, expectedPreviewToken?: string) => {
+    if(updates.highlightMetricCalibration && (!isOnline || !cloudInitialReady || !getCurrentRealFirebaseUser() || projectRoleSource!=='cloud' || !projectRoleAllowed || businessDataSource!=='cloud')) throw new Error('Cần kết nối và xác minh dữ liệu Firestore trước khi lưu tỷ lệ.');
     if (!isProjectRoleResolved || !canManageFloorPlanStructure(currentUserRole)) return;
     updateAppData((prev) => {
       const currentFloor = prev.floorPlans.find(fp=>fp.id===id);

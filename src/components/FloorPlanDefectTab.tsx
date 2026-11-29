@@ -8360,7 +8360,8 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
             {activeFloor && onUpdateFloorPlan && !isCountDrawing && !isShapeDrawing &&
               !isDefectPinPlacementMode && !isRoomCreationDrawing && drawTool === 'none' && (viewMode === 'all' || viewMode === 'highlight') && (
               <FloorMetricCalibration
-                key={`${currentProjectId}:${activeFloor.id}`} floor={activeFloor}
+                key={`${currentProjectId}:${activeFloor.id}:${realDefectCreator?.uid||'anonymous'}`} floor={activeFloor}
+                draftScope={realDefectCreator?.uid ? {uid:realDefectCreator.uid,projectId:currentProjectId,floorId:activeFloor.id} : undefined}
                 imageContainer={imageContainerRef.current} rotation={rotation} zoomScale={zoomScale} launch={metricCalibrationLaunch} rooms={floorRooms}
                 workVolumes={workVolumes}
                 isFullscreen={isFullscreen}
