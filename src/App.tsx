@@ -163,6 +163,7 @@ import { canApplyDirectHighlightShapes, canApplyDirectHighlightQuantity } from '
 import type { DirectHighlightCommitRequest } from './utils/floorHighlightDirectShapes';
 import { floorMetricSourceKey } from './utils/highlightMetricGeometry';
 import { recalculateLinkedRoomQuantities, previewFloorCalibrationQuantities } from './utils/roomQuantityAutoUpdate';
+import { mergeEditorRoomStages } from './utils/editorRoomStageMerge';
 import { assertRoomExcelFormulaMutationSafe } from './utils/roomExcelFormulaSafety';
 import { GoogleAuthHeader } from './components/GoogleAuthHeader';
 import { OfflineSyncBanner } from './components/OfflineSyncBanner';
@@ -7469,16 +7470,20 @@ function AuthenticatedApp() {
   // Handlers for Room Progress / Acceptance
   // RC2.2.5: EDITOR can update operational field progress on an existing room but
   // cannot mutate the room/floor structural identity or geometry. Firestore Rules
-  // enforce the same boundary server-side; this sanitizer keeps the client fail-safe.
+  // are a separate enforcement boundary; this client never copies protected nested fields.
   const applyEditorRoomOperationalUpdate = (existing: RoomProgressItem, incoming: Partial<RoomProgressItem>): RoomProgressItem => {
     const operationalKeys: (keyof RoomProgressItem)[] = [
       'frameStatus', 'boardStatus', 'frameInspectionStatus', 'boardInspectionStatus',
       'inspectionStatus', 'inspectorName', 'notes', 'assignedTeam', 'teamId',
-      'targetFrameDate', 'targetBoardDate', 'subItems'
+      'targetFrameDate', 'targetBoardDate'
     ];
     const next: RoomProgressItem = { ...existing };
     for (const key of operationalKeys) {
       if (Object.prototype.hasOwnProperty.call(incoming, key)) (next as any)[key] = (incoming as any)[key];
+    }
+    if (Object.prototype.hasOwnProperty.call(incoming,'subItems') && existing.subItems) {
+      const stages=mergeEditorRoomStages(existing.subItems,incoming.subItems);
+      if(stages!==undefined)next.subItems=stages;
     }
     return next;
   };
@@ -7541,6 +7546,7 @@ function AuthenticatedApp() {
   const handleSaveRoomProgress = (
     room: Omit<RoomProgressItem, 'id' | 'updatedAt'> & { id?: string }
   ) => {
+    if (!isProjectRoleResolved || !canEditProjectData(currentUserRole)) return;
     const updatedAt = Date.now();
     updateAppData((prev) => {
       const existing = room.id ? prev.roomProgressList.find((r) => r.id === room.id) : undefined;
@@ -7565,7 +7571,7 @@ function AuthenticatedApp() {
   };
 
   const handleBatchSaveRooms = (rooms: RoomProgressItem[]) => {
-    if (!rooms || rooms.length === 0) return;
+    if (!isProjectRoleResolved || !canEditProjectData(currentUserRole) || !rooms || rooms.length === 0) return;
     const updatedAt = Date.now();
     const roomMap = new Map(rooms.map((r) => [r.id, r]));
     updateAppData((prev) => ({
