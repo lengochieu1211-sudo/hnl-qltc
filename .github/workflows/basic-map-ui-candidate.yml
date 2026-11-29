@@ -1,4 +1,4 @@
-name: Basic Map UI Candidate - Browser and Source (NO DEPLOY)
+name: Room Editor Layout Candidate - Browser and Source (NO DEPLOY)
 on:
   pull_request:
     branches: [main]
@@ -14,7 +14,7 @@ permissions:
   contents: read
 jobs:
   candidate-browser:
-    if: ${{ github.event.pull_request.head.ref == 'release/prod-basic-map-ui-20261129' }}
+    if: ${{ github.event.pull_request.head.ref == 'release/prod-room-editor-layout-20261129' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -29,7 +29,7 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          test "$BASE" = '382708bd325c316a6f1b32e92142efcae642c904'
+          test "$BASE" = 'd98a63f15469559ef411f58392a9a79654017750'
           test "$(git rev-parse HEAD)" = "$HEAD"
           git merge-base --is-ancestor "$BASE" HEAD
           while IFS= read -r file; do
@@ -65,17 +65,17 @@ jobs:
           git archive --format=zip -o reviewed/PATCH.zip "$HEAD" "${paths[@]}"
           unzip -tq reviewed/FULL_SOURCE.zip
           unzip -tq reviewed/PATCH.zip
-          printf '%s\n' "BASE=$BASE" "HEAD=$HEAD" 'Scope: basic UI only. Synthetic browser gate; actual signed-in devices not certified.' > reviewed/REPORT.txt
+          printf '%s\n' "BASE=$BASE" "HEAD=$HEAD" 'Scope: basic room editor presentation only, read-only child quantities. Synthetic browser gate; actual signed-in devices not certified.' > reviewed/REPORT.txt
           (cd reviewed && sha256sum *.zip REPORT.txt changed-files.txt > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: HNL-BASIC-MAP-UI-RUNTIME-EVIDENCE
+          name: HNL-ROOM-EDITOR-LAYOUT-RUNTIME-EVIDENCE
           path: runtime-evidence/basic-map-ui/
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: HNL-BASIC-MAP-UI-SOURCE-PATCH-REPORT
+          name: HNL-ROOM-EDITOR-LAYOUT-SOURCE-PATCH-REPORT
           path: reviewed/
           if-no-files-found: error
