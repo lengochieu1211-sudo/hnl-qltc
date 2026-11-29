@@ -3886,7 +3886,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
               </div>
 
               {/* Modal Body */}
-              <div className="p-4 overflow-y-auto flex-1 space-y-3">
+              <div data-hnl-crew-team-modal-body="true" className="p-4 overflow-y-auto flex-1 space-y-3">
                 {/* SUB TAB 1: ROOMS / APARTMENTS */}
                 {detailModalTab === 'rooms' && (
                   <div>
