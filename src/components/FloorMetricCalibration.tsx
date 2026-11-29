@@ -7,7 +7,7 @@ import { applyCadDrawingGuide } from '../utils/roomHighlightCadShortcuts';
 import { createFloorMetricCalibration, getValidFloorMetricCalibration, floorMetricSourceKey } from '../utils/highlightMetricGeometry';
 import { previewFloorCalibrationQuantities } from '../utils/roomQuantityAutoUpdate';
 import { useFloorPlanToolPopover } from '../hooks/useFloorPlanToolPopover';
-import {calibrationDraftKey,readCalibrationDraft,persistCalibrationDraft,clearCalibrationDraft,type CalibrationDraftScope} from '../utils/calibrationDraftStorage';
+import {calibrationDraftKey,readCalibrationDraft,persistCalibrationDraft,clearCalibrationDraft,acknowledgeCalibrationDraft,type CalibrationDraftRecord,type CalibrationDraftScope} from '../utils/calibrationDraftStorage';
 
 /** Only an explicit acknowledgement may be treated as a confirmed save.
  * Legacy callers return void and continue through the existing local-first sync. */
@@ -73,12 +73,17 @@ export const FloorMetricCalibration: React.FC<Props> = ({
     : null;
   const preview = draft ? previewFloorCalibrationQuantities(floor,draft,rooms,workVolumes) : null;
   const close = () => { attempt.current++; submitting.current=false; setSavePhase('idle'); setActive(false); onActiveChange?.(false); setPoints([]); setDraftSource(null); setNotice(''); };
-  const discard = () => { clearCalibrationDraft(storageKey); close(); };
+  const discard = () => {
+    if (submitting.current) return;
+    if ((savePhase==='unconfirmed'||readCalibrationDraft(storageKey)?.state==='submitted') && !window.confirm('Bỏ bản nháp chưa xác nhận trên thiết bị? Thao tác này không hủy yêu cầu đã gửi.')) return;
+    clearCalibrationDraft(storageKey); close();
+  };
   useEffect(() => { close(); }, [floor.id,storageKey]);
   useEffect(() => {
     if (active && (!imageReady || draftSource !== sourceRevision || !canSave)) {
       const wasSubmitted = submitting.current || savePhase === 'unconfirmed';
       close();
+      if(wasSubmitted||readCalibrationDraft(storageKey)?.state==='submitted')setSavePhase('unconfirmed');
       setNotice(wasSubmitted ? 'Dữ liệu mặt bằng đã thay đổi trong lúc gửi yêu cầu. Chưa xác nhận lưu; hãy kiểm tra Lưu & Đồng bộ và mở lại Đo tỷ lệ.' : 'Nguồn ảnh, tỷ lệ hoặc quyền đã thay đổi. Hãy mở lại Đo tỷ lệ.');
     }
   }, [active, imageReady, draftSource, sourceRevision, canSave, savePhase]);
@@ -92,10 +97,15 @@ export const FloorMetricCalibration: React.FC<Props> = ({
   const open = () => {
     if (submitting.current) return;
     if (active) { if(savePhase==='unconfirmed')return; discard(); return; }
+    const previous=readCalibrationDraft(storageKey);
+    if(previous?.state==='submitted'&&previous.source!==sourceRevision){
+      // Never attach old points to a new image or overwrite a request of unknown outcome.
+      setActive(false);onActiveChange?.(false);setPoints([]);setDraftSource(null);setSavePhase('unconfirmed');
+      setNotice('Có yêu cầu lưu tỷ lệ chưa xác nhận thuộc phiên bản mặt bằng trước. Kiểm tra Lưu & Đồng bộ. Không tự gửi lại hoặc ghi đè.');return;
+    }
     if (!canSave || !imageContainer || !imageReady) {
       setNotice('Chưa có ảnh mặt bằng sẵn sàng để hiệu chuẩn.'); return;
     }
-    const previous=readCalibrationDraft(storageKey);
     setDraftSource(sourceRevision);
     if(previous?.source===sourceRevision){
       setPoints(previous.points);setDistanceInput(previous.distance);
@@ -137,15 +147,19 @@ export const FloorMetricCalibration: React.FC<Props> = ({
     if (!canSave || !draft || !preview || !active || !imageReady || draftSource !== sourceRevision) { setNotice('Đoạn chuẩn hoặc số mét không hợp lệ.'); return; }
     if (preview.blockedReason) { setNotice(preview.blockedReason); return; }
     if (!window.confirm(`Lưu hiệu chuẩn ${actualDistance} m cho tầng “${floor.floorName}”? Khối lượng có công thức liên kết có thể tự cập nhật: ${preview.changes.length} mục trong ${preview.changedRooms.size} phòng theo bảng xem trước. Số nhập tay và phần đã chốt được giữ nguyên. Tiếp tục?`)) return;
-    if(storageKey&&!remember(points,distanceInput,'submitted')){setNotice('Không thể bảo vệ bản nháp trước khi gửi. Chưa lưu tỷ lệ.');return;}
+    const submittedRecord:CalibrationDraftRecord={version:1,source:sourceRevision,points,distance:distanceInput,state:'submitted',savedAt:Date.now()};
+    if(storageKey&&!persistCalibrationDraft(storageKey,submittedRecord)){setNotice('Không thể bảo vệ bản nháp trước khi gửi hoặc có yêu cầu chưa xác nhận. Chưa lưu tỷ lệ.');return;}
     const currentAttempt = ++attempt.current;
     submitting.current = true;
     setSavePhase('saving');
     setNotice('Đang gửi yêu cầu lưu tỷ lệ…');
     try {
       const result = await onSave(floor.id,draft,preview.token);
+      // A valid acknowledgement can arrive after realtime changed the floor and closed the panel.
+      // Only clear the original submitted record, never a different/newer draft.
+      if(result?.status==='acknowledged'&&storageKey)acknowledgeCalibrationDraft(storageKey,submittedRecord);
       if (attempt.current !== currentAttempt) return;
-      if (result?.status === 'acknowledged') { discard(); return; }
+      if (result?.status === 'acknowledged') { close(); return; }
       setSavePhase('unconfirmed');
       setNotice('Đã gửi yêu cầu cục bộ; chưa có xác nhận từ Firestore. Kiểm tra Lưu & Đồng bộ. Không bấm lưu lại khi chưa xác minh.');
     } catch (error) {
@@ -169,10 +183,10 @@ export const FloorMetricCalibration: React.FC<Props> = ({
         <div className="flex justify-between items-center gap-2">
           <span className="font-extrabold">📏 Đo tỷ lệ mặt bằng</span>
           <div className="flex items-center gap-1.5 shrink-0">
-            {canSave && !active && <button type="button" onClick={open}
+            {canSave && !active && savePhase!=='unconfirmed' && <button type="button" onClick={open}
               className="rounded-lg bg-indigo-600 px-2 py-1.5 font-bold text-white hover:bg-indigo-700">Chọn 2 điểm</button>}
             <button type="button" data-hnl-metric-calibration-close="true" aria-label="Đóng bảng Đo tỷ lệ"
-              title="Đóng bảng Đo tỷ lệ" disabled={savePhase === 'saving'} onClick={(event) => { event.stopPropagation(); if (!submitting.current && (savePhase!=='unconfirmed'||window.confirm('Bỏ bản nháp chưa xác nhận trên thiết bị? Thao tác này không hủy yêu cầu đã gửi.'))) discard(); }}
+              title="Đóng bảng Đo tỷ lệ" disabled={savePhase === 'saving'} onClick={(event) => { event.stopPropagation(); discard(); }}
               className={`rounded-lg px-2 py-1.5 font-bold ${isFullscreen
                 ? 'bg-slate-700 text-slate-100 hover:bg-slate-600'
                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>✕</button>
@@ -181,6 +195,7 @@ export const FloorMetricCalibration: React.FC<Props> = ({
         <div className={`mt-1 text-[10px] ${isFullscreen ? 'text-slate-200' : 'text-slate-600'}`} role="status">
           {saved.valid ? `Đã hiệu chuẩn: 1 px ≈ ${saved.value.metresPerPixel.toLocaleString('vi-VN',{maximumFractionDigits:5})} m` : ('reason' in saved ? saved.reason : 'Chưa hiệu chuẩn.')}
         </div>
+        {!active&&notice&&<div role="status" data-hnl-calibration-save-state={savePhase} className="mt-2 font-bold text-amber-600">{notice}</div>}
         {active && <div className={`mt-2 border-t pt-2 space-y-2 ${isFullscreen ? 'border-slate-600' : 'border-slate-200'}`}>
           <div className={isFullscreen ? 'text-indigo-200' : 'text-indigo-700'}>Đã chọn {points.length}/2 điểm.</div>
           <label className="block">Chiều dài thực tế (m)
