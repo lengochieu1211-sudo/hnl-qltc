@@ -1,3 +1,4 @@
+import { assertBasicQuantityDraftCurrent } from '../utils/roomQuantityFormula';
 import { DesktopWorkspaceMetrics } from './DesktopWorkspaceMetrics';
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { useLanguage } from '../context/LanguageContext';
@@ -10160,7 +10161,12 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         floorId={activeFloor?.id || 'fp-1'}
         floorName={activeFloor?.floorName || 'Tầng 1'}
         checklistItems={checklistItems}
-        onSaveRoom={onSaveRoomProgress}
+        onSaveRoom={room => {
+          const opened = selectedRoomForEdit;
+          const latest = opened?.id ? roomProgressList.find(item => item.id === opened.id) : undefined;
+          assertBasicQuantityDraftCurrent(opened, latest, room);
+          return onSaveRoomProgress(room);
+        }}
         structureReadOnly={!canManageStructure}
         focusOrphanRepair={Boolean(selectedRoomForEdit?.id && healthCenterOrphanRepairRoomId === selectedRoomForEdit.id)}
         onDeleteRoom={canManageStructure ? onDeleteRoomProgress : undefined}
