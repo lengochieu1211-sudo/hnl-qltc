@@ -76,6 +76,8 @@ interface RoomHighlightModalProps {
   onStartDrawOnMap?: (room: RoomProgressItem, category: string, target: string) => void;
   onMeasureBasicRoom?: (room: RoomProgressItem, unit: string, source?: BasicRoomQuantitySource) => MetricMeasure;
   structureReadOnly?: boolean;
+  /** QA-only, stage progress callback consumes the original room plus edited stages. */
+  trustedStageOnly?: boolean;
   focusOrphanRepair?: boolean;
 }
 
@@ -152,6 +154,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
   onStartDrawOnMap,
   onMeasureBasicRoom,
   structureReadOnly = false,
+  trustedStageOnly = false,
   focusOrphanRepair = false,
 }) => {
   const roomDraftDirtyRef = React.useRef(false);
@@ -1315,6 +1318,18 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     if (savingRoomRef.current) return;
     e.preventDefault();
+    if (trustedStageOnly) {
+      if (!roomItem?.id || !structureReadOnly) return;
+      savingRoomRef.current = true;
+      try {
+        await onSaveRoom({ ...roomItem, subItems });
+        roomDraftDirtyRef.current = false;
+        onClose();
+      } catch (err) {
+        alert('Chưa xác nhận được kết quả lưu QA: ' + (err instanceof Error ? err.message : String(err)) + '. Hãy đóng và mở lại từ máy chủ; không gửi lại tự động.');
+      } finally { savingRoomRef.current = false; }
+      return;
+    }
     const countStageAfterSave = countStageAfterSaveRef.current;
     countStageAfterSaveRef.current = null;
     if (!roomName.trim()) {
@@ -1611,7 +1626,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
           className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain space-y-3.5 pr-1 text-xs">
           {structureReadOnly && (
             <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-[11px] font-semibold text-indigo-800">
-              Kỹ sư chỉ cập nhật tiến độ, nghiệm thu, đội thi công, hạn hoàn thành và ghi chú. Tên Căn/Phòng, khối lượng và hình học mặt bằng do Admin quản lý.
+              {trustedStageOnly ? 'QA Emulator: chỉ cập nhật tiến độ, nghiệm thu, đội thi công và hạn của hạng mục con. Ghi chú chung và khối lượng được giữ nguyên.' : 'Kỹ sư chỉ cập nhật tiến độ, nghiệm thu, đội thi công, hạn hoàn thành và ghi chú. Tên Căn/Phòng, khối lượng và hình học mặt bằng do Admin quản lý.'}
             </div>
           )}
 
@@ -2811,6 +2826,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
               <label className="block font-bold text-slate-700 mb-1">Kỹ sư phụ trách nghiệm thu</label>
               <input
                 type="text"
+                readOnly={trustedStageOnly}
                 value={inspectorName}
                 onChange={(e) => setInspectorName(e.target.value)}
                 placeholder="VD: KS. Nguyễn Văn Bình"
@@ -2820,6 +2836,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
             <div className="lg:col-span-2">
               <label className="block font-bold text-slate-700 mb-1">Ghi chú nghiệm thu Căn / Phòng</label>
               <textarea
+                readOnly={trustedStageOnly}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Ghi chú chi tiết về chất lượng trần/vách, mối nối, độ phẳng..."
