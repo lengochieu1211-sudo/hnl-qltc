@@ -3058,6 +3058,35 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   const [hoveredRoomId, setHoveredRoomId] = useState<string | null>(null);
   
   const [isFullscreen, setIsFullscreen] = useState(false);
+  // Re-read the fullscreen anchor after the open-state layout changes, before paint.
+  useLayoutEffect(() => {
+    if (!isFullscreen || !showFullscreenDisplaySettings) return;
+    const trigger = fullscreenDisplayTriggerRef.current;
+    const viewport = fullscreenDisplayViewportRef.current;
+    if (trigger && viewport) setFullscreenDisplayPosition(placeFloorPlanDisplayPopover(
+      trigger.getBoundingClientRect(), viewport.getBoundingClientRect(),
+    ));
+  }, [isFullscreen, showFullscreenDisplaySettings]);
+  // Dismiss normal-mode menus on outside taps or viewport changes, without touching drawings.
+  useEffect(() => {
+    const selector = '[data-hnl-map-measure-display-row] > details[open]';
+    const dismiss = (event?: PointerEvent) => {
+      document.querySelectorAll<HTMLDetailsElement>(selector).forEach(menu => {
+        if (event?.target instanceof Node && menu.contains(event.target)) return;
+        delete menu.dataset.hnlMapPopoverReady;
+        menu.open = false;
+      });
+    };
+    const resize = () => dismiss();
+    document.addEventListener('pointerdown', dismiss, true);
+    window.addEventListener('resize', resize);
+    window.addEventListener('orientationchange', resize);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss, true);
+      window.removeEventListener('resize', resize);
+      window.removeEventListener('orientationchange', resize);
+    };
+  }, []);
   // A settings popover must not block drawing, floor switching or room action controls.
   useEffect(() => {
     if (!isFullscreen || !showFullscreenDisplaySettings) return;
@@ -6406,12 +6435,45 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         }} className={`self-end rounded-lg px-2 py-1 text-[10px] font-bold ${dark ? 'bg-slate-700' : 'bg-slate-100'}`}>Mặc định 100%</button>
       </div>
   );
+  // Popovers are nested in a compact, wrapping toolbar. Clamp their anchored
+  // offset to the *visible viewport*, not to the trigger's row position.
+  // Keep position: absolute so opening a menu never resizes/reflows the map.
+  const alignMapToolbarPopover = (trigger: HTMLDetailsElement) => {
+    const panel = trigger.querySelector<HTMLElement>('[data-hnl-map-display-popover="true"]');
+    if (!panel) return;
+    const rect = trigger.getBoundingClientRect();
+    const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+    const panelWidth = panel.getBoundingClientRect().width;
+    const margin = 12;
+    const minLeft = margin - rect.left;
+    const maxLeft = viewportWidth - margin - panelWidth - rect.left;
+    const desiredLeft = rect.width - panelWidth; // Prefer right-aligned, but never clip the left edge.
+    trigger.style.setProperty('--hnl-map-popover-left', `${Math.round(Math.min(maxLeft, Math.max(minLeft, desiredLeft)))}px`);
+    trigger.dataset.hnlMapPopoverReady = 'true';
+  };
+  // Native toggle is deferred. Open and measure in the same click, before paint.
+  const toggleMapToolbarPopover = (event: React.MouseEvent<HTMLElement>) => {
+    event.preventDefault();
+    const trigger = event.currentTarget.closest<HTMLDetailsElement>('details');
+    if (!trigger) return;
+    delete trigger.dataset.hnlMapPopoverReady;
+    if (trigger.open) { trigger.open = false; return; }
+    trigger.parentElement?.querySelectorAll<HTMLDetailsElement>('details[open]').forEach(other => {
+      if (other !== trigger) { delete other.dataset.hnlMapPopoverReady; other.open = false; }
+    });
+    trigger.open = true;
+    alignMapToolbarPopover(trigger);
+  };
   const renderMapDisplaySettings = (dark = false) => (
-    <details data-hnl-map-display-inline="anchored-popover" className={`group relative shrink-0 rounded-xl border ${dark ? 'border-slate-600 bg-slate-800 text-slate-100' : 'border-slate-200 bg-white text-slate-700'}`}>
-      <summary className="min-h-9 cursor-pointer select-none list-none px-3 py-2 flex items-center gap-1.5 text-[11px] font-bold whitespace-nowrap" aria-label="Mở tùy chỉnh hiển thị mặt bằng">
-        <span aria-hidden="true">⚙️</span> Hiển thị <span className="text-[9px] group-open:rotate-180">▾</span>
+    <details data-hnl-map-display-inline="anchored-popover" onToggle={event => {
+      if (event.currentTarget.open) {
+        alignMapToolbarPopover(event.currentTarget);
+      } else delete event.currentTarget.dataset.hnlMapPopoverReady;
+    }} className={`group/map-menu relative w-auto min-w-0 shrink-0 rounded-xl border transition-all open:bg-indigo-600 open:text-white open:font-black open:shadow-sm open:ring-2 open:ring-indigo-300 open:border-indigo-600 ${dark ? 'border-slate-600 bg-slate-800 text-slate-100' : 'border-slate-200/90 bg-white text-slate-700 hover:bg-slate-100 shadow-2xs'}`}>
+      <summary onClick={toggleMapToolbarPopover} className="text-xs font-bold group-open/map-menu:font-black px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 transition-all shrink-0 cursor-pointer whitespace-nowrap list-none" aria-label="Mở tùy chỉnh hiển thị mặt bằng">
+        <span aria-hidden="true" className="text-sm leading-none shrink-0">⚙️</span><span>Hiển thị</span><ChevronDown className="hnl-disclosure-chevron h-3.5 w-3.5 group-open/map-menu:rotate-180" aria-hidden="true" />
       </summary>
-      <div data-hnl-map-display-popover="true" className={`hnl-mobile-map-display-panel absolute right-0 top-full z-[95] mt-1 w-[min(18rem,calc(100vw-2rem))] max-h-[min(70dvh,36rem)] overflow-y-auto overscroll-contain rounded-xl border shadow-xl ${dark ? 'border-slate-600 bg-slate-800' : 'border-slate-200 bg-white'}`}>
+      <div data-hnl-map-display-popover="true" className={`hnl-mobile-map-display-panel absolute left-0 right-auto top-full z-[95] mt-1 w-[min(18rem,calc(100vw-2rem))] max-h-[min(70dvh,36rem)] overflow-y-auto overscroll-contain rounded-xl border shadow-xl ${dark ? 'border-slate-600 bg-slate-800 text-slate-100' : 'border-slate-200 bg-white text-slate-700'}`}>
         {renderMapDisplayControls(dark)}
       </div>
     </details>
@@ -7092,15 +7154,15 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
           })()}
 
           {/* Dedicated Drawing & View Controls Toolbar */}
-          {canManageStructure && (viewMode === 'highlight' || viewMode === 'all') && (
-            <details className="group bg-slate-50/90 rounded-xl border border-slate-200/80">
+          {(viewMode === 'highlight' || viewMode === 'all' || viewMode === 'defect') && (
+            <details data-hnl-map-tools-collapsible="true" className="group/map-tools bg-slate-50/90 rounded-xl border border-slate-200/80">
               <summary className="cursor-pointer select-none px-3 py-2 text-[11px] font-bold text-slate-700 flex items-center justify-between">
-                <span>Công cụ vẽ vùng Căn / Phòng</span>
-                <span className="text-slate-400 group-open:hidden">Mở</span>
-                <span className="text-slate-400 hidden group-open:inline">Thu gọn</span>
+                <span>{canManageStructure && (viewMode === 'highlight' || viewMode === 'all') ? 'Công cụ vẽ vùng Căn / Phòng' : 'Công cụ hiển thị mặt bằng'}</span>
+                <ChevronDown className="hnl-disclosure-chevron h-4 w-4 text-slate-500 group-open/map-tools:rotate-180" aria-hidden="true" />
               </summary>
-              <div className="p-2 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
+              <div className="p-2 border-t border-slate-200/80 flex flex-wrap items-center justify-start gap-2">
               {/* Group 1: 3 Drawing Tools */}
+              {canManageStructure && (viewMode === 'highlight' || viewMode === 'all') && (
               <div className="flex flex-wrap items-center gap-1.5">
 
                 {/* Tool 1: Freehand Drawing */}
@@ -7113,6 +7175,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                     setDrawHoverPos(null);
                     setPolygonPoints([]);
                   }}
+                  aria-pressed={drawTool === 'freehand'}
                   className={`text-xs font-bold px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 transition-all shrink-0 cursor-pointer whitespace-nowrap ${
                     drawTool === 'freehand'
                       ? 'bg-indigo-600 text-white font-black shadow-sm ring-2 ring-indigo-300'
@@ -7134,6 +7197,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                     setDrawHoverPos(null);
                     setPolygonPoints([]);
                   }}
+                  aria-pressed={drawTool === 'polygon'}
                   className={`text-xs font-bold px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 transition-all shrink-0 cursor-pointer whitespace-nowrap ${
                     drawTool === 'polygon'
                       ? 'bg-indigo-600 text-white font-black shadow-sm ring-2 ring-indigo-300'
@@ -7155,6 +7219,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                     setDrawHoverPos(null);
                     setPolygonPoints([]);
                   }}
+                  aria-pressed={drawTool === '2point'}
                   className={`text-xs font-bold px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 transition-all shrink-0 cursor-pointer whitespace-nowrap ${
                     drawTool === '2point'
                       ? 'bg-indigo-600 text-white font-black shadow-sm ring-2 ring-indigo-300'
@@ -7167,15 +7232,12 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                 </button>
               </div>
 
-              {renderMapDisplaySettings(false)}
+              )}
+              <div data-hnl-map-measure-display-row="true" className="flex flex-wrap items-center gap-1.5">
+                {renderMapDisplaySettings(false)}
+              </div>
               </div>
             </details>
-          )}
-
-          {!canManageStructure && (viewMode === 'highlight' || viewMode === 'all' || viewMode === 'defect') && (
-            <div className="flex flex-wrap items-center gap-1.5 px-2 py-1">
-              {renderMapDisplaySettings(false)}
-            </div>
           )}
 
           {/* Active Drawing Tool Info Banner */}
