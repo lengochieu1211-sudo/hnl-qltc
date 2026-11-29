@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { calculateStockSummary } from '../src/utils/inventoryUtils';
+import { calculateStockSummary, buildMaterialAliasMap, getMaterialIdentityKey, normalizeMaterialNameKey, resolveNormMaterialId, type MaterialStockSummary } from '../src/utils/inventoryUtils';
+import { normalizeUnit } from '../src/utils/unitUtils';
+import { readFileSync } from 'node:fs';
 import { createWarehouseDisplayNames } from '../src/utils/warehouseDisplayName';
 import type { MaterialNorm, InventoryItem } from '../src/types';
 import {
@@ -106,3 +108,176 @@ const renamedAgain = createWarehouseDisplayNames([{ ...renamedNorm, materialName
 assert.equal(renamedAgain.forItem(materialVoucher), 'Tấm lần 2');
 assert.equal(renamedAgain.forItem(equipmentVoucher), 'Máy khoan lần 2');
 console.log('WAREHOUSE DISPLAY NAME GOLDEN PASS: stable IDs, aliases, unit/kind/duplicate/deleted guards, immutable receipt copies, rename twice, ledger unchanged');
+
+// Exact pre-optimization oracle from DEV c6de150; do not update this merely to
+// make an optimized implementation pass. Compare whole outputs, including order.
+function referenceStockSummary(
+  inventory: InventoryItem[] = [],
+  materialNorms: MaterialNorm[] = []
+): MaterialStockSummary[] {
+  const aliasMap = buildMaterialAliasMap(materialNorms);
+  const stockMap: Record<string, {
+    itemKind: 'material' | 'equipment';
+    materialId?: string;
+    materialName: string;
+    unit: string;
+    category: string;
+    totalIn: number;
+    totalOut: number;
+  }> = {};
+
+  materialNorms.forEach((norm) => {
+    const materialId = resolveNormMaterialId(norm);
+    const key = getMaterialIdentityKey(materialId, norm.materialName, norm.unit);
+    if (!stockMap[key]) {
+      stockMap[key] = {
+        itemKind: 'material',
+        materialId,
+        materialName: norm.materialName,
+        unit: normalizeUnit(norm.unit) || norm.unit,
+        category: norm.category || 'Vật tư',
+        totalIn: 0,
+        totalOut: 0,
+      };
+    }
+  });
+
+  inventory.forEach((item) => {
+    const itemKind = item.itemKind === 'equipment' ? 'equipment' : 'material';
+    const aliasedId = itemKind === 'material' && item.materialId
+      ? (aliasMap.get(String(item.materialId)) || String(item.materialId))
+      : undefined;
+    let key = itemKind === 'equipment'
+      ? `equipment:${normalizeMaterialNameKey(item.materialName)}|unit:${normalizeUnit(item.unit) || item.unit}`
+      : getMaterialIdentityKey(aliasedId, item.materialName, item.unit);
+
+    // Legacy material transactions without materialId are attached only when both name + unit match.
+    if (itemKind === 'material' && !aliasedId) {
+      const name = normalizeMaterialNameKey(item.materialName);
+      const unit = normalizeUnit(item.unit) || item.unit;
+      const matchedNorms = materialNorms.filter((norm) =>
+        normalizeMaterialNameKey(norm.materialName) === name &&
+        (normalizeUnit(norm.unit) || norm.unit) === unit
+      );
+      const resolvedIds = Array.from(new Set(matchedNorms.map(resolveNormMaterialId).filter(Boolean)));
+      if (resolvedIds.length === 1) {
+        key = getMaterialIdentityKey(resolvedIds[0], item.materialName, item.unit);
+      }
+    }
+
+    if (!stockMap[key]) {
+      stockMap[key] = {
+        itemKind,
+        materialId: aliasedId,
+        materialName: item.materialName,
+        unit: normalizeUnit(item.unit) || item.unit,
+        category: itemKind === 'equipment' ? 'Thiết bị' : 'Vật tư',
+        totalIn: 0,
+        totalOut: 0,
+      };
+    }
+    if (item.type === 'in') stockMap[key].totalIn += Number(item.quantity) || 0;
+    else stockMap[key].totalOut += Number(item.quantity) || 0;
+  });
+
+  return Object.values(stockMap).map((m) => {
+    const matchingNorms = m.itemKind === 'equipment' ? [] : materialNorms.filter((n) => {
+      const resolved = resolveNormMaterialId(n);
+      if (m.materialId && resolved === m.materialId) return true;
+      return normalizeMaterialNameKey(n.materialName) === normalizeMaterialNameKey(m.materialName)
+        && (normalizeUnit(n.unit) || n.unit) === (normalizeUnit(m.unit) || m.unit);
+    });
+    const norm = matchingNorms[0];
+
+    // One physical material may legitimately have several norm rows (for example the
+    // same board used by two different work categories). Warehouse demand must sum all
+    // of those linked quotas instead of silently using only the first matching row.
+    const normQty = matchingNorms.reduce((sum, item) => sum + (Number(item.quotaQuantity) || 0), 0);
+    const currentStock = m.totalIn - m.totalOut;
+    const remainingNeed = Math.max(0, normQty - m.totalOut);
+
+    let status: MaterialStockSummary['status'] = 'Dư / Đủ hàng';
+    let statusSeverity: MaterialStockSummary['statusSeverity'] = 'normal';
+    if (m.totalOut > normQty && normQty > 0) {
+      status = 'Vượt nhu cầu theo định mức';
+      statusSeverity = 'over_norm';
+    } else if (currentStock <= 0) {
+      status = 'Hết hàng';
+      statusSeverity = 'danger';
+    } else if (currentStock < remainingNeed) {
+      status = 'Thiếu so với nhu cầu';
+      statusSeverity = 'warning';
+    }
+
+    return {
+      itemKind: m.itemKind,
+      materialId: m.itemKind === 'material' ? (m.materialId || resolveNormMaterialId(norm)) : undefined,
+      materialName: m.materialName,
+      category: m.category || norm?.category || 'Vật tư',
+      unit: normalizeUnit(m.unit || norm?.unit || 'Tấm') || (m.unit || norm?.unit || 'Tấm'),
+      totalIn: m.totalIn,
+      totalOut: m.totalOut,
+      currentStock,
+      normQuantity: normQty,
+      remainingNeed,
+      status,
+      statusSeverity,
+    };
+  });
+}
+
+let seed = 0x537aca;
+const next = (max: number) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed % max; };
+const choices = ['Tấm A', ' tấm  A ', 'Tấm B', 'MÁY KHOAN', 'Thanh xương', '', 'a|b'];
+const units = ['Tấm', 'tam', 'm2', 'm²', 'Cái', 'Bộ', 'kg', '', 'b|c'];
+const genNorms = (count: number): MaterialNorm[] => Array.from({ length: count }, (_, i) => ({
+  id: 'N-' + i, materialId: i % 5 === 0 ? undefined : 'MAT-' + next(12),
+  materialName: choices[next(choices.length)], unit: units[next(units.length)],
+  quotaQuantity: (next(2001) - 1000) / 7, category: 'Nhóm ' + next(4),
+}));
+const genVouchers = (count: number): InventoryItem[] => Array.from({ length: count }, (_, i) => ({
+  ...legacyBoard, id: 'V-' + i, type: next(2) ? 'in' : 'out',
+  itemKind: next(6) === 0 ? 'equipment' : undefined,
+  materialName: choices[next(choices.length)], unit: units[next(units.length)],
+  materialId: i % 3 === 0 ? undefined : i % 3 === 1 ? 'MAT-' + next(12) : 'MAT-N-' + next(48),
+  quantity: (next(3001) - 1000) / 13,
+}));
+const compareStock = (rows: InventoryItem[], norms: MaterialNorm[]) => {
+  rows.forEach(Object.freeze); norms.forEach(Object.freeze); Object.freeze(rows); Object.freeze(norms);
+  assert.deepEqual(calculateStockSummary(rows, norms), referenceStockSummary(rows, norms));
+};
+compareStock([], []);
+for (let run = 0; run < 64; run++) {
+  const norms = genNorms(1 + next(48));
+  // Duplicate the same row object deliberately: old behavior counts both rows.
+  norms.push(norms[0]);
+  compareStock(genVouchers(next(180)), norms);
+}
+compareStock([
+  { ...legacyBoard, materialName: 'Tấm A', materialId: 'SHARED', unit: 'Tấm', quantity: 10 },
+  { ...legacyBoard, id: 'XK-legacy', type: 'out', materialName: ' tấm  A ', materialId: undefined, unit: 'tam', quantity: 3 },
+  { ...legacyBoard, id: 'TB', itemKind: 'equipment', materialName: 'Tấm A', unit: 'Tấm', quantity: 5 },
+], [
+  { id: 'N1', materialId: 'SHARED', materialName: 'Tấm A', unit: 'Tấm', category: 'A', quotaQuantity: 0.1 },
+  { id: 'N2', materialId: 'SHARED', materialName: 'Tấm A', unit: 'kg', category: 'B', quotaQuantity: 0.2 },
+  { id: 'N3', materialId: 'SHARED', materialName: 'Tấm A', unit: 'tam', category: 'C', quotaQuantity: 0.3 },
+  { id: 'N4', materialId: 'OTHER', materialName: 'Tấm A', unit: 'Tấm', category: 'D', quotaQuantity: 5 },
+]);
+const benchmarkNorms = genNorms(48);
+for (const count of [1000, 5000, 10000, 20000, 50000]) {
+  const rows = genVouchers(count);
+  const before = performance.now();
+  const expected = referenceStockSummary(rows, benchmarkNorms);
+  const legacyMs = performance.now() - before;
+  const after = performance.now();
+  const actual = calculateStockSummary(rows, benchmarkNorms);
+  const indexedMs = performance.now() - after;
+  assert.deepEqual(actual, expected, 'full stock output parity: ' + count);
+  console.log('WAREHOUSE STOCK BENCHMARK ' + JSON.stringify({ count, norms: benchmarkNorms.length, legacyMs: Math.round(legacyMs), indexedMs: Math.round(indexedMs), parity: true }));
+}
+const warehouseSource = readFileSync('src/components/WarehouseTab.tsx', 'utf8');
+assert.match(warehouseSource, /visibleInventory\s*=\s*useMemo\(\(\)\s*=>\s*filteredInventory\.slice/);
+assert.match(warehouseSource, /visibleInventory\.map\(\(item\)/);
+assert.match(warehouseSource, /WarehouseJournalPhotoGate[\s\S]*?IntersectionObserver[\s\S]*?rootMargin/);
+assert.match(warehouseSource, /<WarehouseJournalPhotoGate[^>]+>[\s\S]*?<PhotoAttachmentPicker[\s\S]*?readOnly compactViewerButton[\s\S]*?<\/WarehouseJournalPhotoGate>/);
+console.log('WAREHOUSE PERFORMANCE GOLDEN PASS: 71 full-output comparisons; 50,000 vouchers; journal viewport guard');

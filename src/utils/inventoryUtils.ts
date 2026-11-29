@@ -80,6 +80,29 @@ export function calculateStockSummary(
   materialNorms: MaterialNorm[] = []
 ): MaterialStockSummary[] {
   const aliasMap = buildMaterialAliasMap(materialNorms);
+  // Index the original norm rows, not just their material IDs: duplicate norm
+  // rows and source order are meaningful for the existing quota/alias semantics.
+  type NormGroup = { indices: number[]; resolvedIds: Set<string> };
+  const byNameUnit = new Map<string, Map<string, NormGroup>>();
+  const byMaterialId = new Map<string, number[]>();
+  materialNorms.forEach((norm, index) => {
+    const name = normalizeMaterialNameKey(norm.materialName);
+    const unit = normalizeUnit(norm.unit) || norm.unit;
+    let units = byNameUnit.get(name);
+    if (!units) { units = new Map(); byNameUnit.set(name, units); }
+    let group = units.get(unit);
+    if (!group) { group = { indices: [], resolvedIds: new Set() }; units.set(unit, group); }
+    group.indices.push(index);
+    const id = resolveNormMaterialId(norm);
+    if (id) {
+      group.resolvedIds.add(id);
+      let indices = byMaterialId.get(id);
+      if (!indices) { indices = []; byMaterialId.set(id, indices); }
+      indices.push(index);
+    }
+  });
+  const findNormGroup = (name: string, unit: string) =>
+    byNameUnit.get(normalizeMaterialNameKey(name))?.get(normalizeUnit(unit) || unit);
   const stockMap: Record<string, {
     itemKind: 'material' | 'equipment';
     materialId?: string;
@@ -117,15 +140,9 @@ export function calculateStockSummary(
 
     // Legacy material transactions without materialId are attached only when both name + unit match.
     if (itemKind === 'material' && !aliasedId) {
-      const name = normalizeMaterialNameKey(item.materialName);
-      const unit = normalizeUnit(item.unit) || item.unit;
-      const matchedNorms = materialNorms.filter((norm) =>
-        normalizeMaterialNameKey(norm.materialName) === name &&
-        (normalizeUnit(norm.unit) || norm.unit) === unit
-      );
-      const resolvedIds = Array.from(new Set(matchedNorms.map(resolveNormMaterialId).filter(Boolean)));
-      if (resolvedIds.length === 1) {
-        key = getMaterialIdentityKey(resolvedIds[0], item.materialName, item.unit);
+      const resolvedIds = findNormGroup(item.materialName, item.unit)?.resolvedIds;
+      if (resolvedIds?.size === 1) {
+        key = getMaterialIdentityKey(resolvedIds.values().next().value, item.materialName, item.unit);
       }
     }
 
@@ -145,12 +162,16 @@ export function calculateStockSummary(
   });
 
   return Object.values(stockMap).map((m) => {
-    const matchingNorms = m.itemKind === 'equipment' ? [] : materialNorms.filter((n) => {
-      const resolved = resolveNormMaterialId(n);
-      if (m.materialId && resolved === m.materialId) return true;
-      return normalizeMaterialNameKey(n.materialName) === normalizeMaterialNameKey(m.materialName)
-        && (normalizeUnit(n.unit) || n.unit) === (normalizeUnit(m.unit) || m.unit);
-    });
+    // The old predicate was ID OR name+unit, including an ID match across
+    // different units. Preserve that exact predicate, deduplicate only row indices,
+    // and keep original order (including floating-point addition order).
+    const matchingIndices = m.itemKind === 'equipment' ? [] : [
+      ...new Set([
+        ...(m.materialId ? byMaterialId.get(m.materialId) || [] : []),
+        ...(findNormGroup(m.materialName, m.unit)?.indices || []),
+      ]),
+    ].sort((a, b) => a - b);
+    const matchingNorms = matchingIndices.map(index => materialNorms[index]);
     const norm = matchingNorms[0];
 
     // One physical material may legitimately have several norm rows (for example the

@@ -120,6 +120,42 @@ interface WarehouseTabProps {
   accountHandlerName?: string;
 }
 
+/** Journal-only viewport gate: defer metadata/binary reads for offscreen cards.
+ * Once shown, keep the existing picker mounted for the lifetime of this page/card.
+ * A manual button and the no-IntersectionObserver fallback avoid trapping older
+ * WebViews or keyboard users. No change to photo identity, storage or permissions.
+ */
+const WarehouseJournalPhotoGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const host = useRef<HTMLDivElement | null>(null);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (ready) return;
+    if (!host.current || typeof IntersectionObserver === 'undefined') {
+      setReady(true);
+      return;
+    }
+    let active = true;
+    const observer = new IntersectionObserver(entries => {
+      if (active && entries.some(entry => entry.isIntersecting)) {
+        setReady(true);
+        observer.disconnect();
+      }
+    }, { rootMargin: '160px 0px' });
+    observer.observe(host.current);
+    return () => { active = false; observer.disconnect(); };
+  }, [ready]);
+  return (
+    <div ref={host} data-hnl-warehouse-photo-viewport={ready ? 'ready' : 'deferred'}>
+      {ready ? children : (
+        <button type="button" onClick={() => setReady(true)}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[10px] font-extrabold text-slate-600">
+          <Images className="w-3.5 h-3.5" /> Kiểm tra ảnh
+        </button>
+      )}
+    </div>
+  );
+};
+
 /** Select photos before creating a voucher, but never publish orphan photo metadata. */
 const WarehouseVoucherPhotoDraft: React.FC<{ files: File[]; onChange: (files: File[]) => void }> = ({ files, onChange }) => {
   const [urls, setUrls] = useState<string[]>([]);
@@ -4270,13 +4306,15 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
                   <div className="flex flex-wrap justify-end gap-3 pt-1">
                     {currentProjectId && roleResolved && (
                       <div data-hnl-warehouse-photo-voucher={item.id} data-hnl-warehouse-photo-status={item.id} className="mr-auto min-w-0 max-w-full">
-                        {/* Same read-only, full-screen photo count/viewer as Crew. Never open editing from this badge. */}
-                        <PhotoAttachmentPicker
-                          key={`${currentProjectId}:${item.id}`}
-                          projectId={currentProjectId} entityType="inventory" entityId={item.id}
-                          category="warehouse_receipt" label="Ảnh giao nhận" maxPhotos={10}
-                          readOnly compactViewerButton
-                        />
+                        {/* Keep the existing read-only full-screen viewer; defer offscreen reads. */}
+                        <WarehouseJournalPhotoGate key={`${currentProjectId}:${item.id}`}>
+                          <PhotoAttachmentPicker
+                            key={`${currentProjectId}:${item.id}`}
+                            projectId={currentProjectId} entityType="inventory" entityId={item.id}
+                            category="warehouse_receipt" label="Ảnh giao nhận" maxPhotos={10}
+                            readOnly compactViewerButton
+                          />
+                        </WarehouseJournalPhotoGate>
                       </div>
                     )}
                     {hasEditAccess && onUpdateInventory && (!item.warehouseTransferId || canAmendTransfer(item)) && (
