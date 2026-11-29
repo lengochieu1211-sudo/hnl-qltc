@@ -294,4 +294,13 @@ for(const latest of [undefined,{...opened,deletedAt:101},{...opened,revision:5},
 let duplicateRejected=false;try{assertBasicQuantityDraftCurrent(opened,opened,{...edited,subItems:[...edited.subItems,...edited.subItems]})}catch{duplicateRejected=true}
 check(duplicateRejected,'Basic quantity draft must reject duplicate child IDs');
 console.log('PASS local quantity draft preflight (not old-client protection)');
+const { mergeBasicRoomOperationalStages } = await import('../src/utils/roomQuantityFormula');
+const authoritativeStages=[{id:'S1',status:'Chưa làm',inspectionStatus:'Chưa nghiệm thu',workVolume:50,volumeUnit:'m²',name:'Khung',privateLegacy:'keep'}, {id:'S2',status:'Chưa làm',inspectionStatus:'Chưa nghiệm thu',workVolume:70,volumeUnit:'m²',name:'Tấm',privateLegacy:'keep2'}];
+const staleStage=[{...authoritativeStages[0],status:'Đang làm',workVolume:5,volumeUnit:'m',name:'wrong',privateLegacy:'wrong'}, {...authoritativeStages[0],id:'NEW'}];
+const merged=mergeBasicRoomOperationalStages(authoritativeStages,staleStage);
+check(merged.length===2 && merged[0].status==='Đang làm' && merged[0].workVolume===50 && merged[0].volumeUnit==='m²' && merged[0].name==='Khung' && merged[0].privateLegacy==='keep' && merged[1]===authoritativeStages[1], 'Engineer merge preserves current quantity, stage IDs, unknown data and missing stage');
+check(JSON.stringify(mergeBasicRoomOperationalStages(authoritativeStages,[staleStage[0],staleStage[0]]))===JSON.stringify(authoritativeStages),'Duplicate stage IDs must not alter existing stages');
+check(JSON.stringify(mergeBasicRoomOperationalStages(authoritativeStages,[{...staleStage[0],status:'Chưa làm',inspectionStatus:'Đạt nghiệm thu'}]))===JSON.stringify(authoritativeStages),'Contradictory acceptance must not alter existing stages');
+console.log('PASS Basic current-client engineer operational merge, not legacy cloud write protection');
+
 
