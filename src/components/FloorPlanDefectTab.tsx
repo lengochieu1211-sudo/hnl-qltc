@@ -1,4 +1,6 @@
 import { assertBasicQuantityDraftCurrent } from '../utils/roomQuantityFormula';
+import { FloorMetricCalibration } from './FloorMetricCalibration';
+import type { FloorMetricCalibration as FloorMetricCalibrationData } from '../types';
 import { DesktopWorkspaceMetrics } from './DesktopWorkspaceMetrics';
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { useLanguage } from '../context/LanguageContext';
@@ -352,6 +354,8 @@ interface FloorPlanDefectTabProps {
   onAddInventory?: (item: Omit<InventoryItem, 'id'> & { id?: string }) => void;
   onAddFloorPlan: (plan: Omit<FloorPlan, 'id'> & { id?: string }) => void;
   onUpdateFloorPlan?: (id: string, updates: Partial<FloorPlan>) => void;
+  metricCalibrationWriteReady?: boolean;
+  onSaveFloorMetricCalibration?: (id: string, calibration: FloorMetricCalibrationData, expectedToken: string) => Promise<void>;
   onUpdateFloorPlanImage?: (id: string, imageUrl: string) => void | Promise<void>;
   onUpdateFloorPlanImages?: (ids: string[], imageUrl: string) => number | Promise<number>;
   onUseExistingFloorPlanAsset?: (targetFloorId: string, sourceFloorId: string) => void | Promise<void>;
@@ -667,6 +671,8 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   onAddInventory,
   onAddFloorPlan,
   onUpdateFloorPlan,
+  metricCalibrationWriteReady = false,
+  onSaveFloorMetricCalibration,
   onUpdateFloorPlanImage,
   onUpdateFloorPlanImages,
   onUseExistingFloorPlanAsset,
@@ -1310,6 +1316,8 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
 
   // Drawing Tools State ('freehand' | 'polygon' | '2point' | 'drag' | 'none')
   const [drawTool, setDrawTool] = useState<'freehand' | 'polygon' | '2point' | 'drag' | 'none'>('none');
+  const [metricCalibrationLaunch, setMetricCalibrationLaunch] = useState<{floorId:string;token:number}|null>(null);
+  const [isMetricCalibrating, setIsMetricCalibrating] = useState(false);
   const [roomColorMode, setRoomColorMode] = useState<'palette' | 'status'>('palette');
   // Object Snap is optional and OFF by default. Preference is local to the project/device.
   const readSnapPref = (key: string) => {
@@ -1461,6 +1469,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   };
 
   const handleContextMenuOnBg = (e: React.MouseEvent) => {
+    if (isMetricCalibrating) return;
     e.preventDefault();
     if (isRoomCreationDrawing) return;
     if (!canManageStructure) {
@@ -2078,6 +2087,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   };
 
   const handleBgTouchStart = (e: React.TouchEvent) => {
+    if (isMetricCalibrating) return;
     // Paste Căn / Phòng by touch belongs only to Căn / Phòng mode.
     if (viewMode !== 'highlight') return;
     if (drawTool !== 'none' && drawTool !== 'drag') return;
@@ -2111,6 +2121,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   };
 
   const handleBgTouchMove = (e: React.TouchEvent) => {
+    if (isMetricCalibrating) return;
     if (!touchStartPosRef.current) return;
     const touch = e.touches[0];
     const dx = touch.clientX - touchStartPosRef.current.clientX;
@@ -2124,6 +2135,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   };
 
   const handleBgTouchEnd = (e: React.TouchEvent) => {
+    if (isMetricCalibrating) return;
     if (touchHoldTimerRef.current) {
       clearTimeout(touchHoldTimerRef.current);
       touchHoldTimerRef.current = null;
@@ -4403,6 +4415,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       return;
     }
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isMetricCalibrating) return;
       if (e.key === 'Escape' && isFullscreen && showFullscreenDisplaySettings) {
         e.preventDefault();
         e.stopPropagation();
@@ -4555,7 +4568,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     window.addEventListener('keydown', handleKeyDown, true);
     window.addEventListener('keyup', handleKeyUp, true);
     return () => { window.removeEventListener('keydown', handleKeyDown, true); window.removeEventListener('keyup', handleKeyUp, true); };
-  }, [isActive, isFullscreen, fullscreenFloorIndex, switchFullscreenFloor, selectedRoomForDragId, selectedRoomIds, floorRooms, copiedRoomsState, activeFloor, onSaveRoomProgress, onDeleteRoomProgress, lockedRoomIds, canManageStructure, viewMode, currentProjectId, objectSnapEnabled, cadGridVisible, cadGridSnap, cadOrtho, cadPolar, showFullscreenDisplaySettings]);
+  }, [isActive, isFullscreen, fullscreenFloorIndex, switchFullscreenFloor, selectedRoomForDragId, selectedRoomIds, floorRooms, copiedRoomsState, activeFloor, onSaveRoomProgress, onDeleteRoomProgress, lockedRoomIds, canManageStructure, viewMode, currentProjectId, objectSnapEnabled, cadGridVisible, cadGridSnap, cadOrtho, cadPolar, showFullscreenDisplaySettings, isMetricCalibrating]);
 
   // Repair legacy/stale links once source data is available. Durable roomId stays
   // authoritative while its room still exists: editing/rotating a highlight must never
@@ -5177,6 +5190,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
 
   // Pointer Down on Floor Plan (Freehand start or Polygon or 2-Point)
   const handlePointerDownImage = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isMetricCalibrating) return;
     activePointersRef.current.add(e.pointerId);
     lastDrawingPointerTypeRef.current = e.pointerType;
     if (!canManageStructure && drawTool !== 'none') setDrawTool('none');
@@ -5238,6 +5252,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
 
   // Pointer Move on Floor Plan (Freehand tracking, Drag-and-Resize, or Hover)
   const handlePointerMoveImage = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isMetricCalibrating) return;
     const pan = panStateRef.current;
     if (pan.active && pan.pointerId === e.pointerId && parentRef.current) {
       const dx = e.clientX - pan.startX, dy = e.clientY - pan.startY;
@@ -5444,6 +5459,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
 
   // Pointer Up on Floor Plan (Complete Freehand drawing or 2-Point drag or finish active drag)
   const handlePointerUpImage = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isMetricCalibrating) return;
     activePointersRef.current.delete(e.pointerId);
     if (canvasPressRef.current.pointerId === e.pointerId) {
       canvasPressRef.current.pointerId = null;
@@ -5692,6 +5708,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
 
   // Handle tap on plan image based on current active viewMode & drawTool
   const handleImageClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (isMetricCalibrating) return;
     if (suppressNextCanvasClickRef.current) { suppressNextCanvasClickRef.current = false; return; }
     if (!imageContainerRef.current) return;
     const rect = imageContainerRef.current.getBoundingClientRect();
@@ -6465,6 +6482,22 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     trigger.open = true;
     alignMapToolbarPopover(trigger);
   };
+  const canOpenMetricCalibration = Boolean(isActive && activeFloor?.imageUrl && onSaveFloorMetricCalibration && canManageStructure && metricCalibrationWriteReady &&
+    drawTool === 'none' && !isRoomCreationDrawing && !isRoomPinPlacementMode && !isDefectPinPlacementMode &&
+    !relocatingDefectId && !redrawingRoomTarget && !activeDragHandle && !isRoomModalOpen);
+  const launchMetricCalibration = () => {
+    if (activeFloor && canOpenMetricCalibration) setMetricCalibrationLaunch({floorId:activeFloor.id, token:Date.now()});
+  };
+  const renderMetricCalibrationButton = (dark = false) => (
+    <button type="button" data-hnl-cach2-calibrate-toolbar="true" data-hnl-metric-calibrate-fullscreen={dark ? 'true' : undefined}
+      aria-label="Mở đo tỷ lệ mặt bằng" aria-pressed={isMetricCalibrating} disabled={!canOpenMetricCalibration}
+      title={canOpenMetricCalibration ? 'Chọn 2 điểm chuẩn để đo tỷ lệ' : 'Cần ADMIN, ảnh đã tải, kết nối Cloud và không có công cụ vẽ đang mở'}
+      onClick={launchMetricCalibration}
+      className={`shrink-0 rounded-xl border px-2.5 py-1.5 text-xs font-bold disabled:opacity-50 ${isMetricCalibrating ? 'bg-indigo-600 text-white' : dark ? 'border-slate-600 bg-slate-800 text-slate-100' : 'border-slate-200 bg-white text-slate-700'}`}>
+      📏 Đo tỷ lệ
+    </button>
+  );
+
   const renderMapDisplaySettings = (dark = false) => (
     <details data-hnl-map-display-inline="anchored-popover" onToggle={event => {
       if (event.currentTarget.open) {
@@ -7233,6 +7266,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
               </div>
 
               <div data-hnl-map-measure-display-row="true" className="flex flex-wrap items-center gap-1.5">
+                {renderMetricCalibrationButton(false)}
                 {renderMapDisplaySettings(false)}
               </div>
               </div>
@@ -7639,6 +7673,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                           <span>Vẽ chữ nhật</span>
                         </button>
 
+                        {renderMetricCalibrationButton(true)}
                         <button type="button" ref={fullscreenDisplayTriggerRef} aria-expanded={showFullscreenDisplaySettings}
                           aria-controls="hnl-fullscreen-display-popover"
                           aria-label="Mở tùy chỉnh hiển thị mặt bằng"
@@ -8121,6 +8156,17 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                 <Sparkles className="w-3.5 h-3.5 text-amber-400 animate-spin" />
                 <span>{copyNotification}</span>
               </div>
+            )}
+
+            {/* Basic: calibration-only; mutually exclusive with room/defect drawing. */}
+            {activeFloor && onSaveFloorMetricCalibration && canOpenMetricCalibration && (viewMode === 'all' || viewMode === 'highlight') && (
+              <FloorMetricCalibration key={`${currentProjectId}:${activeFloor.id}`} floor={activeFloor}
+                imageContainer={imageContainerRef.current} rotation={rotation} zoomScale={zoomScale} launch={metricCalibrationLaunch} rooms={floorRooms}
+                isFullscreen={isFullscreen} canSave={canOpenMetricCalibration}
+                onLaunchHandled={(token) => setMetricCalibrationLaunch(launch => launch?.token === token ? null : launch)}
+                onActiveChange={(active) => { setIsMetricCalibrating(active); if (!active) setMetricCalibrationLaunch(null); }}
+                onSave={onSaveFloorMetricCalibration} objectSnapEnabled={objectSnapEnabled} objectSnapMidpoints={objectSnapMidpoints}
+                cadGridSnap={cadGridSnap} cadOrtho={cadOrtho} cadPolar={cadPolar} />
             )}
 
             {/* Compact Navigation Bar: zoom + fit + focus + minimap + layers */}

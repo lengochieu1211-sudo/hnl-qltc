@@ -1391,86 +1391,64 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
 
 
 
-          {/* CATEGORY PRESETS SECTION */}
-          {!structureReadOnly && <div className="bg-indigo-50/80 p-3.5 rounded-2xl border border-indigo-200/90 space-y-3">
-            <div className="flex items-start gap-2 border-b border-indigo-100/80 pb-2">
-              <div className="p-1.5 bg-indigo-600 text-white rounded-lg shrink-0 mt-0.5 shadow-2xs">
+          {/* ROOM WORK CATEGORIES: single section for picking and managing work */}
+          <div data-hnl-room-work-categories="true" className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200/90 space-y-3">
+            {!structureReadOnly && roomItem?.id && (roomItem.positionLocked === true || roomItem.inspectionStatus === 'Đạt nghiệm thu') && (
+              <p data-hnl-highlight-draw-block-reason="true" className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[10.5px] font-semibold text-amber-800">
+                {roomItem.positionLocked === true ? 'Phòng đang khóa vị trí. Mở khóa trước khi vẽ Highlight trên mặt bằng.' : 'Phòng đã đạt nghiệm thu. Khối lượng con đã chốt được giữ nguyên; kiểm tra trạng thái trước khi chỉnh sửa.'}
+              </p>
+            )}
+            <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+              <div className="p-1.5 bg-indigo-600 text-white rounded-lg shrink-0 shadow-2xs">
                 <ListChecks className="w-4 h-4" />
               </div>
-              <div className="min-w-0 flex-1">
-                <h4 className="font-black text-indigo-950 text-xs uppercase tracking-wide leading-snug break-words">
-                  Nạp mẫu hạng mục thi công
-                </h4>
-                <p className="text-[11px] text-indigo-700/90 font-medium">
-                  Nạp tự động các bộ công đoạn. Bạn có thể nạp thêm nhiều bộ khác nhau vào cùng 1 căn (VD: Trần Tiêu Chuẩn + Trần Chống Ẩm...).
-                </p>
-              </div>
+              <h4 className="min-w-0 font-extrabold text-slate-900 text-xs uppercase tracking-wide break-words">
+                <span>Hạng mục thi công ({subItems.length})</span>
+              </h4>
             </div>
 
-            {/* Select Preset Category */}
-            <div className="space-y-2">
-              <label className="text-[11px] font-extrabold text-indigo-900 block leading-tight">
-                Chọn bộ mẫu hạng mục thi công áp dụng:
-              </label>
-              <select
-                value={presetSelection}
-                onChange={(e) => setPresetSelection(e.target.value)}
-                className="w-full min-w-0 border border-indigo-200 rounded-xl p-2.5 text-xs font-bold text-slate-800 bg-white focus:ring-2 focus:ring-indigo-500 shadow-2xs truncate"
-              >
-                {presetWorkCategories.map((catName) => (
-                  <option key={catName} value={catName}>
-                    {catName}
-                  </option>
-                ))}
-              </select>
-              {presetWorkCategories.length === 0 && (
-                <p className="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2">
-                  Chưa có hạng mục đang hoạt động. Hãy tạo hạng mục ở tab Khối lượng trước; ứng dụng không tự phục hồi hạng mục đã xóa.
-                </p>
-              )}
-
-              <div data-hnl-pc-v35-actions="room-preset" className="flex flex-col sm:flex-row gap-2 pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => presetSelection && handleApplyPreset(presetSelection, 'append')}
-                  disabled={!presetSelection}
-                  className="flex-1 px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold rounded-xl text-xs shadow-2xs active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-1.5"
-                >
-                  <PlusCircle className="w-3.5 h-3.5" />
-                  <span>Nạp Thêm Vào Căn Này</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (!presetSelection) return;
-                    if (subItems.length > 0) {
-                      setShowConfirmReplaceModal(true);
-                    } else {
-                      handleApplyPreset(presetSelection, 'replace');
-                    }
-                  }}
-                  className="px-3 py-2 bg-white hover:bg-indigo-100 text-indigo-900 border border-indigo-300 font-extrabold rounded-xl text-xs active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-1 shrink-0"
-                  title="Thay thế toàn bộ danh sách hạng mục hiện tại bằng mẫu này"
-                >
-                  <span>⚡ Nạp thay thế (xóa cũ)</span>
-                </button>
+            {/* Keep preset controls inside the same section; read-only users still see the saved list. */}
+            {!structureReadOnly && (
+              <div className="space-y-2">
+                <div data-hnl-room-preset-inline-row="true" className="flex flex-col gap-2 lg:flex-row lg:items-center">
+                  <div className="min-w-0 flex-1">
+                    <label htmlFor="hnl-room-work-category-preset" className="sr-only">Chọn hạng mục thi công</label>
+                    <select
+                      id="hnl-room-work-category-preset"
+                      value={presetSelection}
+                      onChange={(e) => setPresetSelection(e.target.value)}
+                      className="w-full min-w-0 border border-indigo-200 rounded-xl p-2.5 text-xs font-bold text-slate-800 bg-white focus:ring-2 focus:ring-indigo-500 shadow-2xs truncate"
+                    >
+                      {presetWorkCategories.map((catName) => (
+                        <option key={catName} value={catName}>
+                          {catName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div data-hnl-pc-v35-actions="room-preset" className="flex flex-col gap-2 lg:shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => presetSelection && handleApplyPreset(presetSelection, 'append')}
+                      disabled={!presetSelection}
+                      className="w-full lg:w-auto px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold rounded-xl text-xs shadow-2xs active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <PlusCircle className="w-3.5 h-3.5" />
+                      <span>Thêm vào phòng</span>
+                    </button>
+                    <button type="button" disabled={!presetSelection}
+                      onClick={() => { if (!presetSelection) return; if (subItems.length > 0) setShowConfirmReplaceModal(true); else handleApplyPreset(presetSelection, 'replace'); }}
+                      className="px-3 py-1.5 rounded-xl border border-indigo-200 bg-white text-indigo-900 text-[11px] font-bold disabled:opacity-50"
+                      title="Thay thế toàn bộ danh sách hiện tại sau xác nhận">Nạp thay thế</button>
+                  </div>
+                </div>
+                {presetWorkCategories.length === 0 && (
+                  <p className="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2">
+                    Chưa có hạng mục đang hoạt động. Hãy tạo hạng mục ở tab Khối lượng trước; ứng dụng không tự phục hồi hạng mục đã xóa.
+                  </p>
+                )}
               </div>
-            </div>
-          </div>}
-
-          {/* DYNAMIC SUB-ITEMS LIST SECTION */}
-          <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200/90 space-y-3">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="min-w-0 flex-1">
-                <h4 className="font-extrabold text-slate-900 text-xs flex items-center gap-1.5 uppercase tracking-wider">
-                  <Sparkles className="w-4 h-4 text-indigo-600" />
-                  Danh sách hạng mục thi công trong Căn / Phòng ({subItems.length} hạng mục)
-                </h4>
-                <p className="text-[10.5px] text-slate-500 font-medium mt-0.5 leading-tight">
-                  💡 Mỗi hạng mục có thể phân công cho các đội thi công khác nhau từ danh sách Quân số.
-                </p>
-              </div>
-            </div>
+            )}
 
             {/* Select All & Bulk Actions Toolbar */}
             {subItems.length > 0 && (
@@ -1489,7 +1467,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                       }}
                       className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
                     />
-                    <span>Chọn tất cả hạng mục ({subItems.length})</span>
+                    <span>Chọn tất cả ({subItems.length})</span>
                   </label>
 
                   {!structureReadOnly && selectedSubItemIds.length > 0 && (

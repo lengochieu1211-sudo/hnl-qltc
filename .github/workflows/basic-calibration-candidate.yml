@@ -1,0 +1,53 @@
+name: Basic Calibration Candidate (NO PROD)
+on:
+  push:
+    branches: ['release/basic-calibration-pr543-20261130']
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/basic-calibration-candidate.yml','src/components/FloorMetricCalibration.tsx']
+permissions:
+  contents: read
+jobs:
+  candidate:
+    if: github.event_name == 'push' || github.event.pull_request.head.ref == 'release/basic-calibration-pr543-20261130'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VITE_APP_ENV: DEV
+      VITE_RUNTIME_BACKEND: firebase-only
+      VITE_USE_FIREBASE_EMULATORS: 'true'
+      VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exact base and scope gate
+        run: |
+          set -euo pipefail
+          BASE=15e6e066796da5397471ecef606e5b5747cd67e2
+          git merge-base --is-ancestor "$BASE" HEAD
+          while IFS= read -r f; do
+            case "$f" in
+              src/App.tsx|src/types.ts|src/lib/firebaseBase.ts|src/components/FloorPlanDefectTab.tsx|src/components/FloorMetricCalibration.tsx|src/components/RoomHighlightModal.tsx|src/hooks/useFloorPlanToolPopover.ts|src/utils/floorMetricCalibration.ts|scripts/basic-floor-calibration-stage1-golden.mjs|.github/workflows/basic-calibration-candidate.yml) ;;
+              *) echo "Unexpected changed file: $f"; exit 1;;
+            esac
+          done < <(git diff --name-only "$BASE" HEAD)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node --experimental-strip-types scripts/basic-floor-calibration-stage1-golden.mjs
+      - run: npm run typecheck && npm run lint && npm run test:rules && npm run build
+      - run: |
+          npm install --no-save --package-lock=false playwright@1.55.0
+          npx playwright install --with-deps chromium
+          node scripts/basic-map-ui-browser-golden.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: basic-calibration-candidate-browser
+          path: runtime-evidence/basic-map-ui/
+          if-no-files-found: warn

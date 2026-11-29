@@ -46,7 +46,8 @@ import { CURRENT_DATA_SCHEMA_VERSION, getPendingDataSchemaMigrations, readDataSc
 import { clearRememberedVerifiedAuthIdentity } from '../utils/offlineAccess';
 import { assertP21DemoFullProjectSaveBoundary, assertP21DemoWriterBoundary } from '../utils/p21DemoWriterBoundary';
 import type { ProjectStructureConfig } from '../utils/structureGroupUtils';
-import type { CrewRecord, TeamInfo } from '../types';
+import type { CrewRecord, TeamInfo, FloorPlan, FloorMetricCalibration } from '../types';
+import { applyFloorMetricCalibration } from '../utils/floorMetricCalibration';
 import { crewAutoTeamId, normalizeTeamDirectoryName } from '../utils/teamDirectoryIntegrity';
 import { commitCrewAutoTeamPair } from './crewAutoTeamCloud';
 const env = (import.meta as any).env || {};
@@ -2196,6 +2197,24 @@ export function subscribeProjectSharedSettings(projectId: string, onUpdate: (set
     snapshotUnsub?.();
     authUnsub();
   };
+}
+
+/** Online, server-acknowledged floor-only calibration. Never writes rooms or quantities. */
+export async function commitFloorMetricCalibration(projectId:string, floorId:string, calibration:FloorMetricCalibration, expectedToken:string):Promise<void> {
+  const user = getCurrentRealFirebaseUser();
+  if (!projectId || !floorId || !user || !navigator.onLine) throw new Error('Cần kết nối Firestore để lưu tỷ lệ.');
+  const role = await fetchProjectUserRoleFromCloud(projectId,user);
+  if (role.verification !== 'verified' || !role.allowed || role.role !== 'ADMIN') throw new Error('Chỉ ADMIN được lưu tỷ lệ.');
+  const ref = doc(db,'projects',projectId,'floor_plans',floorId);
+  await runTransaction(db,async transaction => {
+    const snap = await transaction.get(ref);
+    if (!snap.exists() || snap.data().deleted === true || getCurrentRealFirebaseUser()?.uid !== user.uid) throw new Error('Mặt bằng hoặc tài khoản đã thay đổi.');
+    const floor = snap.data() as FloorPlan;
+    if (floor.id !== floorId || !applyFloorMetricCalibration(floor,calibration,expectedToken)) throw new Error('Mặt bằng trên Cloud đã thay đổi. Hãy mở lại Đo tỷ lệ.');
+    transaction.update(ref, {highlightMetricCalibration:sanitizePayloadForCloud(calibration),
+      revision:Math.max(0,Number(floor.revision || 0))+1,updatedAt:Math.max(Date.now(),Number(floor.updatedAt || 0)+1),
+      updatedByUid:user.uid,updatedByEmail:normalizeEmail(user.email),updatedByDeviceId:getDeviceId(),updatedByDeviceName:getDeviceName()});
+  });
 }
 
 /** Create a new team and the form's crew record as one acknowledged transaction.
