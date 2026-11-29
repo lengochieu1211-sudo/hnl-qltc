@@ -281,3 +281,17 @@ const { evaluateRoomQuantityFormula } = await import('../src/utils/roomQuantityF
 const basicFormulaCases = [['12*3',{},36],['KL*2',{KL:14.5},29],['(KL+2)/2',{KL:10},6],['S',{},null],['KL',{},null],['1/0',{},null],['-1',{},null],['2+alert(1)',{},null]] as const;
 for (const [expression, variables, expected] of basicFormulaCases) { const result = evaluateRoomQuantityFormula(expression,variables); check(expected === null ? !result.valid : result.valid && result.value === expected, 'Basic quantity expression regression: '+expression); }
 console.log('PASS basic quantity formula parser: explicit numbers, parent and fail-closed missing sources');
+const { assertBasicQuantityDraftCurrent } = await import('../src/utils/roomQuantityFormula');
+const opened = {id:'ROOM-QA',floorId:'F1',revision:4,updatedAt:100,subItems:[{id:'S1',workVolume:10}]};
+const edited = {...opened,subItems:[{id:'S1',workVolume:20}]};
+assertBasicQuantityDraftCurrent(opened,opened,edited);
+assertBasicQuantityDraftCurrent(null,undefined,edited);
+assertBasicQuantityDraftCurrent(opened,{...opened,revision:5},opened);
+for(const latest of [undefined,{...opened,deletedAt:101},{...opened,revision:5},{...opened,updatedAt:101},{...opened,floorId:'F2'},{...opened,subItems:[{id:'S1',workVolume:11}]},{...opened,subItems:[{id:'S2',workVolume:10}]}]){
+ let rejected=false;try{assertBasicQuantityDraftCurrent(opened,latest,edited)}catch{rejected=true}
+ check(rejected,'Basic child quantity draft must reject stale/deleted/changed local room');
+}
+let duplicateRejected=false;try{assertBasicQuantityDraftCurrent(opened,opened,{...edited,subItems:[...edited.subItems,...edited.subItems]})}catch{duplicateRejected=true}
+check(duplicateRejected,'Basic quantity draft must reject duplicate child IDs');
+console.log('PASS local quantity draft preflight (not old-client protection)');
+
