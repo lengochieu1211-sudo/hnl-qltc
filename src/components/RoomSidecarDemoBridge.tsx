@@ -6,7 +6,7 @@ import { overlayMigratedRoomSubItems } from '../utils/roomSidecarProgressSafety'
 import { planDemoRoomSidecarSave } from '../utils/roomSidecarDemoSaveSafety';
 import { ROOM_SIDECAR_DEMO_MODE } from '../lib/roomSidecarDemoMode';
 import { updateMigratedRoomSubItemsProgressAtomic } from '../lib/roomSidecarProgressCloud';
-import { db, firebaseApp, getCurrentRealFirebaseUser, APP_ENVIRONMENT, FIREBASE_EMULATOR_ENABLED, FIREBASE_EMULATOR_PROJECT_ID, FIREBASE_EMULATOR_HOST, FIRESTORE_EMULATOR_PORT, FIREBASE_AUTH_EMULATOR_PORT } from '../lib/firebase';
+import { db, firebaseApp, getCurrentRealFirebaseUser, TRUSTED_STAGE_PROOF_MODE } from '../lib/firebase';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
 import { planTrustedStageEdits } from '../utils/trustedStageDemoSave';
 import { RoomHighlightModal } from './RoomHighlightModal';
@@ -23,11 +23,6 @@ type Verified = {
  * A migrated room is never shown for editing from unverified cached legacy data.
  * Other device changes between load/save are rejected by transaction revision checks.
  */
-const stageOptIn=String((import.meta as any).env?.VITE_HNL_STAGE_PROOF || '') === 'LOCAL_STAGE_PROOF_ONLY';
-const stageSafe=APP_ENVIRONMENT==='DEV' && FIREBASE_EMULATOR_ENABLED &&
-  FIREBASE_EMULATOR_PROJECT_ID==='demo-hnl-qltc-stage-tx' &&
-  FIREBASE_EMULATOR_HOST==='127.0.0.1' && FIRESTORE_EMULATOR_PORT===8080 && FIREBASE_AUTH_EMULATOR_PORT===9099;
-if(stageOptIn && (!stageSafe || ROOM_SIDECAR_DEMO_MODE)) throw Error('STAGE_DEMO_REFUSES_NONLOCAL_OR_CONFLICTING_MODE');
 let stageFunctions: ReturnType<typeof getFunctions> | undefined;
 function StageProofBridge({projectId,...props}:Props) {
   const roomId=props.roomItem?.id;
@@ -42,7 +37,7 @@ function StageProofBridge({projectId,...props}:Props) {
     if(!props.isOpen)return;
     (async()=>{
       try {
-        if(!stageSafe || !navigator.onLine)throw Error('STAGE_REQUIRES_ONLINE');
+        if(!TRUSTED_STAGE_PROOF_MODE || !navigator.onLine)throw Error('STAGE_REQUIRES_ONLINE');
         if(!projectId || !roomId || [projectId,roomId].some(x=>x.trim()!==x || x.includes('/') || x==='.' || x==='..'))throw Error('STAGE_ROOM_REQUIRED');
         const uid=getCurrentRealFirebaseUser()?.uid;
         if(!uid)throw Error('STAGE_AUTH_REQUIRED');
@@ -67,7 +62,7 @@ function StageProofBridge({projectId,...props}:Props) {
     </div>
   </div>;
   const save=async(edited:Parameters<Props['onSaveRoom']>[0])=>{
-    if(lock.current || !stageSafe || !navigator.onLine || getCurrentRealFirebaseUser()?.uid!==current.uid)throw Error('STAGE_SAVE_UNAVAILABLE');
+    if(lock.current || !TRUSTED_STAGE_PROOF_MODE || !navigator.onLine || getCurrentRealFirebaseUser()?.uid!==current.uid)throw Error('STAGE_SAVE_UNAVAILABLE');
     if(edited.id!==current.room.id)throw Error('STAGE_IDENTITY_CHANGED');
     const patches=planTrustedStageEdits(current.room,edited.subItems||[],props.teams||[]);
     if(!patches.length)return;
@@ -90,7 +85,7 @@ function StageProofBridge({projectId,...props}:Props) {
     onStartDrawOnMap={undefined} onStartCountOnMap={undefined} onMeasureBasicRoom={undefined}/>;
 }
 export function RoomSidecarDemoBridge(props:Props){
-  if(stageOptIn)return <StageProofBridge {...props}/>;
+  if(TRUSTED_STAGE_PROOF_MODE)return <StageProofBridge {...props}/>;
   return <LegacySidecarBridge {...props}/>;
 }
 function LegacySidecarBridge({ projectId, ...props }: Props) {
