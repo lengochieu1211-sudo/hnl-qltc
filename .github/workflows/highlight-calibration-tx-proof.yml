@@ -26,6 +26,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install isolated test-only bitmap decoder
+        run: python3 -m pip install --disable-pip-version-check --no-input Pillow==12.3.0
       - run: npm ci
       - run: npm ci --prefix warehouse-trusted --ignore-scripts
       - run: git diff --exit-code -- firestore.rules firebase.json package-lock.json warehouse-trusted/package-lock.json

@@ -10,7 +10,7 @@ import {createFloorMetricCalibration} from '../src/utils/highlightMetricGeometry
 import {previewCalibrationProof,commitCalibrationProof,previewVerifiedCalibrationProof,commitVerifiedCalibrationProof} from './room-calibration-tx-proof.mjs';
 import {verifyFloorOriginal} from './room-calibration-source-proof.mjs';
 import {createHash} from 'node:crypto';
-import {createCanvas,loadImage} from '@napi-rs/canvas';
+import {execFileSync} from 'node:child_process';
 const project='demo-hnl-qltc-calibration-tx';
 if(process.env.GCLOUD_PROJECT!==project||process.env.FIREBASE_PROJECT_ID!==project||process.env.FIRESTORE_EMULATOR_HOST!=='127.0.0.1:8080'||process.env.FIREBASE_AUTH_EMULATOR_HOST!=='127.0.0.1:9099')throw Error('EMULATOR_ONLY');
 const admin=adminApp({projectId:project}),db=adminDb(admin),authAdmin=adminAuth(admin);
@@ -90,9 +90,12 @@ try{
  // Real PNG/JPEG encoded pixels, no mock dimension values. The in-process
  // object map substitutes only the authenticated R2 transport, not the decoder.
  const objects=new Map();
- const source={readOriginal:async key=>objects.get(key),decodeOriginal:async bytes=>{const img=await loadImage(bytes);return {width:img.width,height:img.height};}};
- const pixels=createCanvas(1000,500);pixels.getContext('2d').fillRect(0,0,1000,500);
- const bytesByMime={'image/png':pixels.toBuffer('image/png'),'image/jpeg':pixels.toBuffer('image/jpeg')};
+ // Test-only decoder, bounded synthetic fixtures; no production dependency.
+ const python=(code,input,args=[])=>execFileSync('python3',['-c',code,...args],{input,timeout:15000,maxBuffer:2*1024*1024,stdio:['pipe','pipe','pipe']});
+ const decodeOriginal=async bytes=>JSON.parse(python('from PIL import Image; import io,sys,json; b=sys.stdin.buffer.read(); Image.open(io.BytesIO(b)).verify(); im=Image.open(io.BytesIO(b)); im.load(); print(json.dumps(dict(width=im.width,height=im.height)))',bytes).toString());
+ const source={readOriginal:async key=>objects.get(key),decodeOriginal};
+ const encode=format=>python('from PIL import Image; import sys; Image.new("RGB",(1000,500),(30,60,90)).save(sys.stdout.buffer,format=sys.argv[1])',undefined,[format]);
+ const bytesByMime={'image/png':encode('PNG'),'image/jpeg':encode('JPEG')};
  const makeVerifiedFloor=(id,mime='image/png',owner=id)=>{
   const bytes=bytesByMime[mime],sha=createHash('sha256').update(bytes).digest('hex');
   const path='projects/'+pid+'/floor-plans/'+owner+'/original.'+sha+'.'+(mime==='image/png'?'png':'jpg');
@@ -148,6 +151,16 @@ try{
   await fref(floor.id).set(floor);
   await assert.rejects(()=>previewVerifiedCalibrationProof(args(owner,floor.id),source),/CALIBRATION_SOURCE_CHANGED/);
   assert.deepEqual(await read(fref(floor.id)),floor);
+ });
+ await check('decoder mismatch, unsupported and ambiguous image formats denied',async()=>{
+  const floor=makeVerifiedFloor('decode-guard');
+  await assert.rejects(()=>verifyFloorOriginal({projectId:pid,floor,...source,decodeOriginal:async()=>({width:1001,height:500})}),/ASSET_DECODE_DIMENSION_MISMATCH/);
+  await assert.rejects(()=>verifyFloorOriginal({projectId:pid,floor:{...floor,imageMimeType:'image/webp'},...source}),/ASSET_UNSUPPORTED_FORMAT/);
+  const jpeg=makeVerifiedFloor('oriented','image/jpeg'),raw=objects.get(jpeg.storagePath).bytes;
+  const withExif=Buffer.concat([raw.subarray(0,2),Buffer.from([0xff,0xe1,0x00,0x08,69,120,105,102,0,0]),raw.subarray(2)]);
+  const sha=createHash('sha256').update(withExif).digest('hex'),path=jpeg.storagePath.replace(jpeg.storageMd5Hash,sha);
+  objects.set(path,{bytes:withExif,mimeType:'image/jpeg'});
+  await assert.rejects(()=>verifyFloorOriginal({projectId:pid,floor:{...jpeg,storagePath:path,imageAssetId:'floor-plan-asset:r2:'+path,storageMd5Hash:sha,imageFileSize:withExif.length},...source}),/ASSET_ORIENTATION_OR_ANIMATION/);
  });
  // Known remaining blocker: current Rules permit higher client-supplied
  // revisions from an authorized legacy ADMIN. Demonstrate, do not call safe.
