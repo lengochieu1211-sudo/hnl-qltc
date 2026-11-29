@@ -274,3 +274,10 @@ check(config.includes('cacheByStoragePath'), 'Health Center offline readiness mu
 check(config.includes('offlineReady') && config.includes('cachedRevision') && config.includes('cachedBytes'), 'Floor-plan diagnostics must report offline readiness and cached revision/bytes.');
 
 console.log('Floor-plan P0 golden PASS');
+
+
+// Basic DEV formula parser: explicit numeric snapshot; no implicit missing geometry or parent.
+const { evaluateRoomQuantityFormula } = await import('../src/utils/roomQuantityFormula');
+const basicFormulaCases = [['12*3',{},36],['KL*2',{KL:14.5},29],['(KL+2)/2',{KL:10},6],['S',{},null],['KL',{},null],['1/0',{},null],['-1',{},null],['2+alert(1)',{},null]] as const;
+for (const [expression, variables, expected] of basicFormulaCases) { const result = evaluateRoomQuantityFormula(expression,variables); check(expected === null ? !result.valid : result.valid && result.value === expected, 'Basic quantity expression regression: '+expression); }
+console.log('PASS basic quantity formula parser: explicit numbers, parent and fail-closed missing sources');
