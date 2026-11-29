@@ -34,7 +34,7 @@ jobs:
           git merge-base --is-ancestor "$BASE" HEAD
           while IFS= read -r file; do
             case "$file" in
-              src/components/FloorPlanDefectTab.tsx|src/components/RoomHighlightModal.tsx|src/components/ExpressionDisplayInput.tsx|src/utils/roomQuantityFormula.ts|scripts/floorplan-p0-golden.ts|scripts/basic-map-ui-browser-golden.mjs|.github/workflows/basic-map-ui-candidate.yml) ;;
+              src/App.tsx|src/components/FloorPlanDefectTab.tsx|src/components/RoomHighlightModal.tsx|src/components/ExpressionDisplayInput.tsx|src/utils/roomQuantityFormula.ts|scripts/floorplan-p0-golden.ts|scripts/basic-map-ui-browser-golden.mjs|.github/workflows/basic-map-ui-candidate.yml) ;;
               *) echo "Unexpected changed path: $file"; exit 1 ;;
             esac
           done < <(git diff --name-only "$BASE" HEAD)
@@ -65,7 +65,7 @@ jobs:
           git archive --format=zip -o reviewed/PATCH.zip "$HEAD" "${paths[@]}"
           unzip -tq reviewed/FULL_SOURCE.zip
           unzip -tq reviewed/PATCH.zip
-          printf '%s\n' "BASE=$BASE" "HEAD=$HEAD" 'Scope: Basic numeric and KL snapshot draft for unlocked ADMIN only. No linked formula persistence or scale, no new Rules, no Advanced Highlight. Includes local stale-draft preflight; not server-side CAS. Synthetic browser gate only; old-client writer protection and actual signed-in runtime not certified.' > reviewed/REPORT.txt
+          printf '%s\n' "BASE=$BASE" "HEAD=$HEAD" 'Scope: Basic numeric and KL snapshot draft for unlocked ADMIN only. No linked formula persistence or scale, no new Rules, no Advanced Highlight. Includes local stale-draft preflight and ID-scoped current-client engineer stage merge; not server-side CAS. Synthetic browser gate only; old-client writer protection and actual signed-in runtime not certified.' > reviewed/REPORT.txt
           (cd reviewed && sha256sum *.zip REPORT.txt changed-files.txt > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         if: always()
