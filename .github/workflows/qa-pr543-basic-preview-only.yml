@@ -1,8 +1,9 @@
 # One-shot source-pinned, preview-only QA. Never publishes Firebase live, Rules, R2, or PROD.
 name: QA PR543 — Basic quantity DEV preview only (NO LIVE)
 on:
-  push:
-    branches: [qa/pr543-basic-preview-20261129]
+  pull_request:
+    branches: [release/prod-basic-quantity-reconcile-20261129]
+    types: [opened, synchronize, reopened]
     paths:
       - .github/workflows/qa-pr543-basic-preview-only.yml
 permissions:
@@ -12,6 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   preview:
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'qa/pr543-basic-preview-20261129' && github.event.pull_request.base.sha == 'b935f0b90dbc15a696d2d0923f54c030470e4b82' }}
     name: Preview ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
@@ -41,11 +43,12 @@ jobs:
       VITE_FIRESTORE_DATABASE_ID: '(default)'
       VITE_FIREBASE_FIRESTORE_DATABASE_ID: '(default)'
       VITE_USE_FIREBASE_EMULATORS: 'false'
-      VITE_GIT_COMMIT: ${{ github.sha }}
+      VITE_GIT_COMMIT: 'b935f0b90dbc15a696d2d0923f54c030470e4b82'
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          ref: 'b935f0b90dbc15a696d2d0923f54c030470e4b82'
+          fetch-depth: 0
           persist-credentials: false
       - name: Verify immutable reviewed source and exact QA-only workflow addition
         env:
@@ -54,11 +57,12 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = "lengochieu1211-sudo/hnl-qltc"
-          test "$GITHUB_REF" = "refs/heads/qa/pr543-basic-preview-20261129"
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = "b935f0b90dbc15a696d2d0923f54c030470e4b82"
-          test "$(git diff-tree --no-commit-id --name-only -r HEAD)" = ".github/workflows/qa-pr543-basic-preview-only.yml"
-          test "$(git ls-remote origin refs/heads/qa/pr543-basic-preview-20261129 | cut -f1)" = "$GITHUB_SHA"
+          test "$GITHUB_EVENT_NAME" = 'pull_request'
+          test "$(git rev-parse HEAD)" = 'b935f0b90dbc15a696d2d0923f54c030470e4b82'
+          node - <<'NODE'
+          const e=require(process.env.GITHUB_EVENT_PATH).pull_request;
+          if(e.base.sha!=='b935f0b90dbc15a696d2d0923f54c030470e4b82'||e.head.ref!=='qa/pr543-basic-preview-20261129'||e.head.repo.full_name!==process.env.GITHUB_REPOSITORY)throw Error('QA PR identity mismatch');
+          NODE
           test "$QA_PROJECT" = 'hnl-qltc-dev'
           test "$QA_CHANNEL" = 'basic543'
           test "$QA_PROJECT" != "com-example-qlct-61329"
@@ -145,7 +149,7 @@ jobs:
           rm -f dist/server.cjs dist/server.cjs.map
           node - <<'NODE'
           const fs=require('fs');
-          fs.writeFileSync('dist/hnl-qa-pr543.json',JSON.stringify({sha:process.env.GITHUB_SHA,projectId:process.env.QA_PROJECT,environment:'DEV',previewOnly:true,prodModified:false},null,2));
+          fs.writeFileSync('dist/hnl-qa-pr543.json',JSON.stringify({sha:process.env.VITE_GIT_COMMIT,projectId:process.env.QA_PROJECT,environment:'DEV',previewOnly:true,prodModified:false},null,2));
           const cfg=JSON.parse(fs.readFileSync('firebase.json','utf8'));
           if(!cfg.hosting||Array.isArray(cfg.hosting)||cfg.hosting.public!=='dist'||cfg.hosting.site||cfg.hosting.target)throw Error('Unexpected Firebase hosting config');
           fs.writeFileSync('hnl-qa-543-hosting-only.json',JSON.stringify({hosting:cfg.hosting}));
@@ -168,14 +172,14 @@ jobs:
           const p=process.env.QA_PROJECT;
           const u=j.match(new RegExp('https://'+p+'--[a-z0-9-]+\\.web\\.app'));
           if(!u)throw Error('Missing isolated QA preview URL');
-          fs.writeFileSync('hnl-qa-pr543-'+p+'.json',JSON.stringify({url:u[0],sha:process.env.GITHUB_SHA,projectId:p,channel:process.env.QA_CHANNEL,liveModified:false,prodModified:false,rulesModified:false},null,2));
+          fs.writeFileSync('hnl-qa-pr543-'+p+'.json',JSON.stringify({url:u[0],sha:process.env.VITE_GIT_COMMIT,projectId:p,channel:process.env.QA_CHANNEL,liveModified:false,prodModified:false,rulesModified:false},null,2));
           console.log('EXACT_SHA_QA_PREVIEW_URL='+u[0]);
           NODE
           URL="$(node -p "require('./hnl-qa-pr543-'+process.env.QA_PROJECT+'.json').url")"
           curl -fsSL --retry 4 "$URL/hnl-qa-pr543.json" -o "$RUNNER_TEMP/hnl-qa-hosted-identity.json"
           node - "$RUNNER_TEMP/hnl-qa-hosted-identity.json" <<'NODE'
           const j=require(process.argv[2]);
-          if(j.sha!==process.env.GITHUB_SHA||j.projectId!==process.env.QA_PROJECT||!j.previewOnly)throw Error('Hosted QA SHA/project mismatch');
+          if(j.sha!==process.env.VITE_GIT_COMMIT||j.projectId!==process.env.QA_PROJECT||!j.previewOnly)throw Error('Hosted QA SHA/project mismatch');
           console.log('QA HTTP / exact SHA / isolated project PASS');
           NODE
       - name: Remove temporary credentials
