@@ -1,0 +1,81 @@
+name: Basic Map UI Candidate - Browser and Source (NO DEPLOY)
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'src/components/FloorPlanDefectTab.tsx'
+      - 'src/components/RoomHighlightModal.tsx'
+      - 'src/index.css'
+      - 'scripts/fixtures/basic-map-ui/**'
+      - 'scripts/basic-map-ui-browser-golden.mjs'
+      - '.github/workflows/basic-map-ui-candidate.yml'
+permissions:
+  contents: read
+jobs:
+  candidate-browser:
+    if: ${{ github.event.pull_request.head.ref == 'release/prod-basic-map-ui-20261129' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exact base and scope gate
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$BASE" = '382708bd325c316a6f1b32e92142efcae642c904'
+          test "$(git rev-parse HEAD)" = "$HEAD"
+          git merge-base --is-ancestor "$BASE" HEAD
+          while IFS= read -r file; do
+            case "$file" in
+              src/components/FloorPlanDefectTab.tsx|src/components/RoomHighlightModal.tsx|src/index.css|scripts/fixtures/basic-map-ui/index.html|scripts/fixtures/basic-map-ui/main.tsx|scripts/basic-map-ui-browser-golden.mjs|.github/workflows/basic-map-ui-candidate.yml) ;;
+              *) echo "Unexpected changed path: $file"; exit 1 ;;
+            esac
+          done < <(git diff --name-only "$BASE" HEAD)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck && npm run lint
+      - run: |
+          npm install --no-save --package-lock=false playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Synthetic PC/touch UI and role gates; no cloud writes
+        run: node scripts/basic-map-ui-browser-golden.mjs
+      - name: Archive exact source, patch and SHA256 (not certified)
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p reviewed
+          if git ls-files | grep -Ei '(^|/)(\.env\.(local|production|prod)$|[^/]*service[-_]?account[^/]*\.json$|[^/]*private[-_]?key[^/]*)$'; then
+            echo 'Sensitive filename rejected'; exit 1
+          fi
+          git archive --format=zip -o reviewed/FULL_SOURCE.zip "$HEAD"
+          git diff --name-only "$BASE" "$HEAD" > reviewed/changed-files.txt
+          mapfile -t paths < reviewed/changed-files.txt
+          git archive --format=zip -o reviewed/PATCH.zip "$HEAD" "${paths[@]}"
+          unzip -tq reviewed/FULL_SOURCE.zip
+          unzip -tq reviewed/PATCH.zip
+          printf '%s\n' "BASE=$BASE" "HEAD=$HEAD" 'Scope: basic UI only. Synthetic browser gate; actual signed-in devices not certified.' > reviewed/REPORT.txt
+          (cd reviewed && sha256sum *.zip REPORT.txt changed-files.txt > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: HNL-BASIC-MAP-UI-RUNTIME-EVIDENCE
+          path: runtime-evidence/basic-map-ui/
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: HNL-BASIC-MAP-UI-SOURCE-PATCH-REPORT
+          path: reviewed/
+          if-no-files-found: error
