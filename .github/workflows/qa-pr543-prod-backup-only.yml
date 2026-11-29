@@ -42,12 +42,13 @@ jobs:
       - name: Read only, encrypt before artifact export
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_COM_EXAMPLE_QLCT_61329 }}
-          GITHUB_SHA: 'd3876ae41a0766b0989f22e73a06195d43cc0eeb'
+          REVIEWED_SOURCE_SHA: 'd3876ae41a0766b0989f22e73a06195d43cc0eeb'
         shell: bash
         run: |
           set -euo pipefail
           test -n "${FIREBASE_SERVICE_ACCOUNT:-}" || { echo 'Existing PROD backup credential unavailable'; exit 1; }
-          node scripts/p2115-firestore-encrypted-snapshot.mjs
+          test "$(git rev-parse HEAD)" = "$REVIEWED_SOURCE_SHA"
+          env GITHUB_SHA="$REVIEWED_SOURCE_SHA" node scripts/p2115-firestore-encrypted-snapshot.mjs
       - name: Verify encrypted bytes and manifest
         run: |
           node --input-type=module <<'NODE'
@@ -57,6 +58,7 @@ jobs:
           if(files.length!==1)throw Error('Snapshot manifest missing or ambiguous');
           const m=JSON.parse(fs.readFileSync(files[0],'utf8'));
           if(m.project!=='com-example-qlct-61329'||m.documents<1||m.sourceHead!=='d3876ae41a0766b0989f22e73a06195d43cc0eeb'||m.algorithm!=='AES-256-GCM')throw Error('Manifest identity invalid');
+          if(m.publicKeySha256!=='5b5c1d1b9f689fecc4be21d7a01400748e49a4a90834fe5fa29f7e9418520e28'||m.format!=='HNL-QLTC-P2115-FIRESTORE-V1'||m.encryptedFile!=='P2115-FIRESTORE-com-example-qlct-61329-d3876ae41a07.jsonl.gz.aes256')throw Error('Backup format/key/file mismatch');
           const buf=fs.readFileSync(m.encryptedFile);
           if(buf.length!==m.encryptedBytes||createHash('sha256').update(buf).digest('hex')!==m.encryptedSha256)throw Error('Encrypted snapshot digest mismatch');
           console.log(JSON.stringify({status:'PASS_ENCRYPTED_BACKUP',documents:m.documents,collections:m.collections,bytes:m.encryptedBytes,sha256:m.encryptedSha256,consistency:m.consistency}));
