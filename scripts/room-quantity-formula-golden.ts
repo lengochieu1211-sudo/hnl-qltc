@@ -266,3 +266,20 @@ assert.ok(pcSubQuantityCss.includes('grid-column: 2;\n    margin-left: 0;'));
 assert.ok(!pcSubQuantityCss.includes('hnl-quantity-touch-help'));
 assert.ok(pcSubQuantityCss.includes('grid-column: 1 / -1;'));
 console.log('PC child quantity column alignment source Golden PASS');
+
+
+// Current EDITOR clients merge by stable stage identity, not stale array replacement.
+const {mergeEditorRoomStages}=await import('../src/utils/editorRoomStageMerge');
+const editorStages=resized.subItems!;
+const editorIncoming=editorStages.map(s=>({...s,status:'Đang làm' as const,workVolume:999999,volumeUnit:'Cái',name:'Không được đổi',category:'Sai',workCategoryId:'wrong',highlightShapes:[]}));
+const editorMerged=mergeEditorRoomStages(editorStages,[...editorIncoming.slice().reverse(),{id:'injected',name:'new',status:'Chưa làm'}])!;
+assert.deepEqual(editorMerged.map(s=>s.id),editorStages.map(s=>s.id));
+for(let i=0;i<editorStages.length;i++){
+ const old=editorStages[i],next=editorMerged[i];
+ assert.equal(next.workVolume,old.workVolume);assert.equal(next.volumeUnit,old.volumeUnit);assert.equal(next.name,old.name);assert.equal(next.category,old.category);assert.equal(next.workCategoryId,old.workCategoryId);assert.deepEqual(next.highlightShapes,old.highlightShapes);
+ assert.equal(next.status,'Đang làm');
+}
+assert.equal(mergeEditorRoomStages(editorStages,[editorIncoming[0],editorIncoming[0]]),editorStages);
+assert.equal(mergeEditorRoomStages(undefined,editorIncoming),undefined);
+assert.equal(mergeEditorRoomStages(editorStages,[]),editorStages);
+console.log('EDITOR client stage ID / protected-field regression PASS (server enforcement remains separate)');
