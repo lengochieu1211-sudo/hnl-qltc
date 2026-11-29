@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { FloorPlan, FloorMetricCalibration as FloorMetricCalibrationData, Point2D, RoomProgressItem, WorkVolume } from '../types';
 import { mapDirectHighlightPointerToFloor } from '../utils/floorHighlightDirectShapes';
@@ -7,6 +7,10 @@ import { applyCadDrawingGuide } from '../utils/roomHighlightCadShortcuts';
 import { createFloorMetricCalibration, getValidFloorMetricCalibration, floorMetricSourceKey } from '../utils/highlightMetricGeometry';
 import { previewFloorCalibrationQuantities } from '../utils/roomQuantityAutoUpdate';
 import { useFloorPlanToolPopover } from '../hooks/useFloorPlanToolPopover';
+
+/** Only an explicit acknowledgement may be treated as a confirmed save.
+ * Legacy callers return void and continue through the existing local-first sync. */
+export type CalibrationSaveResult = void | { status: 'acknowledged' };
 
 interface Props {
   floor: FloorPlan;
@@ -18,7 +22,7 @@ interface Props {
   rooms: RoomProgressItem[];
   workVolumes: WorkVolume[];
   canSave: boolean;
-  onSave: (floorId: string, calibration: FloorMetricCalibrationData, expectedPreviewToken: string) => void;
+  onSave: (floorId: string, calibration: FloorMetricCalibrationData, expectedPreviewToken: string) => CalibrationSaveResult | Promise<CalibrationSaveResult>;
   onActiveChange?: (active: boolean) => void;
   /** Acknowledge a one-shot toolbar request before another tool can remount us. */
   onLaunchHandled?: (token: number) => void;
@@ -42,6 +46,9 @@ export const FloorMetricCalibration: React.FC<Props> = ({
   const [points, setPoints] = useState<Point2D[]>([]);
   const [distanceInput, setDistanceInput] = useState('5');
   const [notice, setNotice] = useState('');
+  const [savePhase, setSavePhase] = useState<'idle' | 'saving' | 'unconfirmed'>('idle');
+  const submitting = useRef(false);
+  const attempt = useRef(0);
   const fullscreenPopover = useFloorPlanToolPopover(active || !!notice, isFullscreen, imageContainer,
     '[data-hnl-metric-calibrate-fullscreen="true"]', 328, 0.55);
   // Same inverse-zoom behavior as polygon drawing points. These are only visual
@@ -59,22 +66,24 @@ export const FloorMetricCalibration: React.FC<Props> = ({
     ? createFloorMetricCalibration(floor, dimensions, points[0], points[1], actualDistance)
     : null;
   const preview = draft ? previewFloorCalibrationQuantities(floor,draft,rooms,workVolumes) : null;
-  const close = () => { setActive(false); onActiveChange?.(false); setPoints([]); setDraftSource(null); setNotice(''); };
+  const close = () => { attempt.current++; submitting.current=false; setSavePhase('idle'); setActive(false); onActiveChange?.(false); setPoints([]); setDraftSource(null); setNotice(''); };
   useEffect(() => { close(); }, [floor.id]);
   useEffect(() => {
     if (active && (!imageReady || draftSource !== sourceRevision || !canSave)) {
+      const wasSubmitted = submitting.current || savePhase === 'unconfirmed';
       close();
-      setNotice('Nguồn ảnh, tỷ lệ hoặc quyền đã thay đổi. Hãy mở lại Đo tỷ lệ.');
+      setNotice(wasSubmitted ? 'Dữ liệu mặt bằng đã thay đổi trong lúc gửi yêu cầu. Chưa xác nhận lưu; hãy kiểm tra Lưu & Đồng bộ và mở lại Đo tỷ lệ.' : 'Nguồn ảnh, tỷ lệ hoặc quyền đã thay đổi. Hãy mở lại Đo tỷ lệ.');
     }
-  }, [active, imageReady, draftSource, sourceRevision, canSave]);
-  useEffect(() => () => { onActiveChange?.(false); }, []);
+  }, [active, imageReady, draftSource, sourceRevision, canSave, savePhase]);
+  useEffect(() => () => { attempt.current++; submitting.current=false; onActiveChange?.(false); }, []);
   useEffect(() => {
     if (!active) return;
-    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') close(); };
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape' && !submitting.current) close(); };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [active]);
   const open = () => {
+    if (submitting.current) return;
     if (active) { close(); return; }
     if (!canSave || !imageContainer || !imageReady) {
       setNotice('Chưa có ảnh mặt bằng sẵn sàng để hiệu chuẩn.'); return;
@@ -92,7 +101,8 @@ export const FloorMetricCalibration: React.FC<Props> = ({
   }, [launch?.token]);
   const clickPoint = (event: React.PointerEvent<SVGSVGElement>) => {
     event.preventDefault(); event.stopPropagation();
-    if (!imageContainer || !imageReady || draftSource !== sourceRevision || !canSave || event.button > 0) return;
+    if (submitting.current || !imageContainer || !imageReady || draftSource !== sourceRevision || !canSave || event.button > 0) return;
+    setSavePhase('idle');
     const rect = imageContainer.getBoundingClientRect();
     const raw = floorPoint(mapDirectHighlightPointerToFloor(event.clientX,event.clientY,rect,rotation));
     const viewport = rotation === 90 || rotation === 270 ? {width:rect.height,height:rect.width} : {width:rect.width,height:rect.height};
@@ -105,12 +115,28 @@ export const FloorMetricCalibration: React.FC<Props> = ({
     setPoints((prev) => prev.length >= 2 ? [floorPoint(guided)] : [...prev, floorPoint(guided)]);
     setNotice('');
   };
-  const save = () => {
+  const save = async () => {
+    if (submitting.current || savePhase !== 'idle') return;
     if (!canSave || !draft || !preview || !active || !imageReady || draftSource !== sourceRevision) { setNotice('Đoạn chuẩn hoặc số mét không hợp lệ.'); return; }
     if (preview.blockedReason) { setNotice(preview.blockedReason); return; }
     if (!window.confirm(`Lưu hiệu chuẩn ${actualDistance} m cho tầng “${floor.floorName}”? Khối lượng có công thức liên kết có thể tự cập nhật: ${preview.changes.length} mục trong ${preview.changedRooms.size} phòng theo bảng xem trước. Số nhập tay và phần đã chốt được giữ nguyên. Tiếp tục?`)) return;
-    onSave(floor.id,draft,preview.token);
-    close();
+    const currentAttempt = ++attempt.current;
+    submitting.current = true;
+    setSavePhase('saving');
+    setNotice('Đang gửi yêu cầu lưu tỷ lệ…');
+    try {
+      const result = await onSave(floor.id,draft,preview.token);
+      if (attempt.current !== currentAttempt) return;
+      if (result?.status === 'acknowledged') { close(); return; }
+      setSavePhase('unconfirmed');
+      setNotice('Đã gửi yêu cầu cục bộ; chưa có xác nhận từ Firestore. Kiểm tra Lưu & Đồng bộ. Không bấm lưu lại khi chưa xác minh.');
+    } catch (error) {
+      if (attempt.current !== currentAttempt) return;
+      setSavePhase('idle');
+      setNotice(error instanceof Error ? error.message : 'Không thể xác nhận lưu tỷ lệ. Bản nháp vẫn được giữ.');
+    } finally {
+      if (attempt.current === currentAttempt) submitting.current = false;
+    }
   };
   return <>
     {(active || notice) && <div data-hnl-floor-metric-calibration="true"
@@ -127,7 +153,7 @@ export const FloorMetricCalibration: React.FC<Props> = ({
             {canSave && !active && <button type="button" onClick={open}
               className="rounded-lg bg-indigo-600 px-2 py-1.5 font-bold text-white hover:bg-indigo-700">Chọn 2 điểm</button>}
             <button type="button" data-hnl-metric-calibration-close="true" aria-label="Đóng bảng Đo tỷ lệ"
-              title="Đóng bảng Đo tỷ lệ" onClick={(event) => { event.stopPropagation(); close(); }}
+              title="Đóng bảng Đo tỷ lệ" disabled={savePhase === 'saving'} onClick={(event) => { event.stopPropagation(); if (!submitting.current) close(); }}
               className={`rounded-lg px-2 py-1.5 font-bold ${isFullscreen
                 ? 'bg-slate-700 text-slate-100 hover:bg-slate-600'
                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>✕</button>
@@ -140,7 +166,7 @@ export const FloorMetricCalibration: React.FC<Props> = ({
           <div className={isFullscreen ? 'text-indigo-200' : 'text-indigo-700'}>Đã chọn {points.length}/2 điểm.</div>
           <label className="block">Chiều dài thực tế (m)
             <input aria-label="Chiều dài hiệu chuẩn mét" type="text" inputMode="decimal" value={distanceInput}
-              onChange={(e)=>setDistanceInput(e.target.value)} className="mt-1 w-full rounded-lg bg-white p-2 text-slate-900" />
+              disabled={savePhase === 'saving'} onChange={(e)=>{setSavePhase('idle');setDistanceInput(e.target.value);setNotice('');}} className="mt-1 w-full rounded-lg bg-white p-2 text-slate-900" />
           </label>
           {draft && <div className={isFullscreen ? 'text-emerald-200' : 'text-emerald-700'}>Tỷ lệ dự kiến: {draft.metresPerPixel.toLocaleString('vi-VN',{maximumFractionDigits:6})} m/px</div>}
           {preview && <div data-hnl-calibration-quantity-preview="true" className="border rounded p-1.5 space-y-1">
@@ -151,10 +177,10 @@ export const FloorMetricCalibration: React.FC<Props> = ({
             <div>Chỉ là dự kiến trên dữ liệu hiện có; xác nhận sẽ gửi lưu theo cơ chế đồng bộ hiện tại.</div>
             {preview.blockedReason && <div role="alert" className="font-bold">{preview.blockedReason}</div>}
           </div>}
-          {notice && <div className={isFullscreen ? 'text-amber-200' : 'text-amber-700'}>{notice}</div>}
+          {notice && <div role="status" data-hnl-calibration-save-state={savePhase} className={isFullscreen ? 'text-amber-200' : 'text-amber-700'}>{notice}</div>}
           <div className="flex gap-2">
-            <button type="button" disabled={!draft || !preview || !!preview.blockedReason} onClick={save} className="bg-emerald-700 text-white disabled:opacity-50 rounded-lg px-2 py-1.5 font-bold">Xác nhận lưu tỷ lệ</button>
-            <button type="button" onClick={()=>setPoints([])} className={`rounded-lg px-2 py-1.5 ${isFullscreen ? 'bg-slate-700 text-slate-100' : 'bg-slate-100 text-slate-700'}`}>Chọn lại</button>
+            <button type="button" disabled={!draft || !preview || !!preview.blockedReason || savePhase !== 'idle'} onClick={save} className="bg-emerald-700 text-white disabled:opacity-50 rounded-lg px-2 py-1.5 font-bold">Xác nhận lưu tỷ lệ</button>
+            <button type="button" disabled={savePhase === 'saving'} onClick={()=>{setSavePhase('idle');setPoints([]);setNotice('');}} className={`rounded-lg px-2 py-1.5 ${isFullscreen ? 'bg-slate-700 text-slate-100' : 'bg-slate-100 text-slate-700'}`}>Chọn lại</button>
           </div>
         </div>}
       </div>
