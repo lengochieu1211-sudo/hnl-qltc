@@ -687,7 +687,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
   const calculateSubQuantityDraft = (cat: string, item: RoomSubItem, input: string) => {
     const fail = (reason: string) => ({ valid: false as const, reason });
     const raw = input.trim().replace(/^=/,'').replace(/[xX]/g,'*').replace(/:/g,'/');
-    const names = raw.toUpperCase().match(/[A-Z]+/g) || [];
+    const names: string[] = raw.toUpperCase().match(/[A-Z]+/g) || [];
     if (names.some(name => name !== 'KL')) return fail('S/L/P cần hiệu chuẩn mặt bằng; bản này chưa hỗ trợ nguồn đo đó.');
     if (!names.includes('KL')) return evaluateRoomQuantityFormula(raw);
     const norm = (value: string) => value.trim().toLocaleLowerCase('vi-VN');
