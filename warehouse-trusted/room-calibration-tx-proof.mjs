@@ -4,6 +4,7 @@
  * separate authoritative asset dimensions, NOT trusted client dimensions. */
 import {createHash} from 'node:crypto';
 import {assertWarehouseRole} from './security.mjs';
+import {verifyOriginalFloorAsset} from './room-calibration-source-proof.mjs';
 import {createFloorMetricCalibration,getValidFloorMetricCalibration} from '../src/utils/highlightMetricGeometry.ts';
 import {previewFloorCalibrationQuantities} from '../src/utils/roomQuantityAutoUpdate.ts';
 const PROJECT='demo-hnl-qltc-calibration-tx';
@@ -20,7 +21,7 @@ function validateInput(input){
  for(const p of [input.first,input.second])if(!obj(p)||Object.keys(p).sort().join(',')!=='x,y'||![p.x,p.y].every(x=>typeof x==='number'&&Number.isFinite(x)&&x>=0&&x<=100))fail('CALIBRATION_INVALID_INPUT');
  if(typeof input.actualMetres!=='number'||!Number.isFinite(input.actualMetres)||input.actualMetres<=0||input.actualMetres>1000000)fail('CALIBRATION_INVALID_INPUT');
 }
-async function run({db,actor,projectId,floorId,input,expectedToken},commit){
+async function run({db,actor,projectId,floorId,input,expectedToken,readTrustedObject},commit,verifySource=false){
  if(process.env.GCLOUD_PROJECT!==PROJECT||process.env.FIREBASE_PROJECT_ID!==PROJECT||process.env.FIRESTORE_EMULATOR_HOST!=='127.0.0.1:8080')fail('CALIBRATION_EMULATOR_ONLY');
  if(!db||!id(projectId)||!id(floorId)||!id(actor?.uid)||!id(actor?.email))fail('CALIBRATION_INVALID_REQUEST');
  validateInput(input);
@@ -41,18 +42,22 @@ async function run({db,actor,projectId,floorId,input,expectedToken},commit){
   const rooms=allRooms.filter(active),catalog=allCatalog.filter(active);
   if(rooms.some(row=>!versioned(row)||row.floorId!==floorId||row.subItemProgressMigrated===true))fail('CALIBRATION_ROOM_REVIEW_REQUIRED');
   const prior=floor.highlightMetricCalibration;
-  if(!prior)fail('CALIBRATION_FIRST_SOURCE_REVIEW_REQUIRED');
-  const dimensions={width:prior.sourceWidthPx,height:prior.sourceHeightPx};
-  if(!getValidFloorMetricCalibration(floor,dimensions).valid)fail('CALIBRATION_SOURCE_CHANGED');
+  // The legacy recalibration-only fixture is kept for regression comparison.
+  // The new strict path never trusts dimensions from a previous client calibration.
+  const source=verifySource?await verifyOriginalFloorAsset({projectId,floor,readTrustedObject}):null;
+  if(!source&&!prior)fail('CALIBRATION_FIRST_SOURCE_REVIEW_REQUIRED');
+  const dimensions=source?{width:source.width,height:source.height}:{width:prior.sourceWidthPx,height:prior.sourceHeightPx};
+  if(prior&&!getValidFloorMetricCalibration(floor,dimensions).valid)fail('CALIBRATION_SOURCE_CHANGED');
   const proposed=createFloorMetricCalibration(floor,dimensions,input.first,input.second,input.actualMetres,floor.updatedAt+1);
   if(!proposed)fail('CALIBRATION_INVALID_INPUT');
   const plan=previewFloorCalibrationQuantities(floor,proposed,rooms,catalog);
   if(!plan)fail('CALIBRATION_INVALID_PLAN');
+  if(plan.blockedReason)fail('CALIBRATION_WRITE_LIMIT');
   if(plan.changedRooms.size>MAX_CHANGED||Buffer.byteLength(canonical([...plan.changedRooms]),'utf8')>5*1024*1024)fail('CALIBRATION_WRITE_LIMIT');
   // Include every query member, not just changed rooms; added/moved/deleted
   // rooms, catalog edits, image changes and unrelated room edits invalidate.
-  const token=digest([projectId,actor.uid,floor,allRooms,allCatalog,input,plan.token]);
-  if(!commit)return {token,changes:plan.changes,changedRooms:plan.changedRooms.size,scannedRooms:rooms.length,calibration:proposed};
+  const token=digest([projectId,actor.uid,floor,allRooms,allCatalog,input,plan.token,source]);
+  if(!commit)return {token,changes:plan.changes,changedRooms:plan.changedRooms.size,scannedRooms:rooms.length,calibration:proposed,source};
   if(token!==expectedToken)fail('CALIBRATION_PREVIEW_STALE');
   const now=Math.max(Date.now(),floor.updatedAt+1);
   const patchMeta=old=>({revision:old.revision+1,updatedAt:Math.max(now,old.updatedAt+1),updatedByUid:actor.uid,updatedByEmail:actor.email.trim().toLowerCase()});
@@ -68,3 +73,6 @@ async function run({db,actor,projectId,floorId,input,expectedToken},commit){
 }
 export const previewCalibrationProof=args=>run(args,false);
 export const commitCalibrationProof=args=>run(args,true);
+
+export const previewVerifiedCalibrationProof=args=>run(args,false,true);
+export const commitVerifiedCalibrationProof=args=>run(args,true,true);

@@ -7,7 +7,9 @@ import {initializeApp,deleteApp} from 'firebase/app';
 import {getAuth,connectAuthEmulator,signInWithEmailAndPassword} from 'firebase/auth';
 import {getFirestore,connectFirestoreEmulator,doc,updateDoc,terminate} from 'firebase/firestore';
 import {createFloorMetricCalibration} from '../src/utils/highlightMetricGeometry.ts';
-import {previewCalibrationProof,commitCalibrationProof} from './room-calibration-tx-proof.mjs';
+import {previewCalibrationProof,commitCalibrationProof,previewVerifiedCalibrationProof,commitVerifiedCalibrationProof} from './room-calibration-tx-proof.mjs';
+import {createCanvas} from '@napi-rs/canvas';
+import {createHash} from 'node:crypto';
 const project='demo-hnl-qltc-calibration-tx';
 if(process.env.GCLOUD_PROJECT!==project||process.env.FIREBASE_PROJECT_ID!==project||process.env.FIRESTORE_EMULATOR_HOST!=='127.0.0.1:8080'||process.env.FIREBASE_AUTH_EMULATOR_HOST!=='127.0.0.1:9099')throw Error('EMULATOR_ONLY');
 const admin=adminApp({projectId:project}),db=adminDb(admin),authAdmin=adminAuth(admin);
@@ -83,6 +85,46 @@ try{
  await check('stale same revision direct client update rejected by current Rules',async()=>{
   await assert.rejects(()=>updateDoc(doc(owner.clientDb,'projects',pid,'rooms',linked.id),{workVolume:8,revision:2,updatedAt:Date.now(),updatedByUid:owner.uid}),/permission/i);
   assert.equal((await read(rref(linked.id))).workVolume,32);
+ });
+ // Strict source mode uses actual encoded raster bytes, not a claimed dimension.
+ const canvas=createCanvas(1000,500);const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,1000,500);ctx.fillStyle='#222';ctx.fillRect(100,100,300,50);
+ const bytes=canvas.toBuffer('image/png'),hash=createHash('sha256').update(bytes).digest('hex');
+ const path='projects/'+pid+'/floor-plans/verified/original.'+hash+'.png';
+ const sourceFloor={...makeFloor('verified'),highlightMetricCalibration:null,storageProvider:'r2',storagePath:path,cloudFileId:'r2:'+path,imageAssetId:'floor-plan-asset:r2:'+path,imageAssetOwnerFloorId:'verified',imageUrl:'cloud-floorplan:r2:'+path,imageFileSize:bytes.length,imageMimeType:'image/png',storageMd5Hash:hash,imageUploadState:'ready',imageRevision:1,imageCloudRevision:1};
+ const reader=async(key,max)=>{assert.equal(key,path);assert.ok(bytes.length<=max);return bytes};
+ const strictArgs=(who,extra={})=>args(who,'verified',{readTrustedObject:reader,...extra});
+ await fref('verified').set(sourceFloor);const verifiedRoom=makeRoom('verified-R','verified');await rref(verifiedRoom.id).set(verifiedRoom);
+ await check('verified first calibration derives dimensions from original PNG and commits linked quantities',async()=>{
+  const p=await previewVerifiedCalibrationProof(strictArgs(owner));assert.equal(p.source.width,1000);assert.equal(p.source.height,500);assert.equal(p.source.sha256,hash);assert.equal(p.calibration.metresPerPixel,0.02);
+  assert.deepEqual(await read(fref('verified')),sourceFloor);assert.deepEqual(await read(rref(verifiedRoom.id)),verifiedRoom);
+  const ack=await commitVerifiedCalibrationProof(strictArgs(owner,{expectedToken:p.token}));assert.equal(ack.changedRooms,1);
+  const saved=await read(fref('verified'));assert.equal(saved.highlightMetricCalibration.sourceWidthPx,1000);assert.equal(saved.revision,2);assert.equal((await read(rref(verifiedRoom.id))).workVolume,32);
+ });
+ await check('unauthorized actor cannot call trusted asset reader',async()=>{
+  let calls=0;await assert.rejects(()=>previewVerifiedCalibrationProof(strictArgs(editor,{readTrustedObject:async()=>{calls++;return bytes}})),/WAREHOUSE_ROLE_DENIED/);assert.equal(calls,0);
+ });
+ await check('strict mode rejects missing reader, wrong size and same-size changed bytes',async()=>{
+  const before=await read(fref('verified')),roomBefore=await read(rref(verifiedRoom.id));
+  await assert.rejects(()=>previewVerifiedCalibrationProof(strictArgs(owner,{readTrustedObject:undefined})),/SOURCE_READER_OR_ID_REQUIRED/);
+  await assert.rejects(()=>previewVerifiedCalibrationProof(strictArgs(owner,{readTrustedObject:async()=>bytes.subarray(0,bytes.length-1)})),/SOURCE_SIZE_MISMATCH/);
+  const altered=Buffer.from(bytes);altered[altered.length-1]^=1;
+  await assert.rejects(()=>previewVerifiedCalibrationProof(strictArgs(owner,{readTrustedObject:async()=>altered})),/SOURCE_SHA256_MISMATCH/);
+  assert.deepEqual(await read(fref('verified')),before);assert.deepEqual(await read(rref(verifiedRoom.id)),roomBefore);
+ });
+ await check('strict mode rejects thumbnail, pending upload, and forged prior dimensions',async()=>{
+  const before=await read(fref('verified'));
+  for(const [patch,pattern] of [[{storagePath:path.replace('/original.','/thumb.')},/SOURCE_PATH_MISMATCH/],[{imageCloudRevision:0},/SOURCE_NOT_READY/],[{highlightMetricCalibration:{...before.highlightMetricCalibration,sourceWidthPx:999}},/CALIBRATION_SOURCE_CHANGED/]]){
+   await fref('verified').set({...before,...patch});await assert.rejects(()=>previewVerifiedCalibrationProof(strictArgs(owner)),pattern);
+  }
+  await fref('verified').set(before);
+ });
+ await check('verified preview cannot commit when original pointer changes',async()=>{
+  const before=await read(fref('verified')),p=await previewVerifiedCalibrationProof(strictArgs(owner));
+  await fref('verified').update({imageRevision:2,imageCloudRevision:1});
+  const changed=await read(fref('verified')),roomBefore=await read(rref(verifiedRoom.id));
+  await assert.rejects(()=>commitVerifiedCalibrationProof(strictArgs(owner,{expectedToken:p.token})),/SOURCE_NOT_READY/);
+  assert.deepEqual(await read(fref('verified')),changed);assert.deepEqual(await read(rref(verifiedRoom.id)),roomBefore);
+  await fref('verified').set(before);
  });
  // Known remaining blocker: current Rules permit higher client-supplied
  // revisions from an authorized legacy ADMIN. Demonstrate, do not call safe.
