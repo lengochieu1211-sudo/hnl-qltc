@@ -119,6 +119,19 @@ export function recalculateLinkedRoomQuantities(room:RoomProgressItem,floor:Floo
     ...(nextWorkVolume!==undefined?{workVolume:nextWorkVolume}:{}),...(subChanged?{subItems:nextSubItems}: {})};
 }
 
+/** A conservative local preflight, NOT an atomic cloud transaction. The current
+ * generic autosave can split even smaller plans when unrelated writes coexist. */
+export const MAX_CALIBRATION_CHANGED_ROOMS = 399;
+export function getCalibrationLocalWriteBlockReason(floorId:string, rooms:RoomProgressItem[], changedRoomCount:number):string | null {
+  const counts=new Map<string,number>();
+  for(const room of rooms) counts.set(room.id,(counts.get(room.id)||0)+1);
+  if(rooms.some(room=>room.floorId===floorId && (!room.id || counts.get(room.id)!==1)))
+    return 'Có ID phòng thiếu hoặc trùng. Chưa lưu tỷ lệ; cần kiểm tra dữ liệu phòng.';
+  if(!Number.isSafeInteger(changedRoomCount) || changedRoomCount<0 || changedRoomCount>MAX_CALIBRATION_CHANGED_ROOMS)
+    return 'Số phòng cần cập nhật vượt giới hạn lưu an toàn hiện tại. Chưa lưu tỷ lệ hay khối lượng.';
+  return null;
+}
+
 /** Read-only preview shared by the panel and the local mutation. Never a remote CAS. */
 export function previewFloorCalibrationQuantities(floor: FloorPlan, calibration: FloorMetricCalibration, rooms: RoomProgressItem[], catalog: WorkVolume[]) {
   const nextFloor = {...floor, highlightMetricCalibration:calibration};
@@ -144,5 +157,5 @@ export function previewFloorCalibrationQuantities(floor: FloorPlan, calibration:
   // Include exact changed room snapshots' quantity fields to reject a changed identity/storage alias.
   const rows = [...changedRooms.entries()].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([id,row])=>[id,row.workVolume,row.categoryVolumes,row.quantityFormulaSettings,row.subItems]);
   const token = JSON.stringify([floorMetricSourceKey(floor),floor.revision??null,floor.updatedAt??null,floor.highlightMetricCalibration??null,calibration,changes,rows]);
-  return {changes,changedRooms,token};
+  return {changes,changedRooms,token,blockedReason:getCalibrationLocalWriteBlockReason(floor.id,rooms,changedRooms.size)};
 }
