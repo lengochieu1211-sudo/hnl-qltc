@@ -57,7 +57,17 @@ try{
   await page.locator('#launch').click();await canvas.waitFor();assert.equal(await canvas.locator('circle').count(),0);
   await page.goto('http://127.0.0.1:4179/scripts/fixtures/calibration-save-ack/');
   await page.locator('#launch').click();await canvas.waitFor();assert.equal(await canvas.locator('circle').count(),2);
-  results.push({viewport:viewport.width,pending:'PASS',reject:'PASS',reload:'PASS',offline:'PASS',ack:'PASS',accountIsolation:'PASS'});
+  // A pending request survives a realtime floor revision change and reopening.
+  await save.click();await page.locator('[data-hnl-calibration-save-state="saving"]').waitFor();
+  const snapshot=await page.evaluate(()=>Object.entries(localStorage).find(([k])=>k.startsWith('hnl:calibration-draft:v1:')&&k.includes('owner'))?.[1]);
+  await page.evaluate(()=>window.fixture.changeSource());await canvas.waitFor({state:'detached'});
+  await page.locator('#launch').click();await page.getByText(/Có yêu cầu lưu tỷ lệ chưa xác nhận thuộc phiên bản/).waitFor();
+  assert.equal(await canvas.count(),0);assert.equal(await page.evaluate(()=>window.fixture.calls()),1);
+  assert.equal(await page.evaluate(()=>Object.entries(localStorage).find(([k])=>k.startsWith('hnl:calibration-draft:v1:')&&k.includes('owner'))?.[1]),snapshot);
+  await page.evaluate(()=>window.fixture.ack());
+  await page.waitForFunction(()=>!Object.keys(localStorage).some(k=>k.startsWith('hnl:calibration-draft:v1:')&&k.includes('owner')));
+  await page.locator('#launch').click();await canvas.waitFor();assert.equal(await canvas.locator('circle').count(),0);
+  results.push({viewport:viewport.width,pending:'PASS',reject:'PASS',reload:'PASS',offline:'PASS',ack:'PASS',accountIsolation:'PASS',sourceChangePending:'PASS',lateAck:'PASS'});
   await page.close();
  }
  console.log('CALIBRATION SAVE UI '+JSON.stringify(results)+' PASS');
