@@ -107,6 +107,7 @@ export const FloorMetricCalibration: React.FC<Props> = ({
   };
   const save = () => {
     if (!canSave || !draft || !preview || !active || !imageReady || draftSource !== sourceRevision) { setNotice('Đoạn chuẩn hoặc số mét không hợp lệ.'); return; }
+    if (preview.blockedReason) { setNotice(preview.blockedReason); return; }
     if (!window.confirm(`Lưu hiệu chuẩn ${actualDistance} m cho tầng “${floor.floorName}”? Khối lượng có công thức liên kết có thể tự cập nhật: ${preview.changes.length} mục trong ${preview.changedRooms.size} phòng theo bảng xem trước. Số nhập tay và phần đã chốt được giữ nguyên. Tiếp tục?`)) return;
     onSave(floor.id,draft,preview.token);
     close();
@@ -148,10 +149,11 @@ export const FloorMetricCalibration: React.FC<Props> = ({
               {preview.changes.map(change=><div key={JSON.stringify([change.roomId,change.settingId])} className="border-t pt-1 break-words"><div className="font-medium">{change.roomName || change.roomId} · {change.label}</div><div>{change.before.toLocaleString('vi-VN',{maximumFractionDigits:2})} → {change.after.toLocaleString('vi-VN',{maximumFractionDigits:2})} {change.unit}</div></div>)}
             </div>}
             <div>Chỉ là dự kiến trên dữ liệu hiện có; xác nhận sẽ gửi lưu theo cơ chế đồng bộ hiện tại.</div>
+            {preview.blockedReason && <div role="alert" className="font-bold">{preview.blockedReason}</div>}
           </div>}
           {notice && <div className={isFullscreen ? 'text-amber-200' : 'text-amber-700'}>{notice}</div>}
           <div className="flex gap-2">
-            <button type="button" disabled={!draft || !preview} onClick={save} className="bg-emerald-700 text-white disabled:opacity-50 rounded-lg px-2 py-1.5 font-bold">Xác nhận lưu tỷ lệ</button>
+            <button type="button" disabled={!draft || !preview || !!preview.blockedReason} onClick={save} className="bg-emerald-700 text-white disabled:opacity-50 rounded-lg px-2 py-1.5 font-bold">Xác nhận lưu tỷ lệ</button>
             <button type="button" onClick={()=>setPoints([])} className={`rounded-lg px-2 py-1.5 ${isFullscreen ? 'bg-slate-700 text-slate-100' : 'bg-slate-100 text-slate-700'}`}>Chọn lại</button>
           </div>
         </div>}
