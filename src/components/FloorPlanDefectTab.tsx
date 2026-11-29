@@ -2,6 +2,7 @@ import { DesktopWorkspaceMetrics } from './DesktopWorkspaceMetrics';
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { assertSafeExcelImportFile } from '../utils/excelImportUtils';
+import { appendRoomFormulaReferenceSheet, assertRoomFormulaReferenceSheet, assertRoomExcelFormulaMutationSafe } from '../utils/roomExcelFormulaSafety';
 import { 
   MapPin, 
   Upload, 
@@ -2600,11 +2601,13 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       ['5', 'Sheet Danh_Muc_Doi chỉ để tham chiếu đội đã khai báo; nhập lại sẽ liên kết theo __teamId hoặc tên đội trùng khớp.'],
       ['6', 'Nếu dữ liệu cũ chỉ có tên đội/hạng mục, khi Xuất Excel ứng dụng sẽ tự bổ sung ID nếu tên khớp chính xác danh mục hiện hành.'],
       ['7', 'Sheet Kiem_Tra liệt kê lỗi logic nghiệm thu và các hạng mục chưa gán đội. CẢNH BÁO không chặn nhập; LỖI nghiệm thu sẽ được tự chuẩn hóa khi Nhập Excel.'],
-      ['8', 'Quy tắc bắt buộc: chỉ được Đạt nghiệm thu khi Trạng Thái Thi Công = Đã hoàn thành.']
+      ['8', 'Quy tắc bắt buộc: chỉ được Đạt nghiệm thu khi Trạng Thái Thi Công = Đã hoàn thành.'],
+      ['9', 'Cong_Thuc_KL chỉ là tham chiếu. Phòng có công thức được giữ nguyên nguồn hình học, ID, KL/ĐVT; chỉnh các thông tin này trực tiếp trong Highlight. Không khôi phục công thức sang phòng mới bằng Excel.']
     ]);
     guideSheet['!cols'] = [{ wch: 8 }, { wch: 100 }];
     guideSheet['!rows'] = [{ hpt: 26 }];
     XLSX.utils.book_append_sheet(wb, guideSheet, 'Huong_Dan');
+    appendRoomFormulaReferenceSheet(XLSX,wb,roomsToExport);
 
     const exportErrorCount = exportIssues.filter((issue) => issue['Mức'] === 'LỖI').length;
     const exportWarningCount = exportIssues.filter((issue) => issue['Mức'] === 'CẢNH BÁO').length;
@@ -2885,10 +2888,10 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
           const targetFloor = resolveExcelTargetFloor(row);
           const targetFloorRooms = roomProgressList.filter((room) => room.floorId === targetFloor.id);
 
-          const rawX = parseExcelNumber(row['Tọa độ X (%)'] || row['x'] || 20);
-          const rawY = parseExcelNumber(row['Tọa độ Y (%)'] || row['y'] || 20);
-          const rawW = parseExcelNumber(row['Chiều Rộng W (%)'] || row['width'] || 30);
-          const rawH = parseExcelNumber(row['Chiều Cao H (%)'] || row['height'] || 30);
+          const rawX = parseExcelNumber(hasExcelValue(row['Tọa độ X (%)'] ?? row['x']) ? (row['Tọa độ X (%)'] ?? row['x']) : 20);
+          const rawY = parseExcelNumber(hasExcelValue(row['Tọa độ Y (%)'] ?? row['y']) ? (row['Tọa độ Y (%)'] ?? row['y']) : 20);
+          const rawW = parseExcelNumber(hasExcelValue(row['Chiều Rộng W (%)'] ?? row['width']) ? (row['Chiều Rộng W (%)'] ?? row['width']) : 30);
+          const rawH = parseExcelNumber(hasExcelValue(row['Chiều Cao H (%)'] ?? row['height']) ? (row['Chiều Cao H (%)'] ?? row['height']) : 30);
 
           const frameSt = row['Trạng Thái Khung Xương'] || row['frameStatus'] || 'Chưa làm';
           const boardSt = row['Trạng Thái Bắn Tấm'] || row['boardStatus'] || 'Chưa làm';
@@ -3075,10 +3078,12 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         if (!onApplyRoomExcelImport) {
           throw new Error('Phiên bản ứng dụng chưa hỗ trợ ghi Excel Mặt bằng nguyên tử; hệ thống đã hủy trước khi ghi.');
         }
+        assertRoomFormulaReferenceSheet(XLSX,workbook,preparedRooms);
+        assertRoomExcelFormulaMutationSafe(roomProgressList,preparedRooms,obsoleteRoomIds);
         onApplyRoomExcelImport(preparedRooms, obsoleteRoomIds);
 
         alert(
-          `🎉 Nhập dữ liệu Mặt bằng từ Excel thành công!\n\n` +
+          `Đã chuyển yêu cầu nhập Mặt bằng từ Excel. Hãy kiểm tra thông báo và trạng thái Lưu & Đồng bộ.\n\n` +
           `• Đã cập nhật/chỉnh sửa: ${updatedCount} phòng/căn\n` +
           `• Đã tạo mới/thêm mới: ${importedCount} phòng/căn\n` +
           `• Phạm vi tầng: ${targetFloorIds.size}\n` +
@@ -8355,7 +8360,8 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
             {activeFloor && onUpdateFloorPlan && !isCountDrawing && !isShapeDrawing &&
               !isDefectPinPlacementMode && !isRoomCreationDrawing && drawTool === 'none' && (viewMode === 'all' || viewMode === 'highlight') && (
               <FloorMetricCalibration
-                key={`${currentProjectId}:${activeFloor.id}`} floor={activeFloor}
+                key={`${currentProjectId}:${activeFloor.id}:${realDefectCreator?.uid||'anonymous'}`} floor={activeFloor}
+                draftScope={realDefectCreator?.uid ? {uid:realDefectCreator.uid,projectId:currentProjectId,floorId:activeFloor.id} : undefined}
                 imageContainer={imageContainerRef.current} rotation={rotation} zoomScale={zoomScale} launch={metricCalibrationLaunch} rooms={floorRooms}
                 workVolumes={workVolumes}
                 isFullscreen={isFullscreen}

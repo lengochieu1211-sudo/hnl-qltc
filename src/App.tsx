@@ -163,6 +163,8 @@ import { canApplyDirectHighlightShapes, canApplyDirectHighlightQuantity } from '
 import type { DirectHighlightCommitRequest } from './utils/floorHighlightDirectShapes';
 import { floorMetricSourceKey } from './utils/highlightMetricGeometry';
 import { recalculateLinkedRoomQuantities, previewFloorCalibrationQuantities } from './utils/roomQuantityAutoUpdate';
+import { mergeEditorRoomStages } from './utils/editorRoomStageMerge';
+import { assertRoomExcelFormulaMutationSafe } from './utils/roomExcelFormulaSafety';
 import { GoogleAuthHeader } from './components/GoogleAuthHeader';
 import { OfflineSyncBanner } from './components/OfflineSyncBanner';
 import { ProjectManagerModal } from './components/ProjectManagerModal';
@@ -6856,10 +6858,15 @@ function AuthenticatedApp() {
   };
 
   const handleUpdateFloorPlan = (id: string, updates: Partial<FloorPlan>, expectedPreviewToken?: string) => {
+    if(updates.highlightMetricCalibration && (!isOnline || !cloudInitialReady || !getCurrentRealFirebaseUser() || projectRoleSource!=='cloud' || !projectRoleAllowed || businessDataSource!=='cloud')) throw new Error('Cần kết nối và xác minh dữ liệu Firestore trước khi lưu tỷ lệ.');
     if (!isProjectRoleResolved || !canManageFloorPlanStructure(currentUserRole)) return;
     updateAppData((prev) => {
       const currentFloor = prev.floorPlans.find(fp=>fp.id===id);
       const preview = updates.highlightMetricCalibration && currentFloor ? previewFloorCalibrationQuantities(currentFloor,updates.highlightMetricCalibration,prev.roomProgressList,prev.workVolumes) : null;
+      if (updates.highlightMetricCalibration && preview?.blockedReason) {
+        window.setTimeout(()=>alert(preview.blockedReason),0);
+        return prev;
+      }
       if (updates.highlightMetricCalibration && (!preview || !expectedPreviewToken || preview.token !== expectedPreviewToken)) {
         window.setTimeout(()=>alert('Mặt bằng hoặc khối lượng đã thay đổi sau khi xem trước. Chưa lưu tỷ lệ hay khối lượng; hãy mở lại Đo tỷ lệ.'),0);
         return prev;
@@ -7463,16 +7470,20 @@ function AuthenticatedApp() {
   // Handlers for Room Progress / Acceptance
   // RC2.2.5: EDITOR can update operational field progress on an existing room but
   // cannot mutate the room/floor structural identity or geometry. Firestore Rules
-  // enforce the same boundary server-side; this sanitizer keeps the client fail-safe.
+  // are a separate enforcement boundary; this client never copies protected nested fields.
   const applyEditorRoomOperationalUpdate = (existing: RoomProgressItem, incoming: Partial<RoomProgressItem>): RoomProgressItem => {
     const operationalKeys: (keyof RoomProgressItem)[] = [
       'frameStatus', 'boardStatus', 'frameInspectionStatus', 'boardInspectionStatus',
       'inspectionStatus', 'inspectorName', 'notes', 'assignedTeam', 'teamId',
-      'targetFrameDate', 'targetBoardDate', 'subItems'
+      'targetFrameDate', 'targetBoardDate'
     ];
     const next: RoomProgressItem = { ...existing };
     for (const key of operationalKeys) {
       if (Object.prototype.hasOwnProperty.call(incoming, key)) (next as any)[key] = (incoming as any)[key];
+    }
+    if (Object.prototype.hasOwnProperty.call(incoming,'subItems') && existing.subItems) {
+      const stages=mergeEditorRoomStages(existing.subItems,incoming.subItems);
+      if(stages!==undefined)next.subItems=stages;
     }
     return next;
   };
@@ -7535,6 +7546,7 @@ function AuthenticatedApp() {
   const handleSaveRoomProgress = (
     room: Omit<RoomProgressItem, 'id' | 'updatedAt'> & { id?: string }
   ) => {
+    if (!isProjectRoleResolved || !canEditProjectData(currentUserRole)) return;
     const updatedAt = Date.now();
     updateAppData((prev) => {
       const existing = room.id ? prev.roomProgressList.find((r) => r.id === room.id) : undefined;
@@ -7559,7 +7571,7 @@ function AuthenticatedApp() {
   };
 
   const handleBatchSaveRooms = (rooms: RoomProgressItem[]) => {
-    if (!rooms || rooms.length === 0) return;
+    if (!isProjectRoleResolved || !canEditProjectData(currentUserRole) || !rooms || rooms.length === 0) return;
     const updatedAt = Date.now();
     const roomMap = new Map(rooms.map((r) => [r.id, r]));
     updateAppData((prev) => ({
@@ -7581,6 +7593,8 @@ function AuthenticatedApp() {
     if (!rooms || rooms.length === 0) return;
     const updatedAt = Date.now();
     updateAppData((prev) => {
+      try { assertRoomExcelFormulaMutationSafe(prev.roomProgressList,rooms,deleteIds||[]); }
+      catch(error) { window.setTimeout(()=>alert(error instanceof Error?error.message:'Không thể nhập Excel an toàn.'),0); return prev; }
       const deleteSet = new Set<string>(deleteIds || []);
       const incomingById = new Map<string, RoomProgressItem>(rooms.map((room) => [room.id, room] as const));
       const deletedRoomNameById = new Map<string, string>(

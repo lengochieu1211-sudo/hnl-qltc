@@ -1,0 +1,26 @@
+name: HNL Room Excel formula reference roundtrip (NO DEPLOY)
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'src/utils/roomExcelFormulaSafety.ts'
+      - 'src/components/FloorPlanDefectTab.tsx'
+      - 'src/App.tsx'
+      - 'scripts/room-excel-formula-reference-golden.ts'
+      - '.github/workflows/room-excel-formula-reference.yml'
+permissions:
+  contents: read
+jobs:
+  excel-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx --no-install tsx scripts/room-excel-formula-reference-golden.ts
+      - run: npx --no-install tsx scripts/room-excel-roundtrip-golden.ts
+      - run: npx --no-install tsx scripts/quick-edit-excel-golden.ts
