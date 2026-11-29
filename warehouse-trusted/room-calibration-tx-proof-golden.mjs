@@ -5,9 +5,9 @@ import {getFirestore as adminDb} from 'firebase-admin/firestore';
 import {getAuth as adminAuth} from 'firebase-admin/auth';
 import {initializeApp,deleteApp} from 'firebase/app';
 import {getAuth,connectAuthEmulator,signInWithEmailAndPassword} from 'firebase/auth';
-import {getFirestore,connectFirestoreEmulator,doc,updateDoc,terminate} from 'firebase/firestore';
+import {getFirestore,connectFirestoreEmulator,doc,updateDoc,getDocFromServer,setDoc,deleteDoc,terminate} from 'firebase/firestore';
 import {createFloorMetricCalibration} from '../src/utils/highlightMetricGeometry.ts';
-import {previewCalibrationProof,commitCalibrationProof,previewVerifiedCalibrationProof,commitVerifiedCalibrationProof} from './room-calibration-tx-proof.mjs';
+import {previewCalibrationProof,commitCalibrationProof,previewVerifiedCalibrationProof,commitVerifiedCalibrationProof,getVerifiedCalibrationReceiptProof} from './room-calibration-tx-proof.mjs';
 import {verifyFloorOriginal} from './room-calibration-source-proof.mjs';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
@@ -161,6 +161,55 @@ try{
   const sha=createHash('sha256').update(withExif).digest('hex'),path=jpeg.storagePath.replace(jpeg.storageMd5Hash,sha);
   objects.set(path,{bytes:withExif,mimeType:'image/jpeg'});
   await assert.rejects(()=>verifyFloorOriginal({projectId:pid,floor:{...jpeg,storagePath:path,imageAssetId:'floor-plan-asset:r2:'+path,storageMd5Hash:sha,imageFileSize:withExif.length},...source}),/ASSET_ORIENTATION_OR_ANIMATION/);
+ });
+ // Receipt recovery is deliberately server-only and emulator-only.
+ await check('lost response: status returns historical acknowledgement; retry never changes revision',async()=>{
+  const id='receipt',floor=makeVerifiedFloor(id),room=makeRoom(id+'-R',id);
+  await fref(id).set(floor);await rref(room.id).set(room);
+  const p=await previewVerifiedCalibrationProof(args(owner,id),source),request=args(owner,id,{expectedToken:p.token});
+  assert.deepEqual(await getVerifiedCalibrationReceiptProof(request),{status:'unknown'});
+  assert.deepEqual(await read(fref(id)),floor);
+  const ack=await commitVerifiedCalibrationProof(request,source);
+  assert.equal(ack.replayed,false);
+  const after=await read(fref(id)),roomAfter=await read(rref(room.id));
+  const receipt=await getVerifiedCalibrationReceiptProof(request);assert.equal(receipt.status,'acknowledged');assert.equal(receipt.ack.revision,ack.revision);
+  const replay=await commitVerifiedCalibrationProof(request,{readOriginal:async()=>{throw Error('REPLAY_MUST_NOT_READ_ASSET')},decodeOriginal:source.decodeOriginal});
+  assert.deepEqual(replay,{...ack,replayed:true});
+  assert.deepEqual(await read(fref(id)),after);assert.deepEqual(await read(rref(room.id)),roomAfter);
+  await assert.rejects(()=>getVerifiedCalibrationReceiptProof({...request,input:{...input,actualMetres:3}}),/CALIBRATION_RECEIPT_CONFLICT/);
+  await assert.rejects(()=>commitVerifiedCalibrationProof({...request,input:{...input,actualMetres:3}},source),/CALIBRATION_RECEIPT_CONFLICT/);
+  for(const actor of [editor,viewer])await assert.rejects(()=>getVerifiedCalibrationReceiptProof(args(actor,id,{expectedToken:p.token})),/WAREHOUSE_ROLE_DENIED/);
+  assert.deepEqual(await getVerifiedCalibrationReceiptProof({...request,floorId:'other'}),{status:'unknown'});
+  // Test current Rules without editing them. Even the project owner must not
+  // directly read, forge, overwrite or delete the server receipt.
+  const receipts=await db.collection('calibrationProofReceipts').where('projectId','==',pid).get();
+  const match=receipts.docs.find(d=>d.data().floorId===id);
+  assert.ok(match);
+  const direct=doc(owner.clientDb,'calibrationProofReceipts',match.id);
+  const deny=async fn=>assert.rejects(fn,e=>e?.code==='permission-denied');
+  await deny(()=>getDocFromServer(direct));
+  await deny(()=>setDoc(direct,{fake:true}));
+  await deny(()=>deleteDoc(direct));
+  assert.equal((await match.ref.get()).data().ack.revision,ack.revision);
+ });
+ await check('concurrent verified same-token commits yield one write and one receipt replay',async()=>{
+  const id='receipt-race',floor=makeVerifiedFloor(id),room=makeRoom(id+'-R',id);
+  await fref(id).set(floor);await rref(room.id).set(room);
+  const p=await previewVerifiedCalibrationProof(args(owner,id),source),request=args(owner,id,{expectedToken:p.token});
+  const a=await Promise.all([commitVerifiedCalibrationProof(request,source),commitVerifiedCalibrationProof(request,source)]);
+  assert.equal(a.filter(x=>x.replayed).length,1);assert.equal(a.filter(x=>!x.replayed).length,1);
+  assert.equal(a[0].revision,a[1].revision);assert.equal((await read(fref(id))).revision,2);assert.equal((await read(rref(room.id))).revision,2);
+ });
+ await check('receipt remains historical after a later legitimate edit',async()=>{
+  const id='receipt-history',floor=makeVerifiedFloor(id),room=makeRoom(id+'-R',id);
+  await fref(id).set(floor);await rref(room.id).set(room);
+  const p=await previewVerifiedCalibrationProof(args(owner,id),source),request=args(owner,id,{expectedToken:p.token});
+  const ack=await commitVerifiedCalibrationProof(request,source);
+  await fref(id).update({floorName:'Renamed after commit',revision:3,updatedAt:ack.updatedAt+1});
+  const changed=await read(fref(id));const status=await getVerifiedCalibrationReceiptProof(request);
+  assert.equal(status.ack.revision,2);assert.equal(changed.revision,3);
+  assert.equal((await commitVerifiedCalibrationProof(request,source)).revision,2);
+  assert.deepEqual(await read(fref(id)),changed);
  });
  // Known remaining blocker: current Rules permit higher client-supplied
  // revisions from an authorized legacy ADMIN. Demonstrate, do not call safe.
