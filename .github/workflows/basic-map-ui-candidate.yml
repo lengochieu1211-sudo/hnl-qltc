@@ -34,7 +34,7 @@ jobs:
           git merge-base --is-ancestor "$BASE" HEAD
           while IFS= read -r file; do
             case "$file" in
-              src/components/FloorPlanDefectTab.tsx|src/components/RoomHighlightModal.tsx|src/index.css|scripts/fixtures/basic-map-ui/index.html|scripts/fixtures/basic-map-ui/main.tsx|scripts/basic-map-ui-browser-golden.mjs|.github/workflows/basic-map-ui-candidate.yml) ;;
+              src/components/FloorPlanDefectTab.tsx|src/components/RoomHighlightModal.tsx|src/index.css|scripts/fixtures/basic-map-ui/index.html|scripts/fixtures/basic-map-ui/main.tsx|scripts/ui-entry-ux-golden.ts|scripts/basic-map-ui-browser-golden.mjs|.github/workflows/basic-map-ui-candidate.yml) ;;
               *) echo "Unexpected changed path: $file"; exit 1 ;;
             esac
           done < <(git diff --name-only "$BASE" HEAD)
