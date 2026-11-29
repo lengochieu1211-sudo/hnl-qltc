@@ -45,7 +45,8 @@ jobs:
         env:
           GCLOUD_PROJECT: demo-hnl-qltc-stage-tx
           FIREBASE_PROJECT_ID: demo-hnl-qltc-stage-tx
-        run: npx --yes firebase-tools@13.35.1 emulators:exec --config firebase.legacy-fence-proof.json --only auth,firestore --project demo-hnl-qltc-stage-tx "node warehouse-trusted/room-calibration-tx-proof-legacy-fence.mjs"
+          P21_FUNCTIONS_EMULATOR_HOST: '127.0.0.1:5001'
+        run: npx --yes firebase-tools@13.35.1 emulators:exec --config firebase.legacy-fence-proof.json --only auth,firestore,functions --project demo-hnl-qltc-stage-tx "node warehouse-trusted/room-calibration-tx-proof-legacy-fence.mjs"
       - if: always()
         uses: actions/upload-artifact@v4
         with:
