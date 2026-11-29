@@ -1,0 +1,79 @@
+name: HNL Warehouse DEV performance browser and source handoff
+on:
+  push:
+    branches: [dev]
+    paths:
+      - '.github/workflows/warehouse-performance-dev-golden.yml'
+      - 'scripts/warehouse-performance-browser-golden.mjs'
+      - 'scripts/fixtures/warehouse-catalog/performance*'
+      - 'src/utils/warehouseReadCache.ts'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: |
+          npm install --no-save --package-lock=false playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Isolated warehouse 50k fixture on desktop and phone
+        run: node scripts/warehouse-performance-browser-golden.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: warehouse-perf-browser-${{ github.sha }}
+          path: runtime-evidence/warehouse-perf*
+          retention-days: 30
+  source:
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Archive exact DEV source and cumulative warehouse patch (not certification)
+        env:
+          BASE: 02ba0f629a6204993d589136de4a2410d6c74eca
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$BASE" "$GITHUB_SHA"
+          mkdir handoff
+          python3 - <<'PY'
+          import subprocess, pathlib, os, zipfile, hashlib
+          head=os.environ['GITHUB_SHA']; base=os.environ['BASE']
+          tracked=[v.decode() for v in subprocess.check_output(['git','ls-files','-z']).split(bytes([0])) if v]
+          def secret(n):
+              leaf=n.rsplit('/',1)[-1].lower()
+              return (leaf.startswith('.env') and not leaf.endswith(('.example','.sample'))) or leaf in ('id_rsa','id_ed25519','credentials.json','serviceaccountkey.json') or leaf.endswith(('.key','.p12','.pfx')) or (leaf.endswith('.pem') and n!='scripts/p2115-firestore-backup-public.pem')
+          assert not any(secret(n) for n in tracked), 'Tracked secret filename'
+          paths=[v.decode() for v in subprocess.check_output(['git','diff','--name-only','--diff-filter=ACMR','-z',base,head]).split(bytes([0])) if v]
+          subprocess.check_call(['git','archive','--format=zip','--output=handoff/FULL_SOURCE.zip',head])
+          with zipfile.ZipFile('handoff/PATCH.zip','w',zipfile.ZIP_DEFLATED) as z:
+              for n in paths: z.writestr(n,subprocess.check_output(['git','show',head+':'+n]))
+          pathlib.Path('handoff/REPORT.txt').write_text('HEAD='+head+'\nBASE='+base+'\nSOURCE_ONLY=TRUE\nNOT_CERTIFIED\n'+'\n'.join(paths)+'\n')
+          for n in ('FULL_SOURCE.zip','PATCH.zip'):
+              with zipfile.ZipFile('handoff/'+n) as z: assert z.testzip() is None
+          with open('handoff/SHA256SUMS.txt','w') as f:
+              for n in ['FULL_SOURCE.zip','PATCH.zip','REPORT.txt']:
+                  f.write(hashlib.sha256(pathlib.Path('handoff/'+n).read_bytes()).hexdigest()+'  '+n+'\n')
+          print(pathlib.Path('handoff/SHA256SUMS.txt').read_text())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: warehouse-perf-source-${{ github.sha }}
+          path: handoff/
+          retention-days: 30

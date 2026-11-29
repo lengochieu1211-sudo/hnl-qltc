@@ -1,5 +1,6 @@
 import { mergeMaterialNormUpserts } from './utils/materialNormImportDelta';
 import {useWarehouseOrderSync} from './hooks/useWarehouseOrderSync';
+import { createWarehouseReadCache } from './utils/warehouseReadCache';
 import { getHnlPrimaryThemeColors } from './utils/hnlPrimaryTheme';
 import { GlobalConfirmModal } from './components/GlobalConfirmModal';
 import { ContextBackButton } from './components/ContextBackButton';
@@ -2207,6 +2208,14 @@ function AuthenticatedApp() {
   const priorityCloudSyncRevisionRef = useRef(0);
   const flushedPriorityCloudSyncRevisionRef = useRef(0);
   const [cloudUserKey, setCloudUserKey] = useState<string>('');
+  // Keep the mobile screen unmounted on tab exit; retain only two derived
+  // views for the current authorized immutable snapshot. No persisted cache.
+  const warehouseCacheUid = getCurrentRealFirebaseUser()?.uid || (!isOnline ? getRememberedVerifiedAuthIdentity()?.uid : undefined);
+  const warehouseReadCache = useMemo(() =>
+    warehouseCacheUid && activeProjectId && isProjectRoleResolved && projectRoleAllowed
+      ? createWarehouseReadCache(inventory, computedMaterialNorms) : undefined,
+    [warehouseCacheUid, cloudUserKey, activeProjectId, isProjectRoleResolved, projectRoleAllowed,
+      currentUserRole, inventory, computedMaterialNorms]);
   const warehouseOrderSync=useWarehouseOrderSync(activeProjectId,cloudUserKey.split(':')[0]||(!isOnline?getRememberedVerifiedAuthIdentity()?.uid:undefined)||'unauthenticated',
     isProjectRoleResolved && projectRoleAllowed && canEditWarehouseData(currentUserRole),
     isProjectRoleResolved && projectRoleAllowed);
@@ -8432,6 +8441,7 @@ function AuthenticatedApp() {
               style={{ display: visibleTab === 'warehouse' ? 'contents' : 'none' }}
             >
             <WarehouseTab
+              readCache={warehouseReadCache}
               isActive={visibleTab === 'warehouse'}
               quickEditEnabled={allowPcQuickEdit}
               currentProjectId={activeProjectId}

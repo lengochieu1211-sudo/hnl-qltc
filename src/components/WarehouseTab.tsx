@@ -39,6 +39,7 @@ import { calculateStockSummary, resolveNormMaterialId } from '../utils/inventory
 import { createWarehouseDisplayNames } from '../utils/warehouseDisplayName';
 import { compareDateValues, naturalCompare } from '../utils/sortUtils';
 import { sortWarehouseJournal } from '../utils/warehouseJournalSort';
+import type { WarehouseReadCache } from '../utils/warehouseReadCache';
 import { matchesWarehouseVoucherDate, isWarehouseVoucherDateInRange } from '../utils/warehouseVoucherDateFilter';
 import { createEntityId } from '../utils/idUtils';
 import { normalizeUnit, areSameUnit } from '../utils/unitUtils';
@@ -79,6 +80,7 @@ type MaterialNeedSortKey = 'default' | 'material' | 'category' | 'unit' | 'remai
 type WarehouseCatalogSortKey = 'name' | 'category' | 'unit' | 'totalIn' | 'totalOut' | 'normQuantity' | 'currentStock';
 
 interface WarehouseTabProps {
+  readCache?: WarehouseReadCache;
   isActive?: boolean;
   quickEditEnabled?: boolean;
   currentProjectId?: string;
@@ -210,6 +212,7 @@ const WarehouseVoucherPhotoDraft: React.FC<{ files: File[]; onChange: (files: Fi
 };
 
 export const WarehouseTab: React.FC<WarehouseTabProps> = ({
+  readCache,
   isActive = true,
   quickEditEnabled = true,
   currentProjectId = '',
@@ -1433,8 +1436,8 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
 
   // Calculate stock balance per material using unified calculateStockSummary helper
   const stockSummaries = useMemo(() => {
-    return calculateStockSummary(inventory, materialNorms);
-  }, [inventory, materialNorms]);
+    return readCache ? readCache.stockFor(inventory, materialNorms) : calculateStockSummary(inventory, materialNorms);
+  }, [readCache, inventory, materialNorms]);
 
   const warehouseCatalogStockRows = useMemo(() => {
     // Catalog totals are display-only and are consumed by the open catalog
@@ -1782,7 +1785,8 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
   // full sorted ledger, never the current page or deferred/stale search text.
   const sortedInventory = useMemo(() => sortWarehouseJournal(
     inventory, inventorySortBy, inventorySortOrder, displayNames.forItem,
-  ), [inventory, inventorySortBy, inventorySortOrder, displayNames]);
+    readCache,
+  ), [inventory, inventorySortBy, inventorySortOrder, displayNames, readCache]);
 
   const filteredInventory = useMemo(() => {
     const q = searchTerm.trim().toLocaleLowerCase('vi-VN');

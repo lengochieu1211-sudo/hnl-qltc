@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { calculateStockSummary, buildMaterialAliasMap, getMaterialIdentityKey, normalizeMaterialNameKey, resolveNormMaterialId, type MaterialStockSummary } from '../src/utils/inventoryUtils';
 import { normalizeUnit } from '../src/utils/unitUtils';
 import { sortWarehouseJournal, type WarehouseJournalSortKey } from '../src/utils/warehouseJournalSort';
+import { createWarehouseReadCache } from '../src/utils/warehouseReadCache';
 import { naturalCompare, compareDateValues } from '../src/utils/sortUtils';
 import { matchesWarehouseVoucherDate, isWarehouseVoucherDateInRange } from '../src/utils/warehouseVoucherDateFilter';
 import { readFileSync } from 'node:fs';
@@ -344,3 +345,28 @@ const filterMs = performance.now() - filterStart;
 assert.deepEqual(newResults, oldResults);
 console.log('WAREHOUSE JOURNAL BENCHMARK ' + JSON.stringify({count:sortRows.length, searches:queries.length, oldMs:Math.round(oldMs), initialSortMs:Math.round(initialMs), cachedFilterMs:Math.round(filterMs), parity:true}));
 console.log('WAREHOUSE PHASE 3 GOLDEN PASS: ' + journalChecks + ' sort/filter comparisons, on-demand material need and catalog guards');
+
+const readCache = createWarehouseReadCache(sortRows, benchmarkNorms);
+const cachedStock = readCache.stockFor(sortRows, benchmarkNorms);
+const cachedNewest = readCache.newestFor(sortRows);
+assert.strictEqual(readCache.stockFor(sortRows, benchmarkNorms), cachedStock);
+assert.strictEqual(readCache.newestFor(sortRows), cachedNewest);
+assert.deepEqual(cachedStock, calculateStockSummary(sortRows, benchmarkNorms));
+assert.deepEqual(cachedNewest, sortWarehouseJournal(sortRows, 'date', 'desc', journalNames.forItem));
+const changedRows = [...sortRows, {...legacyBoard, id:'NEW-SYNC', quantity: 300}];
+const changedNorms = benchmarkNorms.map(n => ({...n, quotaQuantity: n.quotaQuantity + 3}));
+assert.notStrictEqual(readCache.stockFor(changedRows, benchmarkNorms), cachedStock);
+assert.deepEqual(readCache.stockFor(changedRows, benchmarkNorms), calculateStockSummary(changedRows, benchmarkNorms));
+assert.deepEqual(readCache.stockFor(sortRows, changedNorms), calculateStockSummary(sortRows, changedNorms));
+assert.deepEqual(readCache.newestFor(changedRows), sortWarehouseJournal(changedRows, 'date', 'desc', journalNames.forItem));
+const newScope = createWarehouseReadCache(sortRows, benchmarkNorms);
+assert.notStrictEqual(newScope.stockFor(sortRows, benchmarkNorms), cachedStock);
+assert.notStrictEqual(newScope.newestFor(sortRows), cachedNewest);
+assert.deepEqual(sortWarehouseJournal(sortRows, 'material', 'asc', journalNames.forItem, readCache),
+  sortWarehouseJournal(sortRows, 'material', 'asc', journalNames.forItem));
+assert.deepEqual(sortWarehouseJournal(sortRows, 'date', 'asc', journalNames.forItem, readCache),
+  sortWarehouseJournal(sortRows, 'date', 'asc', journalNames.forItem));
+const appSource = readFileSync('src/App.tsx', 'utf8');
+assert.match(appSource, /warehouseCacheUid, cloudUserKey, activeProjectId, isProjectRoleResolved, projectRoleAllowed,\s*currentUserRole, inventory, computedMaterialNorms/);
+assert.match(appSource, /isMobileRuntime \? activeTab === 'warehouse'/);
+console.log('WAREHOUSE PHASE 4 CACHE GOLDEN PASS: snapshot identity, new scope, new rows/norms, sort variants, mobile unmount');

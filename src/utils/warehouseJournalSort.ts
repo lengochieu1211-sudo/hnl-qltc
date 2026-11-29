@@ -12,7 +12,9 @@ export function sortWarehouseJournal(
   key: WarehouseJournalSortKey,
   order: 'asc' | 'desc',
   displayName: (item: InventoryItem) => string,
+  readCache?: { newestFor: (rows: InventoryItem[]) => InventoryItem[] },
 ): InventoryItem[] {
+  if (readCache && key === 'date' && order === 'desc') return readCache.newestFor(inventory);
   const dates = new Map<string, number>();
   const names = new Map<InventoryItem, string>();
   const dateValue = (date: string) => {
