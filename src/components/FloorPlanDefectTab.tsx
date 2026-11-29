@@ -7154,15 +7154,14 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
           })()}
 
           {/* Dedicated Drawing & View Controls Toolbar */}
-          {(viewMode === 'highlight' || viewMode === 'all' || viewMode === 'defect') && (
+          {canManageStructure && (viewMode === 'highlight' || viewMode === 'all') && (
             <details data-hnl-map-tools-collapsible="true" className="group/map-tools bg-slate-50/90 rounded-xl border border-slate-200/80">
               <summary className="cursor-pointer select-none px-3 py-2 text-[11px] font-bold text-slate-700 flex items-center justify-between">
-                <span>{canManageStructure && (viewMode === 'highlight' || viewMode === 'all') ? 'Công cụ vẽ vùng Căn / Phòng' : 'Công cụ hiển thị mặt bằng'}</span>
+                <span>Công cụ vẽ vùng Căn / Phòng</span>
                 <ChevronDown className="hnl-disclosure-chevron h-4 w-4 text-slate-500 group-open/map-tools:rotate-180" aria-hidden="true" />
               </summary>
               <div className="p-2 border-t border-slate-200/80 flex flex-wrap items-center justify-start gap-2">
               {/* Group 1: 3 Drawing Tools */}
-              {canManageStructure && (viewMode === 'highlight' || viewMode === 'all') && (
               <div className="flex flex-wrap items-center gap-1.5">
 
                 {/* Tool 1: Freehand Drawing */}
@@ -7232,12 +7231,17 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                 </button>
               </div>
 
-              )}
               <div data-hnl-map-measure-display-row="true" className="flex flex-wrap items-center gap-1.5">
                 {renderMapDisplaySettings(false)}
               </div>
               </div>
             </details>
+          )}
+
+          {(!canManageStructure || viewMode === 'defect') && (viewMode === 'highlight' || viewMode === 'all' || viewMode === 'defect') && (
+            <div data-hnl-map-measure-display-row="true" className="flex flex-wrap items-center gap-1.5 px-2 py-1">
+              {renderMapDisplaySettings(false)}
+            </div>
           )}
 
           {/* Active Drawing Tool Info Banner */}
