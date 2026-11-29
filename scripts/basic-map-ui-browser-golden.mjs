@@ -47,6 +47,24 @@ try{
    assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);
    await page.goto(url+'?mode=room&role='+role+(dark?'&dark=1':''),{waitUntil:'domcontentloaded'});
    const modal=page.locator('[data-hnl-pc-v32-window="room-editor"]');await visible(modal);
+   const card=modal.locator('[data-hnl-room-subitem-card="FIXTURE-S1"]');
+   await visible(card);
+   const quantity=card.locator('[data-hnl-subitem-readonly-quantity] output');
+   const unit=card.locator('[data-hnl-sub-unit-spacing="true"] output');
+   await visible(quantity);await visible(unit);
+   assert.equal((await quantity.innerText()).trim(),'20');assert.equal((await unit.innerText()).trim(),'m²');
+   assert.equal(await card.locator('[data-hnl-sub-quantity-group] input, [data-hnl-sub-quantity-group] select').count(),0);
+   const qb=await quantity.boundingBox(),ub=await unit.boundingBox();
+   assert(qb&&ub&&Math.abs(qb.x-ub.x)<2&&Math.abs(qb.width-ub.width)<2,label+': aligned quantity/unit');
+   await inside(quantity,label);await inside(unit,label);
+   const inline=modal.locator('[data-hnl-room-add-subitem-inline="true"]'), mobile=modal.locator('[data-hnl-room-add-subitem-mobile="true"]');
+   if(role==='ADMIN'){assert.equal(await inline.isVisible(),!touch);assert.equal(await mobile.isVisible(),touch);}
+   else{assert.equal(await inline.count(),0);assert.equal(await mobile.count(),0);}
+   assert.equal(await card.locator('[data-hnl-room-pc-status-column="true"]').count(),1);
+   assert.equal(await card.getByRole('button',{name:/Đạt NT/}).isDisabled(),true);
+   const mainInput=modal.getByRole('textbox',{name:/Khối lượng hạng mục chính/});
+   assert.equal(await mainInput.isDisabled(),role!=='ADMIN');
+   await page.screenshot({path:folder+'/'+label+'-room-layout.png'});
    const color=modal.getByRole('button',{name:/Tùy Chọn Màu Sắc/});
    if(role==='ADMIN'){
     await visible(color);assert.equal(await color.getAttribute('aria-expanded'),'false');
@@ -55,7 +73,7 @@ try{
     await activate(color,touch);assert.equal(await color.getAttribute('aria-expanded'),'false');
    }else assert.equal(await color.count(),0,label+': unauthorized color controls');
    assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);
-   checks.push({label,displayPopover:'PASS',outsideResize:'PASS',roleUi:'PASS',highlightDisclosure:'PASS',businessWrites:0});await ctx.close();
+   checks.push({label,displayPopover:'PASS',outsideResize:'PASS',roleUi:'PASS',highlightDisclosure:'PASS',roomLayout:'PASS',storedQuantity:'PASS',businessWrites:0});await ctx.close();
   }
  }
  assert.deepEqual(errors,[]);console.log('BASIC MAP UI BROWSER GOLDEN PASS',JSON.stringify(checks));
