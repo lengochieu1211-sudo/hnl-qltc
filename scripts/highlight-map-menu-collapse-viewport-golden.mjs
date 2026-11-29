@@ -98,7 +98,7 @@ assert.doesNotMatch(calibrationPanel, /Hủy đo/, 'No redundant cancel button i
 assert.match(calibrationPanel, /\{canSave && !active && <button type="button" onClick=\{open\}[\s\S]*?>Chọn 2 điểm<\/button>/, 'Retry only when inactive and authorized');
 assert.match(calibrationPanel, /disabled=\{!draft \|\| !preview \|\| !!preview\.blockedReason \|\| savePhase !== 'idle'\} onClick=\{save\}[^>]*>Xác nhận lưu tỷ lệ<\/button>/);
 assert.match(calibrationPanel, /disabled=\{savePhase === 'saving'\} onClick=\{\(\)=>\{setSavePhase\('idle'\);setPoints\(\[\]\);setNotice\(''\);\}\}[^>]*>Chọn lại<\/button>/);
-assert.match(calibrationPanel, /event\.key === 'Escape'\) close\(\)/);
+assert.match(calibrationPanel, /event\.key === 'Escape' && !submitting\.current\) close\(\)/);
 console.log('PASS: single X cancel, authorized inactive retry, reselect/save and Escape retained');
 
 // Both normal menus must measure synchronously; no default-position first paint.
