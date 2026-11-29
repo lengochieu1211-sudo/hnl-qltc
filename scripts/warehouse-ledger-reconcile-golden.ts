@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { calculateStockSummary, buildMaterialAliasMap, getMaterialIdentityKey, normalizeMaterialNameKey, resolveNormMaterialId, type MaterialStockSummary } from '../src/utils/inventoryUtils';
 import { normalizeUnit } from '../src/utils/unitUtils';
+import { sortWarehouseJournal, type WarehouseJournalSortKey } from '../src/utils/warehouseJournalSort';
+import { naturalCompare, compareDateValues } from '../src/utils/sortUtils';
+import { matchesWarehouseVoucherDate, isWarehouseVoucherDateInRange } from '../src/utils/warehouseVoucherDateFilter';
 import { readFileSync } from 'node:fs';
 import { createWarehouseDisplayNames } from '../src/utils/warehouseDisplayName';
 import type { MaterialNorm, InventoryItem } from '../src/types';
@@ -281,3 +284,63 @@ assert.match(warehouseSource, /visibleInventory\.map\(\(item\)/);
 assert.match(warehouseSource, /WarehouseJournalPhotoGate[\s\S]*?IntersectionObserver[\s\S]*?rootMargin/);
 assert.match(warehouseSource, /<WarehouseJournalPhotoGate[^>]+>[\s\S]*?<PhotoAttachmentPicker[\s\S]*?readOnly compactViewerButton[\s\S]*?<\/WarehouseJournalPhotoGate>/);
 console.log('WAREHOUSE PERFORMANCE GOLDEN PASS: 71 full-output comparisons; 50,000 vouchers; journal viewport guard');
+
+const journalRows = genVouchers(1200).map((row, i) => ({
+  ...row, date: ['2026-11-29', '29/11/2026', '2026-11-01', '2025-12-31', 'invalid', ''][i % 6],
+  location: ['Kho 2', 'Kho 10', 'Tầng 1'][i % 3],
+  handler: ['An', 'Ánh', 'Bình'][i % 3],
+}));
+journalRows.push({ ...journalRows[0] }, { ...journalRows[0], materialName: 'Khác' });
+journalRows.forEach(Object.freeze); Object.freeze(journalRows);
+const journalNames = createWarehouseDisplayNames(benchmarkNorms, []);
+const oldJournalSort = (rows: InventoryItem[], key: WarehouseJournalSortKey, order: 'asc' | 'desc') =>
+  rows.slice().sort((a, b) => {
+    let result = 0;
+    switch (key) {
+      case 'material': result = naturalCompare(journalNames.forItem(a), journalNames.forItem(b)); break;
+      case 'location': result = naturalCompare(a.location, b.location); break;
+      case 'handler': result = naturalCompare(a.handler, b.handler); break;
+      default: result = compareDateValues(a.date, b.date); break;
+    }
+    if (order === 'desc') result = -result;
+    return result !== 0 ? result : naturalCompare(a.id, b.id);
+  });
+let journalChecks = 0;
+for (const key of ['date', 'material', 'location', 'handler'] as const) {
+  for (const order of ['asc', 'desc'] as const) {
+    const sorted = sortWarehouseJournal(journalRows, key, order, journalNames.forItem);
+    for (const query of ['', 'tấm', 'v-1', '29/11/2026', '2025', 'not found']) {
+      for (const kind of ['all', 'in', 'out']) {
+        for (const range of [['', ''], ['2026-11-01', '2026-11-29'], ['2026-12-01', '2026-11-01']]) {
+          const match = (item: InventoryItem) => (kind === 'all' || item.type === kind) &&
+            (!query || item.materialName.toLocaleLowerCase('vi-VN').includes(query) ||
+              journalNames.forItem(item).toLocaleLowerCase('vi-VN').includes(query) ||
+              item.id.toLocaleLowerCase('vi-VN').includes(query) || matchesWarehouseVoucherDate(item.date, query)) &&
+            isWarehouseVoucherDateInRange(item.date, range[0], range[1]);
+          assert.deepEqual(sorted.filter(match), oldJournalSort(journalRows.filter(match), key, order));
+          journalChecks++;
+        }
+      }
+    }
+  }
+}
+assert.equal(journalChecks, 432);
+assert.match(warehouseSource, /if \(!isMaterialNeedExpanded\) return \{ lines: \[\], warnings: \[\], failClosed: false \}/);
+assert.match(warehouseSource, /Mở để tính nhu cầu/);
+assert.match(warehouseSource, /const warehouseCatalogStockRows = useMemo\(\(\) => \{[\s\S]*?if \(!showWarehouseCatalog\) return \[\]/);
+assert.match(warehouseSource, /const sortedInventory = useMemo\(\(\) => sortWarehouseJournal/);
+assert.match(warehouseSource, /return sortedInventory\.filter/);
+const sortRows = genVouchers(50000).map((row, i) => ({ ...row, date: ['2026-11-29', '2026-11-15', '2026-11-01', '2025-12-31'][i % 4] }));
+const queries = ['v-1', 'v-2', 'v-12', 'v-23', 'v-3', 'v-4', 'v-', 'not found'];
+const oldStart = performance.now();
+const oldResults = queries.map(q => oldJournalSort(sortRows.filter(row => row.id.toLowerCase().includes(q)), 'date', 'desc').map(row => row.id));
+const oldMs = performance.now() - oldStart;
+const newStart = performance.now();
+const sortedRows = sortWarehouseJournal(sortRows, 'date', 'desc', journalNames.forItem);
+const initialMs = performance.now() - newStart;
+const filterStart = performance.now();
+const newResults = queries.map(q => sortedRows.filter(row => row.id.toLowerCase().includes(q)).map(row => row.id));
+const filterMs = performance.now() - filterStart;
+assert.deepEqual(newResults, oldResults);
+console.log('WAREHOUSE JOURNAL BENCHMARK ' + JSON.stringify({count:sortRows.length, searches:queries.length, oldMs:Math.round(oldMs), initialSortMs:Math.round(initialMs), cachedFilterMs:Math.round(filterMs), parity:true}));
+console.log('WAREHOUSE PHASE 3 GOLDEN PASS: ' + journalChecks + ' sort/filter comparisons, on-demand material need and catalog guards');

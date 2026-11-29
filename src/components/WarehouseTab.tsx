@@ -38,6 +38,7 @@ import { confirmAsync } from '../utils/confirmAsync';
 import { calculateStockSummary, resolveNormMaterialId } from '../utils/inventoryUtils';
 import { createWarehouseDisplayNames } from '../utils/warehouseDisplayName';
 import { compareDateValues, naturalCompare } from '../utils/sortUtils';
+import { sortWarehouseJournal } from '../utils/warehouseJournalSort';
 import { matchesWarehouseVoucherDate, isWarehouseVoucherDateInRange } from '../utils/warehouseVoucherDateFilter';
 import { createEntityId } from '../utils/idUtils';
 import { normalizeUnit, areSameUnit } from '../utils/unitUtils';
@@ -574,31 +575,31 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
   useEffect(() => {
     if (!isActive) return;
     const available = new Set(materialNeedStructureGroups.map((group) => group.id));
-    setMaterialNeedStructureGroupIds((current) => current.filter((id) => available.has(id)));
+    setMaterialNeedStructureGroupIds((current) => current.every(id => available.has(id)) ? current : current.filter(id => available.has(id)));
   }, [isActive, materialNeedStructureGroupIdsKey]);
 
   useEffect(() => {
     if (!isActive) return;
     const available = new Set(materialNeedVisibleFloors.map((floor) => floor.id));
-    setMaterialNeedFloorIds((current) => current.filter((id) => available.has(id)));
+    setMaterialNeedFloorIds((current) => current.every(id => available.has(id)) ? current : current.filter(id => available.has(id)));
   }, [isActive, materialNeedVisibleFloorIdsKey]);
 
   useEffect(() => {
     if (!isActive) return;
     const available = new Set(materialNeedRooms.map((room) => room.id));
-    setMaterialNeedRoomIds((current) => current.filter((id) => available.has(id)));
+    setMaterialNeedRoomIds((current) => current.every(id => available.has(id)) ? current : current.filter(id => available.has(id)));
   }, [isActive, materialNeedRoomIdsKey]);
 
   useEffect(() => {
     if (!isActive) return;
     const available = new Set(materialNeedTeams.map((team) => team.id));
-    setMaterialNeedTeamIds((current) => current.filter((id) => available.has(id)));
+    setMaterialNeedTeamIds((current) => current.every(id => available.has(id)) ? current : current.filter(id => available.has(id)));
   }, [isActive, materialNeedTeamIdsKey]);
 
   useEffect(() => {
     if (!isActive) return;
     const available = new Set(materialNeedWorkCategories.map((item) => item.id));
-    setMaterialNeedWorkCategoryIds((current) => current.filter((id) => available.has(id)));
+    setMaterialNeedWorkCategoryIds((current) => current.every(id => available.has(id)) ? current : current.filter(id => available.has(id)));
   }, [isActive, materialNeedWorkCategoryIdsKey]);
 
   const effectiveMaterialNeedFloorIds = useMemo(() => {
@@ -608,6 +609,9 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
   }, [materialNeedFloorIds, materialNeedGroupFloorIdSet]);
 
   const materialNeedResult = useMemo(() => {
+    // The collapsed summary is not a calculation request. Never report its
+    // placeholder as a real zero; compute fresh from the current scope on open.
+    if (!isMaterialNeedExpanded) return { lines: [], warnings: [], failClosed: false };
     // An explicitly selected Khu/Khối with zero linked floors is an empty scope,
     // never "all floors". This prevents a stale/deleted group from failing open.
     if (materialNeedGroupFloorIdSet && materialNeedGroupFloorIdSet.size === 0) {
@@ -626,7 +630,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         workCategoryIds: materialNeedWorkCategoryIds.length > 0 ? materialNeedWorkCategoryIds : undefined,
       },
     });
-  }, [roomProgressList, materialNorms, inventory, workVolumes, teams, materialNeedGroupFloorIdSet, effectiveMaterialNeedFloorIds, materialNeedRoomIds, materialNeedTeamIds, materialNeedWorkCategoryIds]);
+  }, [isMaterialNeedExpanded, roomProgressList, materialNorms, inventory, workVolumes, teams, materialNeedGroupFloorIdSet, effectiveMaterialNeedFloorIds, materialNeedRoomIds, materialNeedTeamIds, materialNeedWorkCategoryIds]);
 
   const materialNeedLines = useMemo(() => {
     const query = materialNeedSearchTerm.trim().toLocaleLowerCase('vi-VN');
@@ -1433,6 +1437,9 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
   }, [inventory, materialNorms]);
 
   const warehouseCatalogStockRows = useMemo(() => {
+    // Catalog totals are display-only and are consumed by the open catalog
+    // and its export actions. Keep authoritative stockSummaries independent.
+    if (!showWarehouseCatalog) return [];
     const rows = warehouseCatalogRows.map((item) => {
       const normalizedName = normalizeMaterialSearch(item.name);
       const normalizedUnit = normalizeMaterialSearch(normalizeUnit(item.unit) || item.unit);
@@ -1484,7 +1491,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
       if (aValue !== bValue) return direction * (aValue - bValue);
       return naturalCompare(a.name, b.name);
     });
-  }, [warehouseCatalogRows, warehouseCatalogTab, warehouseCatalogSortBy, warehouseCatalogSortOrder, stockSummaries, materialNorms, equipmentMaster]);
+  }, [showWarehouseCatalog, warehouseCatalogRows, warehouseCatalogTab, warehouseCatalogSortBy, warehouseCatalogSortOrder, stockSummaries, materialNorms, equipmentMaster]);
 
   // Build order choices independently of the active Catalog search/tab.
   // Names are grouped by kind + normalized unit; ledger identities are untouched.
@@ -1771,12 +1778,19 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
     return null;
   }, [itemKind, type, quantity, materialName, customMaterial, isAddingMaterial, stockSummaries, unit]);
 
+  // Reuse sort order for all search/date/type changes; filters always use the
+  // full sorted ledger, never the current page or deferred/stale search text.
+  const sortedInventory = useMemo(() => sortWarehouseJournal(
+    inventory, inventorySortBy, inventorySortOrder, displayNames.forItem,
+  ), [inventory, inventorySortBy, inventorySortOrder, displayNames]);
+
   const filteredInventory = useMemo(() => {
     const q = searchTerm.trim().toLocaleLowerCase('vi-VN');
-    const list = inventory.filter((item) => {
+    return sortedInventory.filter((item) => {
       const matchesType = filterType === 'all' || item.type === filterType;
       const matchesKind = inventoryKindFilter === 'all'
         || (item.itemKind === 'equipment' ? 'equipment' : 'material') === inventoryKindFilter;
+      if (!matchesType || !matchesKind) return false;
       const matchesSearch = !q ||
         (item.itemKind === 'equipment' ? 'thiết bị' : 'vật tư').includes(q) ||
         item.materialName.toLocaleLowerCase('vi-VN').includes(q) ||
@@ -1785,33 +1799,9 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         item.handler.toLocaleLowerCase('vi-VN').includes(q) ||
         item.id.toLocaleLowerCase('vi-VN').includes(q) ||
         matchesWarehouseVoucherDate(item.date, q);
-      const matchesDateRange = isWarehouseVoucherDateInRange(item.date, warehouseFromDate, warehouseToDate);
-      return matchesType && matchesKind && matchesSearch && matchesDateRange;
+      return matchesSearch && isWarehouseVoucherDateInRange(item.date, warehouseFromDate, warehouseToDate);
     });
-
-    return list.sort((a, b) => {
-      let result = 0;
-      switch (inventorySortBy) {
-        case 'material':
-          result = naturalCompare(displayNames.forItem(a), displayNames.forItem(b));
-          break;
-        case 'location':
-          result = naturalCompare(a.location, b.location);
-          break;
-        case 'handler':
-          result = naturalCompare(a.handler, b.handler);
-          break;
-        case 'date':
-        default:
-          result = compareDateValues(a.date, b.date);
-          break;
-      }
-      if (inventorySortOrder === 'desc') result = -result;
-      if (result !== 0) return result;
-      // Stable deterministic tie-breaker across PC/phone.
-      return naturalCompare(a.id, b.id);
-    });
-  }, [inventory, filterType, inventoryKindFilter, searchTerm, warehouseFromDate, warehouseToDate, inventorySortBy, inventorySortOrder, displayNames]);
+  }, [sortedInventory, filterType, inventoryKindFilter, searchTerm, warehouseFromDate, warehouseToDate, displayNames]);
 
   // Presentation-only paging. Full filteredInventory and inventory remain authoritative
   // for search, exports, ledger calculations and direct voucher navigation.
@@ -3599,7 +3589,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
             <div className="min-w-0">
               <h3 className="text-sm font-extrabold text-slate-900">Gợi ý vật tư tổng hợp · Nhu cầu theo phạm vi</h3>
               <p className="text-[11px] leading-relaxed text-slate-600">
-                {normalizedStructureConfig.enabled ? `${materialNeedStructureGroupSummary} · ` : ''}{materialNeedFloorSummary} · {materialNeedRoomSummary} · {materialNeedWorkCategorySummary} · {materialNeedTeamSummary} · {materialNeedLines.length} loại vật tư
+                {normalizedStructureConfig.enabled ? `${materialNeedStructureGroupSummary} · ` : ''}{materialNeedFloorSummary} · {materialNeedRoomSummary} · {materialNeedWorkCategorySummary} · {materialNeedTeamSummary} · {isMaterialNeedExpanded ? `${materialNeedLines.length} loại vật tư` : 'Mở để tính nhu cầu'}
               </p>
             </div>
             <span aria-hidden="true" className="shrink-0 inline-flex h-9 w-9 items-center justify-center rounded-xl text-indigo-600 transition-all group-hover:bg-indigo-50">
