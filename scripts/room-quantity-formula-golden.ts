@@ -126,8 +126,23 @@ assert.equal(previewFloorCalibrationQuantities(floor,newCalibration,[{...linked,
 assert.equal(previewFloorCalibrationQuantities({...floor,imageOfflineStale:true},newCalibration,[linked],catalog),null);
 assert.equal(previewFloorCalibrationQuantities({...floor,imageRevision:5},newCalibration,[linked],catalog),null);
 assert.notEqual(previewFloorCalibrationQuantities({...floor,revision:3},newCalibration,[linked],catalog)?.token,preview.token);
+// Local preflight only: never claim that this proves atomic cloud persistence.
+for(const count of [0,1,399,400,401]) {
+  const many=Array.from({length:count},(_,i)=>({...linked,id:'mass-'+i}));
+  const plan=previewFloorCalibrationQuantities(floor,newCalibration,many,catalog);
+  assert.ok(plan);
+  assert.equal(plan.changedRooms.size,count);
+  assert.equal(plan.changes.length,count*2);
+  assert.equal(Boolean(plan.blockedReason),count>=400);
+}
+assert.ok(previewFloorCalibrationQuantities(floor,newCalibration,[linked,{...linked}],catalog)?.blockedReason);
+assert.ok(previewFloorCalibrationQuantities(floor,newCalibration,[linked,{...linked,floorId:'other'}],catalog)?.blockedReason);
+assert.ok(previewFloorCalibrationQuantities(floor,newCalibration,[{...linked,id:''}],catalog)?.blockedReason);
+assert.equal(previewFloorCalibrationQuantities(floor,newCalibration,[linked,{...linked,id:'other',floorId:'other'}],catalog)?.blockedReason,null);
+console.log('Calibration local write preflight: PASS (5 size boundaries, 4 ID cases; not remote CAS)');
 const appCalibration=fs.readFileSync('src/App.tsx','utf8');
 assert.ok(appCalibration.includes('preview.token !== expectedPreviewToken'));
+assert.ok(appCalibration.includes('updates.highlightMetricCalibration && preview?.blockedReason'));
 assert.ok(appCalibration.includes('preview.changedRooms.get(room.id)'));
 
 assert.equal(recalculateLinkedRoomQuantities(resized,{...floor,imageOfflineStale:true},catalog),resized);
@@ -137,6 +152,8 @@ assert.match(calibrationUi,/image\.getAttribute\('src'\) === floor\.imageUrl/);
 assert.match(calibrationUi,/Khối lượng có công thức liên kết có thể tự cập nhật/);
 assert.ok(calibrationUi.includes('data-hnl-calibration-quantity-preview'));
 assert.ok(calibrationUi.includes('onSave(floor.id,draft,preview.token)'));
+assert.ok(calibrationUi.includes('if (preview.blockedReason)'));
+assert.ok(calibrationUi.includes("disabled={!draft || !preview || !!preview.blockedReason || savePhase !== 'idle' || !online}"));
 assert.doesNotMatch(calibrationUi,/Không thay đổi khối lượng đã nhập/);
 const mdLinked: RoomProgressItem={...room,workCategory:'Trần',workCategoryId:'cat1',workVolume:12,volumeUnit:'md',categoryVolumes:{'Trần':12},categoryVolumeUnits:{'Trần':'md'},quantityFormulaSettings:{'main:id:cat1':{expression:'L',auto:true,categoryKey:'id:cat1',unit:'md',value:12}}};
 const mdUpdated=recalculateLinkedRoomQuantities({...mdLinked,width:60},floor,[{...catalog[0],unit:'md'}]);
@@ -249,3 +266,20 @@ assert.ok(pcSubQuantityCss.includes('grid-column: 2;\n    margin-left: 0;'));
 assert.ok(!pcSubQuantityCss.includes('hnl-quantity-touch-help'));
 assert.ok(pcSubQuantityCss.includes('grid-column: 1 / -1;'));
 console.log('PC child quantity column alignment source Golden PASS');
+
+
+// Current EDITOR clients merge by stable stage identity, not stale array replacement.
+const {mergeEditorRoomStages}=await import('../src/utils/editorRoomStageMerge');
+const editorStages=resized.subItems!;
+const editorIncoming=editorStages.map(s=>({...s,status:'Đang làm' as const,workVolume:999999,volumeUnit:'Cái',name:'Không được đổi',category:'Sai',workCategoryId:'wrong',highlightShapes:[]}));
+const editorMerged=mergeEditorRoomStages(editorStages,[...editorIncoming.slice().reverse(),{id:'injected',name:'new',status:'Chưa làm'}])!;
+assert.deepEqual(editorMerged.map(s=>s.id),editorStages.map(s=>s.id));
+for(let i=0;i<editorStages.length;i++){
+ const old=editorStages[i],next=editorMerged[i];
+ assert.equal(next.workVolume,old.workVolume);assert.equal(next.volumeUnit,old.volumeUnit);assert.equal(next.name,old.name);assert.equal(next.category,old.category);assert.equal(next.workCategoryId,old.workCategoryId);assert.deepEqual(next.highlightShapes,old.highlightShapes);
+ assert.equal(next.status,'Đang làm');
+}
+assert.equal(mergeEditorRoomStages(editorStages,[editorIncoming[0],editorIncoming[0]]),editorStages);
+assert.equal(mergeEditorRoomStages(undefined,editorIncoming),undefined);
+assert.equal(mergeEditorRoomStages(editorStages,[]),editorStages);
+console.log('EDITOR client stage ID / protected-field regression PASS (server enforcement remains separate)');

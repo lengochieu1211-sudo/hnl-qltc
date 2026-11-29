@@ -182,3 +182,35 @@ export const hnlWarehouseRoomAutoIssueDevV1 = onCall({
     throw new HttpsError('internal','WAREHOUSE_AUTO_INTERNAL_ERROR');
   }
 });
+
+/** QA-only authenticated callable rehearsal. Exact disposable stage project and
+ * loopback Auth/Firestore are mandatory. This is NOT a live DEV/PROD endpoint. */
+export const hnlRoomStageProgressProofV1 = onCall({
+  region:'asia-southeast1',timeoutSeconds:30,maxInstances:1,memory:'256MiB',enforceAppCheck:false,
+},async request=>{
+  const demo='demo-hnl-qltc-stage-tx';
+  if(process.env.FUNCTIONS_EMULATOR!=='true'||process.env.GCLOUD_PROJECT!==demo||
+     process.env.FIREBASE_PROJECT_ID!==demo||process.env.FIRESTORE_EMULATOR_HOST!=='127.0.0.1:8080'||
+     process.env.FIREBASE_AUTH_EMULATOR_HOST!=='127.0.0.1:9099')
+    throw new HttpsError('failed-precondition','STAGE_EMULATOR_ONLY');
+  if(!request.auth?.uid||!request.auth?.token?.email||request.auth.token.email_verified!==true)
+    throw new HttpsError('unauthenticated','STAGE_AUTH_REQUIRED');
+  const input=request.data;
+  if(!input||typeof input!=='object'||Array.isArray(input)||
+     Object.keys(input).sort().join(',')!=='expectedRevision,expectedUpdatedAt,patches,projectId,roomId'||
+     JSON.stringify(input).length>500000)
+    throw new HttpsError('invalid-argument','STAGE_INVALID_REQUEST');
+  try{
+    const {commitStageProgressProof}=await import('./room-stage-tx-proof.mjs');
+    return await commitStageProgressProof({db:getFirestore(),
+      actor:{uid:request.auth.uid,email:request.auth.token.email,emailVerified:true},...input});
+  }catch(error){
+    const code=String(error?.message||'STAGE_INTERNAL_ERROR');
+    if(/^(STAGE_|WAREHOUSE_)[A-Z0-9_]+$/.test(code)){
+      const permission=code==='WAREHOUSE_ROLE_DENIED'||code==='WAREHOUSE_AUTH_OR_PROJECT_INACTIVE';
+      throw new HttpsError(permission?'permission-denied':'failed-precondition',code);
+    }
+    console.error('QA stage callable internal failure');
+    throw new HttpsError('internal','STAGE_INTERNAL_ERROR');
+  }
+});

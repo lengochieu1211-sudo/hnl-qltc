@@ -53,8 +53,9 @@ import type { DirectHighlightCommitRequest } from '../utils/floorHighlightDirect
 import { canApplyDirectHighlightShapes, canApplyDirectHighlightQuantity, withDirectHighlightShapes, withDirectHighlightQuantity, verifyDirectHighlightMeasurement, isDirectPrimaryCategory } from '../utils/floorHighlightDirectShapes';
 import { floorMetricSourceKey } from '../utils/highlightMetricGeometry';
 const env = (import.meta as any).env || {};
+const stageProofOptIn = String(env.VITE_HNL_STAGE_PROOF || '') === 'LOCAL_STAGE_PROOF_ONLY';
 const p21DemoWriterGates = {
-  roomSidecarDemo: String(env.VITE_P21_ROOM_SIDECAR_DEMO || '') === 'P21_LOCAL_EMULATOR_ONLY',
+  roomSidecarDemo: stageProofOptIn || String(env.VITE_P21_ROOM_SIDECAR_DEMO || '') === 'P21_LOCAL_EMULATOR_ONLY',
   trustedWarehouseDemo: String(env.VITE_P21_TRUSTED_WAREHOUSE_DEMO || '') === 'P21_LOCAL_EMULATOR_ONLY',
 } as const;
 export const APP_ENVIRONMENT: 'DEV' | 'PROD' = String(env.VITE_APP_ENV || (env.DEV || env.MODE === 'development' ? 'DEV' : 'PROD')).toUpperCase() === 'PROD' ? 'PROD' : 'DEV';
@@ -86,6 +87,14 @@ export const FIREBASE_AUTH_EMULATOR_PORT = normalizeEmulatorPort(env.VITE_FIREBA
 export const FIRESTORE_EMULATOR_PORT = normalizeEmulatorPort(env.VITE_FIRESTORE_EMULATOR_PORT, 8080);
 export const FIREBASE_STORAGE_EMULATOR_PORT = normalizeEmulatorPort(env.VITE_FIREBASE_STORAGE_EMULATOR_PORT, 9199);
 export const FIREBASE_EMULATOR_PROJECT_ID = String(env.VITE_FIREBASE_EMULATOR_PROJECT_ID || 'demo-hnl-qltc-dev').trim();
+
+const stageProofSafe = APP_ENVIRONMENT === 'DEV' && FIREBASE_EMULATOR_ENABLED &&
+  FIREBASE_EMULATOR_PROJECT_ID === 'demo-hnl-qltc-stage-tx' && FIREBASE_EMULATOR_HOST === '127.0.0.1' &&
+  FIRESTORE_EMULATOR_PORT === 8080 && FIREBASE_AUTH_EMULATOR_PORT === 9099 &&
+  String(env.VITE_P21_ROOM_SIDECAR_DEMO || '') !== 'P21_LOCAL_EMULATOR_ONLY' &&
+  !p21DemoWriterGates.trustedWarehouseDemo;
+if(stageProofOptIn && !stageProofSafe)throw Error('STAGE_DEMO_REFUSES_NONLOCAL_OR_CONFLICTING_MODE');
+export const TRUSTED_STAGE_PROOF_MODE = stageProofOptIn && stageProofSafe;
 
 if (FIREBASE_EMULATOR_ENABLED) {
   if (FIREBASE_EMULATOR_PROJECT_ID === PROD_FIREBASE_PROJECT_ID) {

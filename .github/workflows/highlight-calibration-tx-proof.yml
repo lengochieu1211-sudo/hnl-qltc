@@ -1,0 +1,63 @@
+name: HNL calibration atomic transaction proof (NO DEPLOY)
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'warehouse-trusted/room-calibration-tx-proof*.mjs'
+      - 'warehouse-trusted/room-calibration-source-proof.mjs'
+      - '.github/workflows/highlight-calibration-tx-proof.yml'
+permissions:
+  contents: read
+jobs:
+  calibration-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GCLOUD_PROJECT: demo-hnl-qltc-calibration-tx
+      FIREBASE_PROJECT_ID: demo-hnl-qltc-calibration-tx
+      FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
+      FIREBASE_AUTH_EMULATOR_HOST: 127.0.0.1:9099
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install isolated test-only bitmap decoder
+        run: python3 -m pip install --disable-pip-version-check --no-input Pillow==12.3.0
+      - run: npm ci
+      - run: npm ci --prefix warehouse-trusted --ignore-scripts
+      - run: git diff --exit-code -- firestore.rules firebase.json package-lock.json warehouse-trusted/package-lock.json
+      - run: node --check warehouse-trusted/room-calibration-source-proof.mjs && node --check warehouse-trusted/room-calibration-tx-proof.mjs && node --check warehouse-trusted/room-calibration-tx-proof-golden.mjs
+      - run: npx --yes firebase-tools@13.35.1 emulators:exec --config firebase.rules-ci.json --only auth,firestore --project demo-hnl-qltc-calibration-tx "npx --no-install tsx warehouse-trusted/room-calibration-tx-proof-golden.mjs"
+      - name: Generate disposable legacy-write fence Rules
+        env:
+          GCLOUD_PROJECT: demo-hnl-qltc-stage-tx
+          FIREBASE_PROJECT_ID: demo-hnl-qltc-stage-tx
+        run: node --check warehouse-trusted/room-calibration-tx-proof-legacy-fence.mjs && node warehouse-trusted/room-calibration-tx-proof-legacy-fence.mjs --generate && git diff --exit-code -- firestore.rules firebase.json package-lock.json warehouse-trusted/package-lock.json
+      - name: Legacy client fence proof (no deploy)
+        env:
+          GCLOUD_PROJECT: demo-hnl-qltc-stage-tx
+          FIREBASE_PROJECT_ID: demo-hnl-qltc-stage-tx
+          P21_FUNCTIONS_EMULATOR_HOST: '127.0.0.1:5001'
+        run: npx --yes firebase-tools@13.35.1 emulators:exec --config firebase.legacy-fence-proof.json --only auth,firestore,functions --project demo-hnl-qltc-stage-tx "node warehouse-trusted/room-calibration-tx-proof-legacy-fence.mjs"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: HNL-LEGACY-WRITE-FENCE-PROOF
+          path: runtime-evidence/legacy-fence/
+          if-no-files-found: warn
+          retention-days: 30
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: HNL-CALIBRATION-ATOMIC-TX-PROOF
+          path: runtime-evidence/calibration-tx/
+          if-no-files-found: warn
+          retention-days: 30

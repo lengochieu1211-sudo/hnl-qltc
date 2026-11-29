@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { planTrustedStageEdits } from '../src/utils/trustedStageDemoSave.ts';
 import { planDemoRoomSidecarSave } from '../src/utils/roomSidecarDemoSaveSafety.ts';
 
 const source={
@@ -51,5 +52,41 @@ check('modal waits for async transaction success before close',()=>{
 check('UI bridge wired to real room editing entrypoint',()=>assert.ok(tab.includes('<RoomSidecarDemoBridge')&&tab.includes('projectId={currentProjectId}')));
 check('requires explicit local demo opt-in, never PROD',()=>{
  for(const s of ['P21_LOCAL_EMULATOR_ONLY',"APP_ENVIRONMENT === 'DEV'",'FIREBASE_EMULATOR_ENABLED',"startsWith('demo-')",'ROOM_SIDECAR_REFUSES_NONLOCAL_OR_PROD_FIREBASE'])assert.ok(mode.includes(s),s);
+});
+const managed={...source,subItemProgressMigrated:false,revision:2,quantityFormulaSettings:{main:{expression:'S',auto:true,categoryKey:'CAT',unit:'m²',value:21}}};
+const stages=managed.subItems;
+const team={id:'T1',name:'Đội 1',leader:'Test',defaultCount:1};
+check('trusted room form emits only changed stage ID and status',()=>assert.deepEqual(planTrustedStageEdits(managed,[{...stages[0],status:'Đang làm'},stages[1]],[]),[{id:'S1',changes:{status:'Đang làm'}}]));
+check('trusted room form unchanged draft has no write',()=>assert.deepEqual(planTrustedStageEdits(managed,stages,[]),[]));
+check('trusted room form refuses quantity and unknown field changes',()=>{
+ for(const change of [{workVolume:99},{unknown:{keep:false}},{volumeUnit:'m'}])assert.throws(()=>planTrustedStageEdits(managed,[{...stages[0],...change},stages[1]],[]),/STAGE_PROTECTED_FIELD/);
+});
+check('trusted room form refuses ID/order changes and structural removal',()=>{
+ assert.throws(()=>planTrustedStageEdits(managed,[stages[1],stages[0]],[]),/STAGE_IDENTITY_CHANGED/);
+ assert.throws(()=>planTrustedStageEdits(managed,[stages[0]],[]),/STAGE_UNVERIFIED_ROOM/);
+});
+check('trusted room form maps team uniquely and refuses ambiguous/deleted teams',()=>{
+ const next=[{...stages[0],assignedTeam:'Đội 1'},stages[1]];
+ assert.deepEqual(planTrustedStageEdits(managed,next,[team]),[{id:'S1',changes:{teamId:'T1'}}]);
+ assert.throws(()=>planTrustedStageEdits(managed,next,[team,{...team,id:'T2'}]),/STAGE_TEAM_AMBIGUOUS/);
+ assert.throws(()=>planTrustedStageEdits(managed,next,[{...team,deletedAt:10}]),/STAGE_TEAM_AMBIGUOUS/);
+});
+check('trusted room form refuses contradictory acceptance and invalid date',()=>{
+ assert.throws(()=>planTrustedStageEdits(managed,[{...stages[0],inspectionStatus:'Đạt nghiệm thu'},stages[1]],[]),/STAGE_INSPECTION_CONFLICT/);
+ assert.throws(()=>planTrustedStageEdits(managed,[{...stages[0],targetDate:'2026-02-30'},stages[1]],[]),/STAGE_INVALID_VALUE/);
+});
+check('trusted room form cannot use migrated or unprotected legacy record',()=>{
+ assert.throws(()=>planTrustedStageEdits({...managed,subItemProgressMigrated:true},stages,[]),/STAGE_UNVERIFIED_ROOM/);
+ const {quantityFormulaSettings,...legacy}=managed;
+ assert.throws(()=>planTrustedStageEdits(legacy,stages,[]),/STAGE_UNVERIFIED_ROOM/);
+});
+check('real room entrypoint requires explicit exact emulator mode, verified reads and acknowledgement',()=>{
+ for(const text of ["TRUSTED_STAGE_PROOF_MODE","getDocFromServer(","snap.metadata.hasPendingWrites","expectedRevision:current.room.revision","expectedUpdatedAt:current.room.updatedAt","hnlRoomStageProgressProofV1","STAGE_ACK_UNVERIFIED","setUncertain(true)","structureReadOnly trustedStageOnly","onSaveRoom={save}"])assert.ok(bridge.includes(text),text);
+ assert.ok(tab.includes('<RoomSidecarDemoBridge'));
+ const base=readFileSync(new URL('../src/lib/firebaseBase.ts',import.meta.url),'utf8');
+ const app=readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8');
+ for(const text of ["LOCAL_STAGE_PROOF_ONLY","demo-hnl-qltc-stage-tx","FIREBASE_EMULATOR_HOST === '127.0.0.1'","STAGE_DEMO_REFUSES_NONLOCAL_OR_CONFLICTING_MODE","roomSidecarDemo: stageProofOptIn ||"])assert.ok(base.includes(text),text);
+ assert.ok(base.indexOf('if(stageProofOptIn && !stageProofSafe)')<base.indexOf('const hostedFirebaseConfig'));
+ assert.ok(app.includes('roomSidecarDemo: ROOM_SIDECAR_DEMO_MODE || TRUSTED_STAGE_PROOF_MODE'));
 });
 console.log(`P21.6 ROOM SIDECAR UI DEMO GOLDEN ${passed}/${passed} PASS — DEMO ONLY; NOT LIVE DEV/PROD`);

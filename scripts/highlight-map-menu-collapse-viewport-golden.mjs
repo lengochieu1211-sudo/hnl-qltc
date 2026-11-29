@@ -73,12 +73,17 @@ assert.match(calibrationPanel, /isFullscreen\s*\? 'border-slate-600 bg-slate-800
 assert.doesNotMatch(calibrationPanel, /bg-slate-950\/95|border-teal-400\/50|bg-teal-700/,
   'Do not reintroduce the old teal-on-black calibration panel');
 assert.match(calibrationPanel, /data-hnl-metric-calibration-close="true" aria-label="Đóng bảng Đo tỷ lệ"/);
-assert.match(calibrationPanel, /onClick=\{\(event\) => \{ event\.stopPropagation\(\); close\(\); \}\}/,
-  'X button closes the two-point calibration panel without saving');
-assert.match(calibrationPanel, /const close = \(\) => \{ setActive\(false\); onActiveChange\?\.\(false\); setPoints\(\[\]\); setDraftSource\(null\); setNotice\(''\); \};/,
+assert.match(calibrationPanel, /disabled=\{savePhase === 'saving'\} onClick=\{\(event\) => \{ event\.stopPropagation\(\); discard\(\); \}\}/,
+  'X invokes the guarded discard without saving');
+assert.match(calibrationPanel, /const discard = \(\) => \{\s*if \(submitting\.current\) return;\s*if \(\(savePhase==='unconfirmed'\|\|readCalibrationDraft\(storageKey\)\?\.state==='submitted'\) && !window\.confirm\([^)]*\)\) return;\s*clearCalibrationDraft\(storageKey\); close\(\);/,
+  'Discard blocks inflight submissions and requires explicit confirmation for unresolved storage, including an inactive notice');
+assert.match(calibrationPanel, /const close = \(\) => \{ attempt\.current\+\+; submitting\.current=false; setSavePhase\('idle'\); setActive\(false\); onActiveChange\?\.\(false\); setPoints\(\[\]\); setDraftSource\(null\); setNotice\(''\); \};/,
   'X button clears only unsaved points, source binding and notice');
-assert.match(calibrationPanel, /onSave\(floor\.id,draft,preview\.token\);\s*close\(\);/,
-  'Existing saved calibration path is unchanged');
+assert.match(calibrationPanel, /const result = await onSave\(floor\.id,draft,preview\.token\);[\s\S]*?if\(result\?\.status==='acknowledged'&&storageKey\)acknowledgeCalibrationDraft\(storageKey,submittedRecord\);\s*if \(attempt\.current !== currentAttempt\) return;\s*if \(result\?\.status === 'acknowledged'\) \{ close\(\); return; \}/,
+  'Only explicit acknowledgement clears the matched submitted snapshot, including late acknowledgements');
+const draftStorage = read('src/utils/calibrationDraftStorage.ts');
+assert.match(draftStorage,/if\(readCalibrationDraft\(key\)\?\.state==='submitted'\)return false;/,'Never overwrite a pending draft');
+assert.match(draftStorage,/JSON\.stringify\(current\)!==JSON\.stringify\(record\)/,'Late acknowledgement must match the original record exactly');
 assert.match(floor, /data-hnl-map-calibration-popover-close="true" aria-label="Đóng tùy chọn Đo tỷ lệ"/,
   'Normal inline calibration dropdown has its own X button');
 assert.match(floor, /data-hnl-map-calibration-popover-close="true"[\s\S]{0,260}closest\('details'\)\?\.removeAttribute\('open'\)/,
@@ -95,10 +100,10 @@ assert(floor.includes('!(isFullscreen && showFullscreenDisplaySettings) && (sele
 
 // When measuring, X is the only cancel/close control; retain retry after an inactive notice.
 assert.doesNotMatch(calibrationPanel, /Hủy đo/, 'No redundant cancel button in calibration panel');
-assert.match(calibrationPanel, /\{canSave && !active && <button type="button" onClick=\{open\}[\s\S]*?>Chọn 2 điểm<\/button>/, 'Retry only when inactive and authorized');
-assert.match(calibrationPanel, /disabled=\{!draft \|\| !preview\} onClick=\{save\}[^>]*>Xác nhận lưu tỷ lệ<\/button>/);
-assert.match(calibrationPanel, /onClick=\{\(\)=>setPoints\(\[\]\)\}[^>]*>Chọn lại<\/button>/);
-assert.match(calibrationPanel, /event\.key === 'Escape'\) close\(\)/);
+assert.match(calibrationPanel, /\{canSave && !active && savePhase!=='unconfirmed' && <button type="button" onClick=\{open\}[\s\S]*?>Chọn 2 điểm<\/button>/, 'Retry only when inactive, authorized and not awaiting confirmation');
+assert.match(calibrationPanel, /disabled=\{!draft \|\| !preview \|\| !!preview\.blockedReason \|\| savePhase !== 'idle' \|\| !online\} onClick=\{save\}[^>]*>Xác nhận lưu tỷ lệ<\/button>/);
+assert.match(calibrationPanel, /disabled=\{savePhase !== 'idle'\} onClick=\{\(\)=>\{setPoints\(\[\]\);setNotice\(''\);remember\(\[\],distanceInput,'editing'\);\}\}[^>]*>Chọn lại<\/button>/);
+assert.match(calibrationPanel, /event\.key === 'Escape' && !submitting\.current && savePhase!=='unconfirmed'\) discard\(\)/);
 console.log('PASS: single X cancel, authorized inactive retry, reselect/save and Escape retained');
 
 // Both normal menus must measure synchronously; no default-position first paint.
