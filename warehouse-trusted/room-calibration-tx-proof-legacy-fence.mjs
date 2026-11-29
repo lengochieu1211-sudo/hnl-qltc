@@ -1,7 +1,7 @@
 // Disposable QA proof, NOT deployable Rules or a production writer.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-const project='demo-hnl-qltc-calibration-tx';
+const project='demo-hnl-qltc-stage-tx';
 if(process.env.GCLOUD_PROJECT!==project||process.env.FIREBASE_PROJECT_ID!==project||process.env.FIRESTORE_EMULATOR_HOST!=='127.0.0.1:8080'||process.env.FIREBASE_AUTH_EMULATOR_HOST!=='127.0.0.1:9099')throw Error('EMULATOR_ONLY');
 if(process.argv.includes('--generate')){
  const src=await fs.readFile('firestore.rules','utf8');
@@ -71,10 +71,30 @@ if(process.argv.includes('--generate')){
    await deny(()=>setDoc(client(owner,'rooms','NEW'),{...room,id:'NEW',revision:1}));
    await deny(()=>setDoc(client(owner,'floor_plans','NEW'),{...floor,id:'NEW',revision:1}));
   });
-  await check('trusted server transaction can still update protected record and preserve unknown fields',async()=>{
-   await db.runTransaction(async tx=>{const r=ref('rooms','R'),snap=await tx.get(r);assert.equal(snap.data().revision,2);tx.update(r,{subItems:[{...snap.data().subItems[0],status:'Đang làm'}],revision:3,updatedAt:stamp+1});});
-   const after=await read('rooms','R');assert.equal(after.workVolume,32);assert.deepEqual(after.categoryVolumes,room.categoryVolumes);assert.equal(after.revision,3);assert.deepEqual(after.subItems,[{...room.subItems[0],status:'Đang làm'}]);assert.deepEqual(after.quantityFormulaSettings,room.quantityFormulaSettings);
+  await check('trusted stage writer updates progress, preserves protected fields and rejects stale revision',async()=>{
+   const {commitStageProgressProof}=await import('./room-stage-tx-proof.mjs');
+   const invoke=(who,patches,expectedRevision=2,expectedUpdatedAt=stamp)=>commitStageProgressProof({db,actor:{uid:who.uid,email:who.email,emailVerified:true},projectId:pid,roomId:'R',expectedRevision,expectedUpdatedAt,patches});
+   const patch=[{id:'S',changes:{status:'Đang làm'}}];
+   await assert.rejects(()=>invoke(viewer,patch),/WAREHOUSE_ROLE_DENIED/);
+   await assert.rejects(()=>invoke(editor,[{id:'S',changes:{workVolume:8}}]),/STAGE_PROTECTED_FIELD/);
+   await intact();
+   const ack=await invoke(editor,patch);
+   assert.equal(ack.revision,3);
+   const after=await read('rooms','R');
+   assert.equal(after.workVolume,32);assert.deepEqual(after.categoryVolumes,room.categoryVolumes);assert.equal(after.revision,3);
+   assert.deepEqual(after.subItems,[{...room.subItems[0],status:'Đang làm'}]);
+   assert.deepEqual(after.quantityFormulaSettings,room.quantityFormulaSettings);
+   await assert.rejects(()=>invoke(owner,[{id:'S',changes:{status:'Đã hoàn thành'}}]),/STAGE_REVISION_CONFLICT/);
+   assert.deepEqual(await read('rooms','R'),after);
+   await deny(()=>updateDoc(client(owner,'rooms','R'),{workVolume:1,...metadata(owner)}));
+   assert.deepEqual(await read('rooms','R'),after);
+   const next=await invoke(owner,[{id:'S',changes:{status:'Đã hoàn thành'}}],ack.revision,ack.updatedAt);
+   assert.equal(next.revision,4);
+   const final=await read('rooms','R');
+   assert.deepEqual(final.subItems,[{...room.subItems[0],status:'Đã hoàn thành'}]);
+   assert.deepEqual(final.quantityFormulaSettings,room.quantityFormulaSettings);
+   assert.equal(final.workVolume,32);
   });
  }catch(e){console.error(e);process.exitCode=1;}
- finally{await fs.mkdir('runtime-evidence/legacy-fence',{recursive:true});await fs.writeFile('runtime-evidence/legacy-fence/result.json',JSON.stringify({results,success:!process.exitCode,scope:'disposable Rules fixture, managed direct writes deliberately disabled; operational migration still required; NO DEPLOY'},null,2));await Promise.allSettled(clients.map(async c=>{await terminate(c.cd);await deleteApp(c.app)}));await deleteAdmin(a);}
+ finally{await fs.mkdir('runtime-evidence/legacy-fence',{recursive:true});await fs.writeFile('runtime-evidence/legacy-fence/result.json',JSON.stringify({results,success:!process.exitCode,scope:'disposable Rules fixture, managed direct writes deliberately disabled; actual stage transaction proof exercised; operational UI migration still required; NO DEPLOY'},null,2));await Promise.allSettled(clients.map(async c=>{await terminate(c.cd);await deleteApp(c.app)}));await deleteAdmin(a);}
 }
