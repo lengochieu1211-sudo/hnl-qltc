@@ -40,6 +40,25 @@ export function prepareStageProgressPatch(room,patches,teamNames){
  }
  return room.subItems.map(s=>updates.get(s.id)||s);
 }
+/** Match the existing room form's legacy status mirrors, derived exclusively
+ * from authoritative ordered stages, never from a submitted full room. */
+export function deriveStageProgressMirrors(subItems){
+ if(!Array.isArray(subItems)||subItems.length===0)fail('STAGE_INVALID_REQUEST');
+ const first=subItems[0],second=subItems[1]||first;
+ for(const stage of subItems){
+  if(!statuses.has(stage.status)||stage.inspectionStatus!==undefined&&!inspections.has(stage.inspectionStatus)||
+     stage.targetDate!==undefined&&!dateValid(stage.targetDate)||
+     stage.inspectionStatus==='Đạt nghiệm thu'&&stage.status!=='Đã hoàn thành')
+   fail('STAGE_LEGACY_PROGRESS_REVIEW_REQUIRED');
+ }
+ const allPassed=subItems.every(s=>s.inspectionStatus==='Đạt nghiệm thu');
+ const anyFailed=subItems.some(s=>s.inspectionStatus==='Chưa đạt (Cần sửa)');
+ return {frameStatus:first.status,boardStatus:second.status,
+  frameInspectionStatus:first.inspectionStatus||'Chưa nghiệm thu',
+  boardInspectionStatus:second.inspectionStatus||'Chưa nghiệm thu',
+  inspectionStatus:allPassed?'Đạt nghiệm thu':anyFailed?'Chưa đạt (Cần sửa)':'Chưa nghiệm thu',
+  targetFrameDate:first.targetDate||'',targetBoardDate:second.targetDate||''};
+}
 export async function commitStageProgressProof({db,actor,projectId,roomId,expectedRevision,expectedUpdatedAt,patches}){
  // No production entry point. Refuse every non-loopback environment.
  if(process.env.GCLOUD_PROJECT!==PROJECT||process.env.FIREBASE_PROJECT_ID!==PROJECT||process.env.FIRESTORE_EMULATOR_HOST!=='127.0.0.1:8080')fail('STAGE_EMULATOR_ONLY');
@@ -57,7 +76,7 @@ export async function commitStageProgressProof({db,actor,projectId,roomId,expect
   await Promise.all([...teamIds].map(async teamId=>{const team=await read(tx,root+'/teams/'+teamId);if(!active(team)||team.id!==teamId||typeof team.name!=='string'||!team.name.trim())fail('STAGE_TEAM_NOT_FOUND');teamNames.set(teamId,team.name);}));
   const subItems=prepareStageProgressPatch(room,patches,teamNames);
   const revision=expectedRevision+1,updatedAt=Math.max(Date.now(),expectedUpdatedAt+1);
-  tx.update(ref,{subItems,revision,updatedAt,updatedByUid:actor.uid,updatedByEmail:actor.email.trim().toLowerCase()});
+  tx.update(ref,{subItems,...deriveStageProgressMirrors(subItems),revision,updatedAt,updatedByUid:actor.uid,updatedByEmail:actor.email.trim().toLowerCase()});
   return {roomId,revision,updatedAt};
  });
 }
