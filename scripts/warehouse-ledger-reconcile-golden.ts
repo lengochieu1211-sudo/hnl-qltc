@@ -370,3 +370,10 @@ const appSource = readFileSync('src/App.tsx', 'utf8');
 assert.match(appSource, /warehouseCacheUid, cloudUserKey, activeProjectId, isProjectRoleResolved, projectRoleAllowed,\s*currentUserRole, inventory, computedMaterialNorms/);
 assert.match(appSource, /isMobileRuntime \? activeTab === 'warehouse'/);
 console.log('WAREHOUSE PHASE 4 CACHE GOLDEN PASS: snapshot identity, new scope, new rows/norms, sort variants, mobile unmount');
+
+// Warehouse journal must expose just one pagination control (top), including multi-page lists.
+assert.equal((warehouseSource.match(/data-hnl-warehouse-pagination=/g) || []).length, 1);
+assert.equal((warehouseSource.match(/\{renderJournalNavigation\(\)\}/g) || []).length, 1);
+assert.match(warehouseSource, /data-hnl-warehouse-pagination="top"/);
+assert.doesNotMatch(warehouseSource, /renderJournalNavigation\(['"]bottom['"]\)/);
+console.log('WAREHOUSE SINGLE PAGINATION GOLDEN PASS');
