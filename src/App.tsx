@@ -7,6 +7,7 @@ import type { CrewVoucherOrigin, CrewVoucherReturnRequest } from './components/C
 import { captureScopedUndoStep, applyScopedUndoStep, type ScopedUndoStep } from './utils/undoRedoScoped';
 import { assertP21DemoFullProjectSaveBoundary, p21DemoLocalMutationError, p21DemoHistoryMutationError } from './utils/p21DemoWriterBoundary';
 import { ROOM_SIDECAR_DEMO_MODE } from './lib/roomSidecarDemoMode';
+import { TRUSTED_STAGE_PROOF_MODE } from './lib/firebaseBase';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { DesktopWorkspaceHeader, type DesktopWorkspaceMode } from './components/DesktopWorkspaceHeader';
 import { detectChromeDesktopSiteOnTouchDevice, canUsePcQuickEdit } from './utils/desktopSiteMode.mjs';
@@ -3474,7 +3475,7 @@ function AuthenticatedApp() {
 
   // P21 demo only. Prevent repeated notices if React evaluates the updater twice.
   const p21BlockedNoticeRef = React.useRef(false);
-  const p21LocalGates = { roomSidecarDemo: ROOM_SIDECAR_DEMO_MODE, trustedWarehouseDemo: TRUSTED_WAREHOUSE_DEMO_MODE };
+  const p21LocalGates = { roomSidecarDemo: ROOM_SIDECAR_DEMO_MODE || TRUSTED_STAGE_PROOF_MODE, trustedWarehouseDemo: TRUSTED_WAREHOUSE_DEMO_MODE };
   // Helper to push state changes to history (max 30 steps) and stamp item updatedAt
   const updateAppData = (updater: (prev: AppData) => AppData) => {
     if (FIREBASE_ONLY_RUNTIME && businessDataSource === 'legacy-migration-fallback') {
