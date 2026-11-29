@@ -1,0 +1,32 @@
+name: HNL calibration save acknowledgement UI (NO DEPLOY)
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'src/components/FloorMetricCalibration.tsx'
+      - 'scripts/fixtures/calibration-save-ack/**'
+      - 'scripts/calibration-save-ack-browser.mjs'
+      - '.github/workflows/calibration-save-ack-browser.yml'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/calibration-save-ack-browser.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: HNL-CALIBRATION-SAVE-ACK-UI
+          path: runtime-evidence/calibration-save-ack/
+          retention-days: 30
+          if-no-files-found: warn
