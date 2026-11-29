@@ -22,9 +22,9 @@ const ref=(a,...parts)=>doc(a.db,'projects',pid,...parts);
 let fixtureTime=Date.now();
 const stage={id:'S1',name:'Khung',category:'Trần',workCategoryId:'CAT1',workVolume:10,volumeUnit:'m²',status:'Chưa làm',inspectionStatus:'Chưa nghiệm thu'};
 const fixture=(id)=>({id,floorId:'F1',roomName:'Fixture '+id,x:10,y:10,width:20,height:20,frameStatus:'Chưa làm',boardStatus:'Chưa làm',inspectionStatus:'Chưa nghiệm thu',workCategory:'Trần',workCategoryId:'CAT1',workVolume:10,volumeUnit:'m²',categoryVolumes:{CAT1:10},subItems:[stage],quantityFormulaSettings:{'sub:S1':{expression:'KL',auto:true,categoryKey:'id:CAT1',unit:'m²',value:10}},revision:1,createdAt:fixtureTime,updatedAt:fixtureTime,deleted:false,deletedAt:null});
-async function probe(admin,who,label,expected,patch){
+async function probe(admin,who,label,expected,patch,roomStages=[stage]){
  const id='ROOM-'+results.length;
- const original=fixture(id);
+ const original={...fixture(id),subItems:roomStages};
  await setDoc(ref(admin,'rooms',id),original);
  let actual='ALLOW';
  try{await updateDoc(ref(who,'rooms',id),{...patch,revision:2,updatedAt:fixtureTime+1,updatedByUid:who.uid});}
@@ -50,12 +50,27 @@ try{
  await probe(admin,editor,'Top-level formula metadata protected','DENY',{quantityFormulaSettings:{'sub:S1':{expression:'KL*2',auto:true,categoryKey:'id:CAT1',unit:'m²',value:20}}});
  await probe(admin,viewer,'Viewer cannot write stage progress','DENY',{subItems:[{...stage,status:'Đang làm'}]});
  await probe(admin,admin,'Admin may edit stage quantity','ALLOW',{subItems:[{...stage,workVolume:12}]});
+ const s2={...stage,id:'S2',name:'Tấm',legacyMarker:'keep-me'};
+ const two=[stage,s2];
+ await probe(admin,editor,'Multiple stage operational edits preserve metadata','ALLOW',{subItems:[{...stage,status:'Đang làm',teamId:'T1'},{...s2,status:'Đã hoàn thành',targetDate:'2026-12-01'}]},two);
+ await probe(admin,editor,'Stage insert denied','DENY',{subItems:two});
+ await probe(admin,editor,'Stage removal denied','DENY',{subItems:[stage]},two);
+ await probe(admin,editor,'Stage reorder denied','DENY',{subItems:[s2,stage]},two);
+ await probe(admin,editor,'Unknown legacy metadata immutable','DENY',{subItems:[stage,{...s2,legacyMarker:'changed'}]},two);
+ for(const count of [36,60]){
+  const many=Array.from({length:count},(_,i)=>({...stage,id:'S'+i,name:'Stage '+i}));
+  await probe(admin,editor,'All '+count+' legitimate stage updates fit rules budget','ALLOW',{subItems:many.map(s=>({...s,status:'Đang làm'}))},many);
+  await probe(admin,editor,'Protected final stage of '+count+' denied','DENY',{subItems:many.map((s,i)=>i===count-1?{...s,workVolume:999}:s)},many);
+ }
+ const over=Array.from({length:61},(_,i)=>({...stage,id:'S'+i,name:'Stage '+i}));
+ await probe(admin,editor,'Over-ceiling room top-level progress still writable','ALLOW',{frameStatus:'Đang làm'},over);
+ await probe(admin,editor,'Over-ceiling embedded edit fails closed (compatibility limit)','DENY',{subItems:over.map((s,i)=>i===0?{...s,status:'Đang làm'}:s)},over);
  const unsafe=results.filter(x=>!x.pass);
  console.log('HIGHLIGHT RBAC AUDIT '+JSON.stringify({cases:results.length,unsafe:unsafe.length,results}));
  if(unsafe.length)process.exitCode=1;
 }catch(e){console.error('AUDIT_EXECUTION_ERROR',e);process.exitCode=2;}
 finally{
  await fs.mkdir('runtime-evidence/highlight-rbac',{recursive:true});
- await fs.writeFile('runtime-evidence/highlight-rbac/result.json',JSON.stringify({project,results,unsafe:results.filter(x=>!x.pass),complete:results.length===9},null,2));
+ await fs.writeFile('runtime-evidence/highlight-rbac/result.json',JSON.stringify({project,results,unsafe:results.filter(x=>!x.pass),complete:results.length===20},null,2));
  await Promise.allSettled(actors.map(async a=>{await terminate(a.db);await deleteApp(a.app)}));
 }
