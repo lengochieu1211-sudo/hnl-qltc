@@ -81,7 +81,12 @@ check('trusted room form cannot use migrated or unprotected legacy record',()=>{
  assert.throws(()=>planTrustedStageEdits(legacy,stages,[]),/STAGE_UNVERIFIED_ROOM/);
 });
 check('real room entrypoint requires explicit exact emulator mode, verified reads and acknowledgement',()=>{
- for(const text of ["LOCAL_STAGE_PROOF_ONLY","demo-hnl-qltc-stage-tx","getDocFromServer(","snap.metadata.hasPendingWrites","expectedRevision:current.room.revision","expectedUpdatedAt:current.room.updatedAt","hnlRoomStageProgressProofV1","STAGE_ACK_UNVERIFIED","setUncertain(true)","structureReadOnly trustedStageOnly","onSaveRoom={save}"])assert.ok(bridge.includes(text),text);
+ for(const text of ["TRUSTED_STAGE_PROOF_MODE","getDocFromServer(","snap.metadata.hasPendingWrites","expectedRevision:current.room.revision","expectedUpdatedAt:current.room.updatedAt","hnlRoomStageProgressProofV1","STAGE_ACK_UNVERIFIED","setUncertain(true)","structureReadOnly trustedStageOnly","onSaveRoom={save}"])assert.ok(bridge.includes(text),text);
  assert.ok(tab.includes('<RoomSidecarDemoBridge'));
+ const base=readFileSync(new URL('../src/lib/firebaseBase.ts',import.meta.url),'utf8');
+ const app=readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8');
+ for(const text of ["LOCAL_STAGE_PROOF_ONLY","demo-hnl-qltc-stage-tx","FIREBASE_EMULATOR_HOST === '127.0.0.1'","STAGE_DEMO_REFUSES_NONLOCAL_OR_CONFLICTING_MODE","roomSidecarDemo: stageProofOptIn ||"])assert.ok(base.includes(text),text);
+ assert.ok(base.indexOf('if(stageProofOptIn && !stageProofSafe)')<base.indexOf('const hostedFirebaseConfig'));
+ assert.ok(app.includes('roomSidecarDemo: ROOM_SIDECAR_DEMO_MODE || TRUSTED_STAGE_PROOF_MODE'));
 });
 console.log(`P21.6 ROOM SIDECAR UI DEMO GOLDEN ${passed}/${passed} PASS — DEMO ONLY; NOT LIVE DEV/PROD`);
