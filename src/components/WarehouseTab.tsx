@@ -1827,22 +1827,22 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
     }
   }, [journalPagination, journalScope, journalPageCount]);
 
-  const renderJournalNavigation = () => (
-    <nav aria-label="Phân trang phiếu kho"
-      data-hnl-warehouse-pagination="top"
+  const renderJournalNavigation = (position: 'top' | 'bottom') => (
+    <nav aria-label={position === 'top' ? 'Phân trang phiếu kho phía trên' : 'Phân trang phiếu kho phía dưới'}
+      data-hnl-warehouse-pagination={position}
       className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs">
       <span className="font-medium text-slate-600" aria-live="polite">
         {filteredInventory.length ? journalStart + 1 : 0}–{Math.min(journalStart + journalPageSize, filteredInventory.length)} / {filteredInventory.length} phiếu
       </span>
       <div className="flex flex-wrap items-center gap-1.5">
-        <label className="flex items-center gap-1 text-slate-600">
+        {position === 'top' && <label className="flex items-center gap-1 text-slate-600">
           <span>Phiếu/trang</span>
           <select aria-label="Số phiếu mỗi trang" data-hnl-warehouse-page-size="true" value={journalPageSize}
             onChange={event => { const value = Number(event.target.value); if (value === 30 || value === 50 || value === 100) setJournalPageSize(value); }}
             className="min-h-9 rounded-lg border border-slate-200 bg-white px-2">
             <option value={30}>30</option><option value={50}>50</option><option value={100}>100</option>
           </select>
-        </label>
+        </label>}
         <button type="button" disabled={journalPage === 1} onClick={() => setJournalPage(1)}
           className="min-h-9 rounded-lg border border-slate-200 px-2 disabled:opacity-40">Đầu</button>
         <button type="button" data-hnl-warehouse-page-prev="true" disabled={journalPage === 1} onClick={() => setJournalPage(journalPage - 1)}
@@ -4105,7 +4105,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
           </button>}
         </div>
 
-        {renderJournalNavigation()}
+        {renderJournalNavigation('top')}
         {hasDeleteAccess && deletableFilteredIds.size > 0 && (
           <div className="flex flex-wrap items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs gap-2">
             <label className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer select-none">
@@ -4340,6 +4340,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
           ))}
           </div>
         )}
+        {journalPageCount > 1 && renderJournalNavigation('bottom')}
       </div>
 
       {directVoucherId && !voucherShareOpen && !showAddForm && !transferEditItem
