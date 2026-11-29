@@ -274,3 +274,33 @@ check(config.includes('cacheByStoragePath'), 'Health Center offline readiness mu
 check(config.includes('offlineReady') && config.includes('cachedRevision') && config.includes('cachedBytes'), 'Floor-plan diagnostics must report offline readiness and cached revision/bytes.');
 
 console.log('Floor-plan P0 golden PASS');
+
+
+// Basic DEV formula parser: explicit numeric snapshot; no implicit missing geometry or parent.
+const { evaluateRoomQuantityFormula } = await import('../src/utils/roomQuantityFormula');
+const basicFormulaCases = [['12*3',{},36],['KL*2',{KL:14.5},29],['(KL+2)/2',{KL:10},6],['S',{},null],['KL',{},null],['1/0',{},null],['-1',{},null],['2+alert(1)',{},null]] as const;
+for (const [expression, variables, expected] of basicFormulaCases) { const result = evaluateRoomQuantityFormula(expression,variables); check(expected === null ? !result.valid : result.valid && result.value === expected, 'Basic quantity expression regression: '+expression); }
+console.log('PASS basic quantity formula parser: explicit numbers, parent and fail-closed missing sources');
+const { assertBasicQuantityDraftCurrent } = await import('../src/utils/roomQuantityFormula');
+const opened = {id:'ROOM-QA',floorId:'F1',revision:4,updatedAt:100,subItems:[{id:'S1',workVolume:10}]};
+const edited = {...opened,subItems:[{id:'S1',workVolume:20}]};
+assertBasicQuantityDraftCurrent(opened,opened,edited);
+assertBasicQuantityDraftCurrent(null,undefined,edited);
+assertBasicQuantityDraftCurrent(opened,{...opened,revision:5},opened);
+for(const latest of [undefined,{...opened,deletedAt:101},{...opened,revision:5},{...opened,updatedAt:101},{...opened,floorId:'F2'},{...opened,subItems:[{id:'S1',workVolume:11}]},{...opened,subItems:[{id:'S2',workVolume:10}]}]){
+ let rejected=false;try{assertBasicQuantityDraftCurrent(opened,latest,edited)}catch{rejected=true}
+ check(rejected,'Basic child quantity draft must reject stale/deleted/changed local room');
+}
+let duplicateRejected=false;try{assertBasicQuantityDraftCurrent(opened,opened,{...edited,subItems:[...edited.subItems,...edited.subItems]})}catch{duplicateRejected=true}
+check(duplicateRejected,'Basic quantity draft must reject duplicate child IDs');
+console.log('PASS local quantity draft preflight (not old-client protection)');
+const { mergeBasicRoomOperationalStages } = await import('../src/utils/roomQuantityFormula');
+const authoritativeStages=[{id:'S1',status:'Chưa làm',inspectionStatus:'Chưa nghiệm thu',workVolume:50,volumeUnit:'m²',name:'Khung',privateLegacy:'keep'}, {id:'S2',status:'Chưa làm',inspectionStatus:'Chưa nghiệm thu',workVolume:70,volumeUnit:'m²',name:'Tấm',privateLegacy:'keep2'}];
+const staleStage=[{...authoritativeStages[0],status:'Đang làm',workVolume:5,volumeUnit:'m',name:'wrong',privateLegacy:'wrong'}, {...authoritativeStages[0],id:'NEW'}];
+const merged=mergeBasicRoomOperationalStages(authoritativeStages,staleStage);
+check(merged.length===2 && merged[0].status==='Đang làm' && merged[0].workVolume===50 && merged[0].volumeUnit==='m²' && merged[0].name==='Khung' && merged[0].privateLegacy==='keep' && merged[1]===authoritativeStages[1], 'Engineer merge preserves current quantity, stage IDs, unknown data and missing stage');
+check(JSON.stringify(mergeBasicRoomOperationalStages(authoritativeStages,[staleStage[0],staleStage[0]]))===JSON.stringify(authoritativeStages),'Duplicate stage IDs must not alter existing stages');
+check(JSON.stringify(mergeBasicRoomOperationalStages(authoritativeStages,[{...staleStage[0],status:'Chưa làm',inspectionStatus:'Đạt nghiệm thu'}]))===JSON.stringify(authoritativeStages),'Contradictory acceptance must not alter existing stages');
+console.log('PASS Basic current-client engineer operational merge, not legacy cloud write protection');
+
+

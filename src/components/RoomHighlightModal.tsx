@@ -1,4 +1,5 @@
 import { ExpressionDisplayInput } from './ExpressionDisplayInput';
+import { evaluateRoomQuantityFormula } from '../utils/roomQuantityFormula';
 import React, { useState, useEffect } from 'react';
 import { 
   X, 
@@ -153,6 +154,8 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
   const [subItems, setSubItems] = useState<RoomSubItem[]>([]);
   const [categoryVolumes, setCategoryVolumes] = useState<Record<string, number>>({});
   const [volumeStrings, setVolumeStrings] = useState<Record<string, string>>({});
+  // This tranche uses an explicit draft calculation only; no persistent formula metadata or automatic remote writes.
+  const [subQuantityDrafts, setSubQuantityDrafts] = useState<Record<string, string>>({});
 
   useFormatSettings();
   const [renamingCategory, setRenamingCategory] = useState<string | null>(null);
@@ -238,6 +241,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
 
   useEffect(() => {
     setIsConfirmingDelete(false);
+    setSubQuantityDrafts({});
     setSelectedSubItemIds([]);
     setOrphanRepairTargets({});
     setOrphanDismissedKeys([]);
@@ -677,6 +681,37 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     return { unit, warning };
   };
 
+  const isSubQuantityLocked = (item: RoomSubItem) => structureReadOnly || roomItem?.positionLocked === true ||
+    roomItem?.inspectionStatus === 'Đạt nghiệm thu' || item.status === 'Đã hoàn thành' || item.inspectionStatus === 'Đạt nghiệm thu' ||
+    !!roomItem?.subItems?.some(old => old.id === item.id && (old.status === 'Đã hoàn thành' || old.inspectionStatus === 'Đạt nghiệm thu'));
+  const calculateSubQuantityDraft = (cat: string, item: RoomSubItem, input: string) => {
+    const fail = (reason: string) => ({ valid: false as const, reason });
+    const raw = input.trim().replace(/^=/,'').replace(/[xX]/g,'*').replace(/:/g,'/');
+    const names: string[] = raw.toUpperCase().match(/[A-Z]+/g) || [];
+    if (names.some(name => name !== 'KL')) return fail('S/L/P cần hiệu chuẩn mặt bằng; bản này chưa hỗ trợ nguồn đo đó.');
+    if (!names.includes('KL')) return evaluateRoomQuantityFormula(raw);
+    const norm = (value: string) => value.trim().toLocaleLowerCase('vi-VN');
+    const matches = workVolumes.filter(v => !v.deletedAt && (v.id === cat || v.workCategoryId === cat || norm(v.title || '') === norm(cat)));
+    const scoped = matches.filter(v => v.floorId === floorId || v.floorIds?.includes(floorId));
+    const candidates = scoped.length ? scoped : matches;
+    const ids = [...new Set(candidates.map(v => v.workCategoryId || v.id).filter(Boolean))];
+    const units = [...new Set(candidates.map(v => normalizeUnit(v.unit || '')).filter(Boolean))];
+    if (ids.length !== 1 || units.length !== 1 || (item.workCategoryId && item.workCategoryId !== ids[0]))
+      return fail('Chưa xác định duy nhất hạng mục chính và đơn vị.');
+    const aliases = new Set([cat, ids[0], ...candidates.flatMap(v => [v.id, v.title])]);
+    const keys = Object.keys(categoryVolumes).filter(k => aliases.has(k));
+    if (keys.length > 1) return fail('Khối lượng chính có nhiều khóa; cần đối chiếu trước.');
+    const key = keys[0];
+    const parent = key ? categoryVolumes[key] : norm(workCategory) === norm(cat) && workVolume !== '' ? Number(workVolume) : undefined;
+    const storedUnit = roomItem?.categoryVolumeUnits?.[key || cat] || roomItem?.categoryVolumeUnits?.[cat] ||
+      (norm(roomItem?.workCategory || '') === norm(cat) ? roomItem?.volumeUnit : '');
+    if ((storedUnit && !areSameUnit(storedUnit,units[0])) || (item.volumeUnit && !areSameUnit(item.volumeUnit,units[0])))
+      return fail('ĐVT chính/con không khớp; chưa hỗ trợ tự quy đổi.');
+    if (typeof parent !== 'number' || !Number.isFinite(parent) || parent < 0)
+      return fail('Chưa có KL chính hợp lệ.');
+    return evaluateRoomQuantityFormula(raw,{KL:parent});
+  };
+
   const currentRoomAutoIssuedMap = React.useMemo(() => {
     const map: Record<string, { total: number; stableRecordQty: number }> = {};
     if (!roomItem?.id) return map;
@@ -1027,6 +1062,18 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
       return;
     }
 
+    // Never silently save a stale draft. Parent quantities may change while editing.
+    if (!structureReadOnly) {
+      for (const item of subItems) {
+        const raw = subQuantityDrafts[item.id];
+        if (raw === undefined) continue;
+        const result = calculateSubQuantityDraft(item.category || workCategory || '',item,raw);
+        if (isSubQuantityLocked(item) || result.valid === false || result.value !== item.workVolume) {
+          alert(`Khối lượng con “${item.name}” chưa hợp lệ hoặc đã thay đổi nguồn/khóa. Hãy sửa công thức trước khi lưu.`);
+          return;
+        }
+      }
+    }
     const invalidVolumeFormula = Object.entries(volumeStrings).find(([, raw]) => {
       const text = String(raw || '').trim();
       return Boolean(text) && evaluateMathExpression(text) === null;
@@ -1787,11 +1834,31 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                             ))}
                             </div>
 
-                            {/* Read-only stored quantity and unit: no new writable fields or formula engine. */}
+                            {/* Basic quantity candidate: numeric snapshot for unlocked ADMIN only; unit stays read-only. */}
                             <div data-hnl-sub-quantity-group="true" className="bg-emerald-50/40 p-2 rounded-xl border border-emerald-100 text-[10.5px]">
                               <div data-hnl-subitem-readonly-quantity={item.id} className="flex items-center gap-1.5">
                                 <span className="shrink-0 whitespace-nowrap font-bold text-slate-600">KL con:</span>
-                                <output aria-label={'Khối lượng con '+item.name} className="min-w-0 rounded-lg border border-emerald-200 bg-white px-2 py-1.5 font-bold tabular-nums text-emerald-950">{typeof item.workVolume==='number' && Number.isFinite(item.workVolume) ? formatDecimal(item.workVolume) : 'Chưa có'}</output>
+                                {isSubQuantityLocked(item) ? <output aria-label={'Khối lượng con '+item.name} className="min-w-0 rounded-lg border border-emerald-200 bg-white px-2 py-1.5 font-bold tabular-nums text-emerald-950">{typeof item.workVolume==='number' && Number.isFinite(item.workVolume) ? formatDecimal(item.workVolume) : 'Chưa có'}</output> : (() => {
+                                  const raw = subQuantityDrafts[item.id];
+                                  const result = raw === undefined ? undefined : calculateSubQuantityDraft(catName,item,raw);
+                                  const error = result?.valid === false ? result.reason : result?.valid === true && result.value !== item.workVolume ? 'Nguồn KL đã đổi; nhập lại công thức để xác nhận.' : '';
+                                  return <div className="flex min-w-0 flex-1 flex-col gap-1">
+                                    <ExpressionDisplayInput aria-label={'Khối lượng hạng mục con '+item.name} inputMode="text" maxLength={256}
+                                      value={raw ?? (item.workVolume === undefined ? '' : String(item.workVolume))}
+                                      resolvedValue={result?.valid === false ? null : result?.valid === true ? result.value : item.workVolume ?? null}
+                                      placeholder="VD: 12*3 hoặc KL*2" aria-invalid={!!error}
+                                      onChange={event => {
+                                        if (isSubQuantityLocked(item)) return;
+                                        const next = event.target.value;
+                                        setSubQuantityDrafts(prev=>({...prev,[item.id]:next}));
+                                        const calculated = calculateSubQuantityDraft(catName,item,next);
+                                        if (calculated.valid) handleUpdateSubItem(item.id,{workVolume:calculated.value});
+                                      }}
+                                      className="w-full min-w-0 rounded-lg border border-emerald-300 bg-white px-2 py-1.5 font-bold tabular-nums text-emerald-950"/>
+                                    {error && <div role="alert" className="text-rose-700">{error}</div>}
+                                    <span className="text-slate-600">KL = khối lượng chính. Chỉ lưu kết quả số.</span>
+                                  </div>;
+                                })()}
                               </div>
                               <div data-hnl-sub-unit-spacing="true" className="mt-1.5 flex items-center gap-1.5">
                                 <span className="shrink-0 whitespace-nowrap font-bold text-slate-600">ĐVT con:</span>

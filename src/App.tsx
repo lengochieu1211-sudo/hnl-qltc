@@ -1,3 +1,4 @@
+import { mergeBasicRoomOperationalStages } from './utils/roomQuantityFormula';
 import { mergeMaterialNormUpserts } from './utils/materialNormImportDelta';
 import {useWarehouseOrderSync} from './hooks/useWarehouseOrderSync';
 import { getHnlPrimaryThemeColors } from './utils/hnlPrimaryTheme';
@@ -7377,11 +7378,24 @@ function AuthenticatedApp() {
     const operationalKeys: (keyof RoomProgressItem)[] = [
       'frameStatus', 'boardStatus', 'frameInspectionStatus', 'boardInspectionStatus',
       'inspectionStatus', 'inspectorName', 'notes', 'assignedTeam', 'teamId',
-      'targetFrameDate', 'targetBoardDate', 'subItems'
+      'targetFrameDate', 'targetBoardDate'
     ];
     const next: RoomProgressItem = { ...existing };
     for (const key of operationalKeys) {
       if (Object.prototype.hasOwnProperty.call(incoming, key)) (next as any)[key] = (incoming as any)[key];
+    }
+    if (Array.isArray(existing.subItems) && existing.subItems.length && Array.isArray(incoming.subItems)) {
+      next.subItems = mergeBasicRoomOperationalStages(existing.subItems, incoming.subItems);
+      const first = next.subItems[0], second = next.subItems[1] || first;
+      next.frameStatus = first.status;
+      next.boardStatus = second.status;
+      next.frameInspectionStatus = first.inspectionStatus || 'Chưa nghiệm thu';
+      next.boardInspectionStatus = second.inspectionStatus || 'Chưa nghiệm thu';
+      next.inspectionStatus = next.subItems.every(item => item.inspectionStatus === 'Đạt nghiệm thu')
+        ? 'Đạt nghiệm thu' : next.subItems.some(item => item.inspectionStatus === 'Chưa đạt (Cần sửa)')
+        ? 'Chưa đạt (Cần sửa)' : 'Chưa nghiệm thu';
+      next.targetFrameDate = first.targetDate || '';
+      next.targetBoardDate = second.targetDate || '';
     }
     return next;
   };
