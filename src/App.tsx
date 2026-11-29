@@ -163,6 +163,7 @@ import { canApplyDirectHighlightShapes, canApplyDirectHighlightQuantity } from '
 import type { DirectHighlightCommitRequest } from './utils/floorHighlightDirectShapes';
 import { floorMetricSourceKey } from './utils/highlightMetricGeometry';
 import { recalculateLinkedRoomQuantities, previewFloorCalibrationQuantities } from './utils/roomQuantityAutoUpdate';
+import { assertRoomExcelFormulaMutationSafe } from './utils/roomExcelFormulaSafety';
 import { GoogleAuthHeader } from './components/GoogleAuthHeader';
 import { OfflineSyncBanner } from './components/OfflineSyncBanner';
 import { ProjectManagerModal } from './components/ProjectManagerModal';
@@ -7581,6 +7582,8 @@ function AuthenticatedApp() {
     if (!rooms || rooms.length === 0) return;
     const updatedAt = Date.now();
     updateAppData((prev) => {
+      try { assertRoomExcelFormulaMutationSafe(prev.roomProgressList,rooms,deleteIds||[]); }
+      catch(error) { window.setTimeout(()=>alert(error instanceof Error?error.message:'Không thể nhập Excel an toàn.'),0); return prev; }
       const deleteSet = new Set<string>(deleteIds || []);
       const incomingById = new Map<string, RoomProgressItem>(rooms.map((room) => [room.id, room] as const));
       const deletedRoomNameById = new Map<string, string>(
