@@ -8345,7 +8345,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                       height: targetH,
                       transform: transformStr,
                       transformOrigin: '0 0',
-                      touchAction: (isRoomCreationDrawing && (drawTool === 'freehand' || drawTool === '2point')) || selectedRoomForDragId !== null || activeDragHandle !== null || drawTool === 'drag' ? 'none' : 'pan-x pan-y',
+                      touchAction: isMetricCalibrating || (isRoomCreationDrawing && (drawTool === 'freehand' || drawTool === '2point')) || selectedRoomForDragId !== null || activeDragHandle !== null || drawTool === 'drag' ? 'none' : 'pan-x pan-y',
                     }}
                     className="relative cursor-crosshair select-none"
                   >

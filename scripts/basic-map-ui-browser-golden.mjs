@@ -104,7 +104,10 @@ try{
   await activate(button,touch);
   const canvas=page.locator('[data-hnl-floor-metric-calibration-canvas="true"]');
   const panel=page.locator('[data-hnl-metric-calibration-panel="true"]');
-  await visible(canvas);await visible(panel);await inside(panel,'calibration-'+width);
+  await visible(canvas);await visible(panel);
+  await canvas.scrollIntoViewIfNeeded(); await inside(panel,'calibration-'+width);
+  await page.screenshot({path:folder+'/calibration-'+width+'-before-points.png'});
+
   const save=panel.getByRole('button',{name:'Xác nhận lưu tỷ lệ'});
   assert.equal(await save.isDisabled(),true);
   // Select two exposed points on the actual SVG, not through the settings panel.
@@ -113,13 +116,13 @@ try{
    for(let y=Math.max(b.top+12,12);y<Math.min(b.bottom-12,innerHeight-12);y+=12){
     const row=[];
     for(let x=Math.max(b.left+12,12);x<Math.min(b.right-12,innerWidth-12);x+=12){
-     if(document.elementFromPoint(x,y)===el)row.push({x,y});
+     if(el.contains(document.elementFromPoint(x,y)))row.push({x,y});
     }
     if(row.length>3)rows.push([row[0],row[row.length-1]]);
    }
    return rows.sort((a,b)=>(b[1].x-b[0].x)-(a[1].x-a[0].x))[0]||null;
   });
-  assert(points,'No exposed calibration canvas '+width);
+  assert(points,'No exposed calibration canvas '+width+' '+JSON.stringify(await canvas.evaluate(el=>({rect:el.getBoundingClientRect().toJSON(),view:{width:innerWidth,height:innerHeight},hit:document.elementFromPoint(innerWidth/2,innerHeight/2)?.outerHTML.slice(0,250)}))));
   for(const p of points){if(touch)await page.touchscreen.tap(p.x,p.y);else await page.mouse.click(p.x,p.y);}
   await panel.getByText('Đã chọn 2/2 điểm.').waitFor();
   const distance=panel.getByRole('textbox',{name:'Chiều dài hiệu chuẩn mét'});

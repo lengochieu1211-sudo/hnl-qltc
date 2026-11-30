@@ -159,6 +159,8 @@ export const FloorMetricCalibration: React.FC<Props> = ({
         style={{touchAction:'none',pointerEvents:'auto'}} viewBox="0 0 100 100" preserveAspectRatio="none"
         onPointerDown={clickPoint} onPointerMove={event=>event.stopPropagation()} onPointerUp={event=>event.stopPropagation()} onPointerCancel={event=>event.stopPropagation()} onTouchStart={event=>event.stopPropagation()} onTouchMove={event=>event.stopPropagation()} onTouchEnd={event=>event.stopPropagation()} onClick={(event)=>{event.stopPropagation();event.preventDefault();}}
         onContextMenu={(event)=>{event.stopPropagation();event.preventDefault();}}>
+        {/* A transparent full-canvas hit target is required for empty SVG space on touch/desktop. */}
+        <rect x={0} y={0} width={100} height={100} fill="transparent" pointerEvents="all" />
         {points.length===2 && <line x1={points[0].x} y1={points[0].y} x2={points[1].x} y2={points[1].y}
           stroke="#f59e0b" strokeWidth={0.4 * pointDisplayScale} pointerEvents="none" />}
         <g data-hnl-metric-small-points="true" pointerEvents="none">
