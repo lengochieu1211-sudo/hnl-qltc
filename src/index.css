@@ -912,6 +912,9 @@ details[open] > summary.hnl-native-disclosure::after { transform: rotate(180deg)
     grid-column: 1;
   }
   [data-hnl-subitem-editable-quantity] .hnl-quantity-touch-help { grid-column: 2; }
+  [data-hnl-sub-quantity-group="true"] [data-hnl-subitem-editable-quantity] .hnl-quantity-touch-help {
+    justify-self: end;
+  }
   [data-hnl-subitem-editable-quantity] > [data-hnl-quantity-calculator] > :is([role="alert"], [role="note"]) {
     grid-column: 1 / -1;
     overflow-wrap: anywhere;
@@ -1060,9 +1063,6 @@ details[open] > summary.hnl-native-disclosure::after { transform: rotate(180deg)
   [data-hnl-sub-quantity-group="true"] [data-hnl-sub-unit-spacing="true"][data-hnl-sub-unit-edit-layout="true"] > label {
     grid-template-columns: var(--hnl-sub-quantity-label-width) minmax(0, 1fr);
     gap: var(--hnl-sub-quantity-column-gap);
-  }
-  [data-hnl-sub-quantity-group="true"] [data-hnl-subitem-editable-quantity] .hnl-quantity-touch-help {
-    justify-self: end;
   }
 }
 @media (hover: hover) and (pointer: fine) {
