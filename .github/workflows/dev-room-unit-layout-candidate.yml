@@ -1,0 +1,55 @@
+name: DEV Room Unit Layout Candidate (NO DEPLOY)
+on:
+  push:
+    branches: ['fix/dev-room-unit-quick-grid-safety-20261130']
+  pull_request:
+    branches: [dev]
+    paths: ['.github/workflows/dev-room-unit-layout-candidate.yml','src/components/RoomHighlightModal.tsx','src/index.css','src/components/FloorPlanDefectTab.tsx']
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.event_name == 'push' || github.event.pull_request.head.ref == 'fix/dev-room-unit-quick-grid-safety-20261130'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      VITE_APP_ENV: DEV
+      VITE_RUNTIME_BACKEND: firebase-only
+      VITE_USE_FIREBASE_EMULATORS: 'true'
+      VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Scope and identity gate
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 3560abb7cc184b850fdcf9c2f49b0d3d64c34e47 HEAD
+          while IFS= read -r f; do
+            case "$f" in
+              src/index.css|src/components/RoomHighlightModal.tsx|src/components/FloorPlanDefectTab.tsx|src/components/QuickEditGridModal.tsx|src/utils/roomQuickQuantity.ts|src/utils/roomQuantityExcel.ts|src/utils/excelExport.ts|scripts/room-quantity-xlsx-golden.ts|scripts/room-quick-quantity-golden.ts|scripts/linkage-calculation-golden.ts|.github/workflows/dev-room-unit-layout-candidate.yml|scripts/room-unit-layout-dev-browser-golden.mjs|scripts/fixtures/room-unit-layout-dev/main.tsx|scripts/fixtures/room-unit-layout-dev/index.html) ;;
+              *) echo "Unexpected file $f"; exit 1;;
+            esac
+          done < <(git diff --name-only 3560abb7cc184b850fdcf9c2f49b0d3d64c34e47 HEAD)
+      - run: npm ci
+      - run: node --experimental-strip-types scripts/highlight-popover-substage-unit-golden.mjs
+      - run: npx --no-install tsx scripts/room-quick-quantity-golden.ts
+      - run: npx --no-install tsx scripts/room-quantity-xlsx-golden.ts
+      - run: npx --no-install tsx scripts/room-excel-roundtrip-golden.ts
+      - run: npm run typecheck && npm run lint && npm run test:rules && npm run build
+      - run: |
+          npm install --no-save --package-lock=false playwright@1.55.0
+          npx playwright install --with-deps chromium
+          node scripts/room-unit-layout-dev-browser-golden.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dev-room-unit-layout-browser
+          path: runtime-evidence/room-unit-layout-dev/
+          if-no-files-found: warn

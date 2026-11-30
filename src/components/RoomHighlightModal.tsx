@@ -2167,7 +2167,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                     {itemsInCat.map((item) => {
                       const originalIndex = subItems.findIndex(s => s.id === item.id);
                       return (
-                        <div key={`${item.id}-${originalIndex}`} className="bg-white p-2.5 sm:p-3 rounded-xl border border-slate-200 shadow-2xs space-y-2.5 xl:space-y-0 xl:grid xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,1fr)] xl:gap-3 xl:items-start overflow-x-hidden">
+                        <div key={`${item.id}-${originalIndex}`} data-hnl-room-subitem-card={item.id} className="bg-white p-2.5 sm:p-3 rounded-xl border border-slate-200 shadow-2xs space-y-2.5 xl:space-y-0 xl:grid xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,1fr)] xl:gap-3 xl:items-start overflow-x-hidden">
                           <div className="min-w-0 space-y-2 xl:min-h-[104px]">
                             <div className="flex items-center justify-between gap-1.5 min-w-0">
                             <div className="flex items-center gap-2 shrink-0">
@@ -2286,7 +2286,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                               </div>}
                               {/* ĐVT Cái: count positions are stored separately from m² highlights and Defects. */}
                               {!structureReadOnly && <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10.5px]" data-hnl-sub-unit-spacing="true">
-                                <label className="font-bold text-slate-600">Đơn vị con:
+                                <label className="font-bold text-slate-600"><span className="whitespace-nowrap">Đơn vị con:</span>
                                   <select aria-label={`Đơn vị hạng mục con ${item.name}`} data-hnl-sub-count-unit="true"
                                     disabled={item.status === 'Đã hoàn thành' || item.inspectionStatus === 'Đạt nghiệm thu' || roomItem?.inspectionStatus === 'Đạt nghiệm thu'}
                                     className="ml-1.5 rounded-lg border border-slate-200 px-2 py-1.5 bg-white text-slate-800"
@@ -2321,7 +2321,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                 {customUnitStageId !== item.id && item.volumeUnit &&
                                   !['m²','m','md','m³','Cái','Thanh'].includes(normalizeUnit(item.volumeUnit)) &&
                                   item.status !== 'Đã hoàn thành' && item.inspectionStatus !== 'Đạt nghiệm thu' && roomItem?.inspectionStatus !== 'Đạt nghiệm thu' && (
-                                    <button type="button" className="text-indigo-700 underline font-bold"
+                                    <button type="button" data-hnl-sub-unit-edit-button="true" className="text-indigo-700 underline font-bold whitespace-nowrap"
                                       onClick={() => {setCustomUnitStageId(item.id);setCustomUnitText(item.volumeUnit || '');}}>Sửa đơn vị</button>
                                 )}
                                 {customUnitStageId === item.id && item.status !== 'Đã hoàn thành' && item.inspectionStatus !== 'Đạt nghiệm thu' && roomItem?.inspectionStatus !== 'Đạt nghiệm thu' && (

@@ -1001,3 +1001,55 @@ details[open] > summary.hnl-native-disclosure::after { transform: rotate(180deg)
     outline-offset: -2px;
   }
 }
+
+/* Child unit controls: preserve the quantity/select column when opening the
+   custom editor. Let only the trailing action group wrap on narrow screens. */
+[data-hnl-sub-quantity-group="true"] [data-hnl-sub-unit-spacing="true"] {
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+}
+[data-hnl-sub-unit-spacing="true"] > [data-hnl-sub-unit-edit-button="true"] {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  min-height: 30px;
+  text-align: left;
+}
+[data-hnl-sub-unit-spacing="true"] > [data-hnl-sub-unit-custom-editor="true"] {
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+[data-hnl-sub-unit-custom-editor="true"] > input {
+  flex: 0 1 7rem;
+  min-width: 0;
+  max-width: 100%;
+}
+[data-hnl-sub-unit-custom-editor="true"] > button { flex: 0 0 auto; white-space: nowrap; }
+@media (hover: hover) and (pointer: fine) {
+  [data-hnl-sub-unit-spacing="true"] > label {
+    flex: 0 0 auto;
+    width: min(100%, calc(6.25rem + .375rem + 160px));
+  }
+  [data-hnl-sub-unit-spacing="true"] > [data-hnl-sub-unit-custom-editor="true"] { flex-wrap: wrap; }
+}
+@media (max-width: 1023px) and (pointer: coarse) {
+  [data-hnl-sub-quantity-group="true"] [data-hnl-sub-unit-spacing="true"] {
+    display: grid;
+    grid-template-columns: var(--hnl-sub-quantity-label-width) minmax(0, 1fr) var(--hnl-sub-quantity-help-width);
+    gap: var(--hnl-sub-quantity-column-gap);
+  }
+  [data-hnl-sub-quantity-group="true"] [data-hnl-sub-unit-spacing="true"] > label { display: contents; }
+  [data-hnl-sub-unit-spacing="true"] > label > span { grid-column: 1; grid-row: 1; }
+  [data-hnl-sub-unit-spacing="true"] > label > select[data-hnl-sub-count-unit="true"] { grid-row: 1; }
+  [data-hnl-subitem-editable-quantity] > [data-hnl-quantity-calculator] > input,
+  [data-hnl-sub-unit-spacing="true"] > label > select[data-hnl-sub-count-unit="true"] {
+    height: 30px;
+    min-height: 30px;
+    box-sizing: border-box;
+  }
+  [data-hnl-sub-unit-spacing="true"] > :is([data-hnl-sub-unit-edit-button="true"],[data-hnl-sub-unit-custom-editor="true"]) {
+    grid-column: 2 / -1;
+    justify-self: start;
+  }
+}
