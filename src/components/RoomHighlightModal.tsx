@@ -2167,7 +2167,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                     {itemsInCat.map((item) => {
                       const originalIndex = subItems.findIndex(s => s.id === item.id);
                       return (
-                        <div key={`${item.id}-${originalIndex}`} className="bg-white p-2.5 sm:p-3 rounded-xl border border-slate-200 shadow-2xs space-y-2.5 xl:space-y-0 xl:grid xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,1fr)] xl:gap-3 xl:items-start overflow-x-hidden">
+                        <div key={`${item.id}-${originalIndex}`} data-hnl-room-subitem-card={item.id} className="bg-white p-2.5 sm:p-3 rounded-xl border border-slate-200 shadow-2xs space-y-2.5 xl:space-y-0 xl:grid xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,1fr)] xl:gap-3 xl:items-start overflow-x-hidden">
                           <div className="min-w-0 space-y-2 xl:min-h-[104px]">
                             <div className="flex items-center justify-between gap-1.5 min-w-0">
                             <div className="flex items-center gap-2 shrink-0">

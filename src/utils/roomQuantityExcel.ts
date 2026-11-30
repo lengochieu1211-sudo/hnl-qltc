@@ -65,9 +65,7 @@ export function readRoomExcelQuantityRows(XLSX:Api,ws:WorkSheet):Data[]{
    // Reject external references/functions and contradictory HNL text.
    const parsed=evaluateRoomQuantityFormula(formula);
    if(parsed.valid===false)throw Error('Công thức Excel chỉ hỗ trợ số và phép toán; dùng cột Công thức HNL cho S, L, P, KL.');
-   const raw=rawText(row['Công thức HNL']);
-   if(raw&&normalizeMathExpression(raw)!==normalizeMathExpression(formula))throw Error('Hai cột công thức không khớp. Xóa công thức cũ hoặc sửa cho thống nhất.');
-   if(!raw)row['Công thức HNL']=formula;
+   row.__excelFormula=formula;
   }
   return row;
  });
@@ -92,7 +90,17 @@ export function applyRoomExcelQuantityRows(room:RoomProgressItem,before:RoomProg
    const actual=stage?stage.workVolume:group.value;
    const oldRaw=readRoomQuantityRaw(before,group,stage);
    const oldText=typeof oldRaw==='string'?rawText(oldRaw):'';
-   const text=rawText(row['Công thức HNL']);
+   let text=rawText(row['Công thức HNL']);
+   const excelFormula=rawText(row.__excelFormula);
+   if(excelFormula){
+     const oldExcel=arithmetic(oldText,actual),same=(a:string,b:string)=>normalizeMathExpression(a)!==null&&normalizeMathExpression(a)===normalizeMathExpression(b);
+     if(!text)text=excelFormula;
+     else if(!same(text,excelFormula)){
+       if(oldExcel&&same(excelFormula,oldExcel)&&text!==oldText){/* explicit HNL edit wins over unchanged Excel cell */}
+       else if(oldExcel&&text===oldText&&!same(excelFormula,oldExcel))text=excelFormula;
+       else throw Error('Hai công thức đã thay đổi khác nhau; hãy sửa cho thống nhất.');
+     }
+   }
    const numeric=row['Khối lượng'];
    if(present(numeric)&&!(typeof numeric==='number'&&Number.isFinite(numeric)&&numeric>=0))throw Error('Cột Khối lượng phải là số không âm.');
    const numericChanged=present(numeric)&&numeric!==actual;

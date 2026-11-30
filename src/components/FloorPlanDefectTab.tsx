@@ -3110,9 +3110,18 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
             subItems: importedSubItems,
           } as RoomProgressItem;
           if(existingRoomObj){
+            if(existingRoomObj.workCategoryId&&candidate.workCategoryId!==existingRoomObj.workCategoryId&&existingRoomObj.quantityFormulaSettings)throw Error('Không đổi ID hạng mục đang có công thức qua Excel.');
             const ids=new Set<string>();
             for(const stage of candidate.subItems||[]){if(ids.has(stage.id))throw Error('ID hạng mục con trùng trong Excel: '+stage.id);ids.add(stage.id);}
             if(candidate.subItems)candidate.subItems=[...candidate.subItems,...(existingRoomObj.subItems||[]).filter((s:RoomSubItem)=>!ids.has(s.id))];
+            for(const stage of candidate.subItems||[]){
+              const old:RoomSubItem|undefined=existingRoomObj.subItems?.find((s:RoomSubItem)=>s.id===stage.id);
+              if(!old)continue;
+              if(existingRoomObj.quantityFormulaSettings?.['sub:'+stage.id]&&old.workCategoryId&&stage.workCategoryId!==old.workCategoryId)throw Error('Không đổi ID hạng mục con đang có công thức qua Excel.');
+              if(old.inspectionStatus==='Đạt nghiệm thu'&&(stage.inspectionStatus!==old.inspectionStatus||stage.status!==old.status))throw Error('Không mở khóa nghiệm thu hạng mục con bằng Excel.');
+            }
+            if(candidate.subItems?.length){candidate.inspectionStatus=candidate.subItems.every(s=>s.inspectionStatus==='Đạt nghiệm thu')?'Đạt nghiệm thu':candidate.subItems.some(s=>s.inspectionStatus==='Chưa đạt (Cần sửa)')?'Chưa đạt (Cần sửa)':'Chưa nghiệm thu';}
+            if(existingRoomObj.inspectionStatus==='Đạt nghiệm thu'&&candidate.inspectionStatus!==existingRoomObj.inspectionStatus)throw Error('Không mở khóa nghiệm thu phòng bằng Excel.');
             // Quantity import never unlocks an already accepted/locked stage or changes its geometry.
             const rows=quantityByRoom.get(targetId)||[];
             const locked=lockedRoomIds.has(targetId)||isRoomQuantityLocked(existingRoomObj);

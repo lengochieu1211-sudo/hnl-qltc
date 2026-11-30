@@ -26,6 +26,7 @@ export function resolveRoomQuantityGroup(room:RoomProgressItem,category:string,c
   if(keys.length>1)reasons.push('Có nhiều khóa khối lượng trùng hạng mục.');
   if(['__proto__','prototype','constructor'].includes(key))reasons.push('Khóa hạng mục không hợp lệ.');
   if(savedUnit&&unit&&!areSameUnit(savedUnit,unit))reasons.push('Đơn vị lưu khác danh mục.');
+  if(primary&&room.volumeUnit&&unit&&!areSameUnit(room.volumeUnit,unit))reasons.push('Đơn vị chính và dữ liệu cũ không khớp.');
   if(primary&&room.workCategoryId&&id&&room.workCategoryId!==id&&!matches.some(v=>v.id===room.workCategoryId))reasons.push('ID hạng mục chính không khớp.');
   if(stage?.workCategoryId&&id&&stage.workCategoryId!==id&&!matches.some(v=>v.id===stage.workCategoryId))reasons.push('ID hạng mục con không khớp.');
   if(primary&&keys.length===1&&room.workVolume!==undefined&&room.workVolume!==value)reasons.push('Khối lượng chính và dữ liệu cũ không khớp.');
@@ -35,6 +36,7 @@ export function readRoomQuantityRaw(room:RoomProgressItem,group:RoomQuantityGrou
   const value=stage?stage.workVolume:group.value;
   const unit=normalizeUnit(stage?.volumeUnit||group.unit);
   const setting=room.quantityFormulaSettings?.[stage?'sub:'+stage.id:'main:'+group.categoryKey];
+  if(setting&&!setting.auto&&Number(setting.expression)===value)return value??'';
   if(setting&&Number.isFinite(value)&&setting.value===value&&setting.categoryKey===group.categoryKey&&areSameUnit(setting.unit,unit)&&typeof setting.expression==='string'&&setting.expression.length<=256&&/[A-Za-z+*/()\-×÷:]/.test(setting.expression))return setting.expression;
   return value??'';
 }

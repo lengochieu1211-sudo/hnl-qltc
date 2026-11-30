@@ -340,6 +340,7 @@ assert.ok(categoryUI.includes('sub.quantity === null'));
 assert.ok(categoryUI.includes('flex-wrap') && categoryUI.includes('[overflow-wrap:anywhere]'));
 assert.doesNotMatch(categoryUI,/truncate|max-w-\[150px\]|max-w-\[130px\]|max-h-\[140px\]/);
 const reportSource=fs.readFileSync('src/utils/excelExport.ts','utf8');
-assert.ok(reportSource.includes('appendTeamSubItemExcelSheet(wb, stat.teamSubItemDetails || [])'));
+assert.ok(reportSource.includes('appendTeamSubItemExcelSheet(wb, stat.teamSubItemDetails || [],params.roomProgressList,params.workVolumes||[])'));
+assert.ok(reportSource.includes("'Công thức HNL':typeof raw==='string'?raw:''"));
 assert.ok(reportSource.includes('appendTeamSubItemExcelSheet(wb, activeTeams.flatMap'));
 console.log('TEAM SUBITEM DETAILS GOLDEN PASS: exact quantity/unit, team/category IDs, zero vs missing, no duplicates, existing totals untouched, XLSX readback and responsive layout markers');
