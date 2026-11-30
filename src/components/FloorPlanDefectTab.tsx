@@ -2,6 +2,7 @@ import { DesktopWorkspaceMetrics } from './DesktopWorkspaceMetrics';
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { assertSafeExcelImportFile } from '../utils/excelImportUtils';
+import { assertRoomFormulaSnapshotSafe } from '../utils/roomFormulaSnapshotGuard';
 import { 
   MapPin, 
   Upload, 
@@ -3041,7 +3042,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
           const safeW = Math.min(100 - safeX, Math.max(5, rawW));
           const safeH = Math.min(100 - safeY, Math.max(5, rawH));
 
-          preparedRooms.push({
+          const preparedRoom = {
             ...(existingRoomObj || {}),
             id: targetId,
             createdAt: existingRoomObj?.createdAt || Date.now(),
@@ -3066,7 +3067,9 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
             workVolume: hasExcelValue(roomVolumeRaw) ? parseExcelNumber(roomVolumeRaw) : existingRoomObj?.workVolume,
             volumeUnit: roomUnitRaw || existingRoomObj?.volumeUnit,
             subItems: importedSubItems,
-          } as RoomProgressItem);
+          } as RoomProgressItem;
+          assertRoomFormulaSnapshotSafe(existingRoomObj, preparedRoom);
+          preparedRooms.push(preparedRoom);
         });
 
         const obsoleteRoomIds = importMode === 'replace' && singleTargetFloor
@@ -3550,8 +3553,9 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         next.workCategory = mainCategory || undefined;
         next.workCategoryId = mainCategoryRecord ? (mainCategoryRecord.workCategoryId || mainCategoryRecord.id) : undefined;
       }
+      const mainVolumeDirty = changedForRoom.some((row) => dirtyCellKeys.has(`${row.__rowKey}::mainVolume`));
       const mainVolumeValue = pickShared('mainVolume', existing.workVolume ?? '');
-      if (mainVolumeValue !== '' && mainVolumeValue !== undefined) {
+      if ((mainVolumeDirty || categoryDirty) && mainVolumeValue !== '' && mainVolumeValue !== undefined) {
         next.workVolume = Math.max(0, Number(mainVolumeValue || 0));
         if (mainCategory) {
           next.categoryVolumes = { ...(existing.categoryVolumes || {}), [mainCategory]: next.workVolume };
@@ -3602,6 +3606,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
             ? 'Chưa đạt (Cần sửa)'
             : 'Chưa nghiệm thu'
         : next.inspectionStatus;
+      assertRoomFormulaSnapshotSafe(existing, next);
       next.updatedAt = Date.now();
       changedRooms.push(next);
     });

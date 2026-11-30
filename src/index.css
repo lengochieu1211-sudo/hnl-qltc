@@ -912,6 +912,9 @@ details[open] > summary.hnl-native-disclosure::after { transform: rotate(180deg)
     grid-column: 1;
   }
   [data-hnl-subitem-editable-quantity] .hnl-quantity-touch-help { grid-column: 2; }
+  [data-hnl-sub-quantity-group="true"] [data-hnl-subitem-editable-quantity] .hnl-quantity-touch-help {
+    justify-self: end;
+  }
   [data-hnl-subitem-editable-quantity] > [data-hnl-quantity-calculator] > :is([role="alert"], [role="note"]) {
     grid-column: 1 / -1;
     overflow-wrap: anywhere;
@@ -992,6 +995,107 @@ details[open] > summary.hnl-native-disclosure::after { transform: rotate(180deg)
     flex-wrap: wrap;
     min-width: 0;
     max-width: 100%;
+  }
+}
+
+
+/* Saved custom unit: label, select and edit action share one stable row.
+   Only the custom editor and other extra controls occupy a new row. */
+[data-hnl-sub-unit-spacing="true"][data-hnl-sub-unit-edit-layout="true"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: .375rem;
+  width: 100%;
+  min-width: 0;
+}
+[data-hnl-sub-unit-spacing="true"][data-hnl-sub-unit-edit-layout="true"] > label {
+  grid-column: 1;
+  display: grid;
+  grid-template-columns: 6.25rem minmax(0, 1fr);
+  gap: .375rem;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+[data-hnl-sub-unit-edit-layout="true"] > label > select[data-hnl-sub-count-unit="true"] {
+  grid-column: 2;
+  width: 100%;
+  min-width: 0;
+  margin-left: 0;
+  box-sizing: border-box;
+}
+[data-hnl-sub-unit-edit-layout="true"] > [data-hnl-sub-unit-edit="true"] {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  align-self: center;
+  white-space: nowrap;
+}
+[data-hnl-sub-unit-edit-layout="true"] > :not(label):not([data-hnl-sub-unit-edit]) {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+[data-hnl-sub-unit-edit-layout="true"] > [data-hnl-sub-unit-custom-editor="true"] {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  width: max-content;
+  max-width: 100%;
+}
+[data-hnl-sub-unit-edit-layout="true"] > [data-hnl-sub-unit-custom-editor="true"] > input {
+  flex: 0 1 7rem;
+  min-width: 0;
+  max-width: 100%;
+}
+[data-hnl-sub-unit-edit-layout="true"] > [data-hnl-sub-unit-custom-editor="true"] > button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+@media (max-width: 1023px) and (pointer: coarse) {
+  [data-hnl-sub-quantity-group="true"]:has([data-hnl-sub-unit-custom-saved="true"]) {
+    --hnl-sub-quantity-help-width: 3.75rem;
+  }
+  [data-hnl-sub-quantity-group="true"] [data-hnl-sub-unit-spacing="true"][data-hnl-sub-unit-edit-layout="true"] {
+    grid-template-columns: minmax(0, 1fr) var(--hnl-sub-quantity-help-width);
+    gap: var(--hnl-sub-quantity-column-gap);
+  }
+  [data-hnl-sub-quantity-group="true"] [data-hnl-sub-unit-spacing="true"][data-hnl-sub-unit-edit-layout="true"] > label {
+    grid-template-columns: var(--hnl-sub-quantity-label-width) minmax(0, 1fr);
+    gap: var(--hnl-sub-quantity-column-gap);
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-hnl-sub-quantity-group="true"] [data-hnl-sub-unit-spacing="true"][data-hnl-sub-unit-edit-layout="true"] {
+    grid-template-columns: minmax(0, calc(var(--hnl-pc-sub-quantity-label-width) + var(--hnl-pc-sub-quantity-column-gap) + var(--hnl-pc-sub-quantity-field-width))) max-content;
+    justify-content: start;
+  }
+  [data-hnl-sub-quantity-group="true"] [data-hnl-sub-unit-spacing="true"][data-hnl-sub-unit-edit-layout="true"] > label {
+    grid-template-columns: var(--hnl-pc-sub-quantity-label-width) minmax(0, 1fr);
+    gap: var(--hnl-pc-sub-quantity-column-gap);
+  }
+}
+
+/* Compact custom-unit cards on narrow phones: preserve a usable field rather
+   than forcing the native select to overlap the edit action. */
+@media (max-width: 430px) and (pointer: coarse) {
+  [data-hnl-sub-quantity-group="true"]:has([data-hnl-sub-unit-custom-saved="true"]) {
+    --hnl-sub-quantity-label-width: 4rem;
+  }
+  [data-hnl-sub-quantity-group="true"]:has([data-hnl-sub-unit-custom-saved="true"]) [data-hnl-subitem-editable-quantity] > span:first-child,
+  [data-hnl-sub-quantity-group="true"]:has([data-hnl-sub-unit-custom-saved="true"]) [data-hnl-sub-unit-edit-layout="true"] > label > span {
+    white-space: normal;
+    overflow-wrap: normal;
+    line-height: 1.2;
+  }
+  [data-hnl-sub-quantity-group="true"]:has([data-hnl-sub-unit-custom-saved="true"]) [data-hnl-subitem-editable-quantity] > [data-hnl-quantity-calculator] {
+    gap: var(--hnl-sub-quantity-column-gap);
+    min-width: 0;
+  }
+  [data-hnl-sub-quantity-group="true"]:has([data-hnl-sub-unit-custom-saved="true"]) [data-hnl-sub-unit-edit-layout="true"] > label > select {
+    padding-left: .25rem;
+    padding-right: 1.125rem;
+    min-width: 0;
   }
 }
 
