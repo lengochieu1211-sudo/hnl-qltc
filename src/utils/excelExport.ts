@@ -1,4 +1,6 @@
 import * as XLSX from 'xlsx';
+import { appendRoomQuantityExcelSheet } from './roomQuantityExcel';
+import { resolveRoomQuantityGroup,readRoomQuantityRaw } from './roomQuickQuantity';
 import { InventoryItem, WorkVolume, DefectItem, ChecklistItem, FloorPlan, RoomProgressItem, MaterialNorm, CrewRecord, TeamInfo } from '../types';
 import { getDefectOverdueInfo } from './defectUtils';
 import { isTeamMatch, calculateTeamStatistics, type TeamSubItemDetail } from './teamUtils';
@@ -336,7 +338,8 @@ export function exportFloorPlanToExcel(
   roomProgressList: RoomProgressItem[],
   defects: DefectItem[],
   floorPlans: FloorPlan[],
-  projectName: string
+  projectName: string,
+  workVolumes:WorkVolume[]=[]
 ) {
   const wb = XLSX.utils.book_new();
 
@@ -362,6 +365,7 @@ export function exportFloorPlanToExcel(
   const wsRooms = XLSX.utils.json_to_sheet(roomData);
   autoFitColumns(wsRooms);
   XLSX.utils.book_append_sheet(wb, wsRooms, 'Tien Do Can Ho');
+  appendRoomQuantityExcelSheet(XLSX,wb,roomProgressList,workVolumes,floorPlans);
 
   const defectData = defects.map((d, idx) => {
     const overdue = getDefectOverdueInfo(d);
@@ -560,6 +564,7 @@ export function exportAllToExcel(params: {
       const wsRooms = XLSX.utils.json_to_sheet(roomData);
       autoFitColumns(wsRooms);
       XLSX.utils.book_append_sheet(wb, wsRooms, 'Tien Do Can Ho');
+      appendRoomQuantityExcelSheet(XLSX,wb,params.roomProgressList,params.workVolumes,params.floorPlans);
     }
 
     if (params.defects && params.defects.length > 0) {
@@ -768,6 +773,7 @@ export function exportAllToExcelBase64(params: {
       const wsRooms = XLSX.utils.json_to_sheet(roomData);
       autoFitColumns(wsRooms);
       XLSX.utils.book_append_sheet(wb, wsRooms, 'Tien Do Can Ho');
+      appendRoomQuantityExcelSheet(XLSX,wb,params.roomProgressList,params.workVolumes,params.floorPlans);
     }
 
     if (params.defects && params.defects.length > 0) {
@@ -1125,16 +1131,21 @@ function appendTeamEquipmentExcelSheets(
 }
 
 /** Read-only detail sheet. Keep the existing 01–08 sheets and their aggregates unchanged. */
-export function appendTeamSubItemExcelSheet(wb: XLSX.WorkBook, details: TeamSubItemDetail[]) {
-  const headers = ['STT','__teamId','__floorId','__roomId','__workCategoryId','__subItemId','Đội Thi Công','Tầng','Phòng/Khu Vực','Hạng Mục Chính','Hạng Mục Con','Khối Lượng Con','ĐVT','Tiến Độ','Nghiệm Thu','Hạn Hoàn Thành'];
-  const rows = details.map((d,idx) => ({
+export function appendTeamSubItemExcelSheet(wb: XLSX.WorkBook, details: TeamSubItemDetail[],rooms:RoomProgressItem[]=[],catalog:WorkVolume[]=[]) {
+  const headers = ['STT','__teamId','__floorId','__roomId','__workCategoryId','__subItemId','Đội Thi Công','Tầng','Phòng/Khu Vực','Hạng Mục Chính','Hạng Mục Con','Khối Lượng Con','ĐVT','Tiến Độ','Nghiệm Thu','Hạn Hoàn Thành','Công thức HNL'];
+  const roomById=new Map(rooms.map(r=>[r.id,r]));
+  const rows = details.map((d,idx) => {
+    const room=roomById.get(d.roomId),stage=room?.subItems?.find(s=>s.id===d.subItemId);
+    const group=room&&stage?resolveRoomQuantityGroup(room,stage.category||room.workCategory||'',catalog,stage):undefined;
+    const raw=room&&stage&&group&&stage.workVolume===d.quantity&&normalizeUnit(stage.volumeUnit||group.unit)===normalizeUnit(d.unit)?readRoomQuantityRaw(room,group,stage):'';
+    return ({
     'STT':idx+1, '__teamId':d.teamId, '__floorId':d.floorId, '__roomId':d.roomId,
     '__workCategoryId':d.workCategoryId || '', '__subItemId':d.subItemId,
     'Đội Thi Công':d.teamName, 'Tầng':d.floorName, 'Phòng/Khu Vực':d.roomName,
     'Hạng Mục Chính':d.workCategoryName, 'Hạng Mục Con':d.name,
     'Khối Lượng Con':d.quantity ?? '', 'ĐVT':d.unit, 'Tiến Độ':d.status,
-    'Nghiệm Thu':d.inspectionStatus, 'Hạn Hoàn Thành':d.targetDate || '',
-  }));
+    'Nghiệm Thu':d.inspectionStatus, 'Hạn Hoàn Thành':d.targetDate || '', 'Công thức HNL':typeof raw==='string'?raw:'',
+  });});
   const ws = XLSX.utils.json_to_sheet(rows,{header:headers});
   autoFitColumns(ws);
   XLSX.utils.book_append_sheet(wb, ws, '09-Chi tiết hạng mục con');
@@ -1359,7 +1370,7 @@ export function exportTeamStatisticsToExcel(params: {
     autoFitColumns(ws6);
     XLSX.utils.book_append_sheet(wb, ws6, '06-Vật tư đối chiếu');
     appendTeamEquipmentExcelSheets(wb, [team], params.equipmentInventory || params.inventory || [], false, params.equipmentMaster);
-    appendTeamSubItemExcelSheet(wb, stat.teamSubItemDetails || []);
+    appendTeamSubItemExcelSheet(wb, stat.teamSubItemDetails || [],params.roomProgressList,params.workVolumes||[]);
 
     const safeProj = projectNameStr.replace(/[^a-zA-Z0-9_ -]/g, '');
     const safeTeam = team.name.replace(/[^a-zA-Z0-9_ -]/g, '');
@@ -1599,7 +1610,7 @@ export function exportTeamStatisticsToExcel(params: {
   autoFitColumns(wsMaterials);
   XLSX.utils.book_append_sheet(wb, wsMaterials, '06-Vật tư đối chiếu');
   appendTeamEquipmentExcelSheets(wb, activeTeams, params.equipmentInventory || params.inventory || [], true, params.equipmentMaster);
-  appendTeamSubItemExcelSheet(wb, activeTeams.flatMap(team => teamStatsMap[team.id]?.teamSubItemDetails || []));
+  appendTeamSubItemExcelSheet(wb, activeTeams.flatMap(team => teamStatsMap[team.id]?.teamSubItemDetails || []),params.roomProgressList,params.workVolumes||[]);
 
   const safeName = projectNameStr.replace(/[^a-zA-Z0-9_ -]/g, '');
   return saveWorkbookFile(wb, `Thong_Ke_Doi_Thi_Cong_${safeName}_${Date.now()}.xlsx`);
