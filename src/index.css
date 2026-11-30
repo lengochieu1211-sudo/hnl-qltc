@@ -835,11 +835,57 @@ details[open] > summary.hnl-native-disclosure::after { transform: rotate(180deg)
   }
 }
 
+/* Stable main quantity tracks on touch: opening formula help must not change
+   the width or vertical position of the label, input, unit or help button. */
+@media (max-width: 1023px) and (pointer: coarse) {
+  [data-hnl-main-quantity-row="true"] {
+    display: grid;
+    grid-template-columns: 6.25rem minmax(0, 1fr);
+    width: 100%;
+    align-items: start;
+  }
+  [data-hnl-main-quantity-row="true"] > span:first-child {
+    align-self: start;
+    display: flex;
+    align-items: center;
+    min-height: 1.625rem;
+  }
+  [data-hnl-main-quantity-row="true"] > [data-hnl-quantity-calculator] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) fit-content(35%) 1.25rem;
+    width: 100%;
+    min-width: 0;
+    align-items: center;
+  }
+  [data-hnl-main-quantity-row="true"] > [data-hnl-quantity-calculator] > input {
+    grid-column: 1;
+    width: 100%;
+    min-width: 0;
+  }
+  [data-hnl-main-quantity-row="true"] > [data-hnl-quantity-calculator] > span:not([role]) {
+    max-width: 5rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  [data-hnl-main-quantity-row="true"] .hnl-quantity-touch-help { grid-column: 3; }
+  [data-hnl-main-quantity-row="true"] > [data-hnl-quantity-calculator] > :is([role="alert"], [role="note"]) {
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
+  }
+  [data-hnl-main-quantity-actions="true"] {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: .375rem;
+  }
+}
+
 /* Touch-only child quantity columns: keep the existing two rows, align their
    fields and reserve a stable help-button column even when help is expanded. */
 @media (max-width: 1023px) and (pointer: coarse) {
   [data-hnl-sub-quantity-group="true"] {
-    --hnl-sub-quantity-label-width: 4.25rem;
+    --hnl-sub-quantity-label-width: 6.25rem;
     --hnl-sub-quantity-help-width: 1.25rem;
     --hnl-sub-quantity-column-gap: .375rem;
   }
@@ -895,7 +941,7 @@ details[open] > summary.hnl-native-disclosure::after { transform: rotate(180deg)
    retaining the native formula tooltip and the existing PR519 touch layout. */
 @media (hover: hover) and (pointer: fine) {
   [data-hnl-sub-quantity-group="true"] {
-    --hnl-pc-sub-quantity-label-width: 4.25rem;
+    --hnl-pc-sub-quantity-label-width: 6.25rem;
     --hnl-pc-sub-quantity-column-gap: .375rem;
     --hnl-pc-sub-quantity-field-width: 160px;
     --hnl-pc-sub-quantity-field-height: 30px;
