@@ -2309,17 +2309,18 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                     <option value="__main__">Theo ĐVT chính ({getCategorySourceUnit(catName)})</option>
                                     {['m²','m','md','m³','Cái','Thanh'].map(unit =>
                                       <option key={unit} value={unit}>{unit}</option>)}
-                                    {item.volumeUnit && !['m²','m','md','m³','Cái','Thanh'].includes(normalizeUnit(item.volumeUnit)) &&
-                                      <option value="__custom__">{item.volumeUnit} (đã lưu)</option>}
+                                    {item.volumeUnit && !['m²','m','md','m³','Cái','Thanh'].includes(normalizeUnit(item.volumeUnit))
+                                      ? <option value="__custom__">{item.volumeUnit} (đã lưu)</option>
+                                      : <option value="__custom__">Nhập đơn vị khác…</option>}
                                   </select>
                                 </label>
                                 {customUnitStageId !== item.id && item.volumeUnit &&
                                   !['m²','m','md','m³','Cái','Thanh'].includes(normalizeUnit(item.volumeUnit)) &&
-                                  item.status !== 'Đã hoàn thành' && item.inspectionStatus !== 'Đạt nghiệm thu' && (
+                                  item.status !== 'Đã hoàn thành' && item.inspectionStatus !== 'Đạt nghiệm thu' && roomItem?.inspectionStatus !== 'Đạt nghiệm thu' && (
                                     <button type="button" className="text-indigo-700 underline font-bold"
                                       onClick={() => {setCustomUnitStageId(item.id);setCustomUnitText(item.volumeUnit || '');}}>Sửa ĐVT</button>
                                 )}
-                                {customUnitStageId === item.id && (
+                                {customUnitStageId === item.id && item.status !== 'Đã hoàn thành' && item.inspectionStatus !== 'Đạt nghiệm thu' && roomItem?.inspectionStatus !== 'Đạt nghiệm thu' && (
                                   <div className="flex items-center gap-1.5" data-hnl-sub-unit-custom-editor="true">
                                     <input aria-label={`Nhập đơn vị tùy chỉnh cho ${item.name}`}
                                       value={customUnitText} maxLength={24} onChange={e => setCustomUnitText(e.target.value)}
