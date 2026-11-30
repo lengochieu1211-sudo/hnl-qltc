@@ -161,7 +161,8 @@ try{
   const val=async el=>Number((await el.inputValue()).replace(',','.'));
   await main.fill('S');await main.blur();assert.equal(await val(main),2.4);assert.equal(await main.getAttribute('aria-invalid'),'false');
   await sub.fill('L*2.8');await sub.blur();assert.equal(await val(sub),17.92);
-  await sub.fill('KL*2');await sub.blur();assert.equal(await val(sub),4.8);
+  await sub.focus();await sub.fill('KL*2');await sub.blur();
+   assert.equal(await val(sub),4.8,JSON.stringify({main:await main.inputValue(),child:await sub.inputValue(),invalid:await sub.getAttribute('aria-invalid'),alert:await sub.locator('..').getByRole('alert').allTextContents()}));
   await sub.fill('P');assert.equal(await sub.getAttribute('aria-invalid'),'true');
   await sub.fill('S');await sub.blur();assert.equal(await val(sub),2.4);assert.equal(await sub.getAttribute('aria-invalid'),'false');
   const help=modal.getByRole('button',{name:/Hướng dẫn công thức hạng mục con/});await activate(help,touch);
