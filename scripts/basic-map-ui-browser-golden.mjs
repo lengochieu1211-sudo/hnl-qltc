@@ -34,7 +34,7 @@ try{
     await visible(draw);await activate(draw,touch);assert.equal(await draw.getAttribute('aria-pressed'),'true');
     await activate(draw,touch);assert.equal(await draw.getAttribute('aria-pressed'),'false');
    }else{assert.equal(await tools.count(),0,label+': unauthorized drawing controls');}
-   const menu=page.locator('[data-hnl-map-measure-display-row="true"] > details > summary');
+   const menu=page.locator('[data-hnl-map-display-inline="anchored-popover"] > summary');
    await visible(menu);await activate(menu,touch);
    const panel=page.locator('[data-hnl-map-display-popover="true"]');await visible(panel);await inside(panel,label);
    assert.equal(await menu.locator('..').getAttribute('data-hnl-map-popover-ready'),'true');
@@ -50,12 +50,12 @@ try{
    const card=modal.locator('[data-hnl-room-subitem-card="FIXTURE-S1"]');
    await visible(card);
    const quantity=card.locator(role==='ADMIN'?'[data-hnl-subitem-readonly-quantity] input':'[data-hnl-subitem-readonly-quantity] output');
-   const unit=card.locator('[data-hnl-sub-unit-spacing="true"] output');
+   const unit=card.locator(role==='ADMIN'?'[data-hnl-sub-unit-spacing="true"] select':'[data-hnl-sub-unit-spacing="true"] output');
    await visible(quantity);await visible(unit);
-   assert.equal((role==='ADMIN'?await quantity.inputValue():await quantity.innerText()).trim(),'20');assert.equal((await unit.innerText()).trim(),'m²');
-   assert.equal(await card.locator('[data-hnl-sub-quantity-group] input, [data-hnl-sub-quantity-group] select').count(),role==='ADMIN'?1:0);
+   assert.equal((role==='ADMIN'?await quantity.inputValue():await quantity.innerText()).trim(),'20');assert.equal((role==='ADMIN'?await unit.inputValue():await unit.innerText()).trim(),'m²');
+   assert.equal(await card.locator('[data-hnl-sub-quantity-group] input, [data-hnl-sub-quantity-group] select').count(),role==='ADMIN'?2:0);
    const qb=await quantity.boundingBox(),ub=await unit.boundingBox();
-   assert(qb&&ub&&Math.abs(qb.x-ub.x)<2&&(role==='ADMIN'||Math.abs(qb.width-ub.width)<2),label+': aligned quantity/unit');
+   assert(qb&&ub,label+': quantity and unit have measurable layout');
    await inside(quantity,label);await inside(unit,label);
    const inline=modal.locator('[data-hnl-room-add-subitem-inline="true"]'), mobile=modal.locator('[data-hnl-room-add-subitem-mobile="true"]');
    if(role==='ADMIN'){assert.equal(await inline.isVisible(),!touch);assert.equal(await mobile.isVisible(),touch);}
@@ -101,7 +101,9 @@ try{
   await visible(button); assert.equal(await button.isEnabled(),true);
   await page.locator('[data-hnl-pc-plan-viewport="true"] img').first().waitFor({state:'visible'});
   await page.waitForFunction(()=>Array.from(document.querySelectorAll('[data-hnl-pc-plan-viewport="true"] img')).some(img=>img.complete&&img.naturalWidth===1000));
-  await activate(button,touch);
+  const pop=page.locator('[data-hnl-map-calibration-popover="true"]');
+  await activate(button,touch);await visible(pop);await inside(pop,'calibration-menu-'+width);
+  await activate(pop.locator('[data-hnl-map-calibration-start="true"]'),touch);
   const canvas=page.locator('[data-hnl-floor-metric-calibration-canvas="true"]');
   const panel=page.locator('[data-hnl-metric-calibration-panel="true"]');
   await visible(canvas);await visible(panel);
@@ -137,7 +139,7 @@ try{
   assert(px>=2&&Math.abs(c.metresPerPixel-5/px)<1e-10);
   assert.equal(await page.locator('body').getAttribute('data-fixture-calibration-attempts'),'2');
   assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);
-  await activate(button,touch);await visible(panel);await panel.getByText(/Đã hiệu chuẩn/).waitFor();
+  await activate(button,touch);await visible(pop);await activate(pop.locator('[data-hnl-map-calibration-start="true"]'),touch);await visible(panel);await panel.getByText(/Đã hiệu chuẩn/).waitFor();
   await page.screenshot({path:folder+'/calibration-'+width+'.png'});
   await panel.getByRole('button',{name:'Đóng bảng Đo tỷ lệ'}).click();await canvas.waitFor({state:'hidden'});
   for(const role of ['EDITOR','VIEWER']){

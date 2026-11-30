@@ -1,4 +1,4 @@
-import { ExpressionDisplayInput } from './ExpressionDisplayInput';
+import { RoomQuantityCalculator } from './RoomQuantityCalculator';
 import { evaluateRoomQuantityFormula } from '../utils/roomQuantityFormula';
 import { basicFormulaNames, normalizeBasicFormula, evaluateBasicMeasuredFormula, type BasicRoomMetricSource, type BasicMetricResult } from '../utils/basicRoomMetric';
 import React, { useState, useEffect } from 'react';
@@ -66,15 +66,7 @@ interface RoomHighlightModalProps {
   focusOrphanRepair?: boolean;
 }
 
-/** Same compact formula guidance as DEV; does not change draft or saved data. */
-function BasicQuantityHelp({allowParent=false,label}:{allowParent?:boolean;label:string}){
- const [open,setOpen]=useState(false);
- const help='S: Diện tích · L: Chiều dài/chu vi · P: Chu vi'+(allowParent?' · KL: Khối lượng chính':'');
- return <><button type="button" data-hnl-ui-only="true" title={help} aria-label={'Hướng dẫn công thức '+label} aria-expanded={open} onClick={()=>setOpen(v=>!v)} className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-slate-300 text-[11px] font-bold text-slate-600 hover:bg-slate-100">?</button>{open&&<span role="note" className="basis-full text-[10px] text-slate-600">{help}. Chỉ lưu kết quả số.</span>}</>;
-}
-
-// Preset mapping for Construction & Acceptance Categories requested by user
-export const WORK_CATEGORY_PRESETS: { [cat: string]: string[] } = {
+const WORK_CATEGORY_PRESETS: { [cat: string]: string[] } = {
   'Trần Thạch Cao Khung Chìm Tấm Tiêu Chuẩn': ['Thi công khung', 'Thi công tấm'],
   'Trần Thạch Cao Khung Chìm Tấm Chống Ẩm': ['Thi công khung', 'Thi công tấm'],
   'Trần Thạch Cao Khung Nổi Tấm Tiêu Chuẩn': ['Thi công khung', 'Thi công tấm'],
@@ -231,7 +223,8 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
   const [volumeUnit, setVolumeUnit] = useState<string>('m²');
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const [deletingSubItemId, setDeletingSubItemId] = useState<string | null>(null);
-  const [showConfirmReplaceModal, setShowConfirmReplaceModal] = useState(false);
+  const [customUnitStageId,setCustomUnitStageId]=useState<string|null>(null);
+  const [customUnitText,setCustomUnitText]=useState('');
   const [availableTeams, setAvailableTeams] = useState<TeamInfo[]>([]);
   const [showColorPicker, setShowColorPicker] = useState<boolean>(false);
   const [showDimensionSettings, setShowDimensionSettings] = useState<boolean>(false);
@@ -254,6 +247,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     setIsConfirmingDelete(false);
     setSubQuantityDrafts({});
     setMainMetricDrafts({});
+    setCustomUnitStageId(null); setCustomUnitText('');
     setSelectedSubItemIds([]);
     setOrphanRepairTargets({});
     setOrphanDismissedKeys([]);
@@ -375,60 +369,27 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     }
   }, [roomItem, initialPos, initialRect, initialPoints, isOpen]);
 
-  // Handler to change work category preset (mode: 'append' to add more categories to the room, 'replace' to reset)
-  const handleApplyPreset = (catName: string, mode: 'replace' | 'append' = 'append') => {
-    const normalizedCategory = String(catName || '').trim();
-    if (!normalizedCategory) return;
-    catName = normalizedCategory;
-    setWorkCategory(catName);
-    
-    // Find all material norms matching this category
-    const matchingNorms = materialNorms ? materialNorms.filter(norm => {
-      if (norm.workCategories && norm.workCategories.length > 0) {
-        return norm.workCategories.includes(catName);
-      }
-      return norm.workCategory === catName;
-    }) : [];
-
-    const names = getSubItemsForCategory(catName);
-    
-    // Short category prefix so sub-items are clearly distinguished when multiple categories exist in 1 room
-    const shortPrefix = catName
-      .replace('Trần Thạch Cao ', 'Trần ')
-      .replace('Vách Thạch Cao ', 'Vách ');
-
-    const newItems: RoomSubItem[] = names.map((name, idx) => {
-      const displaySubName = name.toLowerCase().startsWith('thi công') || name.toLowerCase().startsWith('sơn') || name.toLowerCase().startsWith('bả') ? name : `Thi công ${name}`;
-      return {
-        id: createEntityId(`sub-preset-${idx}`),
-        name: displaySubName,
-        category: catName,
-        status: 'Chưa làm',
-        inspectionStatus: 'Chưa nghiệm thu',
-        targetDate: '',
-        workVolume: undefined,
-        volumeUnit: 'm²',
-        assignedTeam: assignedTeam || '',
-      };
-    });
-
-    if (mode === 'replace') {
-      setSubItems(newItems);
-      const vol = Number(workVolume) || 0;
-      setCategoryVolumes({ [catName]: vol });
-      setVolumeStrings({ [catName]: formatDecimal(vol) });
-    } else {
-      setSubItems(prev => [...prev, ...newItems]);
-      const existingVol = categoryVolumes[catName] !== undefined ? categoryVolumes[catName] : (Number(workVolume) || 0);
-      setCategoryVolumes(prev => ({
-        ...prev,
-        [catName]: existingVol
-      }));
-      setVolumeStrings(prev => ({
-        ...prev,
-        [catName]: formatDecimal(existingVol)
-      }));
-    }
+  // Append only. Existing IDs, quantities and completed stages are never replaced.
+  const handleApplyPreset = (catName:string) => {
+    if(structureReadOnly || roomItem?.positionLocked || roomItem?.inspectionStatus==='Đạt nghiệm thu')return;
+    const cat=catName.trim();
+    if(!cat)return;
+    const norm=(s:string)=>s.trim().toLocaleLowerCase('vi-VN');
+    const matches=workVolumes.filter(v=>!v.deletedAt && norm(v.title||'')===norm(cat));
+    const scoped=matches.filter(v=>v.floorId===floorId||v.floorIds?.includes(floorId));
+    const rows=scoped.length?scoped:matches;
+    const ids=[...new Set(rows.map(v=>v.workCategoryId||v.id))], units=[...new Set(rows.map(v=>normalizeUnit(v.unit||'')).filter(Boolean))];
+    if(ids.length!==1||units.length!==1){alert('Chưa xác định duy nhất hạng mục và ĐVT. Kiểm tra tab Khối lượng trước.');return;}
+    const names=getSubItemsForCategory(cat).map(name=>name.toLowerCase().startsWith('thi công')||name.toLowerCase().startsWith('sơn')||name.toLowerCase().startsWith('bả')?name:'Thi công '+name);
+    const aliases=new Set([cat,ids[0],...rows.flatMap(v=>[v.id,v.title])]);
+    const keys=Object.keys(categoryVolumes).filter(k=>aliases.has(k));
+    if(keys.length>1){alert('Hạng mục có nhiều khóa khối lượng. Đối chiếu trước khi nạp.');return;}
+    const additions=names.filter(name=>!subItems.some(s=>(s.workCategoryId===ids[0]||norm(s.category||workCategory)===norm(cat))&&norm(s.name)===norm(name)));
+    if(!additions.length){alert('Các hạng mục mẫu đã có trong phòng. Dùng Thêm hạng mục con nếu cần công đoạn riêng.');return;}
+    roomDraftDirtyRef.current=true;
+    setSubItems(prev=>[...prev,...additions.map((name,idx):RoomSubItem=>({id:createEntityId('sub-preset-'+idx),name,category:cat,workCategoryId:ids[0],status:'Chưa làm',inspectionStatus:'Chưa nghiệm thu',targetDate:'',volumeUnit:units[0],assignedTeam:assignedTeam||''}))]);
+    if(!workCategory){setWorkCategory(cat);setVolumeUnit(units[0]);setWorkVolume(0);}
+    if(!keys.length){setCategoryVolumes(prev=>({...prev,[cat]:0}));setVolumeStrings(prev=>({...prev,[cat]:'0'}));}
   };
 
   const projectWorkCategoryTitles = React.useMemo(() => {
@@ -730,6 +691,18 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     return evaluateBasicMeasuredFormula(raw,unit,measureRoomDraft,item?parent:undefined);
   };
   const calculateSubQuantityDraft=(cat:string,item:RoomSubItem,input:string)=>calculateMeasuredQuantityDraft(cat,input,item);
+  const changeChildUnit=(cat:string,item:RoomSubItem,next:string)=>{
+    if(isSubQuantityLocked(item))return;
+    const main=getCategoryDisplayUnit(cat);
+    if(!next && main.warning){alert('ĐVT chính chưa rõ. Chọn ĐVT con cụ thể.');return;}
+    const previous=normalizeUnit(item.volumeUnit||main.unit);
+    const effective=normalizeUnit(next||main.unit);
+    if(previous!==effective && !window.confirm('Đổi ĐVT không tự quy đổi KL đã lưu. Công thức đang nhập sẽ chuyển về số. Tiếp tục?'))return;
+    roomDraftDirtyRef.current=true;
+    setSubQuantityDrafts(prev=>{const n={...prev};delete n[item.id];return n;});
+    handleUpdateSubItem(item.id,{volumeUnit:next});
+    setCustomUnitStageId(null);setCustomUnitText('');
+  };
   const mainMetricError=(cat:string,raw:string)=>{
     const result=calculateMeasuredQuantityDraft(cat,raw);
     return result.valid===false?result.reason:!Object.is(result.value,categoryVolumes[cat])?'Nguồn đo thay đổi; nhập lại công thức để xác nhận.':'';
@@ -1171,18 +1144,13 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
       };
     });
 
-    const categoryVolumeUnits = activeCategories.reduce<Record<string, string>>((acc, cat) => {
-      const explicitSubUnits = finalSubItems
-        .filter((sub) => (sub.category || workCategory || '') === cat && sub.volumeUnit)
-        .map((sub) => normalizeUnit(sub.volumeUnit || ''))
-        .filter(Boolean);
-      const uniqueSubUnits = Array.from(new Set(explicitSubUnits));
-      const linkedVolume = workVolumes.find((v) => v.title.trim().toLocaleLowerCase('vi-VN') === cat.trim().toLocaleLowerCase('vi-VN'));
-      acc[cat] = uniqueSubUnits.length === 1
-        ? uniqueSubUnits[0]
-        : (normalizeUnit(linkedVolume?.unit || volumeUnit) || linkedVolume?.unit || volumeUnit || 'm²');
-      return acc;
-    }, {});
+    // Child units are independent. Do not silently relabel historic main quantities.
+    const categoryVolumeUnits = {...(roomItem?.categoryVolumeUnits||{})};
+    for(const cat of activeCategories){
+      if(categoryVolumeUnits[cat])continue;
+      const previous=roomItem?.workCategory?.trim().toLocaleLowerCase('vi-VN')===cat.trim().toLocaleLowerCase('vi-VN')?roomItem.volumeUnit:'';
+      categoryVolumeUnits[cat]=normalizeUnit(previous||getCategoryDisplayUnit(cat).unit)||'m²';
+    }
 
     const roomData: Omit<RoomProgressItem, 'updatedAt'> = {
       id: roomItem?.id,
@@ -1299,13 +1267,13 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
 
         {/* Form Body */}
         <form data-hnl-pc-v32-region="room-form" ref={formRef} onSubmit={handleSubmit}
-          onChangeCapture={() => { roomDraftDirtyRef.current = true; }}
-          onInputCapture={() => { roomDraftDirtyRef.current = true; }}
+          onChangeCapture={event => { if(!(event.target as HTMLElement).closest('[data-hnl-ui-only]'))roomDraftDirtyRef.current=true; }}
+          onInputCapture={event => { if(!(event.target as HTMLElement).closest('[data-hnl-ui-only]'))roomDraftDirtyRef.current=true; }}
           onClickCapture={(event) => {
             // Interactive buttons can also mutate nested subitems without input events.
             const element = event.target as HTMLElement;
             const button = element.closest('button');
-            if (button?.type === 'button') roomDraftDirtyRef.current = true;
+            if (button?.type === 'button' && !button.hasAttribute('data-hnl-ui-only')) roomDraftDirtyRef.current = true;
           }}
           className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain space-y-3.5 pr-1 text-xs">
           {structureReadOnly && (
@@ -1477,17 +1445,13 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                   <div data-hnl-pc-v35-actions="room-preset" className="flex flex-col gap-2 lg:shrink-0">
                     <button
                       type="button"
-                      onClick={() => presetSelection && handleApplyPreset(presetSelection, 'append')}
-                      disabled={!presetSelection}
+                      onClick={() => presetSelection && handleApplyPreset(presetSelection)}
+                      disabled={!presetSelection||roomItem?.positionLocked===true||roomItem?.inspectionStatus==='Đạt nghiệm thu'}
                       className="w-full lg:w-auto px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold rounded-xl text-xs shadow-2xs active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-1.5"
                     >
                       <PlusCircle className="w-3.5 h-3.5" />
                       <span>Thêm vào phòng</span>
                     </button>
-                    <button type="button" disabled={!presetSelection}
-                      onClick={() => { if (!presetSelection) return; if (subItems.length > 0) setShowConfirmReplaceModal(true); else handleApplyPreset(presetSelection, 'replace'); }}
-                      className="px-3 py-1.5 rounded-xl border border-indigo-200 bg-white text-indigo-900 text-[11px] font-bold disabled:opacity-50"
-                      title="Thay thế toàn bộ danh sách hiện tại sau xác nhận">Nạp thay thế</button>
                   </div>
                 </div>
                 {presetWorkCategories.length === 0 && (
@@ -1697,45 +1661,13 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                         {/* Interactive Input Volume directly in the list */}
                         <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full bg-emerald-50/70 border border-emerald-100 rounded-xl px-2.5 py-1">
                           <span className="shrink-0 whitespace-nowrap text-[10px] font-extrabold text-emerald-800">KL:</span>
-                          <ExpressionDisplayInput
-                            type="text"
+                          <RoomQuantityCalculator label={'hạng mục chính '+catName}
+                            raw={mainMetricDrafts[catName] ?? (volumeStrings[catName] !== undefined ? volumeStrings[catName] : (categoryVolumes[catName] !== undefined ? formatDecimal(categoryVolumes[catName]) : ''))}
+                            result={categoryVolumes[catName] ?? null}
+                            auto={false} error={mainMetricDrafts[catName]===undefined?undefined:mainMetricError(catName,mainMetricDrafts[catName])}
                             disabled={structureReadOnly||roomItem?.positionLocked===true||roomItem?.inspectionStatus==='Đạt nghiệm thu'}
-                            aria-label={`Khối lượng hạng mục chính ${catName}`}
-                            placeholder="0"
-                            value={mainMetricDrafts[catName] ?? (volumeStrings[catName] !== undefined ? volumeStrings[catName] : (categoryVolumes[catName] !== undefined ? formatDecimal(categoryVolumes[catName]) : ''))}
-                            resolvedValue={mainMetricDrafts[catName]===undefined?undefined:mainMetricError(catName,mainMetricDrafts[catName])?null:categoryVolumes[catName]}
-                            aria-invalid={mainMetricDrafts[catName]!==undefined&&!!mainMetricError(catName,mainMetricDrafts[catName])}
-                            title="S: diện tích · L: chiều dài hoặc chu vi · P: chu vi"
-                            onChange={e=>editMainQuantity(catName,e.target.value)}
-                            onBlur={() => {
-                              if(mainMetricDrafts[catName]!==undefined)return;
-                              const typedVal = volumeStrings[catName] || '';
-                              const parsed = evaluateMathExpression(typedVal);
-                              if (parsed !== null) {
-                                setCategoryVolumes(prev => ({
-                                  ...prev,
-                                  [catName]: parsed
-                                }));
-                                // Keep the user's raw expression. ExpressionDisplayInput
-                                // displays the computed value only while blurred.
-                              } else {
-                                const numericVal = typedVal === '' ? 0 : Number(typedVal.replace(/,/g, '.'));
-                                if (!isNaN(numericVal)) {
-                                  setCategoryVolumes(prev => ({
-                                    ...prev,
-                                    [catName]: numericVal
-                                  }));
-                                  setVolumeStrings(prev => ({
-                                    ...prev,
-                                    [catName]: formatDecimal(numericVal)
-                                  }));
-                                }
-                              }
-                            }}
-                            className="w-20 text-center font-black text-xs text-emerald-950 bg-white border border-emerald-300 rounded focus:ring-1 focus:ring-emerald-500 outline-none px-1.5 py-0.5"
-                          />
-                          <BasicQuantityHelp label={"hạng mục chính "+catName}/>
-                          {mainMetricDrafts[catName]!==undefined&&mainMetricError(catName,mainMetricDrafts[catName])&&<span role="alert" className="text-[10px] text-rose-700 basis-full">{mainMetricError(catName,mainMetricDrafts[catName])}</span>}
+                            onEdit={raw=>editMainQuantity(catName,raw)}
+                            onRecalculate={()=>{}}/>
                           {(() => {
                             const display = getCategoryDisplayUnit(catName);
                             return <span className="text-[10px] font-black text-emerald-800">
@@ -1854,34 +1786,43 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
 
                             {/* Basic quantity candidate: numeric snapshot for unlocked ADMIN only; unit stays read-only. */}
                             <div data-hnl-sub-quantity-group="true" className="bg-emerald-50/40 p-2 rounded-xl border border-emerald-100 text-[10.5px]">
-                              <div data-hnl-subitem-readonly-quantity={item.id} className="flex items-center gap-1.5">
+                              <div data-hnl-subitem-readonly-quantity={item.id} className="flex flex-wrap items-center gap-1.5">
                                 <span className="shrink-0 whitespace-nowrap font-bold text-slate-600">KL con:</span>
                                 {isSubQuantityLocked(item) ? <output aria-label={'Khối lượng con '+item.name} className="min-w-0 rounded-lg border border-emerald-200 bg-white px-2 py-1.5 font-bold tabular-nums text-emerald-950">{typeof item.workVolume==='number' && Number.isFinite(item.workVolume) ? formatDecimal(item.workVolume) : 'Chưa có'}</output> : (() => {
                                   const raw = subQuantityDrafts[item.id];
                                   const result = raw === undefined ? undefined : calculateSubQuantityDraft(catName,item,raw);
                                   const error = result?.valid === false ? result.reason : result?.valid === true && result.value !== item.workVolume ? 'Nguồn KL đã đổi; nhập lại công thức để xác nhận.' : '';
-                                  return <div className="flex min-w-0 flex-1 flex-col gap-1">
-                                    <ExpressionDisplayInput aria-label={'Khối lượng hạng mục con '+item.name} inputMode="text" maxLength={256}
-                                      value={raw ?? (item.workVolume === undefined ? '' : String(item.workVolume))}
-                                      resolvedValue={result?.valid === false ? null : result?.valid === true ? result.value : item.workVolume ?? null}
-                                      placeholder="VD: S, L*2.8, KL*2" aria-invalid={!!error}
-                                      onChange={event => {
-                                        if (isSubQuantityLocked(item)) return;
-                                        const next = event.target.value;
-                                        roomDraftDirtyRef.current=true;
-                                        setSubQuantityDrafts(prev=>({...prev,[item.id]:next}));
-                                        const calculated = calculateSubQuantityDraft(catName,item,next);
-                                        if (calculated.valid) handleUpdateSubItem(item.id,{workVolume:calculated.value});
-                                      }}
-                                      className="w-full min-w-0 rounded-lg border border-emerald-300 bg-white px-2 py-1.5 font-bold tabular-nums text-emerald-950"/>
-                                    {error && <div role="alert" className="text-rose-700">{error}</div>}
-                                    <BasicQuantityHelp allowParent label={"hạng mục con "+item.name}/>
-                                  </div>;
+                                  return <RoomQuantityCalculator label={'hạng mục con '+item.name} allowParent
+                                    raw={raw ?? (item.workVolume===undefined?'':String(item.workVolume))}
+                                    result={result?.valid===true?result.value:item.workVolume??null}
+                                    auto={false} error={error}
+                                    onEdit={next=>{
+                                      if(isSubQuantityLocked(item))return;
+                                      roomDraftDirtyRef.current=true;
+                                      setSubQuantityDrafts(prev=>({...prev,[item.id]:next}));
+                                      const calculated=calculateSubQuantityDraft(catName,item,next);
+                                      if(calculated.valid)handleUpdateSubItem(item.id,{workVolume:calculated.value});
+                                    }} onRecalculate={()=>{}}/>;
                                 })()}
                               </div>
-                              <div data-hnl-sub-unit-spacing="true" className="mt-1.5 flex items-center gap-1.5">
+                              <div data-hnl-sub-unit-spacing="true" className="mt-1.5 flex flex-wrap items-center gap-1.5">
                                 <span className="shrink-0 whitespace-nowrap font-bold text-slate-600">ĐVT con:</span>
-                                <output aria-label={'Đơn vị con '+item.name} className="min-w-0 rounded-lg border border-emerald-200 bg-white px-2 py-1.5 font-bold text-emerald-950">{item.volumeUnit?.trim() || (getCategoryDisplayUnit(catName).warning ? 'Chưa xác định' : 'Theo chính ('+getCategoryDisplayUnit(catName).unit+')')}</output>
+                                {isSubQuantityLocked(item)?<output aria-label={'Đơn vị con '+item.name} className="min-w-0 rounded-lg border border-emerald-200 bg-white px-2 py-1.5 font-bold text-emerald-950">{item.volumeUnit?.trim() || (getCategoryDisplayUnit(catName).warning ? 'Chưa xác định' : 'Theo chính ('+getCategoryDisplayUnit(catName).unit+')')}</output>:<>
+                                  <select aria-label={'Đơn vị hạng mục con '+item.name} data-hnl-sub-count-unit="true"
+                                    className="min-w-0 max-w-full rounded-lg border border-slate-200 px-2 py-1.5 bg-white text-slate-800"
+                                    value={customUnitStageId===item.id?'__custom__':!item.volumeUnit?'__main__':['m²','m','md','m³','Cái','Thanh'].includes(normalizeUnit(item.volumeUnit))?normalizeUnit(item.volumeUnit):'__custom__'}
+                                    onChange={event=>{const next=event.target.value;if(next==='__custom__'){setCustomUnitStageId(item.id);setCustomUnitText(item.volumeUnit||'');return;}changeChildUnit(catName,item,next==='__main__'?'':next);}}>
+                                    <option value="__main__">Theo ĐVT chính ({getCategoryDisplayUnit(catName).unit})</option>
+                                    {['m²','m','md','m³','Cái','Thanh'].map(unit=><option key={unit} value={unit}>{unit}</option>)}
+                                    <option value="__custom__">{item.volumeUnit&&!['m²','m','md','m³','Cái','Thanh'].includes(normalizeUnit(item.volumeUnit))?item.volumeUnit+' (tùy chỉnh)':'Tùy chỉnh...'}</option>
+                                  </select>
+                                  {item.volumeUnit&&!['m²','m','md','m³','Cái','Thanh'].includes(normalizeUnit(item.volumeUnit))&&customUnitStageId!==item.id&&<button type="button" className="text-indigo-700 underline font-bold" onClick={()=>{setCustomUnitStageId(item.id);setCustomUnitText(item.volumeUnit||'');}}>Sửa ĐVT</button>}
+                                  {customUnitStageId===item.id&&<div data-hnl-sub-unit-custom-editor="true" className="flex flex-wrap items-center gap-1.5 basis-full">
+                                    <input aria-label={'Nhập đơn vị tùy chỉnh cho '+item.name} value={customUnitText} maxLength={24} onChange={e=>setCustomUnitText(e.target.value)} className="w-28 rounded-lg border border-indigo-300 bg-white px-2 py-1.5 text-xs"/>
+                                    <button type="button" className="rounded-lg bg-indigo-700 px-2 py-1.5 font-bold text-white" onClick={()=>{const next=normalizeUnit(customUnitText);if(!next||next.length>24){alert('ĐVT phải có 1–24 ký tự.');return;}changeChildUnit(catName,item,next);}}>Áp dụng</button>
+                                    <button type="button" className="px-1 text-slate-500" onClick={()=>setCustomUnitStageId(null)}>Hủy</button>
+                                  </div>}
+                                </>}
                               </div>
                             </div>
                             <div data-hnl-sub-team-group="true" className="mt-3 bg-slate-50 p-2 rounded-xl border border-slate-100 text-[10.5px]">
@@ -2377,41 +2318,6 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
         </form>
       </div>
 
-      {/* CONFIRM REPLACE PRESET MODAL */}
-      {showConfirmReplaceModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-[250] flex items-center justify-center p-4 animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl p-5 max-w-xs w-full space-y-4 border border-rose-100 shadow-2xl text-center">
-            <div className="w-12 h-12 bg-rose-50 text-rose-600 rounded-full flex items-center justify-center mx-auto">
-              <AlertCircle className="w-6 h-6" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-slate-900">Xác Nhận Thay Thế Mẫu</h3>
-              <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
-                Bạn có chắc chắn muốn nạp mẫu này và <strong className="text-rose-600 font-bold">XÓA TOÀN BỘ</strong> các hạng mục cũ đang có trong Căn / Phòng không?
-              </p>
-            </div>
-            <div className="flex gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowConfirmReplaceModal(false)}
-                className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs"
-              >
-                Hủy Bỏ
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  handleApplyPreset(presetSelection, 'replace');
-                  setShowConfirmReplaceModal(false);
-                }}
-                className="flex-1 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-bold text-xs shadow-xs"
-              >
-                Đồng ý xóa &amp; thay thế
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

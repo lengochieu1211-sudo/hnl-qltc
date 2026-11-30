@@ -6458,7 +6458,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   // offset to the *visible viewport*, not to the trigger's row position.
   // Keep position: absolute so opening a menu never resizes/reflows the map.
   const alignMapToolbarPopover = (trigger: HTMLDetailsElement) => {
-    const panel = trigger.querySelector<HTMLElement>('[data-hnl-map-display-popover="true"]');
+    const panel = trigger.querySelector<HTMLElement>('[data-hnl-map-display-popover="true"], [data-hnl-map-calibration-popover="true"]');
     if (!panel) return;
     const rect = trigger.getBoundingClientRect();
     const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
@@ -6489,14 +6489,24 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   const launchMetricCalibration = () => {
     if (activeFloor && canOpenMetricCalibration) setMetricCalibrationLaunch({floorId:activeFloor.id, token:Date.now()});
   };
-  const renderMetricCalibrationButton = (dark = false) => (
-    <button type="button" data-hnl-cach2-calibrate-toolbar="true" data-hnl-metric-calibrate-fullscreen={dark ? 'true' : undefined}
-      aria-label="Mở đo tỷ lệ mặt bằng" aria-pressed={isMetricCalibrating} disabled={!canOpenMetricCalibration}
-      title={canOpenMetricCalibration ? 'Chọn 2 điểm chuẩn để đo tỷ lệ' : 'Cần ADMIN, ảnh đã tải, kết nối Cloud và không có công cụ vẽ đang mở'}
-      onClick={launchMetricCalibration}
-      className={`shrink-0 rounded-xl border px-2.5 py-1.5 text-xs font-bold disabled:opacity-50 ${isMetricCalibrating ? 'bg-indigo-600 text-white' : dark ? 'border-slate-600 bg-slate-800 text-slate-100' : 'border-slate-200 bg-white text-slate-700'}`}>
-      📏 Đo tỷ lệ
-    </button>
+  const renderMetricCalibrationButton = (dark = false) => dark ? (
+    <button type="button" data-hnl-metric-calibrate-fullscreen="true" aria-label="Mở đo tỷ lệ mặt bằng"
+      aria-pressed={isMetricCalibrating} disabled={!canOpenMetricCalibration}
+      onClick={launchMetricCalibration} title={canOpenMetricCalibration?'Chọn 2 điểm chuẩn để đo tỷ lệ':'Cần ADMIN, kết nối Cloud và không có công cụ vẽ đang mở'}
+      className={`min-h-9 rounded-xl border px-2.5 text-[11px] font-bold transition-all shrink-0 disabled:opacity-40 ${isMetricCalibrating?'bg-indigo-600 text-white font-black shadow-sm ring-2 ring-indigo-300 border-indigo-600':'bg-slate-800 text-slate-200 hover:bg-slate-700 border-slate-700'}`}>📏 Đo tỷ lệ</button>
+  ):(
+    <details data-hnl-map-calibration-inline="anchored-popover" onToggle={event=>{
+      if(event.currentTarget.open){alignMapToolbarPopover(event.currentTarget);}else delete event.currentTarget.dataset.hnlMapPopoverReady;
+    }} className="group/map-menu relative w-auto min-w-0 shrink-0 rounded-xl border border-slate-200/90 bg-white text-slate-700 hover:bg-slate-100 shadow-2xs transition-all open:bg-indigo-600 open:text-white open:font-black open:border-indigo-600 open:shadow-sm open:ring-2 open:ring-indigo-300">
+      <summary data-hnl-cach2-calibrate-toolbar="true" role="button" aria-label="Mở đo tỷ lệ mặt bằng" aria-disabled={!canOpenMetricCalibration} onClick={event=>{if(!canOpenMetricCalibration){event.preventDefault();return;}toggleMapToolbarPopover(event);}} className="text-xs font-bold group-open/map-menu:font-black px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 transition-all shrink-0 cursor-pointer whitespace-nowrap list-none aria-disabled:opacity-40">
+        <span className="text-sm leading-none shrink-0">📏</span><span>Đo tỷ lệ</span><ChevronDown className="hnl-disclosure-chevron h-3.5 w-3.5 group-open/map-menu:rotate-180" aria-hidden="true"/>
+      </summary>
+      <div data-hnl-map-calibration-popover="true" className="absolute left-0 right-auto top-full z-[95] mt-1 w-[min(18rem,calc(100vw-2rem))] max-h-[min(70dvh,36rem)] overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white p-3 text-slate-700 shadow-xl space-y-2">
+        <div className="flex items-center justify-between gap-2 text-xs font-black"><span>📏 Đo tỷ lệ · {activeFloor?.floorName||'Chưa chọn tầng'}</span><button type="button" aria-label="Đóng tùy chọn Đo tỷ lệ" onClick={event=>event.currentTarget.closest('details')?.removeAttribute('open')} className="rounded-lg bg-slate-100 px-2 py-1 font-bold text-slate-700">✕</button></div>
+        <p className="text-[11px] text-slate-600">Dùng chiều dài thực tế giữa 2 điểm trên ảnh mặt bằng để hiệu chuẩn. Không tự sửa KL đã lưu.</p>
+        <button type="button" data-hnl-map-calibration-start="true" disabled={!canOpenMetricCalibration} onClick={event=>{event.currentTarget.closest('details')?.removeAttribute('open');launchMetricCalibration();}} className="min-h-11 w-full rounded-lg bg-indigo-600 hover:bg-indigo-700 px-3 py-2 font-bold text-xs text-white disabled:opacity-40">Chọn 2 điểm và nhập chiều dài (m)</button>
+      </div>
+    </details>
   );
 
   const renderMapDisplaySettings = (dark = false) => (
@@ -7680,7 +7690,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                           aria-label="Mở tùy chỉnh hiển thị mặt bằng"
                           onClick={toggleFullscreenDisplaySettings}
                           className={`min-h-9 rounded-xl border border-slate-600 px-3 text-[11px] font-bold shrink-0 ${showFullscreenDisplaySettings ? 'bg-indigo-700 text-white' : 'bg-slate-800 text-slate-100'}`}>
-                          ⚙️ Hiển thị {showFullscreenDisplaySettings ? '▴' : '▾'}
+                          <span className="inline-flex items-center gap-1">⚙️ Hiển thị <ChevronDown data-open={showFullscreenDisplaySettings} className="hnl-disclosure-chevron h-3.5 w-3.5" aria-hidden="true" /></span>
                         </button>
 
                         {/* Add Room */}

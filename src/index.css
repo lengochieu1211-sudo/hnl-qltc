@@ -763,3 +763,7 @@ html[data-hnl-theme="dark"] .hnl-crew-report-table tfoot td {
     max-width: calc(4.25rem + .375rem + 160px);
   }
 }
+
+/* Basic calibration popup uses the same viewport-safe anchoring as DEV. */
+[data-hnl-map-measure-display-row="true"] [data-hnl-map-calibration-popover="true"] {left:var(--hnl-map-popover-left,0px)!important;right:auto!important;}
+[data-hnl-map-measure-display-row="true"] > details:not([data-hnl-map-popover-ready="true"]) [data-hnl-map-calibration-popover="true"] {visibility:hidden;}
