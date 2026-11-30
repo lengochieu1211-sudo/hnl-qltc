@@ -1587,13 +1587,13 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
   const renderJournalNavigation = (position: 'top' | 'bottom') => (
     <nav aria-label={position === 'top' ? 'Phân trang phiếu kho phía trên' : 'Phân trang phiếu kho phía dưới'}
       data-hnl-warehouse-pagination={position}
-      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs">
+      className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white py-2 text-xs ${position === 'top' ? 'px-1.5 sm:px-3' : 'px-3'}`}>
       <span className="font-medium text-slate-600" aria-live="polite">
         {filteredInventory.length ? journalStart + 1 : 0}–{Math.min(journalStart + journalPageSize, filteredInventory.length)} / {filteredInventory.length} phiếu
       </span>
-      <div data-hnl-warehouse-pagination-controls="true" className={position === 'top' ? 'flex min-w-0 max-w-full flex-nowrap items-center gap-1 whitespace-nowrap overflow-x-auto sm:overflow-visible sm:flex-wrap sm:gap-1.5' : 'flex flex-wrap items-center gap-1.5'}>
+      <div data-hnl-warehouse-pagination-controls="true" className={position === 'top' ? 'flex min-w-0 max-w-full flex-nowrap items-center gap-0.5 whitespace-nowrap overflow-x-auto sm:overflow-visible sm:flex-wrap sm:gap-1.5' : 'flex flex-wrap items-center gap-1.5'}>
         {position === 'top' && <label className="flex shrink-0 items-center gap-1 text-slate-600">
-          <span><span className="sm:hidden"><span className="max-[359px]:hidden">Phiếu/T</span><span className="hidden max-[359px]:inline">P/T</span></span><span className="hidden sm:inline">Phiếu/trang</span></span>
+          <span><span className="sm:hidden">Phiếu/Tr</span><span className="hidden sm:inline">Phiếu/trang</span></span>
           <select aria-label="Số phiếu mỗi trang" data-hnl-warehouse-page-size="true" value={journalPageSize}
             onChange={event => { const value = Number(event.target.value); if (value === 30 || value === 50 || value === 100) setJournalPageSize(value); }}
             className="min-h-9 rounded-lg border border-slate-200 bg-white px-2">
@@ -1601,14 +1601,14 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
           </select>
         </label>}
         <button type="button" disabled={journalPage === 1} onClick={() => setJournalPage(1)}
-          className="min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40" aria-label="Đầu">{position === 'top' ? <><span className="hidden max-[359px]:inline">Đ.</span><span className="max-[359px]:hidden">Đầu</span></> : 'Đầu'}</button>
+          className="min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40" aria-label="Đầu">Đầu</button>
         <button type="button" data-hnl-warehouse-page-prev="true" disabled={journalPage === 1} onClick={() => setJournalPage(journalPage - 1)}
-          className="min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40" aria-label="Trước">{position === 'top' ? <><span className="sm:hidden">Tr.</span><span className="hidden sm:inline">Trước</span></> : 'Trước'}</button>
+          className="min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40" aria-label="Trước">Trước</button>
         <span className="shrink-0 px-1 font-bold tabular-nums" data-hnl-warehouse-page="true">{journalPage}/{journalPageCount}</span>
         <button type="button" data-hnl-warehouse-page-next="true" disabled={journalPage === journalPageCount} onClick={() => setJournalPage(journalPage + 1)}
-          className="min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40" aria-label="Sau">{position === 'top' ? <><span className="hidden max-[359px]:inline">S.</span><span className="max-[359px]:hidden">Sau</span></> : 'Sau'}</button>
+          className="min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40" aria-label="Sau">Sau</button>
         <button type="button" disabled={journalPage === journalPageCount} onClick={() => setJournalPage(journalPageCount)}
-          className="min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40" aria-label="Cuối">{position === 'top' ? <><span className="hidden max-[359px]:inline">C.</span><span className="max-[359px]:hidden">Cuối</span></> : 'Cuối'}</button>
+          className="min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40" aria-label="Cuối">Cuối</button>
       </div>
     </nav>
   );
