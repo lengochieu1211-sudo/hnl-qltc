@@ -117,7 +117,7 @@ export const FloorMetricCalibration: React.FC<Props> = ({
   return <>
     {(active || notice) && <div data-hnl-floor-metric-calibration="true"
       style={isFullscreen ? fullscreenPopover : undefined}
-      className="absolute left-2 top-16 z-[85] pointer-events-auto w-[min(328px,calc(100vw-32px))] max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain">
+      className="absolute left-2 top-2 z-[85] pointer-events-auto w-[calc(100%-1rem)] max-w-[328px] max-h-[calc(100%-1rem)] overflow-y-auto overscroll-contain">
       {/* Match the Display settings panel in BOTH floor viewing modes. The existing
           calibration geometry, draft and persistence paths stay untouched. */}
       <div data-hnl-metric-calibration-panel="true" className={`rounded-xl border p-2 text-[11px] ${isFullscreen
@@ -140,6 +140,7 @@ export const FloorMetricCalibration: React.FC<Props> = ({
         </div>
         {active && <div className={`mt-2 border-t pt-2 space-y-2 ${isFullscreen ? 'border-slate-600' : 'border-slate-200'}`}>
           <div className={isFullscreen ? 'text-indigo-200' : 'text-indigo-700'}>Đã chọn {points.length}/2 điểm.</div>
+          {points.length < 2 ? <div className="text-[10px] leading-snug" role="note">Chạm 2 điểm chuẩn trên bản vẽ; nhập chiều dài ở bước tiếp theo.</div> : <>
           <label className="block">Chiều dài thực tế (m)
             <input aria-label="Chiều dài hiệu chuẩn mét" type="text" inputMode="decimal" value={distanceInput}
               onChange={(e)=>setDistanceInput(e.target.value)} className="mt-1 w-full rounded-lg bg-white p-2 text-slate-900" />
@@ -151,6 +152,7 @@ export const FloorMetricCalibration: React.FC<Props> = ({
             <button type="button" disabled={!draft || !canSave || saving} onClick={save} className="bg-emerald-700 text-white disabled:opacity-50 rounded-lg px-2 py-1.5 font-bold">Xác nhận lưu tỷ lệ</button>
             <button type="button" onClick={()=>setPoints([])} className={`rounded-lg px-2 py-1.5 ${isFullscreen ? 'bg-slate-700 text-slate-100' : 'bg-slate-100 text-slate-700'}`}>Chọn lại</button>
           </div>
+          </>}
         </div>}
       </div>
     </div>}

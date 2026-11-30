@@ -109,7 +109,7 @@ try{
   await page.screenshot({path:folder+'/calibration-'+width+'-before-points.png'});
 
   const save=panel.getByRole('button',{name:'Xác nhận lưu tỷ lệ'});
-  assert.equal(await save.isDisabled(),true);
+  assert.equal(await save.count(),0);
   // Select two exposed points on the actual SVG, not through the settings panel.
   const points=await canvas.evaluate(el=>{
    const b=el.getBoundingClientRect(), rows=[];
