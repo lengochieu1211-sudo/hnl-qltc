@@ -216,6 +216,8 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
   const [warehouseToDate, setWarehouseToDate] = useState('');
   const [inventorySortBy, setInventorySortBy] = useState<'date' | 'material' | 'location' | 'handler'>('date');
   const [inventorySortOrder, setInventorySortOrder] = useState<'asc' | 'desc'>('desc');
+  const [journalPageSize, setJournalPageSize] = useState<30 | 50 | 100>(30);
+  const [journalPagination, setJournalPagination] = useState({ scope: '', page: 1 });
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingInventory, setEditingInventory] = useState<InventoryItem | null>(null);
   const [itemKind, setItemKind] = useState<InventoryItemKind>('material');
@@ -293,6 +295,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
     return () => window.cancelAnimationFrame(id);
   }, [showWarehouseCatalog, returnToCatalogToken]);
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
+  useEffect(() => { setSelectedItemIds([]); }, [currentProjectId, hasDeleteAccess]);
   const [showQuickEdit, setShowQuickEdit] = useState(false);
   const [quickEditMode, setQuickEditMode] = useState<'norms' | 'equipment' | 'in' | 'out' | 'stock' | 'order-material' | 'order-equipment'>('norms');
   const [equipmentMaster, setEquipmentMaster] = useState<EquipmentCatalogRecord[]>([]);
@@ -1560,6 +1563,55 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
       return naturalCompare(a.id, b.id);
     });
   }, [inventory, filterType, inventoryKindFilter, searchTerm, warehouseFromDate, warehouseToDate, inventorySortBy, inventorySortOrder, displayNames]);
+
+  // Presentation-only paging. Full filteredInventory and inventory remain authoritative
+  // for search, exports, ledger calculations and direct voucher navigation.
+  const journalScope = JSON.stringify([currentProjectId, filterType, inventoryKindFilter,
+    searchTerm, warehouseFromDate, warehouseToDate, inventorySortBy, inventorySortOrder, journalPageSize]);
+  const journalPageCount = Math.max(1, Math.ceil(filteredInventory.length / journalPageSize));
+  const journalPage = Math.min(journalPageCount, journalPagination.scope === journalScope ? journalPagination.page : 1);
+  const journalStart = (journalPage - 1) * journalPageSize;
+  const visibleInventory = useMemo(() => filteredInventory.slice(journalStart, journalStart + journalPageSize),
+    [filteredInventory, journalStart, journalPageSize]);
+  const selectedInventoryIds = useMemo(() => new Set(selectedItemIds), [selectedItemIds]);
+  const deletableFilteredIds = useMemo(() => new Set(filteredInventory.map(item => item.id)), [filteredInventory]);
+  const deletablePageIds = useMemo(() => visibleInventory.map(item => item.id), [visibleInventory]);
+  const selectedFilteredIds = useMemo(() => selectedItemIds.filter(id => deletableFilteredIds.has(id)), [selectedItemIds, deletableFilteredIds]);
+  const setJournalPage = (page: number) => setJournalPagination({ scope: journalScope, page: Math.max(1, Math.min(journalPageCount, page)) });
+  useEffect(() => {
+    if (journalPagination.scope === journalScope && journalPagination.page > journalPageCount) {
+      setJournalPagination({ scope: journalScope, page: journalPageCount });
+    }
+  }, [journalPagination, journalScope, journalPageCount]);
+
+  const renderJournalNavigation = (position: 'top' | 'bottom') => (
+    <nav aria-label={position === 'top' ? 'Phân trang phiếu kho phía trên' : 'Phân trang phiếu kho phía dưới'}
+      data-hnl-warehouse-pagination={position}
+      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs">
+      <span className="font-medium text-slate-600" aria-live="polite">
+        {filteredInventory.length ? journalStart + 1 : 0}–{Math.min(journalStart + journalPageSize, filteredInventory.length)} / {filteredInventory.length} phiếu
+      </span>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {position === 'top' && <label className="flex items-center gap-1 text-slate-600">
+          <span>Phiếu/trang</span>
+          <select aria-label="Số phiếu mỗi trang" data-hnl-warehouse-page-size="true" value={journalPageSize}
+            onChange={event => { const value = Number(event.target.value); if (value === 30 || value === 50 || value === 100) setJournalPageSize(value); }}
+            className="min-h-9 rounded-lg border border-slate-200 bg-white px-2">
+            <option value={30}>30</option><option value={50}>50</option><option value={100}>100</option>
+          </select>
+        </label>}
+        <button type="button" disabled={journalPage === 1} onClick={() => setJournalPage(1)}
+          className="min-h-9 rounded-lg border border-slate-200 px-2 disabled:opacity-40">Đầu</button>
+        <button type="button" data-hnl-warehouse-page-prev="true" disabled={journalPage === 1} onClick={() => setJournalPage(journalPage - 1)}
+          className="min-h-9 rounded-lg border border-slate-200 px-2 disabled:opacity-40">Trước</button>
+        <span className="px-1 font-bold tabular-nums" data-hnl-warehouse-page="true">{journalPage}/{journalPageCount}</span>
+        <button type="button" data-hnl-warehouse-page-next="true" disabled={journalPage === journalPageCount} onClick={() => setJournalPage(journalPage + 1)}
+          className="min-h-9 rounded-lg border border-slate-200 px-2 disabled:opacity-40">Sau</button>
+        <button type="button" disabled={journalPage === journalPageCount} onClick={() => setJournalPage(journalPageCount)}
+          className="min-h-9 rounded-lg border border-slate-200 px-2 disabled:opacity-40">Cuối</button>
+      </div>
+    </nav>
+  );
 
   const openCreateInventory = (kind: InventoryItemKind = 'material') => {
     if (!hasEditAccess) return;
@@ -3423,30 +3475,41 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
           </button>}
         </div>
 
-        {hasDeleteAccess && filteredInventory.length > 0 && (
-          <div className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs gap-2">
+        {renderJournalNavigation('top')}
+        {hasDeleteAccess && deletableFilteredIds.size > 0 && (
+          <div className="flex flex-wrap items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs gap-2">
             <label className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer select-none">
               <input
                 type="checkbox"
-                checked={filteredInventory.length > 0 && filteredInventory.every(item => selectedItemIds.includes(item.id))}
+                checked={deletablePageIds.length > 0 && deletablePageIds.every(id => selectedInventoryIds.has(id))}
+                disabled={deletablePageIds.length === 0}
                 onChange={(e) => {
                   if (e.target.checked) {
-                    setSelectedItemIds(prev => Array.from(new Set([...prev, ...filteredInventory.map(item => item.id)])));
+                    setSelectedItemIds(prev => Array.from(new Set([...prev, ...deletablePageIds])));
                   } else {
-                    setSelectedItemIds(prev => prev.filter(id => !filteredInventory.some(item => item.id === id)));
+                    setSelectedItemIds(prev => { const pageIds = new Set(deletablePageIds); return prev.filter(id => !pageIds.has(id)); });
                   }
                 }}
                 className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
               />
-              <span>Chọn tất cả trên trang ({filteredInventory.length})</span>
+              <span>Chọn tất cả trên trang ({deletablePageIds.length})</span>
             </label>
 
             <div className="flex items-center gap-3 justify-end">
-              {hasDeleteAccess && selectedItemIds.some(id => filteredInventory.some(item => item.id === id)) && (
+              {deletableFilteredIds.size > deletablePageIds.length && selectedFilteredIds.length < deletableFilteredIds.size && (
+                <button type="button" className="font-semibold text-indigo-700 underline"
+                  onClick={() => setSelectedItemIds(prev => Array.from(new Set([...prev, ...deletableFilteredIds])))}>
+                  Chọn toàn bộ {deletableFilteredIds.size} phiếu có thể xóa theo bộ lọc
+                </button>
+              )}
+              {selectedFilteredIds.length > 0 && (
+                <button type="button" className="font-semibold text-slate-600 underline" onClick={() => setSelectedItemIds([])}>Bỏ chọn</button>
+              )}
+              {hasDeleteAccess && selectedFilteredIds.length > 0 && (
                 <button
                   type="button"
                   onClick={async () => {
-                    const idsToDelete = selectedItemIds.filter(id => filteredInventory.some(item => item.id === id));
+                    const idsToDelete = selectedFilteredIds;
                     if (await confirmAsync(`Bạn có chắc muốn xóa ${idsToDelete.length} phiếu kho đã chọn?`)) {
                       try {
                         if (onDeleteMultipleInventory) {
@@ -3454,7 +3517,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
                         } else {
                           for (const id of idsToDelete) await onDeleteInventory(id);
                         }
-                        setSelectedItemIds(prev => prev.filter(id => !idsToDelete.includes(id)));
+                        setSelectedItemIds(prev => { const deletedIds = new Set(idsToDelete); return prev.filter(id => !deletedIds.has(id)); });
                       } catch (err: any) {
                         alert(`Không thể xóa giao dịch kho: ${err?.message || String(err)}`);
                       }
@@ -3462,7 +3525,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
                   }}
                   className="text-rose-600 hover:text-rose-700 font-extrabold flex items-center gap-1 cursor-pointer transition-colors"
                 >
-                  <Trash2 className="w-3.5 h-3.5" /> Xóa đã chọn ({selectedItemIds.filter(id => filteredInventory.some(item => item.id === id)).length})
+                  <Trash2 className="w-3.5 h-3.5" /> Xóa đã chọn ({selectedFilteredIds.length})
                 </button>
               )}
             </div>
@@ -3475,11 +3538,11 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
           </div>
         ) : (
           <div data-hnl-pc-v3-inner="warehouse-voucher-card-grid" className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
-          {filteredInventory.map((item) => (
+          {visibleInventory.map((item) => (
             <div
               key={item.id}
               className={`bg-white rounded-2xl p-3.5 border transition-all duration-150 space-y-2 hover:border-slate-300 ${
-                selectedItemIds.includes(item.id)
+                selectedInventoryIds.has(item.id)
                   ? 'border-indigo-300 bg-indigo-50/10 shadow-xs'
                   : 'border-slate-200 shadow-sm'
               }`}
@@ -3487,10 +3550,10 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
               <div className="flex items-start gap-2.5">
                 {hasDeleteAccess && <input
                   type="checkbox"
-                  checked={selectedItemIds.includes(item.id)}
+                  checked={selectedInventoryIds.has(item.id)}
                   onChange={(e) => {
                     if (e.target.checked) {
-                      setSelectedItemIds(prev => [...prev, item.id]);
+                      setSelectedItemIds(prev => Array.from(new Set([...prev, item.id])));
                     } else {
                       setSelectedItemIds(prev => prev.filter(id => id !== item.id));
                     }
@@ -3635,6 +3698,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
           ))}
           </div>
         )}
+        {journalPageCount > 1 && renderJournalNavigation('bottom')}
       </div>
 
       {voucherShareOpen && <WarehouseVoucherShareSheet
