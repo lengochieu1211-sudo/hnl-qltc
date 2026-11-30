@@ -3550,8 +3550,10 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         next.workCategory = mainCategory || undefined;
         next.workCategoryId = mainCategoryRecord ? (mainCategoryRecord.workCategoryId || mainCategoryRecord.id) : undefined;
       }
+      const mainVolumeDirty = changedForRoom.some((row) => dirtyCellKeys.has(`${row.__rowKey}::mainVolume`));
       const mainVolumeValue = pickShared('mainVolume', existing.workVolume ?? '');
-      if (mainVolumeValue !== '' && mainVolumeValue !== undefined) {
+      // A non-quantity edit must not overwrite category-specific values or units.
+      if ((mainVolumeDirty || categoryDirty) && mainVolumeValue !== '' && mainVolumeValue !== undefined) {
         next.workVolume = Math.max(0, Number(mainVolumeValue || 0));
         if (mainCategory) {
           next.categoryVolumes = { ...(existing.categoryVolumes || {}), [mainCategory]: next.workVolume };

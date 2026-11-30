@@ -1,0 +1,13 @@
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { RoomHighlightModal } from '../../../src/components/RoomHighlightModal';
+import type { RoomProgressItem, WorkVolume } from '../../../src/types';
+import '../../../src/index.css';
+import '../../../src/styles/desktopWorkspace.css';
+import '../../../src/styles/desktopWorkspaceDeep.css';
+import '../../../src/styles/desktopWorkspaceCompact.css';
+const work:WorkVolume={id:'FIXTURE-C1',workCategoryId:'FIXTURE-C1',title:'Trần kiểm thử',floor:'Tầng kiểm thử',floorId:'F1',floorIds:['F1'],category:'Trần',unit:'m²',planned:100,actual:0,unitPrice:0,status:'Chưa thi công'};
+const room:RoomProgressItem={id:'R1',floorId:'F1',floorName:'Tầng kiểm thử',roomName:'Phòng kiểm thử',workCategory:work.title,workCategoryId:work.id,categoryVolumes:{[work.title]:25},categoryVolumeUnits:{[work.title]:'m²'},workVolume:25,volumeUnit:'m²',x:10,y:10,width:20,height:20,updatedAt:1,frameStatus:'Chưa làm',boardStatus:'Chưa làm',inspectionStatus:'Chưa nghiệm thu',subItems:[{id:'FIXTURE-S1',name:'Khung',category:work.title,workCategoryId:work.id,status:'Chưa làm',workVolume:20,volumeUnit:'bộ'},{id:'FIXTURE-S2',name:'Tấm',category:work.title,workCategoryId:work.id,status:'Đã hoàn thành',inspectionStatus:'Đạt nghiệm thu',workVolume:8,volumeUnit:'bộ'}]};
+const forbidden=()=>{document.body.dataset.fixtureUnexpectedWrite='true';throw new Error('Synthetic fixture: business write forbidden');};
+if(new URLSearchParams(location.search).get('dark')==='1')document.documentElement.dataset.hnlTheme='dark';
+createRoot(document.getElementById('root')!).render(<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={room.floorId} floorName={room.floorName} workVolumes={[work]} onSaveRoom={forbidden} onDeleteRoom={forbidden}/>);
