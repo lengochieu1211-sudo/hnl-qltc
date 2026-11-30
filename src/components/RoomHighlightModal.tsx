@@ -1632,11 +1632,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                       </div>
                     </div>
                   </div>
-                ) : (
-                  <p className="text-[10px] text-slate-400 italic">
-                    💡 Hãy tick chọn các hạng mục bên dưới để cập nhật nhanh/hàng loạt (tiến độ, nghiệm thu, phân công đội, hạn xong...).
-                  </p>
-                )}
+                ) : null}
               </div>
             )}
 
@@ -1844,9 +1840,9 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                     onRecalculate={()=>{if(raw&&hasLinkedQuantityVariables(raw))editChildQuantity(catName,item,raw);}}/>;
                                 })()}
                               </div>
-                              <div data-hnl-sub-unit-spacing="true" className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                                <span className="shrink-0 whitespace-nowrap font-bold text-slate-600">ĐVT con:</span>
-                                {isSubQuantityLocked(item)?<output aria-label={'Đơn vị con '+item.name} className="min-w-0 rounded-lg border border-emerald-200 bg-white px-2 py-1.5 font-bold text-emerald-950">{item.volumeUnit?.trim() || (getCategoryDisplayUnit(catName).warning ? 'Chưa xác định' : 'Theo chính ('+getCategoryDisplayUnit(catName).unit+')')}</output>:<>
+                              <div data-hnl-sub-unit-spacing="true" data-hnl-sub-unit-locked={isSubQuantityLocked(item)?'true':'false'} className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                                {isSubQuantityLocked(item)?<><span className="shrink-0 whitespace-nowrap font-bold text-slate-600">ĐVT con:</span><output aria-label={'Đơn vị con '+item.name} className="min-w-0 rounded-lg border border-emerald-200 bg-white px-2 py-1.5 font-bold text-emerald-950">{item.volumeUnit?.trim() || (getCategoryDisplayUnit(catName).warning ? 'Chưa xác định' : 'Theo chính ('+getCategoryDisplayUnit(catName).unit+')')}</output></>:<>
+                                  <label className="font-bold text-slate-600"><span className="whitespace-nowrap">ĐVT con:</span>
                                   <select aria-label={'Đơn vị hạng mục con '+item.name} data-hnl-sub-count-unit="true"
                                     className="min-w-0 max-w-full rounded-lg border border-slate-200 px-2 py-1.5 bg-white text-slate-800"
                                     value={customUnitStageId===item.id?'__custom__':!item.volumeUnit?'__main__':['m²','m','md','m³','Cái','Thanh'].includes(normalizeUnit(item.volumeUnit))?normalizeUnit(item.volumeUnit):'__custom__'}
@@ -1854,12 +1850,12 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                     <option value="__main__">Theo ĐVT chính ({getCategoryDisplayUnit(catName).unit})</option>
                                     {['m²','m','md','m³','Cái','Thanh'].map(unit=><option key={unit} value={unit}>{unit}</option>)}
                                     <option value="__custom__">{item.volumeUnit&&!['m²','m','md','m³','Cái','Thanh'].includes(normalizeUnit(item.volumeUnit))?item.volumeUnit+' (tùy chỉnh)':'Tùy chỉnh...'}</option>
-                                  </select>
+                                  </select></label>
                                   {item.volumeUnit&&!['m²','m','md','m³','Cái','Thanh'].includes(normalizeUnit(item.volumeUnit))&&customUnitStageId!==item.id&&<button type="button" className="text-indigo-700 underline font-bold" onClick={()=>{setCustomUnitStageId(item.id);setCustomUnitText(item.volumeUnit||'');}}>Sửa ĐVT</button>}
-                                  {customUnitStageId===item.id&&<div data-hnl-sub-unit-custom-editor="true" className="flex flex-wrap items-center gap-1.5 basis-full">
-                                    <input aria-label={'Nhập đơn vị tùy chỉnh cho '+item.name} value={customUnitText} maxLength={24} onChange={e=>setCustomUnitText(e.target.value)} className="w-28 rounded-lg border border-indigo-300 bg-white px-2 py-1.5 text-xs"/>
-                                    <button type="button" className="rounded-lg bg-indigo-700 px-2 py-1.5 font-bold text-white" onClick={()=>{const next=normalizeUnit(customUnitText);if(!next||next.length>24){alert('ĐVT phải có 1–24 ký tự.');return;}changeChildUnit(catName,item,next);}}>Áp dụng</button>
-                                    <button type="button" className="px-1 text-slate-500" onClick={()=>setCustomUnitStageId(null)}>Hủy</button>
+                                  {customUnitStageId===item.id&&<div data-hnl-sub-unit-custom-editor="true" className="flex items-center gap-1.5 min-w-0">
+                                    <input aria-label={'Nhập đơn vị tùy chỉnh cho '+item.name} value={customUnitText} maxLength={24} onChange={e=>setCustomUnitText(e.target.value)} placeholder="VD: md, bộ, m²" className="w-28 min-w-0 rounded-lg border border-indigo-300 bg-white px-2 py-1.5 text-xs"/>
+                                    <button type="button" className="shrink-0 whitespace-nowrap rounded-lg bg-indigo-700 px-2 py-1.5 font-bold text-white" onClick={()=>{const next=normalizeUnit(customUnitText);if(!next||next.length>24){alert('ĐVT phải có 1–24 ký tự.');return;}changeChildUnit(catName,item,next);}}>Áp dụng</button>
+                                    <button type="button" className="shrink-0 whitespace-nowrap px-1 text-slate-500" onClick={()=>setCustomUnitStageId(null)}>Hủy</button>
                                   </div>}
                                 </>}
                               </div>

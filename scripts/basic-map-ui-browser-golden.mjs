@@ -189,8 +189,23 @@ try{
   assert.equal(await modal.getByRole('button',{name:'Nạp thay thế'}).count(),0);
   await unit.selectOption('Cái');assert.equal(await unit.inputValue(),'m²');
   accept=true;await unit.selectOption('Cái');assert.equal(await unit.inputValue(),'Cái');assert.equal(await quantity.inputValue(),'20');
+  assert.equal(await modal.getByText(/Hãy tick chọn các hạng mục bên dưới/).count(),0);
   await unit.selectOption('__custom__');const custom=card.getByRole('textbox',{name:/Nhập đơn vị tùy chỉnh/});
-  await custom.fill('bộ');await activate(card.getByRole('button',{name:'Áp dụng'}),touch);
+  const editor=card.locator('[data-hnl-sub-unit-custom-editor="true"]');
+  const apply=editor.getByRole('button',{name:'Áp dụng'}),cancel=editor.getByRole('button',{name:'Hủy',exact:true});
+  await visible(custom);await visible(apply);await visible(cancel);
+  await custom.fill('điểm');
+  const bounds=await Promise.all([unit,custom,apply,cancel,editor,card.locator('[data-hnl-sub-unit-spacing="true"]')].map(el=>el.boundingBox()));
+  const [ub,ib,ab,cb,eb,rb]=bounds;assert(bounds.every(Boolean),'custom editor bounds');
+  const mid=b=>b.y+b.height/2;
+  assert(Math.abs(mid(ib)-mid(ab))<=3&&Math.abs(mid(ib)-mid(cb))<=3,'custom controls on one row '+JSON.stringify(bounds));
+  assert(ib.x+ib.width<=ab.x+1&&ab.x+ab.width<=cb.x+1,'custom controls order');
+  assert(eb.x>=rb.x-1&&eb.x+eb.width<=rb.x+rb.width+1,'custom editor inside row');
+  if(!touch&&rb.width>=234+6+eb.width)assert(Math.abs(mid(ub)-mid(ib))<=3,'PC custom editor next to unit '+JSON.stringify(bounds));
+  for(const el of [custom,apply,cancel])await inside(el,'custom-open-'+width);
+  await page.screenshot({path:folder+'/custom-unit-open-'+width+'.png'});
+  await activate(cancel,touch);await editor.waitFor({state:'hidden'});assert.equal(await unit.inputValue(),'Cái');
+  await unit.selectOption('__custom__');await custom.fill('bộ');await activate(apply,touch);
   assert.equal(await unit.inputValue(),'__custom__');assert.equal(await quantity.inputValue(),'20');
   await modal.locator('#hnl-room-work-category-preset').selectOption('Ty trần kiểm thử');
   const append=modal.getByRole('button',{name:'Thêm vào phòng'});await activate(append,touch);
@@ -208,7 +223,7 @@ try{
   await activate(page.getByRole('button',{name:'Mở lại phòng kiểm thử'}),touch);await visible(modal);
   assert.equal(await unit.inputValue(),'__custom__');assert.equal(await quantity.inputValue(),'20');assert.equal(await modal.locator('[data-hnl-room-subitem-card]').count(),4);
   assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);
-  checks.push({label:'edit-parity-'+width,unit:'PASS',append:'PASS',reopen:'PASS',locked:'PASS',businessWrites:0});
+  checks.push({label:'edit-parity-'+width,unit:'PASS',customOpenLayout:'PASS',cancel:'PASS',noRedundantHint:'PASS',append:'PASS',reopen:'PASS',locked:'PASS',businessWrites:0});
   await ctx.close();
  }
  // Full-screen: use the real toolbar, open measurement, select two points, save.
