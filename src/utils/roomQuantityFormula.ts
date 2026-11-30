@@ -74,7 +74,7 @@ type QuantitySaveRoom = {
   updatedAt?: number;
   revision?: number;
   deletedAt?: number | null;
-  subItems?: readonly {id: string; workVolume?: number}[];
+  subItems?: readonly {id: string; workVolume?: number; volumeUnit?: string; status?: string; inspectionStatus?: string}[];
   workVolume?: number;
   categoryVolumes?: Record<string, number>;
 };
@@ -85,13 +85,14 @@ export function assertBasicQuantityDraftCurrent(
   edited: QuantitySaveRoom,
 ): void {
   if (!opened?.id) return; // Existing new-room creation path is unchanged.
-  const original = new Map((opened.subItems || []).map(item => [item.id, item.workVolume]));
+  const original = new Map((opened.subItems || []).map(item => [item.id, item]));
   const quantityMapEqual = (a?:Record<string,number>,b?:Record<string,number>) => {
     const keys=Object.keys(a||{}), other=Object.keys(b||{});
     return keys.length===other.length && keys.every(k=>Object.prototype.hasOwnProperty.call(b||{},k)&&Object.is(a?.[k],b?.[k]));
   };
   const mainChanged=!Object.is(opened.workVolume,edited.workVolume)||!quantityMapEqual(opened.categoryVolumes,edited.categoryVolumes);
-  const hasQuantityEdit = mainChanged || (edited.subItems || []).some(item => !Object.is(original.get(item.id), item.workVolume));
+  const hasQuantityEdit = mainChanged || (opened.subItems||[]).length!==(edited.subItems||[]).length || (edited.subItems || []).some(item => !original.has(item.id)||!Object.is(original.get(item.id)?.workVolume,item.workVolume)||!Object.is(original.get(item.id)?.volumeUnit,item.volumeUnit));
+  for(const item of edited.subItems||[]){const old=original.get(item.id);if(old&&(old.status==='Đã hoàn thành'||old.inspectionStatus==='Đạt nghiệm thu')&&(!Object.is(old.workVolume,item.workVolume)||!Object.is(old.volumeUnit,item.volumeUnit)))throw new Error('Không đổi KL/ĐVT hạng mục đã chốt.');}
   if (!hasQuantityEdit) return; // No new quantity mutation: preserve legacy form behavior.
   if (!latest || latest.deletedAt != null || opened.id !== edited.id ||
       latest.id !== opened.id || latest.floorId !== opened.floorId ||
@@ -107,7 +108,7 @@ export function assertBasicQuantityDraftCurrent(
       new Set((edited.subItems || []).map(item => item.id)).size !== (edited.subItems || []).length ||
       (mainChanged && (!Object.is(latest.workVolume,opened.workVolume)||!quantityMapEqual(latest.categoryVolumes,opened.categoryVolumes))) ||
       actual.length !== before.length ||
-      actual.some((item,i) => item.id !== before[i].id || !Object.is(item.workVolume,before[i].workVolume))) {
+      actual.some((item,i) => item.id !== before[i].id || !Object.is(item.workVolume,before[i].workVolume)||!Object.is(item.volumeUnit,before[i].volumeUnit))) {
     throw new Error('Danh sách hoặc KL con đã thay đổi. Cần đối chiếu lại phòng trước khi lưu.');
   }
 }

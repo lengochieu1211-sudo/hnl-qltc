@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {assertBasicQuantityDraftCurrent,mergeBasicRoomOperationalStages} from '../src/utils/roomQuantityFormula.ts';
+const old={id:'r',floorId:'f',revision:1,updatedAt:1,subItems:[{id:'s',workVolume:25,volumeUnit:'m²',status:'Chưa làm'}]};
+const changed={...old,subItems:[{...old.subItems[0],volumeUnit:'Cái'}]};
+assert.doesNotThrow(()=>assertBasicQuantityDraftCurrent(old,old,changed));
+assert.throws(()=>assertBasicQuantityDraftCurrent(old,{...old,revision:2},changed));
+assert.throws(()=>assertBasicQuantityDraftCurrent(old,{...old,subItems:[{...old.subItems[0],volumeUnit:'m'}]},changed));
+const locked={...old,subItems:[{...old.subItems[0],status:'Đã hoàn thành'}]};
+assert.throws(()=>assertBasicQuantityDraftCurrent(locked,locked,changed));
+assert.equal(mergeBasicRoomOperationalStages(old.subItems,changed.subItems)[0].volumeUnit,'m²');
+console.log('PASS unit-only stale guard, finalized and editor protection');

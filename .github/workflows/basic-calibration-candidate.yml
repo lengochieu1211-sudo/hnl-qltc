@@ -1,15 +1,15 @@
 name: Basic Calibration Candidate (NO PROD)
 on:
   push:
-    branches: ['release/basic-calibration-pr543-20261130']
+    branches: ['release/basic-map-dev-parity-20261130']
   pull_request:
     branches: [main]
-    paths: ['.github/workflows/basic-calibration-candidate.yml','src/components/FloorMetricCalibration.tsx']
+    paths: ['.github/workflows/basic-calibration-candidate.yml','src/components/RoomHighlightModal.tsx','src/components/FloorPlanDefectTab.tsx']
 permissions:
   contents: read
 jobs:
   candidate:
-    if: github.event_name == 'push' || github.event.pull_request.head.ref == 'release/basic-calibration-pr543-20261130'
+    if: github.event_name == 'push' || github.event.pull_request.head.ref == 'release/basic-map-dev-parity-20261130'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -26,11 +26,11 @@ jobs:
       - name: Exact base and scope gate
         run: |
           set -euo pipefail
-          BASE=15e6e066796da5397471ecef606e5b5747cd67e2
+          BASE=62b7c3589e0f4958445c424dfdd019e4ee398cb4
           git merge-base --is-ancestor "$BASE" HEAD
           while IFS= read -r f; do
             case "$f" in
-              src/App.tsx|src/types.ts|src/lib/firebaseBase.ts|src/components/FloorPlanDefectTab.tsx|src/components/FloorMetricCalibration.tsx|src/components/RoomHighlightModal.tsx|src/hooks/useFloorPlanToolPopover.ts|src/utils/floorMetricCalibration.ts|src/utils/basicRoomMetric.ts|src/utils/roomQuantityFormula.ts|scripts/firebase-rules-behavior.mjs|scripts/basic-room-measured-quantity-golden.mjs|scripts/basic-floor-calibration-stage1-golden.mjs|scripts/basic-map-ui-browser-golden.mjs|scripts/fixtures/basic-map-ui/main.tsx|.github/workflows/basic-calibration-candidate.yml) ;;
+              src/index.css|src/components/RoomQuantityCalculator.tsx|scripts/basic-room-unit-golden.mjs|scripts/ui-return-and-palette-golden.mjs|src/App.tsx|src/types.ts|src/lib/firebaseBase.ts|src/components/FloorPlanDefectTab.tsx|src/components/FloorMetricCalibration.tsx|src/components/RoomHighlightModal.tsx|src/hooks/useFloorPlanToolPopover.ts|src/utils/floorMetricCalibration.ts|src/utils/basicRoomMetric.ts|src/utils/roomQuantityFormula.ts|scripts/firebase-rules-behavior.mjs|scripts/basic-room-measured-quantity-golden.mjs|scripts/basic-floor-calibration-stage1-golden.mjs|scripts/basic-map-ui-browser-golden.mjs|scripts/fixtures/basic-map-ui/main.tsx|.github/workflows/basic-calibration-candidate.yml) ;;
               *) echo "Unexpected changed file: $f"; exit 1;;
             esac
           done < <(git diff --name-only "$BASE" HEAD)
@@ -41,6 +41,7 @@ jobs:
       - run: npm ci
       - run: node --experimental-strip-types scripts/basic-floor-calibration-stage1-golden.mjs
       - run: node --experimental-strip-types scripts/basic-room-measured-quantity-golden.mjs
+      - run: node --experimental-strip-types scripts/basic-room-unit-golden.mjs
       - run: npm run typecheck && npm run lint && npm run test:rules && npm run build
       - run: |
           npm install --no-save --package-lock=false playwright@1.55.0
