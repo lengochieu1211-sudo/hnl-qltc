@@ -15,6 +15,8 @@ for(const stream of [server.stdout,server.stderr])stream.on('data',d=>logs+=Stri
 async function visible(el){await el.waitFor({state:'visible',timeout:20000});}
 async function inside(el,label){const b=await el.boundingBox();const w=await el.page().evaluate(()=>document.documentElement.clientWidth);assert(b&&b.x>=-1&&b.x+b.width<=w+1,label+': horizontal clipping '+JSON.stringify(b));}
 async function activate(el,touch){if(touch)await el.tap();else await el.click();}
+// Focus first so React has switched the displayed result to the raw formula before selecting it.
+async function fillFormula(el,raw){await el.focus();await el.fill(raw);}
 try{
  let ready=false;for(let i=0;i<120;i++){try{if((await fetch(url)).ok){ready=true;break;}}catch{}if(server.exitCode!==null)break;await new Promise(r=>setTimeout(r,250));}assert(ready,'Fixture failed: '+logs.slice(-1800));
  browser=await chromium.launch({headless:true});
@@ -65,10 +67,10 @@ try{
    const mainInput=modal.getByRole('textbox',{name:/Khối lượng hạng mục chính/});
    assert.equal(await mainInput.isDisabled(),role!=='ADMIN');
    if(role==='ADMIN'){
-    await quantity.fill('KL*2');await quantity.blur();assert.equal(await quantity.inputValue(),'50');
-    await quantity.fill('S');assert.equal(await quantity.getAttribute('aria-invalid'),'true');
-    await quantity.fill('12*3');await quantity.blur();assert.equal(await quantity.inputValue(),'36');
-    await quantity.fill('KL*2');await mainInput.fill('30');await mainInput.blur();
+    await fillFormula(quantity,'KL*2');await quantity.blur();assert.equal(await quantity.inputValue(),'50');
+    await fillFormula(quantity,'S');assert.equal(await quantity.getAttribute('aria-invalid'),'true');
+    await fillFormula(quantity,'12*3');await quantity.blur();assert.equal(await quantity.inputValue(),'36');
+    await fillFormula(quantity,'KL*2');await fillFormula(mainInput,'30');await mainInput.blur();
     await quantity.blur();await quantity.waitFor({state:'visible'});assert.equal(await quantity.inputValue(),'60',JSON.stringify({main:await mainInput.inputValue(),child:await quantity.inputValue(),invalid:await quantity.getAttribute('aria-invalid'),alerts:await card.getByRole('alert').allTextContents()}));
     assert.equal(await quantity.getAttribute('aria-invalid'),'false');
    }
@@ -160,12 +162,12 @@ try{
   const sub=modal.locator('[data-hnl-room-subitem-card="FIXTURE-S1"]').getByRole('textbox',{name:/Khối lượng hạng mục con/});
   await visible(main);await visible(sub);
   const val=async el=>Number((await el.inputValue()).replace(',','.'));
-  await main.fill('S');await main.blur();assert.equal(await val(main),2.4);assert.equal(await main.getAttribute('aria-invalid'),'false');
-  await sub.fill('L*2.8');await sub.blur();assert.equal(await val(sub),17.92);
-  await sub.focus();await sub.fill('KL*2');await sub.blur();
+  await fillFormula(main,'S');await main.blur();assert.equal(await val(main),2.4);assert.equal(await main.getAttribute('aria-invalid'),'false');
+  await fillFormula(sub,'L*2.8');await sub.blur();assert.equal(await val(sub),17.92);
+  await sub.focus();await fillFormula(sub,'KL*2');await sub.blur();
    assert.equal(await val(sub),4.8,JSON.stringify({main:await main.inputValue(),child:await sub.inputValue(),invalid:await sub.getAttribute('aria-invalid'),alert:await sub.locator('..').getByRole('alert').allTextContents()}));
-  await sub.fill('P');assert.equal(await sub.getAttribute('aria-invalid'),'true');
-  await sub.fill('S');await sub.blur();assert.equal(await val(sub),2.4);assert.equal(await sub.getAttribute('aria-invalid'),'false');
+  await fillFormula(sub,'P');assert.equal(await sub.getAttribute('aria-invalid'),'true');
+  await fillFormula(sub,'S');await sub.blur();assert.equal(await val(sub),2.4);assert.equal(await sub.getAttribute('aria-invalid'),'false');
   const help=modal.getByRole('button',{name:/Hướng dẫn công thức hạng mục con/});if(touch){await activate(help,touch);assert.equal(await help.getAttribute('aria-expanded'),'true');}else{assert.equal(await help.isVisible(),false);assert.match(await sub.getAttribute('title'),/Công thức/);}
   await inside(sub,'metric-formula-'+width);await page.screenshot({path:folder+'/metric-formula-'+width+'.png'});
   assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);
@@ -241,9 +243,9 @@ try{
   const done=modal.locator('[data-hnl-room-subitem-card="FIXTURE-DONE"]'),failed=modal.locator('[data-hnl-room-subitem-card="FIXTURE-FAIL"]'),accepted=modal.locator('[data-hnl-room-subitem-card="FIXTURE-ACCEPT"]');
   const input=done.getByRole('textbox',{name:/Khối lượng hạng mục con/}),unit=done.getByRole('combobox',{name:/Đơn vị hạng mục con/});
   await visible(input);assert.equal(await input.inputValue(),'');assert.equal(await unit.inputValue(),'__main__');
-  await input.fill('12*3');await input.blur();assert.equal(await input.inputValue(),'36');
+  await fillFormula(input,'12*3');await input.blur();assert.equal(await input.inputValue(),'36');
   await unit.selectOption('Cái');assert.equal(await input.inputValue(),'36');
-  const failInput=failed.getByRole('textbox',{name:/Khối lượng hạng mục con/});await failInput.fill('KL*2');await failInput.blur();assert.equal(await failInput.inputValue(),'50');
+  const failInput=failed.getByRole('textbox',{name:/Khối lượng hạng mục con/});await fillFormula(failInput,'KL*2');await failInput.blur();assert.equal(await failInput.inputValue(),'50');
   assert.equal(await accepted.locator('[data-hnl-sub-quantity-group] input,[data-hnl-sub-quantity-group] select').count(),0);
   await page.screenshot({path:folder+'/inspection-lock-'+width+'.png'});
   await activate(modal.getByRole('button',{name:'Lưu thay đổi nghiệm thu'}),touch);await modal.waitFor({state:'hidden'});
@@ -251,7 +253,7 @@ try{
   assert.equal(saved.subItems.find(s=>s.id==='FIXTURE-DONE').workVolume,36);assert.equal(saved.subItems.find(s=>s.id==='FIXTURE-DONE').volumeUnit,'Cái');assert.equal(saved.subItems.find(s=>s.id==='FIXTURE-DONE').status,'Đã hoàn thành');
   assert.equal(saved.subItems.find(s=>s.id==='FIXTURE-FAIL').workVolume,50);assert.equal(saved.subItems.find(s=>s.id==='FIXTURE-ACCEPT').workVolume,8);
   await activate(page.getByRole('button',{name:'Mở lại phòng kiểm thử'}),touch);await visible(modal);assert.equal(await input.inputValue(),'36');assert.equal(await unit.inputValue(),'Cái');
-  await failInput.fill('KL*3');await failInput.blur();assert.equal(await failInput.inputValue(),'75');
+  await fillFormula(failInput,'KL*3');await failInput.blur();assert.equal(await failInput.inputValue(),'75');
   await activate(failed.getByRole('button',{name:/Đạt NT/}),touch);
   assert.equal(await failed.locator('[data-hnl-sub-quantity-group] input').count(),0);
   await activate(modal.getByRole('button',{name:'Lưu thay đổi nghiệm thu'}),touch);await modal.waitFor({state:'hidden'});
@@ -268,13 +270,13 @@ try{
   await page.goto(url+'?mode=room&role=ADMIN&editRoom=1&metricRoom=1',{waitUntil:'domcontentloaded'});
   const modal=page.locator('[data-hnl-pc-v32-window="room-editor"]');await visible(modal);
   const main=modal.getByRole('textbox',{name:/Khối lượng hạng mục chính/}),child=modal.locator('[data-hnl-room-subitem-card="FIXTURE-S1"]').getByRole('textbox',{name:/Khối lượng hạng mục con/});
-  await main.fill('S');await main.blur();await child.fill('KL*2.8');await child.blur();
+  await fillFormula(main,'S');await main.blur();await fillFormula(child,'KL*2.8');await child.blur();
   await activate(modal.getByRole('button',{name:'Lưu thay đổi nghiệm thu'}),touch);await modal.waitFor({state:'hidden'});
   let saved=JSON.parse(await page.locator('body').getAttribute('data-fixture-saved-room'));
   assert.equal(saved.quantityFormulaSettings['main:id:FIXTURE-C1'].expression,'S');assert.equal(saved.quantityFormulaSettings['sub:FIXTURE-S1'].expression,'KL*2.8');assert.equal(saved.subItems[0].workVolume,6.72);
   await activate(page.getByRole('button',{name:'Mở lại phòng kiểm thử'}),touch);await visible(modal);
   await main.focus();assert.equal(await main.inputValue(),'S');await child.focus();assert.equal(await child.inputValue(),'KL*2.8');
-  await main.fill('10');await main.blur();await child.blur();assert.equal(await child.inputValue(),'28',JSON.stringify({main:await main.inputValue(),child:await child.inputValue(),invalid:await child.getAttribute('aria-invalid')}));
+  await fillFormula(main,'10');await main.blur();await child.blur();assert.equal(await child.inputValue(),'28',JSON.stringify({main:await main.inputValue(),child:await child.inputValue(),invalid:await child.getAttribute('aria-invalid')}));
   await page.screenshot({path:folder+'/formula-reopen-'+width+'.png'});
   await activate(modal.getByRole('button',{name:'Lưu thay đổi nghiệm thu'}),touch);await modal.waitFor({state:'hidden'});
   saved=JSON.parse(await page.locator('body').getAttribute('data-fixture-saved-room'));assert.equal(saved.quantityFormulaSettings['main:id:FIXTURE-C1'].auto,false);assert.equal(saved.quantityFormulaSettings['sub:FIXTURE-S1'].value,28);assert.equal(saved.subItems[0].workVolume,28);
