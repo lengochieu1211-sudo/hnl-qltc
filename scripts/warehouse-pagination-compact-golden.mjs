@@ -21,7 +21,8 @@ try{
   const topGeometry=await measure(top),geometry=await measure(bottom);
   for(const g of [topGeometry,geometry]){assert(g.inside,'controls clipped at '+width+' '+JSON.stringify(g));assert(g.buttonHeights.every(h=>h>=36)&&g.fontSizes.every(f=>f>=12),'original controls too small');}
   assert(Math.max(...topGeometry.centers)-Math.min(...topGeometry.centers)<=2,'top controls wrap at '+width);
-  assert.match(await top.innerText(),width<360?/P\/T/:width<640?/Phiếu\/T/:/Phiếu\/trang/);
+  assert.match(await top.innerText(),width<640?/Phiếu\/Tr\b/:/Phiếu\/trang/);
+  for(const bar of [top,bottom]) for(const label of ['Đầu','Trước','Sau','Cuối']) assert.equal((await bar.getByRole('button',{name:label,exact:true}).innerText()).trim(),label,'visible label must remain complete');
   await top.getByRole('button',{name:'Sau',exact:true}).click();assert.equal(await cards.count(),29);
   await bottom.getByRole('button',{name:'Trước',exact:true}).click();assert.equal(await cards.count(),30);
   assert.equal(await bottom.count(),1);assert.equal(await bottom.getByRole('combobox').count(),0);
