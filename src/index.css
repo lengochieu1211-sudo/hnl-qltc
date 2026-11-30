@@ -794,6 +794,12 @@ html[data-hnl-theme="dark"] .hnl-crew-report-table tfoot td {
     padding-block: 5px !important;
   }
   html [data-hnl-pc-v32-window="room-editor"] [data-hnl-pc-v32-region="room-form"] textarea {
+    --hnl-room-control-min-height: 48px;
+  }
+}
+
+
+/* Touch-only child quantity columns: keep the existing two rows, align their
    fields and reserve a stable help-button column even when help is expanded. */
 @media (max-width: 1023px) and (pointer: coarse) {
   [data-hnl-sub-quantity-group="true"] {
@@ -906,7 +912,6 @@ html[data-hnl-theme="dark"] .hnl-crew-report-table tfoot td {
     max-width: 100%;
   }
 }
-
 
 /* Match DEV column tracks for PROD read-only roles and accepted records too. */
 [data-hnl-sub-quantity-group="true"] [data-hnl-subitem-readonly-quantity] > [data-hnl-quantity-calculator]{min-width:0;width:100%}
