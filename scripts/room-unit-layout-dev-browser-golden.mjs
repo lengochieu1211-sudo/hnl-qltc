@@ -71,17 +71,26 @@ try {
    assert.equal(await field('FIXTURE-S2','mainVolume').inputValue(),'50');
    assert.equal(await field('FIXTURE-S3','mainVolume').inputValue(),'12');
    assert.equal(await field('FIXTURE-S1','subVolume').inputValue(),'100');
-   await grid.getByRole('button',{name:'Lưu thay đổi',exact:true}).click();
+   // The actual shared grid appends the number of distinct changed rows.
+   // Main volume edits fan out to S1 and S2; S3 must remain untouched.
+   const save=grid.getByRole('button',{name:'Lưu thay đổi (2)',exact:true});
+   await page.screenshot({path:folder+'/quick-grid-'+width+'-'+role+'-before-save.png'});
+   await save.waitFor({state:'visible',timeout:10000});
+   assert.equal(await save.isEnabled(),true,'Valid edits must enable saving');
+   await save.click();
    await page.waitForFunction(()=>!!document.body.dataset.fixtureSavedRooms);
    const saved=JSON.parse(await page.locator('body').getAttribute('data-fixture-saved-rooms'))[0];
    assert.equal(saved.workVolume,50);assert.equal(saved.categoryVolumes['Trần kiểm thử'],50);assert.equal(saved.categoryVolumes['FIXTURE-C2'],12);
    assert.equal(saved.subItems.find(s=>s.id==='FIXTURE-S1').workVolume,100);
+   assert.equal(saved.subItems.find(s=>s.id==='FIXTURE-S1').volumeUnit,''); // Theo chính persists as inheritance
+   assert.equal(saved.subItems.find(s=>s.id==='FIXTURE-S2').volumeUnit,'bộ');
    assert.equal(saved.subItems.find(s=>s.id==='FIXTURE-S2').workVolume,8);
    assert.equal(saved.quantityFormulaSettings['main:id:FIXTURE-C1'].expression,'10*5');
    assert.equal(saved.quantityFormulaSettings['sub:FIXTURE-S1'].expression,'KL*2');
   }else{
    assert.equal(await field('FIXTURE-S1','mainVolume').getAttribute('readonly'),'');
    assert.equal(await field('FIXTURE-S1','subVolume').getAttribute('readonly'),'');
+   assert.equal(await grid.getByRole('button',{name:/^Lưu thay đổi/}).count(),0);
    assert.equal(await page.locator('body').getAttribute('data-fixture-saved-rooms'),null);
   }
   await page.screenshot({path:folder+'/quick-grid-'+width+'-'+role+'.png'});
