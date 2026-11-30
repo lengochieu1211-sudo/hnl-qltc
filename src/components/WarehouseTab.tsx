@@ -1588,17 +1588,19 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
     <nav aria-label={position === 'top' ? 'Phân trang phiếu kho phía trên' : 'Phân trang phiếu kho phía dưới'}
       data-hnl-warehouse-pagination={position}
       className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs">
-      {position === 'top' && <span className="whitespace-nowrap font-medium text-slate-600" aria-live="polite">
+      <span className={`${position === 'bottom' ? 'hidden sm:inline ' : ''}whitespace-nowrap font-medium text-slate-600`} aria-live="polite">
         {filteredInventory.length ? journalStart + 1 : 0}–{Math.min(journalStart + journalPageSize, filteredInventory.length)} / {filteredInventory.length} phiếu
-      </span>}
-      {position === 'top' ? <label className="flex shrink-0 items-center gap-1 whitespace-nowrap text-slate-600">
+      </span>
+      <div data-hnl-warehouse-pagination-controls="true" className={`flex flex-wrap items-center gap-1.5 whitespace-nowrap ${position === 'bottom' ? 'w-full justify-center sm:w-auto sm:justify-start' : ''}`}>
+        {position === 'top' && <label className="flex shrink-0 items-center gap-1 whitespace-nowrap text-slate-600">
           <span aria-hidden="true"><span className="sm:hidden">Phiếu/tr.</span><span className="hidden sm:inline">Phiếu/trang</span></span>
           <select aria-label="Số phiếu mỗi trang" data-hnl-warehouse-page-size="true" value={journalPageSize}
             onChange={event => { const value = Number(event.target.value); if (value === 30 || value === 50 || value === 100) setJournalPageSize(value); }}
             className="min-h-9 rounded-lg border border-slate-200 bg-white px-2">
             <option value={30}>30</option><option value={50}>50</option><option value={100}>100</option>
           </select>
-        </label> : <div data-hnl-warehouse-pagination-controls="true" className="flex w-full flex-wrap items-center justify-center gap-1.5 whitespace-nowrap">
+        </label>}
+        <div data-hnl-warehouse-page-buttons="true" className={`${position === 'top' ? 'hidden sm:flex' : 'flex'} items-center gap-1.5`}>
         <button type="button" disabled={journalPage === 1} onClick={() => setJournalPage(1)}
           className="min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40">Đầu</button>
         <button type="button" data-hnl-warehouse-page-prev="true" disabled={journalPage === 1} onClick={() => setJournalPage(journalPage - 1)}
@@ -1608,7 +1610,8 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
           className="min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40">Sau</button>
         <button type="button" disabled={journalPage === journalPageCount} onClick={() => setJournalPage(journalPageCount)}
           className="min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40">Cuối</button>
-      </div>}
+        </div>
+      </div>
     </nav>
   );
 
