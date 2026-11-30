@@ -1830,28 +1830,30 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
   const renderJournalNavigation = (position: 'top' | 'bottom') => (
     <nav aria-label={position === 'top' ? 'Phân trang phiếu kho phía trên' : 'Phân trang phiếu kho phía dưới'}
       data-hnl-warehouse-pagination={position}
-      className="flex min-w-0 flex-col items-stretch gap-1 rounded-xl border border-slate-200 bg-white px-1.5 py-2 text-xs sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2 sm:px-3">
-      <span className="font-medium text-slate-600" aria-live="polite">
+      className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs">
+      <span className={`${position === 'bottom' ? 'hidden sm:inline ' : ''}whitespace-nowrap font-medium text-slate-600`} aria-live="polite">
         {filteredInventory.length ? journalStart + 1 : 0}–{Math.min(journalStart + journalPageSize, filteredInventory.length)} / {filteredInventory.length} phiếu
       </span>
-      <div data-hnl-warehouse-pagination-controls="true" className="flex min-w-0 max-w-full flex-nowrap items-center gap-0.5 overflow-x-auto whitespace-nowrap text-[10px] sm:gap-1.5 sm:text-xs">
-        {position === 'top' && <label className="flex shrink-0 items-center gap-0.5 text-slate-600 sm:gap-1">
-          <span>Phiếu/trang</span>
+      <div data-hnl-warehouse-pagination-controls="true" className={`flex flex-wrap items-center gap-1.5 whitespace-nowrap ${position === 'bottom' ? 'w-full justify-center sm:w-auto sm:justify-start' : ''}`}>
+        {position === 'top' && <label className="flex shrink-0 items-center gap-1 whitespace-nowrap text-slate-600">
+          <span aria-hidden="true"><span className="sm:hidden">Phiếu/tr.</span><span className="hidden sm:inline">Phiếu/trang</span></span>
           <select aria-label="Số phiếu mỗi trang" data-hnl-warehouse-page-size="true" value={journalPageSize}
             onChange={event => { const value = Number(event.target.value); if (value === 30 || value === 50 || value === 100) setJournalPageSize(value); }}
-            className="min-h-9 w-[43px] rounded-lg border border-slate-200 bg-white px-0.5 sm:w-auto sm:px-2">
+            className="min-h-9 rounded-lg border border-slate-200 bg-white px-2">
             <option value={30}>30</option><option value={50}>50</option><option value={100}>100</option>
           </select>
         </label>}
+        <div data-hnl-warehouse-page-buttons="true" className={`${position === 'top' ? 'hidden sm:flex' : 'flex'} items-center gap-1.5`}>
         <button type="button" disabled={journalPage === 1} onClick={() => setJournalPage(1)}
-          className="min-h-9 shrink-0 rounded-lg border border-slate-200 px-1 disabled:opacity-40 sm:px-2">Đầu</button>
+          className="min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40">Đầu</button>
         <button type="button" data-hnl-warehouse-page-prev="true" disabled={journalPage === 1} onClick={() => setJournalPage(journalPage - 1)}
-          className="min-h-9 shrink-0 rounded-lg border border-slate-200 px-1 disabled:opacity-40 sm:px-2">Trước</button>
-        <span className="shrink-0 px-0.5 font-bold tabular-nums sm:px-1" data-hnl-warehouse-page="true">{journalPage}/{journalPageCount}</span>
+          className="min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40">Trước</button>
+        <span className="shrink-0 px-1 font-bold tabular-nums" data-hnl-warehouse-page="true">{journalPage}/{journalPageCount}</span>
         <button type="button" data-hnl-warehouse-page-next="true" disabled={journalPage === journalPageCount} onClick={() => setJournalPage(journalPage + 1)}
-          className="min-h-9 shrink-0 rounded-lg border border-slate-200 px-1 disabled:opacity-40 sm:px-2">Sau</button>
+          className="min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40">Sau</button>
         <button type="button" disabled={journalPage === journalPageCount} onClick={() => setJournalPage(journalPageCount)}
-          className="min-h-9 shrink-0 rounded-lg border border-slate-200 px-1 disabled:opacity-40 sm:px-2">Cuối</button>
+          className="min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40">Cuối</button>
+        </div>
       </div>
     </nav>
   );
