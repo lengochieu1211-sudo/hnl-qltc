@@ -1,4 +1,6 @@
 import { mergeBasicRoomOperationalStages } from './utils/roomQuantityFormula';
+import { applyFloorMetricCalibration, floorCalibrationDraftToken } from './utils/floorMetricCalibration';
+import type { FloorMetricCalibration } from './types';
 import { mergeMaterialNormUpserts } from './utils/materialNormImportDelta';
 import {useWarehouseOrderSync} from './hooks/useWarehouseOrderSync';
 import { getHnlPrimaryThemeColors } from './utils/hnlPrimaryTheme';
@@ -141,7 +143,7 @@ function restoreLocalOmittedImages(cloudItem: any, localItem: any): any {
   }
   return merged;
 }
-import { subscribeToProjectRealtime, saveProjectDiffsToCloud, commitNewCrewTeamAndLog, queueProjectDiffsToFirestoreOffline, saveProjectToCloud, getCloudPayload, getCurrentRealFirebaseUser, onAuthUserChanged, fetchProjectUserRoleFromCloud, subscribeProjectUserRoleRealtime, subscribeCurrentUserPinResetRealtime, signOutGoogle, fetchCurrentUserProjectsFromCloud, subscribeCurrentUserProjectsRealtime, subscribeProjectSharedSettings, fetchProjectSharedSettingsSnapshot, saveProjectSharedSettings, saveProjectAuditLog, loadProjectFromFirestoreCache, fetchProjectFromCloud, updateProjectPresence } from './lib/firebase';
+import { subscribeToProjectRealtime, saveProjectDiffsToCloud, commitNewCrewTeamAndLog, commitFloorMetricCalibration, queueProjectDiffsToFirestoreOffline, saveProjectToCloud, getCloudPayload, getCurrentRealFirebaseUser, onAuthUserChanged, fetchProjectUserRoleFromCloud, subscribeProjectUserRoleRealtime, subscribeCurrentUserPinResetRealtime, signOutGoogle, fetchCurrentUserProjectsFromCloud, subscribeCurrentUserProjectsRealtime, subscribeProjectSharedSettings, fetchProjectSharedSettingsSnapshot, saveProjectSharedSettings, saveProjectAuditLog, loadProjectFromFirestoreCache, fetchProjectFromCloud, updateProjectPresence } from './lib/firebase';
 import { REALTIME_STATE_KEYS, STATE_KEY_TO_CLOUD_NAME } from './config/realtimeCollections';
 import { hasPendingChatOutboxForCurrentUser } from './lib/chatService';
 import { FIREBASE_ONLY_RUNTIME, LEGACY_LOCAL_BUSINESS_CACHE_WRITE_ENABLED, LEGACY_LOCAL_IMPORT_ENABLED } from './config/runtimeArchitecture';
@@ -2113,6 +2115,8 @@ function AuthenticatedApp() {
 
   const [cloudInitialReady, setCloudInitialReady] = useState<boolean>(false);
   const receivedInitialSubcollectionsRef = useRef<Set<string>>(new Set());
+  const metricCalibrationCloudBusyRef = useRef(false);
+  const metricCalibrationCloudEpochRef = useRef(0);
   const crewAutoTeamCloudBusyRef = useRef(false);
   const crewAutoTeamCloudEpochRef = useRef(0);
   const [dataCloudStatus, setDataCloudStatus] = useState<{ phase: 'idle' | 'syncing' | 'synced' | 'error' | 'conflict'; lastSyncAt?: number; message?: string }>({ phase: 'idle' });
@@ -5353,7 +5357,7 @@ function AuthenticatedApp() {
     if (!projectRoleAllowed) return;
     if (projectRoleSource !== 'cloud' && projectRoleSource !== 'offline-cache') return;
     if (!canEditProjectData(currentUserRole)) return;
-    if (syncLockRef.current || switchingProjectRef.current || undoCloudBusyRef.current || crewAutoTeamCloudBusyRef.current) return;
+    if (syncLockRef.current || switchingProjectRef.current || undoCloudBusyRef.current || crewAutoTeamCloudBusyRef.current || metricCalibrationCloudBusyRef.current) return;
     if (!cloudUserKey) return;
 
     // Online writes wait for the full 9-dataset bootstrap. Offline writes are different:
@@ -5370,6 +5374,7 @@ function AuthenticatedApp() {
 
     const projectIdForThisSave = activeProjectId;
     const crewAutoTeamEpochAtSchedule = crewAutoTeamCloudEpochRef.current;
+    const metricEpochAtSchedule = metricCalibrationCloudEpochRef.current;
     const priorityRevisionAtSchedule = priorityCloudSyncRevisionRef.current;
     const hasPriorityRealtimeChange = priorityRevisionAtSchedule > flushedPriorityCloudSyncRevisionRef.current;
     const cloudSaveDelayMs = canQueueOfflineFirestoreWrite ? 0 : (hasPriorityRealtimeChange ? 300 : 6000);
@@ -5379,7 +5384,7 @@ function AuthenticatedApp() {
     }
 
     const timer = setTimeout(() => {
-      if (!syncLockRef.current && !switchingProjectRef.current && !undoCloudBusyRef.current && !crewAutoTeamCloudBusyRef.current && crewAutoTeamEpochAtSchedule===crewAutoTeamCloudEpochRef.current && activeProjectIdRef.current === projectIdForThisSave) {
+      if (!syncLockRef.current && !switchingProjectRef.current && !undoCloudBusyRef.current && !crewAutoTeamCloudBusyRef.current && !metricCalibrationCloudBusyRef.current && metricEpochAtSchedule === metricCalibrationCloudEpochRef.current && crewAutoTeamEpochAtSchedule===crewAutoTeamCloudEpochRef.current && activeProjectIdRef.current === projectIdForThisSave) {
         if (!FIREBASE_ONLY_RUNTIME && autoSyncEnabled && googleServerBackendAvailable) {
           handleDriveSyncUp().catch(err => console.warn('Auto drive sync warning:', err));
         }
@@ -6818,6 +6823,39 @@ function AuthenticatedApp() {
       ...prev,
       floorPlans: prev.floorPlans.map((fp) => (fp.id === id ? { ...fp, ...updates } : fp)),
     }));
+  };
+
+  // Online transaction writes only source-bound floor calibration; realtime owns local state.
+  const metricCalibrationWriteReady = FIREBASE_ONLY_RUNTIME && isOnline && cloudInitialReady &&
+    projectRoleSource === 'cloud' && businessDataSource === 'cloud' && projectRoleAllowed &&
+    isProjectRoleResolved && canManageFloorPlanStructure(currentUserRole) && !isSaving;
+  const handleSaveFloorMetricCalibration = async (id: string, calibration: FloorMetricCalibration, expectedToken: string) => {
+    const projectId = activeProjectId;
+    const ready = () => metricCalibrationWriteReady && activeProjectIdRef.current === projectId &&
+      !switchingProjectRef.current && !syncLockRef.current && !crewAutoTeamCloudBusyRef.current &&
+      !undoCloudBusyRef.current && firestorePendingWriteCountRef.current === 0 &&
+      Number(localDirtyRevisionRef.current.floorPlans || 0) === 0;
+    if (!ready() || metricCalibrationCloudBusyRef.current || syncDiagnosticPendingData > 0 || dataCloudStatus.phase === 'syncing') {
+      throw new Error('Chưa đồng bộ xong hoặc không có quyền. Chưa lưu tỷ lệ.');
+    }
+    const baseline = lastSyncedPresentRef.current?.floorPlans.find(fp => fp.id === id);
+    const current = present.floorPlans.find(fp => fp.id === id);
+    if (!baseline || !current || floorCalibrationDraftToken(baseline) !== expectedToken ||
+        !applyFloorMetricCalibration(current,calibration,expectedToken)) {
+      throw new Error('Mặt bằng đã đổi hoặc chưa đồng bộ. Hãy mở lại Đo tỷ lệ.');
+    }
+    metricCalibrationCloudBusyRef.current = true;
+    metricCalibrationCloudEpochRef.current += 1;
+    try {
+      await queueCloudSave(async () => {
+        if (!ready()) throw new Error('Dự án hoặc trạng thái đồng bộ đã đổi. Chưa lưu tỷ lệ.');
+        await commitFloorMetricCalibration(projectId,id,calibration,expectedToken);
+      });
+    } finally {
+      metricCalibrationCloudBusyRef.current = false;
+      metricCalibrationCloudEpochRef.current += 1;
+      setCloudDataRetryTick(t=>t+1);
+    }
   };
 
   const handleUpdateFloorPlanImage = async (id: string, imageUrl: string) => {
@@ -8393,6 +8431,8 @@ function AuthenticatedApp() {
               onAddInventory={handleAddInventory}
               onAddFloorPlan={handleAddFloorPlan}
               onUpdateFloorPlan={handleUpdateFloorPlan}
+              metricCalibrationWriteReady={metricCalibrationWriteReady}
+              onSaveFloorMetricCalibration={handleSaveFloorMetricCalibration}
               onUpdateFloorPlanImage={handleUpdateFloorPlanImage}
               onUpdateFloorPlanImages={handleUpdateFloorPlanImages}
               onUseExistingFloorPlanAsset={handleUseExistingFloorPlanAsset}

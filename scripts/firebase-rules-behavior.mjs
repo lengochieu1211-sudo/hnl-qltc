@@ -302,6 +302,32 @@ try {
   await expectAllowed('ADMIN creates floor-plan structure', () => setDoc(floorPlanRef, {
     id: 'FP-RULE-1', floorName: 'Tầng 1', order: 0, revision: 1, updatedAt: Date.now(), deleted: false, deletedAt: null,
   }));
+  // PR546: exact floor-only calibration update shape under existing Rules.
+  // The real app validates the source token and runs a transaction; here the
+  // isolated emulator proves permission/revision and all unrelated fields stay intact.
+  const calibrationRef=doc(db,'projects',pid,'floor_plans','FP-CALIBRATION-GOLDEN');
+  const calibrationRoomRef=doc(db,'projects',pid,'rooms','ROOM-CALIBRATION-GOLDEN');
+  const calibrationSeed={id:'FP-CALIBRATION-GOLDEN',floorName:'Tầng đo kiểm thử',imageUrl:'https://fixture.invalid/plan',imageRevision:1,order:1,revision:1,updatedAt:1000,deleted:false,deletedAt:null};
+  const roomSeed={id:'ROOM-CALIBRATION-GOLDEN',floorId:calibrationSeed.id,roomName:'Phòng đã chốt',workVolume:25,revision:1,updatedAt:1000,deleted:false,deletedAt:null,inspectionStatus:'Đạt nghiệm thu'};
+  await expectAllowed('ADMIN creates isolated calibration fixtures',async()=>{
+    await setDoc(calibrationRef,calibrationSeed);await setDoc(calibrationRoomRef,roomSeed);
+  });
+  const calibration={floorId:calibrationSeed.id,sourceKey:'fixture-source',sourceWidthPx:1000,sourceHeightPx:600,first:{x:0,y:0},second:{x:100,y:0},actualMetres:10,metresPerPixel:.01,updatedAt:2000};
+  const calibrationPatch={highlightMetricCalibration:calibration,revision:2,updatedAt:2000,updatedByUid:ownerUid,updatedByEmail:ownerEmail,updatedByDeviceId:'fixture',updatedByDeviceName:'fixture'};
+  await expectAllowed('ADMIN floor-only calibration transaction',()=>runTransaction(db,async tx=>{
+    const snap=await tx.get(calibrationRef);assert.equal(snap.data().revision,1);tx.update(calibrationRef,calibrationPatch);
+  }));
+  assert.deepEqual((await getDoc(calibrationRef)).data(),{...calibrationSeed,...calibrationPatch});
+  assert.deepEqual((await getDoc(calibrationRoomRef)).data(),roomSeed);
+  await expectDenied('old revision cannot overwrite calibrated floor',()=>updateDoc(calibrationRef,{revision:2,updatedAt:2100,floorName:'stale writer'}));
+  await signIn(editorEmail);
+  await expectDenied('EDITOR cannot change saved calibration',()=>updateDoc(calibrationRef,{...calibrationPatch,revision:3,updatedAt:3000}));
+  await signIn(viewerEmail);
+  await expectDenied('VIEWER cannot change saved calibration',()=>updateDoc(calibrationRef,{...calibrationPatch,revision:3,updatedAt:3000}));
+  await signIn(ownerEmail);
+  assert.deepEqual((await getDoc(calibrationRef)).data(),{...calibrationSeed,...calibrationPatch});
+  assert.deepEqual((await getDoc(calibrationRoomRef)).data(),roomSeed);
+  console.log('PASS floor calibration transaction, role, revision, unchanged finalized room');
   // P1 O03: a Cloud lock MUST stop stale clients from creating or moving a
   // floor into the group while a two-phase delete is in progress. The deleted
   // group ID remains denied after lock release, until an atomic restore.
