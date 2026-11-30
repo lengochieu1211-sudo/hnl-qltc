@@ -18,7 +18,7 @@ try{
   let start=performance.now();await page.locator('[data-perf-open]').click();await readyCards();const firstMs=Math.round(performance.now()-start);
   assert.match(await nav.innerText(),/1–30 \/ 50000 phiếu/);
   const first=await cards.first().getAttribute('data-hnl-warehouse-voucher-id');
-  const paging=page.locator(`[data-hnl-warehouse-pagination="${size.width<640?'bottom':'top'}"]`);await paging.locator('[data-hnl-warehouse-page-next]').click();await page.waitForFunction(()=>document.querySelector('[data-hnl-warehouse-pagination="bottom"] [data-hnl-warehouse-page]')?.textContent?.startsWith('2/'));
+  await nav.locator('[data-hnl-warehouse-page-next]').click();await page.waitForFunction(()=>document.querySelector('[data-hnl-warehouse-pagination="top"] [data-hnl-warehouse-page]')?.textContent?.startsWith('2/'));
   assert.equal(await cards.count(),30);assert.notEqual(await cards.first().getAttribute('data-hnl-warehouse-voucher-id'),first);
   await nav.locator('[data-hnl-warehouse-page-size]').selectOption('100');await cards.nth(99).waitFor({state:'attached'});assert.equal(await cards.count(),100);
   await nav.locator('[data-hnl-warehouse-page-size]').selectOption('30');await readyCards();
