@@ -24,6 +24,7 @@ export function resolveRoomQuantityGroup(room:RoomProgressItem,category:string,c
   const reasons:string[]=[];
   if(!category||!id||units.length!==1)reasons.push('Hạng mục hoặc đơn vị chưa xác định duy nhất.');
   if(keys.length>1)reasons.push('Có nhiều khóa khối lượng trùng hạng mục.');
+  if(['__proto__','prototype','constructor'].includes(key))reasons.push('Khóa hạng mục không hợp lệ.');
   if(savedUnit&&unit&&!areSameUnit(savedUnit,unit))reasons.push('Đơn vị lưu khác danh mục.');
   if(primary&&room.workCategoryId&&id&&room.workCategoryId!==id&&!matches.some(v=>v.id===room.workCategoryId))reasons.push('ID hạng mục chính không khớp.');
   if(stage?.workCategoryId&&id&&stage.workCategoryId!==id&&!matches.some(v=>v.id===stage.workCategoryId))reasons.push('ID hạng mục con không khớp.');
@@ -99,7 +100,7 @@ export function applyRoomGridQuantities(room:RoomProgressItem,floor:FloorPlan|un
     if(!stage){
       if(!edit.volumeDirty||edit.unitDirty)throw Error('Đơn vị chính lấy từ danh mục hạng mục.');
       const result=evaluateGridRoomQuantity(edit.raw,group.unit,vars);
-      if(!result.valid)throw Error(result.reason);
+      if(result.valid===false)throw Error(result.reason);
       next.categoryVolumes[group.key]=result.value;
       next.categoryVolumeUnits[group.key]=group.unit;
       if(group.primary){next.workVolume=result.value;next.volumeUnit=group.unit;}
@@ -113,7 +114,7 @@ export function applyRoomGridQuantities(room:RoomProgressItem,floor:FloorPlan|un
     const unitChanged=!areSameUnit(previous,unit.effective);
     if(edit.volumeDirty){
       const result=evaluateGridRoomQuantity(edit.raw,unit.effective,{...vars,KL:group.value},group.unit,true);
-      if(!result.valid)throw Error(result.reason);
+      if(result.valid===false)throw Error(result.reason);
       stage.workVolume=result.value;
       writeSetting(next.quantityFormulaSettings,id,group,unit.effective,edit.raw,result.value);
     }else if(unitChanged&&Number.isFinite(stage.workVolume)){
