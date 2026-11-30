@@ -1158,7 +1158,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
       categoryVolumeUnits[cat]=normalizeUnit(previous||getCategoryDisplayUnit(cat).unit)||'m²';
     }
 
-    const quantityFormulaSettings={...(roomItem?.quantityFormulaSettings||{})};
+    const quantityFormulaSettings: Record<string,import('../types').RoomQuantityFormulaSetting>={...(roomItem?.quantityFormulaSettings||{})};
     if(!structureReadOnly){
       for(const cat of activeCategories){
         const raw=mainMetricDrafts[cat],value=categoryVolumes[cat];
