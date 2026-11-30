@@ -10,7 +10,7 @@ permissions:
 jobs:
   browser:
     if: github.event_name == 'push' || github.event.pull_request.head.ref == 'fix/dev-room-unit-quick-grid-safety-20261130'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       VITE_APP_ENV: DEV
