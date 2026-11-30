@@ -74,10 +74,19 @@ type QuantitySaveRoom = {
   updatedAt?: number;
   revision?: number;
   deletedAt?: number | null;
+  positionLocked?: boolean;
+  inspectionStatus?: string;
   subItems?: readonly {id: string; workVolume?: number; volumeUnit?: string; status?: string; inspectionStatus?: string}[];
   workVolume?: number;
   categoryVolumes?: Record<string, number>;
 };
+
+/** Completion of construction is not acceptance. Previously accepted stages
+ * remain frozen even if inspection is reopened inside the same unsaved form. */
+export function isBasicChildQuantityLocked(room:QuantitySaveRoom|null|undefined,item:{id:string;inspectionStatus?:string},readOnly:boolean):boolean {
+  return readOnly||room?.positionLocked===true||room?.inspectionStatus==='Đạt nghiệm thu'||item.inspectionStatus==='Đạt nghiệm thu'||
+    !!room?.subItems?.some(old=>old.id===item.id&&old.inspectionStatus==='Đạt nghiệm thu');
+}
 
 export function assertBasicQuantityDraftCurrent(
   opened: QuantitySaveRoom | null,
@@ -92,8 +101,9 @@ export function assertBasicQuantityDraftCurrent(
   };
   const mainChanged=!Object.is(opened.workVolume,edited.workVolume)||!quantityMapEqual(opened.categoryVolumes,edited.categoryVolumes);
   const hasQuantityEdit = mainChanged || (opened.subItems||[]).length!==(edited.subItems||[]).length || (edited.subItems || []).some(item => !original.has(item.id)||!Object.is(original.get(item.id)?.workVolume,item.workVolume)||!Object.is(original.get(item.id)?.volumeUnit,item.volumeUnit));
-  for(const item of edited.subItems||[]){const old=original.get(item.id);if(old&&(old.status==='Đã hoàn thành'||old.inspectionStatus==='Đạt nghiệm thu')&&(!Object.is(old.workVolume,item.workVolume)||!Object.is(old.volumeUnit,item.volumeUnit)))throw new Error('Không đổi KL/ĐVT hạng mục đã chốt.');}
+  for(const item of edited.subItems||[]){const old=original.get(item.id);if(old&&isBasicChildQuantityLocked(opened,old,false)&&(!Object.is(old.workVolume,item.workVolume)||!Object.is(old.volumeUnit,item.volumeUnit)))throw new Error('Không đổi KL/ĐVT hạng mục đã chốt.');}
   if (!hasQuantityEdit) return; // No new quantity mutation: preserve legacy form behavior.
+  if(opened.positionLocked||opened.inspectionStatus==='Đạt nghiệm thu'||latest?.positionLocked||latest?.inspectionStatus==='Đạt nghiệm thu')throw new Error('Phòng đã khóa hoặc đã nghiệm thu đạt.');
   if (!latest || latest.deletedAt != null || opened.id !== edited.id ||
       latest.id !== opened.id || latest.floorId !== opened.floorId ||
       edited.floorId !== opened.floorId ||
@@ -108,7 +118,7 @@ export function assertBasicQuantityDraftCurrent(
       new Set((edited.subItems || []).map(item => item.id)).size !== (edited.subItems || []).length ||
       (mainChanged && (!Object.is(latest.workVolume,opened.workVolume)||!quantityMapEqual(latest.categoryVolumes,opened.categoryVolumes))) ||
       actual.length !== before.length ||
-      actual.some((item,i) => item.id !== before[i].id || !Object.is(item.workVolume,before[i].workVolume)||!Object.is(item.volumeUnit,before[i].volumeUnit))) {
+      actual.some((item,i) => item.id !== before[i].id || !Object.is(item.workVolume,before[i].workVolume)||!Object.is(item.volumeUnit,before[i].volumeUnit)||!Object.is(item.inspectionStatus,before[i].inspectionStatus))) {
     throw new Error('Danh sách hoặc KL con đã thay đổi. Cần đối chiếu lại phòng trước khi lưu.');
   }
 }
