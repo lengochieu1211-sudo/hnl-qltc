@@ -745,7 +745,7 @@ html[data-hnl-theme="dark"] .hnl-crew-report-table tfoot td {
 
 
 /* Basic room quantity display: align stored read-only values, not new write controls. */
-[data-hnl-sub-quantity-group="true"] :is([data-hnl-subitem-readonly-quantity],[data-hnl-sub-unit-spacing="true"]) {
+[data-hnl-sub-quantity-group="true"] :is([data-hnl-subitem-readonly-quantity],[data-hnl-sub-unit-spacing="true"][data-hnl-sub-unit-locked="true"]) {
   display: grid;
   grid-template-columns: 4.25rem minmax(0,1fr);
   gap: .375rem;
@@ -759,7 +759,7 @@ html[data-hnl-theme="dark"] .hnl-crew-report-table tfoot td {
   min-height: 30px;
 }
 @media (hover: hover) and (pointer: fine) {
-  [data-hnl-sub-quantity-group="true"] :is([data-hnl-subitem-readonly-quantity],[data-hnl-sub-unit-spacing="true"]) {
+  [data-hnl-sub-quantity-group="true"] :is([data-hnl-subitem-readonly-quantity],[data-hnl-sub-unit-spacing="true"][data-hnl-sub-unit-locked="true"]) {
     max-width: calc(4.25rem + .375rem + 160px);
   }
 }
@@ -917,3 +917,20 @@ html[data-hnl-theme="dark"] .hnl-crew-report-table tfoot td {
 [data-hnl-sub-quantity-group="true"] [data-hnl-subitem-readonly-quantity] > [data-hnl-quantity-calculator]{min-width:0;width:100%}
 @media (hover:hover) and (pointer:fine){[data-hnl-sub-quantity-group="true"] [data-hnl-subitem-readonly-quantity]>[data-hnl-quantity-calculator]{display:grid;grid-template-columns:minmax(0,1fr)}[data-hnl-sub-quantity-group="true"] [data-hnl-subitem-readonly-quantity]>[data-hnl-quantity-calculator]>input,[data-hnl-sub-quantity-group="true"] [data-hnl-sub-unit-spacing="true"]>select{width:100%;min-width:0;height:30px;min-height:30px;box-sizing:border-box}}
 @media(max-width:1023px) and (pointer:coarse){[data-hnl-sub-quantity-group="true"] [data-hnl-subitem-readonly-quantity]>[data-hnl-quantity-calculator]{display:grid;grid-template-columns:minmax(0,1fr) 1.25rem;gap:.375rem}[data-hnl-sub-quantity-group="true"] [data-hnl-subitem-readonly-quantity]>[data-hnl-quantity-calculator]>input{width:100%;min-width:0}[data-hnl-sub-quantity-group="true"] [data-hnl-subitem-readonly-quantity]>[data-hnl-quantity-calculator]>:is([role="alert"],[role="note"]){grid-column:1/-1}[data-hnl-sub-quantity-group="true"] [data-hnl-sub-unit-spacing="true"]>select{width:calc(100% - 1.625rem);min-width:0}}
+
+/* DEV parity: only the label/select pair has a fixed desktop width.
+   The editable unit row must have room for its sibling custom editor. */
+[data-hnl-sub-quantity-group="true"] [data-hnl-sub-unit-spacing="true"][data-hnl-sub-unit-locked="false"] {
+  display:flex; flex-wrap:wrap; align-items:center; width:100%; max-width:none; min-width:0;
+}
+[data-hnl-sub-unit-spacing="true"][data-hnl-sub-unit-locked="false"] > label { flex-shrink:0; }
+[data-hnl-sub-unit-spacing="true"] > [data-hnl-sub-unit-custom-editor="true"] {
+  display:flex; flex:0 1 auto; flex-wrap:nowrap; align-items:center; max-width:100%; min-width:0;
+}
+[data-hnl-sub-unit-custom-editor="true"] > input { flex:0 1 7rem; min-width:0; max-width:100%; }
+@media (hover:hover) and (pointer:fine) {
+  [data-hnl-sub-unit-spacing="true"][data-hnl-sub-unit-locked="false"] > label { flex:0 1 234px; }
+}
+@media (max-width:1023px) and (pointer:coarse) {
+  [data-hnl-sub-unit-spacing="true"][data-hnl-sub-unit-locked="false"] > label { flex:1 0 100%; }
+}
