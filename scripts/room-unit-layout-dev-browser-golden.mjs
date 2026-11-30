@@ -44,5 +44,49 @@ try {
   assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);assert.deepEqual(errors,[]);
   results.push({width,touch,aligned:true,customEditor:true,locked:true,businessWrites:0});await ctx.close();
  }
+ for(const [width,height,role] of [[1280,800,'ADMIN'],[393,852,'ADMIN'],[1280,800,'VIEWER']]){
+  const touch=width<1024;
+  const ctx=await browser.newContext({viewport:{width,height},locale:'vi-VN',isMobile:touch,hasTouch:touch});
+  await ctx.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
+  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(url+'?mode=grid&role='+role,{waitUntil:'domcontentloaded'});
+  await page.getByRole('button',{name:'Quản lý dữ liệu',exact:true}).first().click();
+  await page.getByText('Bảng chỉnh nhanh',{exact:true}).first().click();
+  const grid=page.locator('[data-hnl-pc-v32-window="quick-grid"]');await grid.waitFor();
+  const cell=(id,key)=>grid.locator('[data-quick-grid-cell="true"][data-row-key$="|'+id+'"][data-column-key="'+key+'"]');
+  const field=(id,key)=>cell(id,key).locator('input');
+  await field('FIXTURE-S1','mainVolume').waitFor();
+  assert.equal(await field('FIXTURE-S1','mainVolume').inputValue(),'25');
+  assert.equal(await field('FIXTURE-S3','mainVolume').inputValue(),'12');
+  assert.equal(await field('FIXTURE-S2','subVolume').getAttribute('readonly'),'');
+  assert.equal(await field('FIXTURE-S2','subUnit').getAttribute('readonly'),'');
+  if(role==='ADMIN'){
+   const change=async(id,key,value)=>{
+    const c=cell(id,key);await c.scrollIntoViewIfNeeded();await c.dblclick();const input=field(id,key);await input.fill(value);await input.blur();
+   };
+   await change('FIXTURE-S1','mainVolume','10*5');
+   await change('FIXTURE-S1','subUnit','Theo chính');
+   await change('FIXTURE-S1','subVolume','KL*2');
+   assert.equal(await field('FIXTURE-S1','mainVolume').inputValue(),'50');
+   assert.equal(await field('FIXTURE-S2','mainVolume').inputValue(),'50');
+   assert.equal(await field('FIXTURE-S3','mainVolume').inputValue(),'12');
+   assert.equal(await field('FIXTURE-S1','subVolume').inputValue(),'100');
+   await grid.getByRole('button',{name:'Lưu thay đổi',exact:true}).click();
+   await page.waitForFunction(()=>!!document.body.dataset.fixtureSavedRooms);
+   const saved=JSON.parse(await page.locator('body').getAttribute('data-fixture-saved-rooms'))[0];
+   assert.equal(saved.workVolume,50);assert.equal(saved.categoryVolumes['Trần kiểm thử'],50);assert.equal(saved.categoryVolumes['FIXTURE-C2'],12);
+   assert.equal(saved.subItems.find(s=>s.id==='FIXTURE-S1').workVolume,100);
+   assert.equal(saved.subItems.find(s=>s.id==='FIXTURE-S2').workVolume,8);
+   assert.equal(saved.quantityFormulaSettings['main:id:FIXTURE-C1'].expression,'10*5');
+   assert.equal(saved.quantityFormulaSettings['sub:FIXTURE-S1'].expression,'KL*2');
+  }else{
+   assert.equal(await field('FIXTURE-S1','mainVolume').getAttribute('readonly'),'');
+   assert.equal(await field('FIXTURE-S1','subVolume').getAttribute('readonly'),'');
+   assert.equal(await page.locator('body').getAttribute('data-fixture-saved-rooms'),null);
+  }
+  await page.screenshot({path:folder+'/quick-grid-'+width+'-'+role+'.png'});
+  assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);assert.deepEqual(errors,[]);
+  results.push({width,role,quickGrid:'PASS',businessWrites:0});await ctx.close();
+ }
  fs.writeFileSync(folder+'/report.json',JSON.stringify(results,null,2));console.log('DEV ROOM UNIT LAYOUT PASS '+JSON.stringify(results));
 } finally {await browser?.close();server.kill();}
