@@ -66,6 +66,31 @@ try{
    assert.equal(await card.getByRole('button',{name:/Đạt NT/}).isDisabled(),true);
    const mainInput=modal.getByRole('textbox',{name:/Khối lượng hạng mục chính/});
    assert.equal(await mainInput.isDisabled(),role!=='ADMIN');
+   const mainRow=modal.locator('[data-hnl-main-quantity-row="true"]').first();
+   const mainCalc=mainRow.locator('[data-hnl-quantity-calculator]');
+   const mainHelp=mainCalc.getByRole('button',{name:/Hướng dẫn công thức/});
+   const mainUnit=mainCalc.locator('span:not([role])').first();
+   const mainLabel=mainRow.locator('span').first();
+   assert.equal(await mainLabel.innerText(),'Khối lượng chính:');
+   assert.equal(await card.locator('[data-hnl-subitem-readonly-quantity] > span').first().innerText(),'Khối lượng con:');
+   assert.match(await card.locator('[data-hnl-sub-unit-spacing]').innerText(),/Đơn vị con:/);
+   if(role==='ADMIN'){
+    assert.match(await unit.locator('option[value="__main__"]').innerText(),/^Theo chính /);
+    assert.equal(await unit.locator('option[value="__custom__"]').innerText(),'Nhập đơn vị khác…');
+   }
+   if(touch){
+    await mainHelp.scrollIntoViewIfNeeded();
+    const fields=[mainLabel,mainInput,mainUnit,mainHelp];
+    const before=await Promise.all(fields.map(e=>e.boundingBox()));
+    await activate(mainHelp,touch);
+    assert.equal(await mainHelp.getAttribute('aria-expanded'),'true');
+    await visible(mainCalc.getByRole('note'));
+    const after=await Promise.all(fields.map(e=>e.boundingBox()));
+    assert(before.every(Boolean)&&after.every(Boolean));
+    for(let i=0;i<fields.length;i++){assert(Math.abs(before[i].x-after[i].x)<2&&Math.abs((before[i].y-before[0].y)-(after[i].y-after[0].y))<2&&Math.abs(before[i].width-after[i].width)<2,label+': stable main quantity '+i+JSON.stringify({before,after}));await inside(fields[i],label);}
+    await page.screenshot({path:folder+'/'+label+'-main-help.png'});
+    await activate(mainHelp,touch);assert.equal(await mainHelp.getAttribute('aria-expanded'),'false');
+   }else assert.equal(await mainHelp.isVisible(),false);
    if(role==='ADMIN'){
     await fillFormula(quantity,'KL*2');await quantity.blur();assert.equal(await quantity.inputValue(),'50');
     await fillFormula(quantity,'S');assert.equal(await quantity.getAttribute('aria-invalid'),'true');
@@ -201,7 +226,7 @@ try{
   assert(Math.abs(mid(ib)-mid(ab))<=3&&Math.abs(mid(ib)-mid(cb))<=3,'custom controls on one row '+JSON.stringify(bounds));
   assert(ib.x+ib.width<=ab.x+1&&ab.x+ab.width<=cb.x+1,'custom controls order');
   assert(eb.x>=rb.x-1&&eb.x+eb.width<=rb.x+rb.width+1,'custom editor inside row');
-  if(!touch&&rb.width>=234+6+eb.width)assert(Math.abs(mid(ub)-mid(ib))<=3,'PC custom editor next to unit '+JSON.stringify(bounds));
+  if(!touch&&rb.width>=266+6+eb.width)assert(Math.abs(mid(ub)-mid(ib))<=3,'PC custom editor next to unit '+JSON.stringify(bounds));
   for(const el of [custom,apply,cancel])await inside(el,'custom-open-'+width);
   await page.screenshot({path:folder+'/custom-unit-open-'+width+'.png'});
   await activate(cancel,touch);await editor.waitFor({state:'hidden'});assert.equal(await unit.inputValue(),'Cái');
