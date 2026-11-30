@@ -747,7 +747,7 @@ html[data-hnl-theme="dark"] .hnl-crew-report-table tfoot td {
 /* Basic room quantity display: align stored read-only values, not new write controls. */
 [data-hnl-sub-quantity-group="true"] :is([data-hnl-subitem-readonly-quantity],[data-hnl-sub-unit-spacing="true"][data-hnl-sub-unit-locked="true"]) {
   display: grid;
-  grid-template-columns: 4.25rem minmax(0,1fr);
+  grid-template-columns: 6.25rem minmax(0,1fr);
   gap: .375rem;
   align-items: center;
   min-width: 0;
@@ -760,7 +760,7 @@ html[data-hnl-theme="dark"] .hnl-crew-report-table tfoot td {
 }
 @media (hover: hover) and (pointer: fine) {
   [data-hnl-sub-quantity-group="true"] :is([data-hnl-subitem-readonly-quantity],[data-hnl-sub-unit-spacing="true"][data-hnl-sub-unit-locked="true"]) {
-    max-width: calc(4.25rem + .375rem + 160px);
+    max-width: calc(6.25rem + .375rem + 160px);
   }
 }
 
