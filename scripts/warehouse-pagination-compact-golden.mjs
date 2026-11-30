@@ -17,9 +17,13 @@ try{
   await top.waitFor({state:'visible',timeout:60000});assert.equal(await cards.count(),30);assert.match(await top.innerText(),/1–30 \/ 59 phiếu/);
   assert.equal(await top.getByRole('button').count(),4,'original top navigation retained');
   assert.equal(await bottom.getByRole('button').count(),4,'original bottom navigation retained');
-  const measure=async nav=>nav.locator(':scope > div').evaluate(el=>{const box=el.getBoundingClientRect(),rects=[...el.children].map(c=>c.getBoundingClientRect());return {inside:rects.every(r=>r.left>=box.left-1&&r.right<=box.right+1),buttonHeights:[...el.querySelectorAll('button')].map(c=>c.getBoundingClientRect().height),fontSizes:[...el.querySelectorAll('button')].map(c=>parseFloat(getComputedStyle(c).fontSize))};});
+  const measure=async nav=>nav.locator('[data-hnl-warehouse-pagination-controls]').evaluate(el=>{const box=el.getBoundingClientRect(),rects=[...el.children].map(c=>c.getBoundingClientRect());return {centers:rects.map(r=>r.y+r.height/2),inside:rects.every(r=>r.left>=box.left-1&&r.right<=box.right+1),buttonHeights:[...el.querySelectorAll('button')].map(c=>c.getBoundingClientRect().height),fontSizes:[...el.querySelectorAll('button')].map(c=>parseFloat(getComputedStyle(c).fontSize)),width:el.clientWidth,scrollWidth:el.scrollWidth};});
   const topGeometry=await measure(top),geometry=await measure(bottom);
-  for(const g of [topGeometry,geometry]){assert(g.inside,'controls clipped at '+width);assert(g.buttonHeights.every(h=>h>=36)&&g.fontSizes.every(f=>f>=12),'original controls too small');}
+  for(const g of [topGeometry,geometry]){assert(g.inside,'controls clipped at '+width+' '+JSON.stringify(g));assert(g.buttonHeights.every(h=>h>=36)&&g.fontSizes.every(f=>f>=12),'original controls too small');}
+  assert(Math.max(...topGeometry.centers)-Math.min(...topGeometry.centers)<=2,'top controls wrap at '+width);
+  assert.match(await top.innerText(),width<360?/P\/T/:width<640?/Phiếu\/T/:/Phiếu\/trang/);
+  await top.getByRole('button',{name:'Sau',exact:true}).click();assert.equal(await cards.count(),29);
+  await bottom.getByRole('button',{name:'Trước',exact:true}).click();assert.equal(await cards.count(),30);
   assert.equal(await bottom.count(),1);assert.equal(await bottom.getByRole('combobox').count(),0);
   const all=page.locator('[data-hnl-warehouse-select-filtered]');assert.equal((await all.innerText()).trim(),'Chọn cả 59 phiếu');await top.screenshot({path:'runtime-evidence/warehouse-pagination/top-'+width+'.png'});await bottom.screenshot({path:'runtime-evidence/warehouse-pagination/bottom-'+width+'.png'});
   await page.getByText('Chọn tất cả trên trang (30)',{exact:true}).click();assert.equal(await page.getByRole('button',{name:'Xóa đã chọn (30)'}).count(),1);
