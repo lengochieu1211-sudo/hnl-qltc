@@ -1,5 +1,5 @@
 import { RoomQuantityCalculator } from './RoomQuantityCalculator';
-import { evaluateRoomQuantityFormula } from '../utils/roomQuantityFormula';
+import { evaluateRoomQuantityFormula, isBasicChildQuantityLocked } from '../utils/roomQuantityFormula';
 import { basicFormulaNames, normalizeBasicFormula, evaluateBasicMeasuredFormula, type BasicRoomMetricSource, type BasicMetricResult } from '../utils/basicRoomMetric';
 import React, { useState, useEffect } from 'react';
 import { 
@@ -654,19 +654,17 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     return { unit, warning };
   };
 
-  const isSubQuantityLocked = (item: RoomSubItem) => structureReadOnly || roomItem?.positionLocked === true ||
-    roomItem?.inspectionStatus === 'Đạt nghiệm thu' || item.status === 'Đã hoàn thành' || item.inspectionStatus === 'Đạt nghiệm thu' ||
-    !!roomItem?.subItems?.some(old => old.id === item.id && (old.status === 'Đã hoàn thành' || old.inspectionStatus === 'Đạt nghiệm thu'));
+  const isSubQuantityLocked = (item: RoomSubItem) => isBasicChildQuantityLocked(roomItem,item,structureReadOnly);
   const measureRoomDraft = (source:BasicRoomMetricSource):BasicMetricResult => {
     if(!roomItem?.id||!onMeasureBasicRoom||structureReadOnly||roomItem.positionLocked||roomItem.inspectionStatus==='Đạt nghiệm thu')return {valid:false,reason:'Cần lưu phòng và hiệu chuẩn mặt bằng trước.'};
     if(x!==roomItem.x||y!==roomItem.y||width!==roomItem.width||height!==roomItem.height||isPolyline!==!!roomItem.isPolyline||JSON.stringify(points||[])!==JSON.stringify(roomItem.points||[]))return {valid:false,reason:'Biên phòng đang chỉnh sửa. Lưu biên phòng rồi mở lại để đo.'};
     return onMeasureBasicRoom(roomItem,source);
   };
-  const calculateMeasuredQuantityDraft = (cat: string, input: string, item?: RoomSubItem) => {
+  const calculateMeasuredQuantityDraft = (cat: string, input: string, item?: RoomSubItem, validatingSave = false) => {
     const fail = (reason: string) => ({ valid: false as const, reason });
     const raw=normalizeBasicFormula(input),names=basicFormulaNames(input);
+    if(structureReadOnly||roomItem?.positionLocked||roomItem?.inspectionStatus==='Đạt nghiệm thu'||(item&&isSubQuantityLocked(validatingSave?{...item,inspectionStatus:'Chưa nghiệm thu'}:item)))return fail('Khối lượng đã khóa hoặc đã chốt.');
     if(!names.length)return evaluateRoomQuantityFormula(raw);
-    if(structureReadOnly||roomItem?.positionLocked||roomItem?.inspectionStatus==='Đạt nghiệm thu'||(item&&isSubQuantityLocked(item)))return fail('Khối lượng đã khóa hoặc đã chốt.');
     if(names.some(name=>!['S','P','L','KL'].includes(name)))return fail('Chỉ hỗ trợ S, P, L, KL và phép tính số.');
     if(!item&&names.includes('KL'))return fail('KL chỉ dùng cho hạng mục con.');
     const norm = (value: string) => value.trim().toLocaleLowerCase('vi-VN');
@@ -987,7 +985,11 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
       ? Object.fromEntries(Object.entries(patch).filter(([key]) => ['status', 'inspectionStatus', 'targetDate', 'assignedTeam', 'teamId'].includes(key))) as Partial<RoomSubItem>
       : patch;
     if (Object.keys(effectivePatch).length === 0) return;
-    setSubItems(prev => prev.map(item => item.id === id ? applyProgressPatch(item, effectivePatch) : item));
+    setSubItems(prev => prev.map(item => {
+      if(item.id!==id)return item;
+      if((Object.prototype.hasOwnProperty.call(effectivePatch,'workVolume')||Object.prototype.hasOwnProperty.call(effectivePatch,'volumeUnit'))&&isSubQuantityLocked(item))return item;
+      return applyProgressPatch(item,effectivePatch);
+    }));
   };
 
   // Delete sub item
@@ -1088,8 +1090,9 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
       for (const item of subItems) {
         const raw = subQuantityDrafts[item.id];
         if (raw === undefined) continue;
-        const result = calculateSubQuantityDraft(item.category || workCategory || '',item,raw);
-        if (isSubQuantityLocked(item) || result.valid === false || result.value !== item.workVolume) {
+        const result = calculateMeasuredQuantityDraft(item.category || workCategory || '',raw,item,true);
+        // A newly accepted draft may be validated and saved in the same operation; previously accepted values stay frozen.
+        if (result.valid === false || result.value !== item.workVolume) {
           alert(`Khối lượng con “${item.name}” chưa hợp lệ hoặc đã thay đổi nguồn/khóa. Hãy sửa công thức trước khi lưu.`);
           return;
         }

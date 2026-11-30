@@ -233,5 +233,36 @@ try{
   assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);
   checks.push({label:'fullscreen-calibration-'+width,points:'PASS',saved:'PASS',businessWrites:0});await ctx.close();
  }
+ // Real reported state: construction done, no child quantity, waiting for acceptance.
+ for(const [width,height] of [[1280,800],[393,852],[360,640]]){
+  const touch=width<500;const ctx=await browser.newContext({viewport:{width,height},locale:'vi-VN',isMobile:touch,hasTouch:touch});
+  await ctx.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
+  const page=await ctx.newPage();page.on('pageerror',e=>errors.push('inspection-lock-'+width+': '+e.message));page.on('dialog',d=>d.accept());
+  await page.goto(url+'?mode=room&role=ADMIN&lockTest=1&metricRoom=1',{waitUntil:'domcontentloaded'});
+  const modal=page.locator('[data-hnl-pc-v32-window="room-editor"]');await visible(modal);
+  const done=modal.locator('[data-hnl-room-subitem-card="FIXTURE-DONE"]'),failed=modal.locator('[data-hnl-room-subitem-card="FIXTURE-FAIL"]'),accepted=modal.locator('[data-hnl-room-subitem-card="FIXTURE-ACCEPT"]');
+  const input=done.getByRole('textbox',{name:/Khối lượng hạng mục con/}),unit=done.getByRole('combobox',{name:/Đơn vị hạng mục con/});
+  await visible(input);assert.equal(await input.inputValue(),'');assert.equal(await unit.inputValue(),'__main__');
+  await input.fill('12*3');await input.blur();assert.equal(await input.inputValue(),'36');
+  await unit.selectOption('Cái');assert.equal(await input.inputValue(),'36');
+  const failInput=failed.getByRole('textbox',{name:/Khối lượng hạng mục con/});await failInput.fill('KL*2');await failInput.blur();assert.equal(await failInput.inputValue(),'50');
+  assert.equal(await accepted.locator('[data-hnl-sub-quantity-group] input,[data-hnl-sub-quantity-group] select').count(),0);
+  await page.screenshot({path:folder+'/inspection-lock-'+width+'.png'});
+  await activate(modal.getByRole('button',{name:'Lưu thay đổi nghiệm thu'}),touch);await modal.waitFor({state:'hidden'});
+  const saved=JSON.parse(await page.locator('body').getAttribute('data-fixture-saved-room'));
+  assert.equal(saved.subItems.find(s=>s.id==='FIXTURE-DONE').workVolume,36);assert.equal(saved.subItems.find(s=>s.id==='FIXTURE-DONE').volumeUnit,'Cái');assert.equal(saved.subItems.find(s=>s.id==='FIXTURE-DONE').status,'Đã hoàn thành');
+  assert.equal(saved.subItems.find(s=>s.id==='FIXTURE-FAIL').workVolume,50);assert.equal(saved.subItems.find(s=>s.id==='FIXTURE-ACCEPT').workVolume,8);
+  await activate(page.getByRole('button',{name:'Mở lại phòng kiểm thử'}),touch);await visible(modal);assert.equal(await input.inputValue(),'36');assert.equal(await unit.inputValue(),'Cái');
+  await failInput.fill('KL*3');await failInput.blur();assert.equal(await failInput.inputValue(),'75');
+  await activate(failed.getByRole('button',{name:/Đạt NT/}),touch);
+  assert.equal(await failed.locator('[data-hnl-sub-quantity-group] input').count(),0);
+  await activate(modal.getByRole('button',{name:'Lưu thay đổi nghiệm thu'}),touch);await modal.waitFor({state:'hidden'});
+  const saved2=JSON.parse(await page.locator('body').getAttribute('data-fixture-saved-room'));assert.equal(saved2.subItems.find(s=>s.id==='FIXTURE-FAIL').workVolume,75);assert.equal(saved2.subItems.find(s=>s.id==='FIXTURE-FAIL').inspectionStatus,'Đạt nghiệm thu');
+  for(const query of ['role=EDITOR','role=VIEWER','role=ADMIN&positionLocked=1']){
+    await page.goto(url+'?mode=room&lockTest=1&'+query,{waitUntil:'domcontentloaded'});await visible(modal);assert.equal(await done.locator('[data-hnl-sub-quantity-group] input,[data-hnl-sub-quantity-group] select').count(),0);
+  }
+  assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);
+  checks.push({label:'inspection-lock-'+width,doneWaiting:'PASS',failed:'PASS',accepted:'PASS',acceptAndSave:'PASS',roleAndPositionLock:'PASS',businessWrites:0});await ctx.close();
+ }
  assert.deepEqual(errors,[]);console.log('BASIC MAP UI BROWSER GOLDEN PASS',JSON.stringify(checks));
 }finally{fs.writeFileSync(folder+'/result.json',JSON.stringify({checks,errors},null,2));await browser?.close();server.kill();}

@@ -1,4 +1,5 @@
 import React from 'react';
+import { assertBasicQuantityDraftCurrent } from '../../../src/utils/roomQuantityFormula';
 import { createFloorMetricCalibration } from '../../../src/utils/floorMetricCalibration';
 import { measureBasicRoomQuantity } from '../../../src/utils/basicRoomMetric';
 import { createRoot } from 'react-dom/client';
@@ -41,10 +42,15 @@ const work2:WorkVolume={...work,id:'FIXTURE-C2',workCategoryId:'FIXTURE-C2',titl
 const catalog=[work,work2];
 function RoomFixture(){
  const edit=q.get('editRoom')==='1';
- const [saved,setSaved]=React.useState<RoomProgressItem>(edit?{...room,subItems:[...room.subItems!,{id:'FIXTURE-LOCK',name:'Đã chốt',category:work.title,workCategoryId:work.id,status:'Đã hoàn thành',inspectionStatus:'Đạt nghiệm thu',workVolume:8,volumeUnit:'m²'}]}:room);
+ const lockTest=q.get('lockTest')==='1';
+ const [saved,setSaved]=React.useState<RoomProgressItem>(lockTest?{...room,positionLocked:q.get('positionLocked')==='1',subItems:[
+ {...room.subItems![0],id:'FIXTURE-DONE',name:'Thi công ty trần',status:'Đã hoàn thành',inspectionStatus:'Chưa nghiệm thu',workVolume:undefined,volumeUnit:undefined},
+ {...room.subItems![0],id:'FIXTURE-FAIL',name:'Lỗi nghiệm thu',status:'Đã hoàn thành',inspectionStatus:'Chưa đạt (Cần sửa)'},
+ {...room.subItems![0],id:'FIXTURE-ACCEPT',name:'Đã nghiệm thu',status:'Đã hoàn thành',inspectionStatus:'Đạt nghiệm thu',workVolume:8}
+ ]}:edit?{...room,subItems:[...room.subItems!,{id:'FIXTURE-LOCK',name:'Đã chốt',category:work.title,workCategoryId:work.id,status:'Đã hoàn thành',inspectionStatus:'Đạt nghiệm thu',workVolume:8,volumeUnit:'m²'}]}:room);
  const [open,setOpen]=React.useState(true);
  return <><button type="button" onClick={()=>setOpen(true)}>Mở lại phòng kiểm thử</button>
- <RoomHighlightModal isOpen={open} onClose={()=>{if(edit)setOpen(false);}} roomItem={saved} floorId={floor.id} floorName={floor.floorName} workVolumes={edit?catalog:[work]} structureReadOnly={role!=='ADMIN'} onMeasureBasicRoom={q.get('metricRoom')==='1'&&role==='ADMIN'?(r,source)=>measureBasicRoomQuantity(calibratedFloor,r,imageDimensions,source):undefined}
- onSaveRoom={edit?(value)=>{if(role!=='ADMIN')forbidden();const next={...saved,...value,id:saved.id,updatedAt:saved.updatedAt+1};document.body.dataset.fixtureSavedRoom=JSON.stringify(next);setSaved(next);}:forbidden} onDeleteRoom={forbidden} onStartRedraw2Point={forbidden}/></>;
+ <RoomHighlightModal isOpen={open} onClose={()=>{if(edit||lockTest)setOpen(false);}} roomItem={saved} floorId={floor.id} floorName={floor.floorName} workVolumes={edit?catalog:[work]} structureReadOnly={role!=='ADMIN'} onMeasureBasicRoom={q.get('metricRoom')==='1'&&role==='ADMIN'?(r,source)=>measureBasicRoomQuantity(calibratedFloor,r,imageDimensions,source):undefined}
+ onSaveRoom={edit||lockTest?(value)=>{if(role!=='ADMIN')forbidden();assertBasicQuantityDraftCurrent(saved,saved,value);const next={...saved,...value,id:saved.id,updatedAt:saved.updatedAt+1};document.body.dataset.fixtureSavedRoom=JSON.stringify(next);setSaved(next);}:forbidden} onDeleteRoom={forbidden} onStartRedraw2Point={forbidden}/></>;
 }
 root.render(q.get('mode')==='room'?<RoomFixture/>:<MapFixture/>);
