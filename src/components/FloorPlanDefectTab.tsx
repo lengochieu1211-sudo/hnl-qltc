@@ -3371,7 +3371,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         const roomLocked=isRoomQuantityLocked(room)||lockedRoomIds.has(room.id);
         const stageLocked=roomLocked||!subItem||isRoomQuantityLocked(room,subItem);
         rows.push({
-          __rowKey:JSON.stringify([room.id,group.categoryKey,subItem?.id||'']),
+          __rowKey:[room.id,group.categoryKey,subItem?.id||''].map(encodeURIComponent).join('|'),
           __recordId:room.id,__groupKey:room.id,__groupPrimary:rows.length===0,
           __categoryGroupKey:JSON.stringify([room.id,group.categoryKey]),__categoryPrimary:index===0,
           __floorPrimary:rows.length===0&&quickPrimaryRoomIdByFloor.get(room.floorId)===room.id,
@@ -3573,7 +3573,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         return changed.length ? changed[changed.length - 1][key] : fallback;
       };
 
-      next.roomName = String(pickShared('roomName', existing.roomName) || '').trim();
+      if(changedForRoom.some(row=>dirtyCellKeys.has(row.__rowKey+'::roomName')))next.roomName = String(pickShared('roomName', existing.roomName) || '').trim();
       const mainCategory = String(pickShared('mainCategory', existing.workCategory || '') || '').trim();
       const categoryDirty = changedForRoom.some((row) => dirtyCellKeys.has(`${row.__rowKey}::mainCategory`));
       const categoryMatches = categoryDirty ? workVolumes.filter((item) => item.title === mainCategory) : [];
@@ -3619,13 +3619,17 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         if (!rowDirty) return;
         let sub = subId ? next.subItems?.find((item) => item.id === subId) : undefined;
         const name = String(row.subItemName || '').trim();
+        if (!sub && subId)throw Error('Hạng mục con đã thay đổi. Mở lại bảng.');
         if (!sub && (!name || !dirtyCellKeys.has(row.__rowKey+'::subItemName'))) return;
         if (!sub) {
+          const category=categoryDirty?mainCategory:String(row.__category||mainCategory);
+          const group=resolveRoomQuantityGroup(next,category,workVolumes);
+          if(category&&!group.writable)throw Error(group.reason);
           sub = {
             id: createEntityId('sub-custom'),
             name,
-            category: mainCategory || undefined,
-            workCategoryId: mainCategoryRecord ? (mainCategoryRecord.workCategoryId || mainCategoryRecord.id) : existing.workCategoryId,
+            category: category || undefined,
+            workCategoryId: group.workCategoryId,
             status: 'Chưa làm',
             inspectionStatus: 'Chưa nghiệm thu',
           };

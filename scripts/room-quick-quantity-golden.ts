@@ -4,7 +4,7 @@ import { applyRoomGridQuantities, resolveRoomQuantityGroup, readRoomQuantityRaw 
 import type { FloorPlan,RoomProgressItem,WorkVolume } from '../src/types';
 const f:FloorPlan={id:'F1',floorName:'F1',imageUrl:'https://example.invalid/f.png',uploadedAt:'2026-11-30'};
 f.highlightMetricCalibration=createFloorMetricCalibration(f,{width:1000,height:500},{x:0,y:0},{x:10,y:0},1)!;
-const c:WorkVolume={id:'C1',workCategoryId:'C1',title:'Trần',floorId:f.id,category:'Trần',unit:'m²',planned:100,actual:0,unitPrice:0,status:'Chưa thi công'};
+const c:WorkVolume={id:'C1',workCategoryId:'C1',title:'Trần',floor:f.floorName,floorId:f.id,category:'Trần',unit:'m²',planned:100,actual:0,unitPrice:0,status:'Chưa thi công'};
 const catalog=[c,{...c,id:'C2',workCategoryId:'C2',title:'Vách',unit:'md'}];
 const r:RoomProgressItem={id:'R',roomName:'R',floorId:f.id,x:10,y:10,width:40,height:40,updatedAt:1,workCategory:'Trần',workCategoryId:'C1',workVolume:25,volumeUnit:'m²',categoryVolumes:{C1:25,C2:12},categoryVolumeUnits:{C1:'m²',C2:'md'},frameStatus:'Chưa làm',boardStatus:'Chưa làm',inspectionStatus:'Chưa nghiệm thu',subItems:[{id:'S1',name:'Khung',category:'Trần',workCategoryId:'C1',workVolume:20,status:'Chưa làm'},{id:'S2',name:'Tấm',category:'Trần',workCategoryId:'C1',workVolume:8,status:'Đã hoàn thành',inspectionStatus:'Đạt nghiệm thu'},{id:'S3',name:'Vách',category:'Vách',workCategoryId:'C2',workVolume:12,status:'Chưa làm'}]};
 const before=JSON.stringify(r);
