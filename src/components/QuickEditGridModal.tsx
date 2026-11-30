@@ -624,7 +624,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
     for(const {rowKey,column} of changes){
       const row=nextRows.find(r=>r.__rowKey===rowKey)!;
       const value=row[column.key] as QuickGridCellValue;
-      if(column.resolveExpression && (String(value??'').trim()==='' || column.resolveExpression(value,row)===null) || column.validate?.(value,row)){
+      if(column.resolveExpression && (String(value??'').trim()==='' || column.resolveExpression(value,row)===null) || (column.suggestions?.length && column.validate?.(value,row))){
         setClipboardNotice('Vùng dán có công thức hoặc dữ liệu không hợp lệ. Chưa thay đổi dữ liệu.');return;
       }
     }

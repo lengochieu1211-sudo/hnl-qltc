@@ -101,7 +101,8 @@ import { buildCadLayerComparison, supportedCadMetrics, exportCadLayerComparisonC
 import { QuickSortBar } from './QuickSortBar';
 import { MoveOrderControls } from './MoveOrderControls';
 import { DataManagementMenu } from './DataManagementMenu';
-import type { QuickGridColumn, QuickGridRow, QuickGridCellValue } from './QuickEditGridModal';
+import type { QuickGridColumn, QuickGridRow } from './QuickEditGridModal';
+import type { QuickGridCellValue } from './QuickEditGridModal';
 import { resolveRoomQuantityGroup, readRoomQuantityRaw, evaluateGridRoomQuantity, roomGridMetricVariables, childGridUnit, isRoomQuantityLocked, applyRoomGridQuantities, type GridQuantityEdit } from '../utils/roomQuickQuantity';
 import type { QuantityVariables } from '../utils/roomQuantityFormula';
 const LazyQuickEditGridModal = React.lazy(() => import('./QuickEditGridModal').then((m) => ({ default: m.QuickEditGridModal })));
