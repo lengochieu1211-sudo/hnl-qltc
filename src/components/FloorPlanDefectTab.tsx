@@ -8172,7 +8172,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
             {/* Basic: calibration-only; mutually exclusive with room/defect drawing. */}
             {activeFloor && onSaveFloorMetricCalibration && canOpenMetricCalibration && (viewMode === 'all' || viewMode === 'highlight') && (
               <FloorMetricCalibration key={`${currentProjectId}:${activeFloor.id}`} floor={activeFloor}
-                imageContainer={imageContainerRef.current} rotation={rotation} zoomScale={zoomScale} launch={metricCalibrationLaunch} rooms={floorRooms}
+                imageContainer={imageContainerRef.current} rotation={rotation} zoomScale={zoomScale} launch={metricCalibrationLaunch} rooms={floorRooms} workVolumes={workVolumes}
                 isFullscreen={isFullscreen} canSave={canOpenMetricCalibration}
                 onLaunchHandled={(token) => setMetricCalibrationLaunch(launch => launch?.token === token ? null : launch)}
                 onActiveChange={(active) => { setIsMetricCalibrating(active); if (!active) setMetricCalibrationLaunch(null); }}
