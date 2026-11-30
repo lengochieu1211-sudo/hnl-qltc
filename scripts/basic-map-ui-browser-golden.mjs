@@ -85,5 +85,64 @@ try{
    checks.push({label,displayPopover:'PASS',outsideResize:'PASS',roleUi:'PASS',highlightDisclosure:'PASS',roomLayout:'PASS',storedQuantity:'PASS',businessWrites:0});await ctx.close();
   }
  }
+ // Exercise the actual integrated calibration toolbar, SVG, validation and async save.
+ // No cloud writes: fixture callback only. Test a rejection and retry before allowing success.
+ for (const [width,height] of [[1280,800],[393,852],[360,640]]) {
+  const touch=width<500;
+  const ctx=await browser.newContext({viewport:{width,height},locale:'vi-VN',isMobile:touch,hasTouch:touch});
+  await ctx.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
+  const page=await ctx.newPage();
+  page.on('pageerror',e=>errors.push('calibration-'+width+': '+e.message));
+  page.on('dialog',d=>d.accept());
+  await page.goto(url+'?role=ADMIN&calibration=1&rejectFirst=1',{waitUntil:'domcontentloaded'});
+  const tools=page.locator('[data-hnl-map-tools-collapsible="true"]');
+  await visible(tools.locator('summary').first()); await activate(tools.locator('summary').first(),touch);
+  const button=tools.getByRole('button',{name:'Mở đo tỷ lệ mặt bằng'});
+  await visible(button); assert.equal(await button.isEnabled(),true);
+  await page.locator('[data-hnl-pc-plan-viewport="true"] img').first().waitFor({state:'visible'});
+  await page.waitForFunction(()=>Array.from(document.querySelectorAll('[data-hnl-pc-plan-viewport="true"] img')).some(img=>img.complete&&img.naturalWidth===1000));
+  await activate(button,touch);
+  const canvas=page.locator('[data-hnl-floor-metric-calibration-canvas="true"]');
+  const panel=page.locator('[data-hnl-metric-calibration-panel="true"]');
+  await visible(canvas);await visible(panel);await inside(panel,'calibration-'+width);
+  const save=panel.getByRole('button',{name:'Xác nhận lưu tỷ lệ'});
+  assert.equal(await save.isDisabled(),true);
+  // Select two exposed points on the actual SVG, not through the settings panel.
+  const points=await canvas.evaluate(el=>{
+   const b=el.getBoundingClientRect(), rows=[];
+   for(let y=Math.max(b.top+12,12);y<Math.min(b.bottom-12,innerHeight-12);y+=12){
+    const row=[];
+    for(let x=Math.max(b.left+12,12);x<Math.min(b.right-12,innerWidth-12);x+=12){
+     if(document.elementFromPoint(x,y)===el)row.push({x,y});
+    }
+    if(row.length>3)rows.push([row[0],row[row.length-1]]);
+   }
+   return rows.sort((a,b)=>(b[1].x-b[0].x)-(a[1].x-a[0].x))[0]||null;
+  });
+  assert(points,'No exposed calibration canvas '+width);
+  for(const p of points){if(touch)await page.touchscreen.tap(p.x,p.y);else await page.mouse.click(p.x,p.y);}
+  await panel.getByText('Đã chọn 2/2 điểm.').waitFor();
+  const distance=panel.getByRole('textbox',{name:'Chiều dài hiệu chuẩn mét'});
+  await distance.fill('0'); assert.equal(await save.isDisabled(),true);
+  await distance.fill('5'); assert.equal(await save.isEnabled(),true);
+  await activate(save,touch); await panel.getByText('Fixture: giao dịch bị từ chối').waitFor();
+  assert.equal(await page.locator('body').getAttribute('data-fixture-calibration'),null);
+  await activate(save,touch); await canvas.waitFor({state:'hidden'});
+  const c=JSON.parse(await page.locator('body').getAttribute('data-fixture-calibration'));
+  assert.equal(c.actualMetres,5);assert.equal(c.floorId,'FIXTURE-F1');
+  const px=Math.hypot((c.second.x-c.first.x)*1000/100,(c.second.y-c.first.y)*600/100);
+  assert(px>=2&&Math.abs(c.metresPerPixel-5/px)<1e-10);
+  assert.equal(await page.locator('body').getAttribute('data-fixture-calibration-attempts'),'2');
+  assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);
+  await activate(button,touch);await visible(panel);await panel.getByText(/Đã hiệu chuẩn/).waitFor();
+  await page.screenshot({path:folder+'/calibration-'+width+'.png'});
+  await panel.getByRole('button',{name:'Đóng bảng Đo tỷ lệ'}).click();await canvas.waitFor({state:'hidden'});
+  for(const role of ['EDITOR','VIEWER']){
+   await page.goto(url+'?role='+role+'&calibration=1',{waitUntil:'domcontentloaded'});
+   assert.equal(await page.getByRole('button',{name:'Mở đo tỷ lệ mặt bằng'}).count(),0);
+  }
+  checks.push({label:'calibration-'+width,points:'PASS',invalid:'PASS',rejectRetry:'PASS',saved:'PASS',roleUi:'PASS',businessWrites:0});
+  await ctx.close();
+ }
  assert.deepEqual(errors,[]);console.log('BASIC MAP UI BROWSER GOLDEN PASS',JSON.stringify(checks));
 }finally{fs.writeFileSync(folder+'/result.json',JSON.stringify({checks,errors},null,2));await browser?.close();server.kill();}

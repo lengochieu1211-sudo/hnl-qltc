@@ -18,5 +18,19 @@ const work:WorkVolume={id:'FIXTURE-C1',workCategoryId:'FIXTURE-C1',title:'Trần
 const room:RoomProgressItem={id:'FIXTURE-R1',floorId:floor.id,floorName:floor.floorName,roomName:'Phòng kiểm thử',workCategory:work.title,workCategoryId:work.id,categoryVolumes:{[work.title]:25},categoryVolumeUnits:{[work.title]:'m²'},workVolume:25,volumeUnit:'m²',x:10,y:10,width:20,height:20,updatedAt:1,frameStatus:'Chưa làm',boardStatus:'Chưa làm',inspectionStatus:'Chưa nghiệm thu',subItems:[{id:'FIXTURE-S1',name:'Khung',category:work.title,workCategoryId:work.id,status:'Chưa làm',workVolume:20,volumeUnit:'m²'}]};
 const forbidden=()=>{document.body.dataset.fixtureUnexpectedWrite='true';throw new Error('Synthetic fixture: business writes forbidden');};
 const root=createRoot(document.getElementById('root')!);
-root.render(q.get('mode')==='room'?<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={floor.id} floorName={floor.floorName} workVolumes={[work]} structureReadOnly={role!=='ADMIN'} onSaveRoom={forbidden} onDeleteRoom={forbidden} onStartRedraw2Point={forbidden}/>:
-<FloorPlanDefectTab projectId="fixture-basic-map-no-cloud" isActive roleResolved userRole={role} quickEditEnabled={false} floorPlans={[floor]} structureConfig={DEFAULT_STRUCTURE_CONFIG} roomProgressList={[room]} defects={[]} workVolumes={[work]} onAddFloorPlan={forbidden} onUpdateFloorPlan={forbidden} onAddDefect={forbidden} onUpdateDefectStatus={forbidden} onDeleteDefect={forbidden} onSaveRoomProgress={forbidden} onDeleteRoomProgress={forbidden}/>);
+function MapFixture() {
+ const [plan,setPlan]=React.useState(floor);
+ const attempts=React.useRef(0);
+ const enabled=q.get('calibration')==='1';
+ return <FloorPlanDefectTab projectId="fixture-basic-map-no-cloud" isActive roleResolved userRole={role} quickEditEnabled={false} floorPlans={[plan]} structureConfig={DEFAULT_STRUCTURE_CONFIG} roomProgressList={[room]} defects={[]} workVolumes={[work]} onAddFloorPlan={forbidden} onUpdateFloorPlan={forbidden} onAddDefect={forbidden} onUpdateDefectStatus={forbidden} onDeleteDefect={forbidden} onSaveRoomProgress={forbidden} onDeleteRoomProgress={forbidden}
+ metricCalibrationWriteReady={enabled && role==='ADMIN'}
+ onSaveFloorMetricCalibration={enabled?async(id,c,token)=>{
+   if(role!=='ADMIN'||id!==plan.id||c.floorId!==plan.id||!token)forbidden();
+   attempts.current++;
+   document.body.dataset.fixtureCalibrationAttempts=String(attempts.current);
+   if(q.get('rejectFirst')==='1'&&attempts.current===1)throw new Error('Fixture: giao dịch bị từ chối');
+   document.body.dataset.fixtureCalibration=JSON.stringify(c);
+   setPlan(prev=>({...prev,highlightMetricCalibration:c,revision:(prev.revision||0)+1}));
+ }:undefined}/>;
+}
+root.render(q.get('mode')==='room'?<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={floor.id} floorName={floor.floorName} workVolumes={[work]} structureReadOnly={role!=='ADMIN'} onSaveRoom={forbidden} onDeleteRoom={forbidden} onStartRedraw2Point={forbidden}/>:<MapFixture/>);
