@@ -295,7 +295,17 @@ export interface RoomSubItem {
   progressWeight?: number; // Trọng số tiến độ (VD: 25 cho 25%, 1 cho trọng số bình thường)
 }
 
+export interface RoomQuantityFormulaSetting {
+  expression: string;
+  auto: boolean;
+  categoryKey: string;
+  unit: string;
+  value: number;
+}
+
 export interface RoomProgressItem {
+  /** Optional Basic formulas, keyed by stable category identity or sub-item ID. */
+  quantityFormulaSettings?: Record<string, RoomQuantityFormulaSetting>;
   id: string;
   floorId: string; // ID mặt bằng tầng
   floorName?: string; // Tên tầng tương ứng

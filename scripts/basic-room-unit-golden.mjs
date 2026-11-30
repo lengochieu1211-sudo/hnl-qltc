@@ -22,4 +22,11 @@ for(const patch of [{positionLocked:true},{inspectionStatus:'Đạt nghiệm thu
  const r={...old,...patch};assert.equal(isBasicChildQuantityLocked(r,r.subItems[0],false),true);assert.throws(()=>assertBasicQuantityDraftCurrent(r,r,changed));
 }
 assert.equal(mergeBasicRoomOperationalStages(old.subItems,changed.subItems)[0].volumeUnit,'m²');
-console.log('PASS unit-only stale guard, finalized and editor protection');
+const formulaSetting={expression:'KL*2',auto:true,categoryKey:'id:cat',unit:'m²',value:25};
+const formulaRoom={...old,quantityFormulaSettings:{'sub:s':formulaSetting}};
+const formulaEdit={...formulaRoom,quantityFormulaSettings:{'sub:s':{...formulaSetting,expression:'25',auto:false}}};
+assert.doesNotThrow(()=>assertBasicQuantityDraftCurrent(formulaRoom,formulaRoom,formulaEdit));
+assert.throws(()=>assertBasicQuantityDraftCurrent(formulaRoom,{...formulaRoom,quantityFormulaSettings:{'sub:s':{...formulaSetting,expression:'KL*3'}}},formulaEdit));
+const acceptedFormulaRoom={...formulaRoom,subItems:[{...old.subItems[0],inspectionStatus:'Đạt nghiệm thu'}]};
+assert.throws(()=>assertBasicQuantityDraftCurrent(acceptedFormulaRoom,acceptedFormulaRoom,{...acceptedFormulaRoom,quantityFormulaSettings:formulaEdit.quantityFormulaSettings}));
+console.log('PASS unit-only stale guard, finalized and editor protection, formula-only stale guard');

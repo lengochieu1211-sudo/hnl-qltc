@@ -29,7 +29,7 @@ export function RoomQuantityCalculator({label,raw,result,auto,error,disabled,all
     return ()=>window.clearTimeout(timer);
   }, [auto,disabled,isLinked,raw,refreshKey]);
   return <div data-hnl-quantity-calculator={label} className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1 text-[10.5px]">
-    <ExpressionDisplayInput aria-label={'Khối lượng '+label} title={help} inputMode="text"
+    <ExpressionDisplayInput aria-label={'Khối lượng '+label} title={raw&&/[A-Za-z+*/()\-×÷:]/.test(raw)?'Công thức: '+raw+' · '+help:help} inputMode="text"
       disabled={disabled} value={raw} resolvedValue={error ? null : result}
       aria-invalid={!!error} maxLength={256} placeholder={allowParent?'VD: KL*2':'VD: S hoặc L*2.8'}
       onChange={e=>onEdit(e.target.value)}
@@ -39,6 +39,6 @@ export function RoomQuantityCalculator({label,raw,result,auto,error,disabled,all
       onClick={()=>setShowHelp(v=>!v)}
       className="hnl-quantity-touch-help inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-slate-300 text-[11px] font-bold text-slate-600 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-indigo-500">?</button>
     {error && <span role="alert" className="basis-full text-rose-700">{error}</span>}
-    {showHelp && <span role="note" className="hnl-quantity-touch-help-note basis-full text-slate-600">{help}. Chỉ lưu kết quả số.</span>}
+    {showHelp && <span role="note" className="hnl-quantity-touch-help-note basis-full text-slate-600">{help}</span>}
   </div>;
 }

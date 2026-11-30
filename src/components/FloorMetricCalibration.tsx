@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { FloorPlan, FloorMetricCalibration as FloorMetricCalibrationData, Point2D, RoomProgressItem } from '../types';
+import type { FloorPlan, FloorMetricCalibration as FloorMetricCalibrationData, Point2D, RoomProgressItem, WorkVolume } from '../types';
 import { findRoomObjectSnap } from '../utils/roomHighlightObjectSnap';
 import { applyCadDrawingGuide } from '../utils/roomHighlightCadShortcuts';
 import { createFloorMetricCalibration, getValidFloorMetricCalibration, floorCalibrationDraftToken, mapCalibrationPointerToFloor } from '../utils/floorMetricCalibration';
+import { previewFloorCalibrationQuantities } from '../utils/roomQuantityAutoUpdate';
 import { useFloorPlanToolPopover } from '../hooks/useFloorPlanToolPopover';
 
 interface Props {
@@ -14,6 +15,7 @@ interface Props {
   isFullscreen?: boolean;
   launch?: { floorId: string; token: number } | null;
   rooms: RoomProgressItem[];
+  workVolumes: WorkVolume[];
   canSave: boolean;
   onSave: (floorId: string, calibration: FloorMetricCalibrationData, expectedToken: string) => Promise<void>;
   onActiveChange?: (active: boolean) => void;
@@ -32,7 +34,7 @@ const floorPoint = (point: Point2D) => ({ x: Math.min(100,Math.max(0,point.x)), 
  * Saving this candidate only updates calibration metadata; existing quantities are untouched.
  */
 export const FloorMetricCalibration: React.FC<Props> = ({
-  floor, imageContainer, rotation, zoomScale, isFullscreen=false, launch, rooms, canSave, onSave, onActiveChange, onLaunchHandled,
+  floor, imageContainer, rotation, zoomScale, isFullscreen=false, launch, rooms, workVolumes, canSave, onSave, onActiveChange, onLaunchHandled,
   objectSnapEnabled, objectSnapMidpoints, cadGridSnap, cadOrtho, cadPolar,
 }) => {
   const [active, setActive] = useState(false);
@@ -57,6 +59,7 @@ export const FloorMetricCalibration: React.FC<Props> = ({
   const draft = imageReady && draftSource === sourceRevision && points.length === 2
     ? createFloorMetricCalibration(floor, dimensions, points[0], points[1], actualDistance)
     : null;
+  const preview=React.useMemo(()=>draft?previewFloorCalibrationQuantities(floor,draft,rooms,workVolumes):null,[draft,floor,rooms,workVolumes]);
   const close = () => { setActive(false); onActiveChange?.(false); setPoints([]); setDraftSource(null); setNotice(''); };
   useEffect(() => { close(); }, [floor.id]);
   useEffect(() => {
@@ -146,7 +149,15 @@ export const FloorMetricCalibration: React.FC<Props> = ({
               onChange={(e)=>setDistanceInput(e.target.value)} className="mt-1 w-full rounded-lg bg-white p-2 text-slate-900" />
           </label>
           {draft && <div className={isFullscreen ? 'text-emerald-200' : 'text-emerald-700'}>Tỷ lệ dự kiến: {draft.metresPerPixel.toLocaleString('vi-VN',{maximumFractionDigits:6})} m/px</div>}
-          <div className="border rounded p-1.5" role="note">Chỉ lưu tỷ lệ. Không thay đổi khối lượng đã lưu.</div>
+          <div className="border rounded p-1.5" role="note">Chỉ lưu tỷ lệ. KL liên kết được tính lại khi mở và lưu từng phòng; không tự ghi đè hồ sơ đã chốt.</div>
+          {draft&&preview&&<details data-hnl-calibration-formula-preview="true" className="rounded-lg border p-1.5">
+            <summary className="font-bold cursor-pointer">Xem trước KL thay đổi ({preview.changes.length})</summary>
+            <div className="max-h-36 overflow-y-auto mt-1 space-y-1">
+              {preview.changes.slice(0,100).map(change=><div key={change.roomId+':'+change.settingId} className="border-b pb-1"><strong>{change.roomName} · {change.label}</strong><div>{change.before.toLocaleString('vi-VN')} → {change.after.toLocaleString('vi-VN')} {change.unit}</div></div>)}
+              {!preview.changes.length&&<span>Không có công thức liên kết hợp lệ cần đổi.</span>}
+              {preview.changes.length>100&&<span>Và {preview.changes.length-100} mục khác.</span>}
+            </div>
+          </details>}
           {notice && <div className={isFullscreen ? 'text-amber-200' : 'text-amber-700'}>{notice}</div>}
           <div className="flex gap-2">
             <button type="button" disabled={!draft || !canSave || saving} onClick={save} className="bg-emerald-700 text-white disabled:opacity-50 rounded-lg px-2 py-1.5 font-bold">Xác nhận lưu tỷ lệ</button>

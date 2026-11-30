@@ -328,6 +328,24 @@ try {
   assert.deepEqual((await getDoc(calibrationRef)).data(),{...calibrationSeed,...calibrationPatch});
   assert.deepEqual((await getDoc(calibrationRoomRef)).data(),roomSeed);
   console.log('PASS floor calibration transaction, role, revision, unchanged finalized room');
+  // PR549: real optional formula map persists under existing room Rules;
+  // merge writes must explicitly disable an old link without clearing unrelated settings.
+  const formulaRef=doc(db,'projects',pid,'rooms','ROOM-FORMULA-GOLDEN');
+  const formulaSeed={...roomSeed,id:'ROOM-FORMULA-GOLDEN',roomName:'Phòng công thức',inspectionStatus:'Chưa nghiệm thu',categoryVolumes:{Ty:25},subItems:[{id:'s',name:'Ty',status:'Chưa làm',workVolume:50,volumeUnit:'m²'}]};
+  const formulaSettings={'main:id:ty':{expression:'5*5',auto:false,categoryKey:'id:ty',unit:'m²',value:25},'sub:s':{expression:'KL*2',auto:true,categoryKey:'id:ty',unit:'m²',value:50}};
+  await expectAllowed('ADMIN creates isolated formula fixture',()=>setDoc(formulaRef,formulaSeed));
+  await expectAllowed('ADMIN persists formula settings',()=>setDoc(formulaRef,{quantityFormulaSettings:formulaSettings,revision:2,updatedAt:2000},{merge:true}));
+  assert.deepEqual((await getDoc(formulaRef)).data().quantityFormulaSettings,formulaSettings);
+  assert.deepEqual((await getDoc(formulaRef)).data().subItems,formulaSeed.subItems);
+  await signIn(editorEmail);
+  await expectDenied('EDITOR cannot change formula settings',()=>updateDoc(formulaRef,{quantityFormulaSettings:{...formulaSettings,'sub:s':{...formulaSettings['sub:s'],expression:'KL*3'}},revision:3,updatedAt:3000}));
+  await signIn(viewerEmail);
+  await expectDenied('VIEWER cannot change formula settings',()=>updateDoc(formulaRef,{quantityFormulaSettings:{},revision:3,updatedAt:3000}));
+  await signIn(ownerEmail);
+  const tombstone={...formulaSettings['sub:s'],expression:'50',auto:false};
+  await expectAllowed('ADMIN explicitly disables old formula with merge write',()=>setDoc(formulaRef,{quantityFormulaSettings:{'sub:s':tombstone},revision:3,updatedAt:3000},{merge:true}));
+  assert.deepEqual((await getDoc(formulaRef)).data().quantityFormulaSettings,{...formulaSettings,'sub:s':tombstone});
+  console.log('PASS formula persistence, role protection, manual override merge semantics');
   // P1 O03: a Cloud lock MUST stop stale clients from creating or moving a
   // floor into the group while a two-phase delete is in progress. The deleted
   // group ID remains denied after lock release, until an atomic restore.
