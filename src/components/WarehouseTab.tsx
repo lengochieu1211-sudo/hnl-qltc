@@ -1591,9 +1591,9 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
       <span className="font-medium text-slate-600" aria-live="polite">
         {filteredInventory.length ? journalStart + 1 : 0}–{Math.min(journalStart + journalPageSize, filteredInventory.length)} / {filteredInventory.length} phiếu
       </span>
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div data-hnl-warehouse-pagination-controls="true" className={position === 'top' ? 'flex min-w-0 max-w-full flex-nowrap items-center gap-1 whitespace-nowrap overflow-x-auto sm:overflow-visible sm:flex-wrap sm:gap-1.5' : 'flex flex-wrap items-center gap-1.5'}>
         {position === 'top' && <label className="flex items-center gap-1 text-slate-600">
-          <span>Phiếu/trang</span>
+          <span><span className="sm:hidden">Phiếu/T</span><span className="hidden sm:inline">Phiếu/trang</span></span>
           <select aria-label="Số phiếu mỗi trang" data-hnl-warehouse-page-size="true" value={journalPageSize}
             onChange={event => { const value = Number(event.target.value); if (value === 30 || value === 50 || value === 100) setJournalPageSize(value); }}
             className="min-h-9 rounded-lg border border-slate-200 bg-white px-2">
@@ -1603,7 +1603,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         <button type="button" disabled={journalPage === 1} onClick={() => setJournalPage(1)}
           className="min-h-9 rounded-lg border border-slate-200 px-2 disabled:opacity-40">Đầu</button>
         <button type="button" data-hnl-warehouse-page-prev="true" disabled={journalPage === 1} onClick={() => setJournalPage(journalPage - 1)}
-          className="min-h-9 rounded-lg border border-slate-200 px-2 disabled:opacity-40">Trước</button>
+          className="min-h-9 rounded-lg border border-slate-200 px-2 disabled:opacity-40" aria-label="Trước">{position === 'top' ? <><span className="sm:hidden">Tr.</span><span className="hidden sm:inline">Trước</span></> : 'Trước'}</button>
         <span className="px-1 font-bold tabular-nums" data-hnl-warehouse-page="true">{journalPage}/{journalPageCount}</span>
         <button type="button" data-hnl-warehouse-page-next="true" disabled={journalPage === journalPageCount} onClick={() => setJournalPage(journalPage + 1)}
           className="min-h-9 rounded-lg border border-slate-200 px-2 disabled:opacity-40">Sau</button>
