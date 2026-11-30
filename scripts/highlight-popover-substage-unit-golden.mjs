@@ -45,7 +45,11 @@ assert.match(room,/Theo ĐVT chính \(\{getCategorySourceUnit\(catName\)\}\)/);
 assert.match(room,/data-hnl-sub-unit-custom-editor="true"/);
 assert.match(room, /\['m²','m','md','m³','Cái','Thanh'\]\.map\(unit/);
 assert.match(room, /<option value="__custom__">\{item\.volumeUnit\} \(đã lưu\)<\/option>/);
-assert.doesNotMatch(room, /Nhập đơn vị khác…/);
+// Existing custom units keep their saved label; inherited and preset units must
+// always expose the same editor via the fallback option (no extra preset units).
+assert.match(room, /\{item\.volumeUnit && !\['m²','m','md','m³','Cái','Thanh'\]\.includes\(normalizeUnit\(item\.volumeUnit\)\)\s*\? <option value="__custom__">\{item\.volumeUnit\} \(đã lưu\)<\/option>\s*:\s*<option value="__custom__">Nhập đơn vị khác…<\/option>\}/);
+assert.match(room, /if \(next === '__custom__'\) \{\s*setCustomUnitStageId\(item\.id\);\s*setCustomUnitText\(item\.volumeUnit \|\| ''\);return;/);
+assert.match(room, /customUnitStageId === item\.id && item\.status !== 'Đã hoàn thành' && item\.inspectionStatus !== 'Đạt nghiệm thu' && roomItem\?\.inspectionStatus !== 'Đạt nghiệm thu'/);
 assert.match(room,/volumeUnit: next === '__main__' \? '' : next/);
 assert.match(room,/data-hnl-sub-unit-spacing="true"/);
 assert.match(room,/item\.inspectionStatus === 'Đạt nghiệm thu'/);
