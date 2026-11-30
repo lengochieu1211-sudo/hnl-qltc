@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import { appendRoomQuantityExcelSheet } from './roomQuantityExcel';
+import { areSameUnit } from './unitUtils';
 import { resolveRoomQuantityGroup,readRoomQuantityRaw } from './roomQuickQuantity';
 import { InventoryItem, WorkVolume, DefectItem, ChecklistItem, FloorPlan, RoomProgressItem, MaterialNorm, CrewRecord, TeamInfo } from '../types';
 import { getDefectOverdueInfo } from './defectUtils';
@@ -1137,7 +1138,7 @@ export function appendTeamSubItemExcelSheet(wb: XLSX.WorkBook, details: TeamSubI
   const rows = details.map((d,idx) => {
     const room=roomById.get(d.roomId),stage=room?.subItems?.find(s=>s.id===d.subItemId);
     const group=room&&stage?resolveRoomQuantityGroup(room,stage.category||room.workCategory||'',catalog,stage):undefined;
-    const raw=room&&stage&&group&&stage.workVolume===d.quantity&&normalizeUnit(stage.volumeUnit||group.unit)===normalizeUnit(d.unit)?readRoomQuantityRaw(room,group,stage):'';
+    const raw=room&&stage&&group&&stage.workVolume===d.quantity&&areSameUnit(stage.volumeUnit||group.unit,d.unit)?readRoomQuantityRaw(room,group,stage):'';
     return ({
     'STT':idx+1, '__teamId':d.teamId, '__floorId':d.floorId, '__roomId':d.roomId,
     '__workCategoryId':d.workCategoryId || '', '__subItemId':d.subItemId,
