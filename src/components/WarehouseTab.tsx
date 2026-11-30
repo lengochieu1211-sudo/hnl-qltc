@@ -1596,19 +1596,19 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
           <span><span className="sm:hidden">Phiếu/Tr</span><span className="hidden sm:inline">Phiếu/trang</span></span>
           <select aria-label="Số phiếu mỗi trang" data-hnl-warehouse-page-size="true" value={journalPageSize}
             onChange={event => { const value = Number(event.target.value); if (value === 30 || value === 50 || value === 100) setJournalPageSize(value); }}
-            className="min-h-9 rounded-lg border border-slate-200 bg-white px-2">
+            className="min-h-9 rounded-lg border border-slate-200 bg-white px-2 focus-visible:outline-offset-[-2px] sm:focus-visible:outline-offset-2">
             <option value={30}>30</option><option value={50}>50</option><option value={100}>100</option>
           </select>
         </label>}
         <button type="button" disabled={journalPage === 1} onClick={() => setJournalPage(1)}
-          className="min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40" aria-label="Đầu">Đầu</button>
+          className={`min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40 ${position === 'top' ? 'focus-visible:outline-offset-[-2px] sm:focus-visible:outline-offset-2' : ''}`} aria-label="Đầu">Đầu</button>
         <button type="button" data-hnl-warehouse-page-prev="true" disabled={journalPage === 1} onClick={() => setJournalPage(journalPage - 1)}
-          className="min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40" aria-label="Trước">Trước</button>
+          className={`min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40 ${position === 'top' ? 'focus-visible:outline-offset-[-2px] sm:focus-visible:outline-offset-2' : ''}`} aria-label="Trước">Trước</button>
         <span className="shrink-0 px-1 font-bold tabular-nums" data-hnl-warehouse-page="true">{journalPage}/{journalPageCount}</span>
         <button type="button" data-hnl-warehouse-page-next="true" disabled={journalPage === journalPageCount} onClick={() => setJournalPage(journalPage + 1)}
-          className="min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40" aria-label="Sau">Sau</button>
+          className={`min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40 ${position === 'top' ? 'focus-visible:outline-offset-[-2px] sm:focus-visible:outline-offset-2' : ''}`} aria-label="Sau">Sau</button>
         <button type="button" disabled={journalPage === journalPageCount} onClick={() => setJournalPage(journalPageCount)}
-          className="min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40" aria-label="Cuối">Cuối</button>
+          className={`min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40 ${position === 'top' ? 'focus-visible:outline-offset-[-2px] sm:focus-visible:outline-offset-2' : ''}`} aria-label="Cuối">Cuối</button>
       </div>
     </nav>
   );
