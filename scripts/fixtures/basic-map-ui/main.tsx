@@ -37,4 +37,14 @@ function MapFixture() {
    setPlan(prev=>({...prev,highlightMetricCalibration:c,revision:(prev.revision||0)+1}));
  }:undefined}/>;
 }
-root.render(q.get('mode')==='room'?<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={floor.id} floorName={floor.floorName} workVolumes={[work]} structureReadOnly={role!=='ADMIN'} onMeasureBasicRoom={q.get('metricRoom')==='1' && role==='ADMIN' ? (r,source)=>measureBasicRoomQuantity(calibratedFloor,r,imageDimensions,source):undefined} onSaveRoom={forbidden} onDeleteRoom={forbidden} onStartRedraw2Point={forbidden}/>:<MapFixture/>);
+const work2:WorkVolume={...work,id:'FIXTURE-C2',workCategoryId:'FIXTURE-C2',title:'Ty trần kiểm thử',unit:'Cái'};
+const catalog=[work,work2];
+function RoomFixture(){
+ const edit=q.get('editRoom')==='1';
+ const [saved,setSaved]=React.useState<RoomProgressItem>(edit?{...room,subItems:[...room.subItems!,{id:'FIXTURE-LOCK',name:'Đã chốt',category:work.title,workCategoryId:work.id,status:'Đã hoàn thành',inspectionStatus:'Đạt nghiệm thu',workVolume:8,volumeUnit:'m²'}]}:room);
+ const [open,setOpen]=React.useState(true);
+ return <><button type="button" onClick={()=>setOpen(true)}>Mở lại phòng kiểm thử</button>
+ <RoomHighlightModal isOpen={open} onClose={()=>{if(edit)setOpen(false);}} roomItem={saved} floorId={floor.id} floorName={floor.floorName} workVolumes={edit?catalog:[work]} structureReadOnly={role!=='ADMIN'} onMeasureBasicRoom={q.get('metricRoom')==='1'&&role==='ADMIN'?(r,source)=>measureBasicRoomQuantity(calibratedFloor,r,imageDimensions,source):undefined}
+ onSaveRoom={edit?(value)=>{if(role!=='ADMIN')forbidden();const next={...saved,...value,id:saved.id,updatedAt:saved.updatedAt+1};document.body.dataset.fixtureSavedRoom=JSON.stringify(next);setSaved(next);}:forbidden} onDeleteRoom={forbidden} onStartRedraw2Point={forbidden}/></>;
+}
+root.render(q.get('mode')==='room'?<RoomFixture/>:<MapFixture/>);

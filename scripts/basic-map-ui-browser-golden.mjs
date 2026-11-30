@@ -173,5 +173,65 @@ try{
   assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);
   checks.push({label:'metric-formula-'+width,area:'PASS',linear:'PASS',parent:'PASS',unitGuard:'PASS',businessWrites:0});await ctx.close();
  }
+ // Validate unit changes, custom unit, safe append and reopening the saved synthetic record.
+ for(const [width,height] of [[1280,800],[393,852],[360,640]]){
+  const touch=width<500;const ctx=await browser.newContext({viewport:{width,height},locale:'vi-VN',isMobile:touch,hasTouch:touch});
+  await ctx.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
+  const page=await ctx.newPage();page.on('pageerror',e=>errors.push('edit-parity-'+width+': '+e.message));
+  let accept=false;page.on('dialog',d=>accept?d.accept():d.dismiss());
+  await page.goto(url+'?mode=room&role=ADMIN&editRoom=1',{waitUntil:'domcontentloaded'});
+  const modal=page.locator('[data-hnl-pc-v32-window="room-editor"]');await visible(modal);
+  const card=modal.locator('[data-hnl-room-subitem-card="FIXTURE-S1"]');
+  const quantity=card.getByRole('textbox',{name:/Khối lượng hạng mục con/});
+  const unit=card.getByRole('combobox',{name:/Đơn vị hạng mục con/});
+  await visible(unit);assert.equal(await unit.inputValue(),'m²');
+  assert.equal(await modal.locator('[data-hnl-room-subitem-card="FIXTURE-LOCK"] [data-hnl-sub-unit-spacing] select').count(),0);
+  assert.equal(await modal.getByRole('button',{name:'Nạp thay thế'}).count(),0);
+  await unit.selectOption('Cái');assert.equal(await unit.inputValue(),'m²');
+  accept=true;await unit.selectOption('Cái');assert.equal(await unit.inputValue(),'Cái');assert.equal(await quantity.inputValue(),'20');
+  await unit.selectOption('__custom__');const custom=card.getByRole('textbox',{name:/Nhập đơn vị tùy chỉnh/});
+  await custom.fill('bộ');await activate(card.getByRole('button',{name:'Áp dụng'}),touch);
+  assert.equal(await unit.inputValue(),'__custom__');assert.equal(await quantity.inputValue(),'20');
+  await modal.locator('#hnl-room-work-category-preset').selectOption('Ty trần kiểm thử');
+  const append=modal.getByRole('button',{name:'Thêm vào phòng'});await activate(append,touch);
+  assert.equal(await modal.locator('[data-hnl-room-subitem-card]').count(),4);
+  await activate(append,touch);assert.equal(await modal.locator('[data-hnl-room-subitem-card]').count(),4,'duplicate append');
+  await page.screenshot({path:folder+'/edit-parity-'+width+'.png'});
+  await activate(modal.getByRole('button',{name:'Lưu thay đổi nghiệm thu'}),touch);
+  await modal.waitFor({state:'hidden'});
+  const saved=JSON.parse(await page.locator('body').getAttribute('data-fixture-saved-room'));
+  assert.equal(saved.workVolume,25);assert.equal(saved.volumeUnit,'m²');assert.equal(saved.categoryVolumes['Trần kiểm thử'],25);assert.equal(saved.categoryVolumeUnits['Trần kiểm thử'],'m²');
+  assert.equal(saved.categoryVolumes['Ty trần kiểm thử'],0);assert.equal(saved.categoryVolumeUnits['Ty trần kiểm thử'],'Cái');
+  assert.equal(saved.subItems.find(s=>s.id==='FIXTURE-S1').volumeUnit.toLowerCase(),'bộ');assert.equal(saved.subItems.find(s=>s.id==='FIXTURE-S1').workVolume,20);
+  assert.equal(saved.subItems.find(s=>s.id==='FIXTURE-LOCK').workVolume,8);assert.equal(saved.subItems.find(s=>s.id==='FIXTURE-LOCK').inspectionStatus,'Đạt nghiệm thu');
+  assert.equal(new Set(saved.subItems.map(s=>s.id)).size,4);
+  await activate(page.getByRole('button',{name:'Mở lại phòng kiểm thử'}),touch);await visible(modal);
+  assert.equal(await unit.inputValue(),'__custom__');assert.equal(await quantity.inputValue(),'20');assert.equal(await modal.locator('[data-hnl-room-subitem-card]').count(),4);
+  assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);
+  checks.push({label:'edit-parity-'+width,unit:'PASS',append:'PASS',reopen:'PASS',locked:'PASS',businessWrites:0});
+  await ctx.close();
+ }
+ // Full-screen: use the real toolbar, open measurement, select two points, save.
+ for(const [width,height] of [[1280,800],[393,852],[360,640]]){
+  const touch=width<500;const ctx=await browser.newContext({viewport:{width,height},locale:'vi-VN',isMobile:touch,hasTouch:touch});
+  await ctx.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
+  const page=await ctx.newPage();page.on('pageerror',e=>errors.push('fullscreen-calibration-'+width+': '+e.message));page.on('dialog',d=>d.accept());
+  await page.goto(url+'?role=ADMIN&calibration=1',{waitUntil:'domcontentloaded'});
+  const full=page.getByTitle('Toàn màn hình',{exact:true});await visible(full);await activate(full,touch);
+  const button=page.locator('[data-hnl-metric-calibrate-fullscreen="true"]');await visible(button);
+  assert.equal(await button.isEnabled(),true);
+  await page.waitForFunction(()=>Array.from(document.querySelectorAll('[data-hnl-pc-plan-viewport="true"] img')).some(img=>img.complete&&img.naturalWidth===1000));
+  await activate(button,touch);
+  const canvas=page.locator('[data-hnl-floor-metric-calibration-canvas="true"]'), panel=page.locator('[data-hnl-metric-calibration-panel="true"]');
+  await visible(canvas);await visible(panel);await inside(panel,'full-calibration-'+width);assert.equal(await button.getAttribute('aria-pressed'),'true');
+  const points=await canvas.evaluate(el=>{const b=el.getBoundingClientRect();let best=null;for(let y=Math.max(12,b.top+12);y<Math.min(innerHeight-12,b.bottom-12);y+=12){const r=[];for(let x=Math.max(12,b.left+12);x<Math.min(innerWidth-12,b.right-12);x+=12)if(el.contains(document.elementFromPoint(x,y)))r.push({x,y});if(r.length>3&&(!best||r[r.length-1].x-r[0].x>best[1].x-best[0].x))best=[r[0],r[r.length-1]];}return best;});
+  assert(points,'fullscreen canvas exposed '+width);for(const p of points){if(touch)await page.touchscreen.tap(p.x,p.y);else await page.mouse.click(p.x,p.y);}
+  await panel.getByText('Đã chọn 2/2 điểm.').waitFor();await panel.getByRole('textbox',{name:'Chiều dài hiệu chuẩn mét'}).fill('5');
+  await page.screenshot({path:folder+'/fullscreen-calibration-'+width+'.png'});
+  await activate(panel.getByRole('button',{name:'Xác nhận lưu tỷ lệ'}),touch);await canvas.waitFor({state:'hidden'});
+  assert.equal(JSON.parse(await page.locator('body').getAttribute('data-fixture-calibration')).actualMetres,5);
+  assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);
+  checks.push({label:'fullscreen-calibration-'+width,points:'PASS',saved:'PASS',businessWrites:0});await ctx.close();
+ }
  assert.deepEqual(errors,[]);console.log('BASIC MAP UI BROWSER GOLDEN PASS',JSON.stringify(checks));
 }finally{fs.writeFileSync(folder+'/result.json',JSON.stringify({checks,errors},null,2));await browser?.close();server.kill();}
