@@ -100,7 +100,9 @@ import { buildCadLayerComparison, supportedCadMetrics, exportCadLayerComparisonC
 import { QuickSortBar } from './QuickSortBar';
 import { MoveOrderControls } from './MoveOrderControls';
 import { DataManagementMenu } from './DataManagementMenu';
-import type { QuickGridColumn, QuickGridRow } from './QuickEditGridModal';
+import type { QuickGridColumn, QuickGridRow, QuickGridCellValue } from './QuickEditGridModal';
+import { resolveRoomQuantityGroup, readRoomQuantityRaw, evaluateGridRoomQuantity, roomGridMetricVariables, childGridUnit, isRoomQuantityLocked, applyRoomGridQuantities, type GridQuantityEdit } from '../utils/roomQuickQuantity';
+import type { QuantityVariables } from '../utils/roomQuantityFormula';
 const LazyQuickEditGridModal = React.lazy(() => import('./QuickEditGridModal').then((m) => ({ default: m.QuickEditGridModal })));
 import { UserRole, canManageFloorPlanStructure, canEditDefectData, canDeleteBusinessData } from '../utils/securityUtils';
 import { appendRuntimeDiagnostic } from '../lib/runtimeDiagnostics';
@@ -3353,30 +3355,60 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     const groupName = floor
       ? getStructureGroupName(resolveFloorStructureGroupId(floor, normalizedStructureConfig), normalizedStructureConfig)
       : '';
-    const subItems = room.subItems?.length ? room.subItems : [undefined];
+    const actualStages=room.subItems||[];
     const roomDefectCount = defects.filter((defect) => defect.roomId === room.id && !defect.deletedAt).length;
-    return subItems.map((subItem, subIndex) => ({
-      __rowKey: `${room.id}--${subItem?.id || `legacy-${subIndex}`}`,
-      __recordId: room.id,
-      __groupKey: room.id,
-      __groupPrimary: subIndex === 0,
-      __floorPrimary: subIndex === 0 && quickPrimaryRoomIdByFloor.get(room.floorId) === room.id,
-      __floorId: floor?.id || room.floorId,
-      __subItemId: subItem?.id || '',
-      structureGroup: groupName,
-      floorName: floor?.floorName || room.floorName || '',
-      roomName: room.roomName,
-      mainCategory: room.workCategory || '',
-      mainVolume: room.workVolume ?? '',
-      subItemName: subItem?.name || '',
-      subTeamName: subItem?.assignedTeam || (subItem?.teamId ? teams.find((team) => team.id === subItem.teamId)?.name : '') || room.assignedTeam || '',
-      progress: subItem?.status || room.frameStatus,
-      inspection: subItem?.inspectionStatus || room.inspectionStatus || 'Chưa nghiệm thu',
-      targetDate: subItem?.targetDate || room.targetBoardDate || room.targetFrameDate || '',
-      defectCount: roomDefectCount,
-    }));
+    const categories=[room.workCategory||'',...actualStages.map(s=>s.category||room.workCategory||''),...Object.keys(room.categoryVolumes||{})];
+    const byGroup=new Map<string,ReturnType<typeof resolveRoomQuantityGroup>>();
+    for(const category of categories){if(!category&&categories.some(Boolean))continue;const group=resolveRoomQuantityGroup(room,category,workVolumes);if(!byGroup.has(group.categoryKey))byGroup.set(group.categoryKey,group);}
+    const vars=roomGridMetricVariables(room,floor);
+    const rows:QuickGridRow[]=[];
+    for(const group of byGroup.values()){
+      const stages=actualStages.filter(s=>resolveRoomQuantityGroup(room,s.category||room.workCategory||'',workVolumes,s).categoryKey===group.categoryKey);
+      for(const [index,subItem] of (stages.length?stages:[undefined]).entries()){
+        const subGroup=subItem?resolveRoomQuantityGroup(room,group.category,workVolumes,subItem):group;
+        const mainRaw=readRoomQuantityRaw(room,group),subRaw=subItem?readRoomQuantityRaw(room,subGroup,subItem):'';
+        const subUnit=subItem?.volumeUnit||'Theo chính';
+        const roomLocked=isRoomQuantityLocked(room)||lockedRoomIds.has(room.id);
+        const stageLocked=roomLocked||!subItem||isRoomQuantityLocked(room,subItem);
+        rows.push({
+          __rowKey:JSON.stringify([room.id,group.categoryKey,subItem?.id||'']),
+          __recordId:room.id,__groupKey:room.id,__groupPrimary:rows.length===0,
+          __categoryGroupKey:JSON.stringify([room.id,group.categoryKey]),__categoryPrimary:index===0,
+          __floorPrimary:rows.length===0&&quickPrimaryRoomIdByFloor.get(room.floorId)===room.id,
+          __floorId:floor?.id||room.floorId,__subItemId:subItem?.id||'',
+          __revision:room.revision??null,__updatedAt:room.updatedAt,
+          __category:group.category,__mainWritable:group.writable&&!roomLocked,
+          __subWritable:subGroup.writable&&!stageLocked,
+          __canAssignCategory:!roomLocked&&byGroup.size===1&&!room.workCategory&&!Object.keys(room.categoryVolumes||{}).length&&!actualStages.length,
+          __vars:vars,__mainOriginalRaw:mainRaw,__mainOriginalValue:group.value??null,
+          __subOriginalRaw:subRaw,__subOriginalValue:subItem?.workVolume??null,__subOriginalUnit:subUnit,
+          structureGroup:groupName,floorName:floor?.floorName||room.floorName||'',roomName:room.roomName,
+          mainCategory:group.category,mainVolume:mainRaw,mainUnit:group.unit,
+          subItemName:subItem?.name||'',subVolume:subRaw,subUnit:subItem?subUnit:'',
+          subTeamName:subItem?.assignedTeam||(subItem?.teamId?teams.find(t=>t.id===subItem.teamId)?.name:'')||room.assignedTeam||'',
+          progress:subItem?.status||room.frameStatus,inspection:subItem?.inspectionStatus||room.inspectionStatus||'Chưa nghiệm thu',
+          targetDate:subItem?.targetDate||room.targetBoardDate||room.targetFrameDate||'',defectCount:roomDefectCount,
+        });
+      }
+    }
+    return rows;
   });
-  }, [showQuickEdit, roomProgressList, defects, quickFloorById, quickPrimaryRoomIdByFloor, normalizedStructureConfig, teams]);
+  }, [showQuickEdit,roomProgressList,defects,quickFloorById,quickPrimaryRoomIdByFloor,normalizedStructureConfig,teams,workVolumes,lockedRoomIds]);
+
+  const resolveQuickMain=(value:QuickGridCellValue,row:QuickGridRow):number|null=>{
+    if(value===row.__mainOriginalRaw)return typeof row.__mainOriginalValue==='number'?row.__mainOriginalValue:null;
+    const r=evaluateGridRoomQuantity(value,String(row.mainUnit||''),row.__vars as QuantityVariables);
+    return r.valid?r.value:null;
+  };
+  const resolveQuickSub=(value:QuickGridCellValue,row:QuickGridRow):number|null=>{
+    if(value===row.__subOriginalRaw && (row.mainVolume===row.__mainOriginalRaw||!row.__subWritable||row.subUnit!==row.__subOriginalUnit))
+      return typeof row.__subOriginalValue==='number'?row.__subOriginalValue:null;
+    const unit=childGridUnit(row.subUnit,String(row.mainUnit||''));
+    const r=evaluateGridRoomQuantity(value,unit.effective,{...(row.__vars as QuantityVariables),KL:resolveQuickMain(row.mainVolume as QuickGridCellValue,row)??undefined},String(row.mainUnit||''),true);
+    return r.valid?r.value:null;
+  };
+  const quickLatestRef=useRef({roomProgressList,floorPlans,workVolumes,lockedRoomIds,canManageStructure});
+  quickLatestRef.current={roomProgressList,floorPlans,workVolumes,lockedRoomIds,canManageStructure};
 
   const defectQuickRows = React.useMemo<QuickGridRow[]>(() => {
     if (!showQuickEdit) return [];
@@ -3438,9 +3470,12 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       width: 125,
     },
     { key: 'roomName', label: 'Căn / Phòng', editable: (row) => canManageStructure && Boolean(row.__groupPrimary), required: true, width: 155 },
-    { key: 'mainCategory', label: 'Hạng mục chính', editable: (row) => canManageStructure && Boolean(row.__groupPrimary), type: 'select', options: quickWorkCategoryOptions, width: 230 },
-    { key: 'mainVolume', label: 'KL Hạng mục chính', editable: (row) => canManageStructure && Boolean(row.__groupPrimary), type: 'number', width: 145, validate: (value) => Number(value || 0) < 0 ? 'Không được âm' : null },
-    { key: 'subItemName', label: 'Hạng mục phụ / Công đoạn', editable: canManageStructure, width: 230 },
+    { key: 'mainCategory', label: 'Hạng mục chính', editable: (row) => canManageStructure && Boolean(row.__canAssignCategory), type: 'select', options: quickWorkCategoryOptions, width: 230 },
+    { key: 'mainVolume', label: 'Khối lượng chính', editable: row=>canManageStructure&&Boolean(row.__categoryPrimary&&row.__mainWritable), type: 'number', width: 145, allowExpression:true, resolveExpression:resolveQuickMain, syncGroupKey:row=>String(row.__categoryGroupKey||''), placeholder:'VD: S hoặc L*2.8' },
+    { key: 'mainUnit', label: 'Đơn vị chính', editable:false, width:105 },
+    { key: 'subItemName', label: 'Hạng mục con', editable: canManageStructure, width: 230 },
+    { key: 'subVolume', label: 'Khối lượng con', editable:row=>canManageStructure&&Boolean(row.__subWritable), type:'number', width:145, allowExpression:true, resolveExpression:resolveQuickSub, placeholder:'VD: KL*2' },
+    { key:'subUnit',label:'Đơn vị con',editable:row=>canManageStructure&&Boolean(row.__subWritable),width:125,suggestions:['Theo chính','m²','m','md','m³','Cái','Thanh','Bộ'],validate:(value,row)=>row.__subWritable&&String(value??'').trim().length>24?'Đơn vị tối đa 24 ký tự':null },
     { key: 'subTeamName', label: 'Đội thi công hạng mục phụ', editable: canManageStructure, type: 'select', options: quickTeamOptions, width: 190 },
     { key: 'progress', label: 'Tiến độ', editable: canManageStructure, type: 'select', options: ['Chưa làm', 'Đang làm', 'Đã hoàn thành'], width: 135 },
     {
@@ -3550,15 +3585,32 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         next.workCategory = mainCategory || undefined;
         next.workCategoryId = mainCategoryRecord ? (mainCategoryRecord.workCategoryId || mainCategoryRecord.id) : undefined;
       }
-      const mainVolumeDirty = changedForRoom.some((row) => dirtyCellKeys.has(`${row.__rowKey}::mainVolume`));
-      const mainVolumeValue = pickShared('mainVolume', existing.workVolume ?? '');
-      // A non-quantity edit must not overwrite category-specific values or units.
-      if ((mainVolumeDirty || categoryDirty) && mainVolumeValue !== '' && mainVolumeValue !== undefined) {
-        next.workVolume = Math.max(0, Number(mainVolumeValue || 0));
-        if (mainCategory) {
-          next.categoryVolumes = { ...(existing.categoryVolumes || {}), [mainCategory]: next.workVolume };
-          next.categoryVolumeUnits = { ...(existing.categoryVolumeUnits || {}), [mainCategory]: existing.volumeUnit || 'm²' };
+      const quantityEdits:GridQuantityEdit[]=[];
+      const seenMain=new Map<string,unknown>();
+      const hasQuantityChange=changedForRoom.some(row=>['mainVolume','subVolume','subUnit'].some(key=>dirtyCellKeys.has(row.__rowKey+'::'+key)));
+      if(hasQuantityChange&&categoryDirty)throw Error('Lưu hạng mục chính trước khi nhập khối lượng.');
+      if(hasQuantityChange){
+        if(lockedRoomIds.has(existing.id)||isRoomQuantityLocked(existing))throw Error('Phòng đã khóa hoặc đã nghiệm thu.');
+        if(changedForRoom.some(row=>row.__updatedAt!==existing.updatedAt||row.__revision!==(existing.revision??null)))throw Error('Dữ liệu đã thay đổi. Mở lại bảng trước khi sửa khối lượng.');
+      }
+      for(const row of changedForRoom){
+        const category=String(row.__category||'');
+        const mainDirty=dirtyCellKeys.has(row.__rowKey+'::mainVolume');
+        const subDirty=dirtyCellKeys.has(row.__rowKey+'::subVolume');
+        const unitDirty=dirtyCellKeys.has(row.__rowKey+'::subUnit');
+        if(mainDirty){
+          const key=String(row.__categoryGroupKey||'');
+          if(seenMain.has(key)&&seenMain.get(key)!==row.mainVolume)throw Error('Các dòng cùng hạng mục chính có công thức khác nhau.');
+          if(!seenMain.has(key)){seenMain.set(key,row.mainVolume);quantityEdits.push({category,raw:row.mainVolume,volumeDirty:true});}
         }
+        if(subDirty||unitDirty){
+          const stageId=String(row.__subItemId||'');
+          if(!stageId)throw Error('Cần lưu hạng mục con trước khi nhập khối lượng.');
+          quantityEdits.push({category,stageId,raw:row.subVolume,unit:row.subUnit,volumeDirty:subDirty,unitDirty});
+        }
+      }
+      if(quantityEdits.length){
+        Object.assign(next,applyRoomGridQuantities(next,quickFloorById.get(existing.floorId),workVolumes,quantityEdits));
       }
 
       allRows.forEach((row) => {
@@ -3567,7 +3619,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         if (!rowDirty) return;
         let sub = subId ? next.subItems?.find((item) => item.id === subId) : undefined;
         const name = String(row.subItemName || '').trim();
-        if (!sub && !name) return;
+        if (!sub && (!name || !dirtyCellKeys.has(row.__rowKey+'::subItemName'))) return;
         if (!sub) {
           sub = {
             id: createEntityId('sub-custom'),
@@ -3579,7 +3631,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
           };
           next.subItems = [...(next.subItems || []), sub];
         }
-        sub.name = name || sub.name;
+        if(dirtyCellKeys.has(row.__rowKey+'::subItemName'))sub.name = name || sub.name;
         const teamName = String(row.subTeamName || '').trim();
         const team = quickTeamByName.get(teamName.toLocaleLowerCase('vi-VN'));
         if (dirtyCellKeys.has(`${row.__rowKey}::subTeamName`)) {
@@ -3588,16 +3640,16 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
           sub.assignedTeam = team?.name || teamName || undefined;
           sub.teamId = teamMatches[0]?.id;
         }
-        sub.status = String(row.progress || sub.status || 'Chưa làm') as AcceptanceStatus;
-        sub.inspectionStatus = String(row.inspection || sub.inspectionStatus || 'Chưa nghiệm thu') as RoomInspectionResult;
+        if(dirtyCellKeys.has(row.__rowKey+'::progress'))sub.status = String(row.progress || sub.status || 'Chưa làm') as AcceptanceStatus;
+        if(dirtyCellKeys.has(row.__rowKey+'::inspection'))sub.inspectionStatus = String(row.inspection || sub.inspectionStatus || 'Chưa nghiệm thu') as RoomInspectionResult;
         if (sub.inspectionStatus === 'Đạt nghiệm thu' && sub.status !== 'Đã hoàn thành') {
           throw new Error(`Căn ${next.roomName} / ${sub.name}: không thể Đạt nghiệm thu khi chưa hoàn thành.`);
         }
-        sub.targetDate = String(row.targetDate || '').trim() || undefined;
+        if(dirtyCellKeys.has(row.__rowKey+'::targetDate'))sub.targetDate = String(row.targetDate || '').trim() || undefined;
       });
 
       const operational = next.subItems || [];
-      next.inspectionStatus = operational.length > 0
+      if(changedForRoom.some(row=>['progress','inspection','subItemName'].some(key=>dirtyCellKeys.has(row.__rowKey+'::'+key))))next.inspectionStatus = operational.length > 0
         ? operational.every((item) => item.inspectionStatus === 'Đạt nghiệm thu')
           ? 'Đạt nghiệm thu'
           : operational.some((item) => item.inspectionStatus === 'Chưa đạt (Cần sửa)')
@@ -3609,8 +3661,11 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     });
 
     const floorChangeCount = floorEditById.size;
-    const confirmed = await confirmAsync(`Lưu thay đổi cho ${changedRooms.length} Căn / Phòng${floorChangeCount ? ` và ${floorChangeCount} Tầng/Khu-Khối` : ''}? floorId, ID Căn, highlight, Defect và lịch sử được giữ nguyên.`);
+    const changingUnits=dirtyRows.some(row=>dirtyCellKeys.has(row.__rowKey+'::subUnit'));
+    const confirmed = await confirmAsync(`Lưu thay đổi cho ${changedRooms.length} Căn / Phòng${floorChangeCount ? ` và ${floorChangeCount} Tầng/Khu-Khối` : ''}? floorId, ID Căn, highlight, Defect và lịch sử được giữ nguyên.${changingUnits?' Đổi đơn vị không tự quy đổi khối lượng; công thức cũ chuyển nhập tay nếu không nhập công thức mới.':''}`);
     if (!confirmed) return false;
+    const live=quickLatestRef.current;
+    if(!live.canManageStructure||live.roomProgressList!==roomProgressList||live.floorPlans!==floorPlans||live.workVolumes!==workVolumes||live.lockedRoomIds!==lockedRoomIds)throw Error('Dữ liệu/quyền đã thay đổi trong lúc xác nhận. Mở lại bảng và kiểm tra.');
 
     if (onBatchSaveRooms) onBatchSaveRooms(changedRooms);
     else changedRooms.forEach((room) => onSaveRoomProgress(room));
@@ -10710,7 +10765,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         open={showQuickEdit}
         title="Bảng chỉnh nhanh · Mặt bằng"
         subtitle={quickEditMode === 'rooms'
-          ? 'Chỉnh Căn/Hạng mục của nhiều tầng cùng lúc. Có thể đổi Khu/Khối và tên Tầng tại dòng đại diện; floorId được giữ nguyên để bảo vệ liên kết.'
+          ? 'Chỉnh nhiều tầng; công thức S, L, P, KL (chỉ con). Đơn vị chính theo danh mục, đơn vị con nhập Theo chính hoặc đơn vị riêng. Đổi hạng mục đã gán tại Highlight để giữ đúng ID.'
           : 'Defect được chỉnh theo defectId; ảnh trước/sau sửa không bị thay đổi.'}
         tabs={[
           { key: 'rooms', label: 'Căn & Hạng mục' },
