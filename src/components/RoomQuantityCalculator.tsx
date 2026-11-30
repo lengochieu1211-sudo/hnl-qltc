@@ -11,13 +11,14 @@ type Props = {
   disabled?: boolean;
   allowParent?: boolean;
   unit?: string;
+  unitWarning?: string;
   refreshKey?: string;
   onEdit: (raw: string) => void;
   onRecalculate: () => void;
 };
 
 /** The existing single expression input shows the result on blur and raw formula on focus. */
-export function RoomQuantityCalculator({label,raw,result,auto,error,disabled,allowParent,unit,refreshKey,onEdit,onRecalculate}: Props) {
+export function RoomQuantityCalculator({label,raw,result,auto,error,disabled,allowParent,unit,unitWarning,refreshKey,onEdit,onRecalculate}: Props) {
   const recalculate = useRef(onRecalculate);
   recalculate.current = onRecalculate;
   const [showHelp,setShowHelp] = useState(false);
@@ -34,7 +35,7 @@ export function RoomQuantityCalculator({label,raw,result,auto,error,disabled,all
       aria-invalid={!!error} maxLength={256} placeholder={allowParent?'VD: KL*2':'VD: S hoặc L*2.8'}
       onChange={e=>onEdit(e.target.value)}
       className={'w-24 min-w-0 rounded-lg border bg-white px-1.5 py-1 text-center font-black text-xs text-emerald-950 '+(error?'border-rose-400':'border-emerald-300')}/>
-    {unit && <span className="shrink-0 whitespace-nowrap font-black text-emerald-800">{unit}</span>}
+    {unit && <span className="shrink-0 whitespace-nowrap font-black text-emerald-800">{unit}{unitWarning && <span className="ml-1 text-[9px] font-semibold text-amber-700" title={unitWarning} aria-label={unitWarning}>⚠</span>}</span>}
     <button type="button" data-hnl-ui-only="true" title={help} aria-label={'Hướng dẫn công thức '+label} aria-expanded={showHelp}
       onClick={()=>setShowHelp(v=>!v)}
       className="hnl-quantity-touch-help inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-slate-300 text-[11px] font-bold text-slate-600 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-indigo-500">?</button>

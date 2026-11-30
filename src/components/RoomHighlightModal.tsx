@@ -1698,30 +1698,26 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
 
                       <div data-hnl-room-category-inline-actions="true" className="flex w-full xl:w-auto xl:shrink-0 flex-wrap items-center justify-between gap-2 mt-0.5 xl:mt-0">
                         {/* Interactive Input Volume directly in the list */}
-                        <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full bg-emerald-50/70 border border-emerald-100 rounded-xl px-2.5 py-1">
-                          <span className="shrink-0 whitespace-nowrap text-[10px] font-extrabold text-emerald-800">KL:</span>
-                          <RoomQuantityCalculator label={'hạng mục chính '+catName}
+                        <div data-hnl-main-quantity-row="true" className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full bg-emerald-50/70 border border-emerald-100 rounded-xl px-2.5 py-1">
+                          <span className="shrink-0 whitespace-nowrap text-[10px] font-extrabold text-emerald-800">Khối lượng chính:</span>
+                          <RoomQuantityCalculator label={'hạng mục chính '+catName} unit={getCategoryDisplayUnit(catName).unit} unitWarning={getCategoryDisplayUnit(catName).warning || undefined}
                             raw={mainMetricDrafts[catName] ?? storedFormula(catName)?.expression ?? (volumeStrings[catName] !== undefined ? volumeStrings[catName] : (categoryVolumes[catName] !== undefined ? formatDecimal(categoryVolumes[catName]) : ''))}
                             result={categoryVolumes[catName] ?? null}
                             auto={mainMetricDrafts[catName]!==undefined?hasLinkedQuantityVariables(mainMetricDrafts[catName]):!!storedFormula(catName)?.auto} refreshKey={JSON.stringify([roomItem?.revision,roomItem?.updatedAt,getCategoryDisplayUnit(catName).unit])} error={mainMetricDrafts[catName]===undefined?undefined:mainMetricError(catName,mainMetricDrafts[catName])}
                             disabled={structureReadOnly||roomItem?.positionLocked===true||roomItem?.inspectionStatus==='Đạt nghiệm thu'}
                             onEdit={raw=>editMainQuantity(catName,raw)}
                             onRecalculate={()=>{const raw=mainMetricDrafts[catName]??storedFormula(catName)?.expression;if(raw&&hasLinkedQuantityVariables(raw))editMainQuantity(catName,raw);}}/>
-                          {(() => {
-                            const display = getCategoryDisplayUnit(catName);
-                            return <span className="text-[10px] font-black text-emerald-800">
-                              {display.unit}
-                              {display.warning && <span className="ml-1 text-[9px] font-semibold text-amber-700" title={display.warning} aria-label={display.warning}>⚠</span>}
-                            </span>;
-                          })()}
+
 
                           {!structureReadOnly && activeCategories.length > 1 && (
-                            <MoveOrderControls
+                            <div data-hnl-main-quantity-actions="true" className="contents">
+                              <MoveOrderControls
                               onMoveUp={() => handleMoveCategory(catName, 'up')}
                               onMoveDown={() => handleMoveCategory(catName, 'down')}
                               className="shrink-0 ml-1"
                               label="Sắp thứ tự hạng mục chính"
-                            />
+                              />
+                            </div>
                           )}
                         </div>
                         {!structureReadOnly && (
@@ -1826,7 +1822,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                             {/* Basic quantity candidate: numeric snapshot for unlocked ADMIN only; unit stays read-only. */}
                             <div data-hnl-sub-quantity-group="true" className="bg-emerald-50/40 p-2 rounded-xl border border-emerald-100 text-[10.5px]">
                               <div data-hnl-subitem-readonly-quantity={item.id} className="flex flex-wrap items-center gap-1.5">
-                                <span className="shrink-0 whitespace-nowrap font-bold text-slate-600">KL con:</span>
+                                <span className="shrink-0 whitespace-nowrap font-bold text-slate-600">Khối lượng con:</span>
                                 {isSubQuantityLocked(item) ? <output aria-label={'Khối lượng con '+item.name} className="min-w-0 rounded-lg border border-emerald-200 bg-white px-2 py-1.5 font-bold tabular-nums text-emerald-950">{typeof item.workVolume==='number' && Number.isFinite(item.workVolume) ? formatDecimal(item.workVolume) : 'Chưa có'}</output> : (() => {
                                   const raw = subQuantityDrafts[item.id] ?? storedFormula(catName,item)?.expression;
                                   const result = raw === undefined ? undefined : calculateSubQuantityDraft(catName,item,raw);
@@ -1841,17 +1837,17 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                 })()}
                               </div>
                               <div data-hnl-sub-unit-spacing="true" data-hnl-sub-unit-locked={isSubQuantityLocked(item)?'true':'false'} className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10.5px]">
-                                {isSubQuantityLocked(item)?<><span className="shrink-0 whitespace-nowrap font-bold text-slate-600">ĐVT con:</span><output aria-label={'Đơn vị con '+item.name} className="min-w-0 rounded-lg border border-emerald-200 bg-white px-2 py-1.5 font-bold text-emerald-950">{item.volumeUnit?.trim() || (getCategoryDisplayUnit(catName).warning ? 'Chưa xác định' : 'Theo chính ('+getCategoryDisplayUnit(catName).unit+')')}</output></>:<>
-                                  <label className="font-bold text-slate-600"><span className="whitespace-nowrap">ĐVT con:</span>
+                                {isSubQuantityLocked(item)?<><span className="shrink-0 whitespace-nowrap font-bold text-slate-600">Đơn vị con:</span><output aria-label={'Đơn vị con '+item.name} className="min-w-0 rounded-lg border border-emerald-200 bg-white px-2 py-1.5 font-bold text-emerald-950">{item.volumeUnit?.trim() || (getCategoryDisplayUnit(catName).warning ? 'Chưa xác định' : 'Theo chính ('+getCategoryDisplayUnit(catName).unit+')')}</output></>:<>
+                                  <label className="font-bold text-slate-600"><span className="whitespace-nowrap">Đơn vị con:</span>
                                   <select aria-label={'Đơn vị hạng mục con '+item.name} data-hnl-sub-count-unit="true"
                                     className="min-w-0 max-w-full rounded-lg border border-slate-200 px-2 py-1.5 bg-white text-slate-800"
                                     value={customUnitStageId===item.id?'__custom__':!item.volumeUnit?'__main__':['m²','m','md','m³','Cái','Thanh'].includes(normalizeUnit(item.volumeUnit))?normalizeUnit(item.volumeUnit):'__custom__'}
                                     onChange={event=>{const next=event.target.value;if(next==='__custom__'){setCustomUnitStageId(item.id);setCustomUnitText(item.volumeUnit||'');return;}changeChildUnit(catName,item,next==='__main__'?'':next);}}>
-                                    <option value="__main__">Theo ĐVT chính ({getCategoryDisplayUnit(catName).unit})</option>
+                                    <option value="__main__">Theo chính ({getCategoryDisplayUnit(catName).unit})</option>
                                     {['m²','m','md','m³','Cái','Thanh'].map(unit=><option key={unit} value={unit}>{unit}</option>)}
-                                    <option value="__custom__">{item.volumeUnit&&!['m²','m','md','m³','Cái','Thanh'].includes(normalizeUnit(item.volumeUnit))?item.volumeUnit+' (tùy chỉnh)':'Tùy chỉnh...'}</option>
+                                    <option value="__custom__">{item.volumeUnit&&!['m²','m','md','m³','Cái','Thanh'].includes(normalizeUnit(item.volumeUnit))?item.volumeUnit+' (tùy chỉnh)':'Nhập đơn vị khác…'}</option>
                                   </select></label>
-                                  {item.volumeUnit&&!['m²','m','md','m³','Cái','Thanh'].includes(normalizeUnit(item.volumeUnit))&&customUnitStageId!==item.id&&<button type="button" className="text-indigo-700 underline font-bold" onClick={()=>{setCustomUnitStageId(item.id);setCustomUnitText(item.volumeUnit||'');}}>Sửa ĐVT</button>}
+                                  {item.volumeUnit&&!['m²','m','md','m³','Cái','Thanh'].includes(normalizeUnit(item.volumeUnit))&&customUnitStageId!==item.id&&<button type="button" className="text-indigo-700 underline font-bold" onClick={()=>{setCustomUnitStageId(item.id);setCustomUnitText(item.volumeUnit||'');}}>Sửa đơn vị</button>}
                                   {customUnitStageId===item.id&&<div data-hnl-sub-unit-custom-editor="true" className="flex items-center gap-1.5 min-w-0">
                                     <input aria-label={'Nhập đơn vị tùy chỉnh cho '+item.name} value={customUnitText} maxLength={24} onChange={e=>setCustomUnitText(e.target.value)} placeholder="VD: md, bộ, m²" className="w-28 min-w-0 rounded-lg border border-indigo-300 bg-white px-2 py-1.5 text-xs"/>
                                     <button type="button" className="shrink-0 whitespace-nowrap rounded-lg bg-indigo-700 px-2 py-1.5 font-bold text-white" onClick={()=>{const next=normalizeUnit(customUnitText);if(!next||next.length>24){alert('ĐVT phải có 1–24 ký tự.');return;}changeChildUnit(catName,item,next);}}>Áp dụng</button>
