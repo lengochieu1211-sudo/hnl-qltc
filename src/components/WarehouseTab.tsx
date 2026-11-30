@@ -4125,7 +4125,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
               <span>Chọn tất cả trên trang ({deletablePageIds.length})</span>
             </label>
 
-            <div className="flex items-center gap-3 justify-end">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5 justify-end sm:gap-3">
               {deletableFilteredIds.size > deletablePageIds.length && selectedFilteredIds.length < deletableFilteredIds.size && (
                 <button type="button" data-hnl-warehouse-select-filtered="true"
                   title="Chọn tất cả phiếu được phép xóa theo bộ lọc hiện tại"
