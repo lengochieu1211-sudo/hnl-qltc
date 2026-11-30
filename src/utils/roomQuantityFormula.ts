@@ -79,6 +79,7 @@ type QuantitySaveRoom = {
   subItems?: readonly {id: string; workVolume?: number; volumeUnit?: string; status?: string; inspectionStatus?: string}[];
   workVolume?: number;
   categoryVolumes?: Record<string, number>;
+  quantityFormulaSettings?: Record<string,{expression:string;auto:boolean;categoryKey:string;unit:string;value:number}>;
 };
 
 /** Completion of construction is not acceptance. Previously accepted stages
@@ -100,8 +101,11 @@ export function assertBasicQuantityDraftCurrent(
     return keys.length===other.length && keys.every(k=>Object.prototype.hasOwnProperty.call(b||{},k)&&Object.is(a?.[k],b?.[k]));
   };
   const mainChanged=!Object.is(opened.workVolume,edited.workVolume)||!quantityMapEqual(opened.categoryVolumes,edited.categoryVolumes);
-  const hasQuantityEdit = mainChanged || (opened.subItems||[]).length!==(edited.subItems||[]).length || (edited.subItems || []).some(item => !original.has(item.id)||!Object.is(original.get(item.id)?.workVolume,item.workVolume)||!Object.is(original.get(item.id)?.volumeUnit,item.volumeUnit));
+  const sameSettings=(a:QuantitySaveRoom['quantityFormulaSettings'],b:QuantitySaveRoom['quantityFormulaSettings'])=>{const keys=Object.keys(a||{});return keys.length===Object.keys(b||{}).length&&keys.every(k=>{const x=a![k],y=b?.[k];return !!y&&x.expression===y.expression&&x.auto===y.auto&&x.categoryKey===y.categoryKey&&x.unit===y.unit&&Object.is(x.value,y.value);});};
+  const formulaChanged=!sameSettings(opened.quantityFormulaSettings,edited.quantityFormulaSettings);
+  const hasQuantityEdit = formulaChanged || mainChanged || (opened.subItems||[]).length!==(edited.subItems||[]).length || (edited.subItems || []).some(item => !original.has(item.id)||!Object.is(original.get(item.id)?.workVolume,item.workVolume)||!Object.is(original.get(item.id)?.volumeUnit,item.volumeUnit));
   for(const item of edited.subItems||[]){const old=original.get(item.id);if(old&&isBasicChildQuantityLocked(opened,old,false)&&(!Object.is(old.workVolume,item.workVolume)||!Object.is(old.volumeUnit,item.volumeUnit)))throw new Error('Không đổi KL/ĐVT hạng mục đã chốt.');}
+  for(const item of opened.subItems||[]){if(isBasicChildQuantityLocked(opened,item,false)){const id='sub:'+item.id;const a=opened.quantityFormulaSettings?.[id],b=edited.quantityFormulaSettings?.[id];if(!sameSettings(a?{[id]:a}:{},b?{[id]:b}:{}))throw Error('Không đổi công thức đã nghiệm thu.');}}
   if (!hasQuantityEdit) return; // No new quantity mutation: preserve legacy form behavior.
   if(opened.positionLocked||opened.inspectionStatus==='Đạt nghiệm thu'||latest?.positionLocked||latest?.inspectionStatus==='Đạt nghiệm thu')throw new Error('Phòng đã khóa hoặc đã nghiệm thu đạt.');
   if (!latest || latest.deletedAt != null || opened.id !== edited.id ||
@@ -117,6 +121,7 @@ export function assertBasicQuantityDraftCurrent(
   if (new Set(before.map(item => item.id)).size !== before.length ||
       new Set((edited.subItems || []).map(item => item.id)).size !== (edited.subItems || []).length ||
       (mainChanged && (!Object.is(latest.workVolume,opened.workVolume)||!quantityMapEqual(latest.categoryVolumes,opened.categoryVolumes))) ||
+      !sameSettings(latest.quantityFormulaSettings,opened.quantityFormulaSettings) ||
       actual.length !== before.length ||
       actual.some((item,i) => item.id !== before[i].id || !Object.is(item.workVolume,before[i].workVolume)||!Object.is(item.volumeUnit,before[i].volumeUnit)||!Object.is(item.inspectionStatus,before[i].inspectionStatus))) {
     throw new Error('Danh sách hoặc KL con đã thay đổi. Cần đối chiếu lại phòng trước khi lưu.');

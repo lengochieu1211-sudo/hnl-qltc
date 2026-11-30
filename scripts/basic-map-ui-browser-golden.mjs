@@ -55,7 +55,7 @@ try{
    assert.equal((role==='ADMIN'?await quantity.inputValue():await quantity.innerText()).trim(),'20');assert.equal((role==='ADMIN'?await unit.inputValue():await unit.innerText()).trim(),'m²');
    assert.equal(await card.locator('[data-hnl-sub-quantity-group] input, [data-hnl-sub-quantity-group] select').count(),role==='ADMIN'?2:0);
    const qb=await quantity.boundingBox(),ub=await unit.boundingBox();
-   assert(qb&&ub,label+': quantity and unit have measurable layout');
+   assert(qb&&ub,label+': quantity and unit have measurable layout');if(role==='ADMIN'){assert(Math.abs(qb.x-ub.x)<2&&Math.abs(qb.width-ub.width)<3,label+': DEV aligned quantity and unit '+JSON.stringify({qb,ub}));}
    await inside(quantity,label);await inside(unit,label);
    const inline=modal.locator('[data-hnl-room-add-subitem-inline="true"]'), mobile=modal.locator('[data-hnl-room-add-subitem-mobile="true"]');
    if(role==='ADMIN'){assert.equal(await inline.isVisible(),!touch);assert.equal(await mobile.isVisible(),touch);}
@@ -69,8 +69,8 @@ try{
     await quantity.fill('S');assert.equal(await quantity.getAttribute('aria-invalid'),'true');
     await quantity.fill('12*3');await quantity.blur();assert.equal(await quantity.inputValue(),'36');
     await quantity.fill('KL*2');await mainInput.fill('30');await mainInput.blur();
-    assert.equal(await quantity.getAttribute('aria-invalid'),'true','stale parent must require confirmation');
-    await quantity.fill('KL*2');await quantity.blur();assert.equal(await quantity.inputValue(),'60');
+    await quantity.blur();await page.waitForFunction(()=>document.querySelector('[data-hnl-room-subitem-card="FIXTURE-S1"] input[aria-label^="Khối lượng hạng mục con"]')?.value==='60');
+    assert.equal(await quantity.inputValue(),'60');
     assert.equal(await quantity.getAttribute('aria-invalid'),'false');
    }
    await page.screenshot({path:folder+'/'+label+'-room-layout.png'});
@@ -167,8 +167,7 @@ try{
    assert.equal(await val(sub),4.8,JSON.stringify({main:await main.inputValue(),child:await sub.inputValue(),invalid:await sub.getAttribute('aria-invalid'),alert:await sub.locator('..').getByRole('alert').allTextContents()}));
   await sub.fill('P');assert.equal(await sub.getAttribute('aria-invalid'),'true');
   await sub.fill('S');await sub.blur();assert.equal(await val(sub),2.4);assert.equal(await sub.getAttribute('aria-invalid'),'false');
-  const help=modal.getByRole('button',{name:/Hướng dẫn công thức hạng mục con/});await activate(help,touch);
-  assert.equal(await help.getAttribute('aria-expanded'),'true');
+  const help=modal.getByRole('button',{name:/Hướng dẫn công thức hạng mục con/});if(touch){await activate(help,touch);assert.equal(await help.getAttribute('aria-expanded'),'true');}else{assert.equal(await help.isVisible(),false);assert.match(await sub.getAttribute('title'),/Công thức/);}
   await inside(sub,'metric-formula-'+width);await page.screenshot({path:folder+'/metric-formula-'+width+'.png'});
   assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);
   checks.push({label:'metric-formula-'+width,area:'PASS',linear:'PASS',parent:'PASS',unitGuard:'PASS',businessWrites:0});await ctx.close();
@@ -263,6 +262,24 @@ try{
   }
   assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);
   checks.push({label:'inspection-lock-'+width,doneWaiting:'PASS',failed:'PASS',accepted:'PASS',acceptAndSave:'PASS',roleAndPositionLock:'PASS',businessWrites:0});await ctx.close();
+ }
+ for(const [width,height] of [[1280,800],[393,852],[360,640]]){
+  const touch=width<500;const ctx=await browser.newContext({viewport:{width,height},locale:'vi-VN',isMobile:touch,hasTouch:touch});await ctx.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
+  const page=await ctx.newPage();page.on('pageerror',e=>errors.push('formula-reopen-'+width+': '+e.message));page.on('dialog',d=>d.accept());
+  await page.goto(url+'?mode=room&role=ADMIN&editRoom=1&metricRoom=1',{waitUntil:'domcontentloaded'});
+  const modal=page.locator('[data-hnl-pc-v32-window="room-editor"]');await visible(modal);
+  const main=modal.getByRole('textbox',{name:/Khối lượng hạng mục chính/}),child=modal.locator('[data-hnl-room-subitem-card="FIXTURE-S1"]').getByRole('textbox',{name:/Khối lượng hạng mục con/});
+  await main.fill('S');await main.blur();await child.fill('KL*2.8');await child.blur();
+  await activate(modal.getByRole('button',{name:'Lưu thay đổi nghiệm thu'}),touch);await modal.waitFor({state:'hidden'});
+  let saved=JSON.parse(await page.locator('body').getAttribute('data-fixture-saved-room'));
+  assert.equal(saved.quantityFormulaSettings['main:id:FIXTURE-C1'].expression,'S');assert.equal(saved.quantityFormulaSettings['sub:FIXTURE-S1'].expression,'KL*2.8');assert.equal(saved.subItems[0].workVolume,6.72);
+  await activate(page.getByRole('button',{name:'Mở lại phòng kiểm thử'}),touch);await visible(modal);
+  await main.focus();assert.equal(await main.inputValue(),'S');await child.focus();assert.equal(await child.inputValue(),'KL*2.8');
+  await main.fill('10');await main.blur();await child.blur();await page.waitForFunction(()=>document.querySelector('[data-hnl-room-subitem-card="FIXTURE-S1"] input[aria-label^="Khối lượng hạng mục con"]')?.value==='28');
+  await page.screenshot({path:folder+'/formula-reopen-'+width+'.png'});
+  await activate(modal.getByRole('button',{name:'Lưu thay đổi nghiệm thu'}),touch);await modal.waitFor({state:'hidden'});
+  saved=JSON.parse(await page.locator('body').getAttribute('data-fixture-saved-room'));assert.equal(saved.quantityFormulaSettings['main:id:FIXTURE-C1'].auto,false);assert.equal(saved.quantityFormulaSettings['sub:FIXTURE-S1'].value,28);assert.equal(saved.subItems[0].workVolume,28);
+  checks.push({label:'formula-reopen-'+width,persist:'PASS',reopen:'PASS',parentAuto:'PASS',manualOverride:'PASS',businessWrites:0});await ctx.close();
  }
  assert.deepEqual(errors,[]);console.log('BASIC MAP UI BROWSER GOLDEN PASS',JSON.stringify(checks));
 }finally{fs.writeFileSync(folder+'/result.json',JSON.stringify({checks,errors},null,2));await browser?.close();server.kill();}
