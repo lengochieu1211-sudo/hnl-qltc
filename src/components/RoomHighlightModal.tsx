@@ -662,7 +662,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     if(x!==roomItem.x||y!==roomItem.y||width!==roomItem.width||height!==roomItem.height||isPolyline!==!!roomItem.isPolyline||JSON.stringify(points||[])!==JSON.stringify(roomItem.points||[]))return {valid:false,reason:'Biên phòng đang chỉnh sửa. Lưu biên phòng rồi mở lại để đo.'};
     return onMeasureBasicRoom(roomItem,source);
   };
-  const calculateMeasuredQuantityDraft = (cat: string, input: string, item?: RoomSubItem, validatingSave = false) => {
+  const calculateMeasuredQuantityDraft = (cat: string, input: string, item?: RoomSubItem, validatingSave = false, parentOverride?: number) => {
     const fail = (reason: string) => ({ valid: false as const, reason });
     const raw=normalizeBasicFormula(input),names=basicFormulaNames(input);
     if(structureReadOnly||roomItem?.positionLocked||roomItem?.inspectionStatus==='Đạt nghiệm thu'||(item&&isSubQuantityLocked(validatingSave?{...item,inspectionStatus:'Chưa nghiệm thu'}:item)))return fail('Khối lượng đã khóa hoặc đã chốt.');
@@ -682,7 +682,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     const keys = Object.keys(categoryVolumes).filter(k => aliases.has(k));
     if (keys.length > 1 || (!item && keys.length===1 && keys[0]!==cat)) return fail('Khối lượng chính có khóa không thống nhất; cần đối chiếu trước.');
     const key = keys[0];
-    const parent = key ? categoryVolumes[key] : norm(workCategory) === norm(cat) && workVolume !== '' ? Number(workVolume) : undefined;
+    const parent = parentOverride ?? (key ? categoryVolumes[key] : norm(workCategory) === norm(cat) && workVolume !== '' ? Number(workVolume) : undefined);
     const storedUnit = roomItem?.categoryVolumeUnits?.[key || cat] || roomItem?.categoryVolumeUnits?.[cat] ||
       (norm(roomItem?.workCategory || '') === norm(cat) ? roomItem?.volumeUnit : '');
     if (storedUnit && !areSameUnit(storedUnit,units[0]))return fail('ĐVT chính đang lưu không khớp danh mục.');
@@ -726,6 +726,21 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
       setCategoryVolumes(prev=>({...prev,[cat]:result.value}));
       setVolumeStrings(prev=>({...prev,[cat]:String(result.value)}));
       if(workCategory.trim().toLocaleLowerCase('vi-VN')===cat.trim().toLocaleLowerCase('vi-VN'))setWorkVolume(result.value);
+      const norm=(s:string)=>s.trim().toLocaleLowerCase('vi-VN');
+      const recalculated=new Map<string,{raw:string;value:number}>();
+      for(const stage of subItems){
+        const stageCat=stage.category||workCategory||'';
+        if(norm(stageCat)!==norm(cat)||isSubQuantityLocked(stage))continue;
+        const saved=storedFormula(stageCat,stage),rawDraft=subQuantityDrafts[stage.id];
+        const expression=rawDraft??(saved?.auto?saved.expression:undefined);
+        if(!expression||!basicFormulaNames(expression).includes('KL'))continue;
+        const child=calculateMeasuredQuantityDraft(stageCat,expression,stage,false,result.value);
+        if(child.valid&&child.value!==stage.workVolume)recalculated.set(stage.id,{raw:expression,value:child.value});
+      }
+      if(recalculated.size){
+        setSubQuantityDrafts(prev=>({...prev,...Object.fromEntries([...recalculated].map(([id,v])=>[id,v.raw]))}));
+        setSubItems(prev=>prev.map(stage=>{const next=recalculated.get(stage.id);return next&&!isSubQuantityLocked(stage)?{...stage,workVolume:next.value}:stage;}));
+      }
     }
   };
 

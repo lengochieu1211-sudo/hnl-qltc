@@ -69,8 +69,7 @@ try{
     await quantity.fill('S');assert.equal(await quantity.getAttribute('aria-invalid'),'true');
     await quantity.fill('12*3');await quantity.blur();assert.equal(await quantity.inputValue(),'36');
     await quantity.fill('KL*2');await mainInput.fill('30');await mainInput.blur();
-    await quantity.blur();await page.waitForFunction(()=>document.querySelector('[data-hnl-room-subitem-card="FIXTURE-S1"] input[aria-label^="Khối lượng hạng mục con"]')?.value==='60');
-    assert.equal(await quantity.inputValue(),'60');
+    await quantity.blur();await quantity.waitFor({state:'visible'});assert.equal(await quantity.inputValue(),'60',JSON.stringify({main:await mainInput.inputValue(),child:await quantity.inputValue(),invalid:await quantity.getAttribute('aria-invalid'),alerts:await card.getByRole('alert').allTextContents()}));
     assert.equal(await quantity.getAttribute('aria-invalid'),'false');
    }
    await page.screenshot({path:folder+'/'+label+'-room-layout.png'});
@@ -275,7 +274,7 @@ try{
   assert.equal(saved.quantityFormulaSettings['main:id:FIXTURE-C1'].expression,'S');assert.equal(saved.quantityFormulaSettings['sub:FIXTURE-S1'].expression,'KL*2.8');assert.equal(saved.subItems[0].workVolume,6.72);
   await activate(page.getByRole('button',{name:'Mở lại phòng kiểm thử'}),touch);await visible(modal);
   await main.focus();assert.equal(await main.inputValue(),'S');await child.focus();assert.equal(await child.inputValue(),'KL*2.8');
-  await main.fill('10');await main.blur();await child.blur();await page.waitForFunction(()=>document.querySelector('[data-hnl-room-subitem-card="FIXTURE-S1"] input[aria-label^="Khối lượng hạng mục con"]')?.value==='28');
+  await main.fill('10');await main.blur();await child.blur();assert.equal(await child.inputValue(),'28',JSON.stringify({main:await main.inputValue(),child:await child.inputValue(),invalid:await child.getAttribute('aria-invalid')}));
   await page.screenshot({path:folder+'/formula-reopen-'+width+'.png'});
   await activate(modal.getByRole('button',{name:'Lưu thay đổi nghiệm thu'}),touch);await modal.waitFor({state:'hidden'});
   saved=JSON.parse(await page.locator('body').getAttribute('data-fixture-saved-room'));assert.equal(saved.quantityFormulaSettings['main:id:FIXTURE-C1'].auto,false);assert.equal(saved.quantityFormulaSettings['sub:FIXTURE-S1'].value,28);assert.equal(saved.subItems[0].workVolume,28);
