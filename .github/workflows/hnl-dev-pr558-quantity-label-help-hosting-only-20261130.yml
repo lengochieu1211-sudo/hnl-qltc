@@ -44,7 +44,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APPROVED_SOURCE=909bacb99f365e4583d8e29a334efae751ff024f
+          APPROVED_SOURCE=c34b59bde4626c8b22fcc3597986e9e7a333e174
           PREVIOUS_DEV=1df230baa0b0a9f152b2fec56b07f6ca510b46c2
           test "$GITHUB_REPOSITORY" = 'lengochieu1211-sudo/hnl-qltc'
           test "$GITHUB_EVENT_NAME" = push
@@ -54,11 +54,11 @@ jobs:
           git merge-base --is-ancestor "$APPROVED_SOURCE" HEAD
           test "$(git diff --name-only "$APPROVED_SOURCE" HEAD)" = '.github/workflows/hnl-dev-pr558-quantity-label-help-hosting-only-20261130.yml'
           test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$GITHUB_SHA"
-          test "$(git ls-remote origin refs/heads/main | cut -f1)" = 'c13c963afec69608330b9ef0189141e69050d07e'
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = 'ff256c7b1c1764b1a34ec9d4c5c8bb0141b68479'
           git merge-base --is-ancestor "$PREVIOUS_DEV" "$APPROVED_SOURCE"
-          test "$(git rev-list --count "$PREVIOUS_DEV..$APPROVED_SOURCE")" = 2
+          test "$(git rev-list --count "$PREVIOUS_DEV..$APPROVED_SOURCE")" = 3
           git diff --exit-code "$PREVIOUS_DEV" "$APPROVED_SOURCE" -- package.json package-lock.json .firebaserc firebase.json firebase.prod.json firestore.rules storage.rules .github/dev-release-approval.json cloudflare/
-          EXPECTED="$(printf '%s\n' 'scripts/highlight-popover-substage-unit-golden.mjs' 'src/components/RoomHighlightModal.tsx' 'src/index.css' | LC_ALL=C sort)"
+          EXPECTED="$(printf '%s\n' '.github/workflows/hnl-dev-pr558-quantity-label-help-hosting-only-20261130.yml' 'scripts/highlight-popover-substage-unit-golden.mjs' 'src/components/RoomHighlightModal.tsx' 'src/index.css' | LC_ALL=C sort)"
           ACTUAL="$(git diff --name-only "$PREVIOUS_DEV" "$APPROVED_SOURCE" | LC_ALL=C sort)"
           test "$EXPECTED" = "$ACTUAL" || { echo "::error::Unexpected PR558 source delta"; exit 1; }
           test "$VITE_APP_ENV" = DEV
@@ -105,6 +105,7 @@ jobs:
             curl --fail --silent --show-error -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$id" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);if(j.head_sha!=='7c029420698381739cef0b93bfebd11486ce0f24'||j.status!=='completed'||j.conclusion!=='success')process.exit(1)})"
           done
           git diff --exit-code 7c029420698381739cef0b93bfebd11486ce0f24 909bacb99f365e4583d8e29a334efae751ff024f
+          test "$(git diff --name-only 909bacb99f365e4583d8e29a334efae751ff024f "$APPROVED_SOURCE")" = '.github/workflows/hnl-dev-pr558-quantity-label-help-hosting-only-20261130.yml'
       - name: Read existing Firebase DEV SDK credentials (no PROD)
         shell: bash
         run: |
@@ -181,7 +182,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$GITHUB_SHA"
-          test "$(git ls-remote origin refs/heads/main | cut -f1)" = 'c13c963afec69608330b9ef0189141e69050d07e'
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = 'ff256c7b1c1764b1a34ec9d4c5c8bb0141b68479'
           curl -fsSL --retry 3 'https://hnl-qltc-dev.web.app/hnl-dev-release.json?pr558_quantity_label_help_dev_preflight=1' > "$RUNNER_TEMP/previous-live.json"
           LIVE_SHA="$(node - "$RUNNER_TEMP/previous-live.json" <<'NODE'
           const j=require(process.argv[2]);
@@ -212,7 +213,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$GITHUB_SHA"
-          test "$(git ls-remote origin refs/heads/main | cut -f1)" = 'c13c963afec69608330b9ef0189141e69050d07e'
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = 'ff256c7b1c1764b1a34ec9d4c5c8bb0141b68479'
           curl -fsSL --retry 3 'https://hnl-qltc-dev.web.app/hnl-dev-release.json?pr558_quantity_label_help_dev_deploy=1' > "$RUNNER_TEMP/live-recheck.json"
           node - "$RUNNER_TEMP/live-recheck.json" "$RUNNER_TEMP/pr558-approved-live-sha" <<'NODE'
           const fs=require('fs');const j=require(process.argv[2]), approved=fs.readFileSync(process.argv[3],'utf8').trim();
