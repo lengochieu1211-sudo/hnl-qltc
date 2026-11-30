@@ -1,0 +1,39 @@
+name: Warehouse Compact Pagination Candidate (NO DEPLOY)
+on:
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - 'src/components/WarehouseTab.tsx'
+      - 'scripts/warehouse-pagination-compact-golden.mjs'
+      - 'scripts/fixtures/warehouse-catalog/pagination*'
+      - '.github/workflows/warehouse-pagination-compact-golden.yml'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: |
+          npm install --no-save --package-lock=false playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - run: node scripts/warehouse-pagination-compact-golden.mjs
+      - name: Existing 50k DEV browser regression (where available)
+        run: |
+          if test -f scripts/warehouse-performance-browser-golden.mjs; then
+            node scripts/warehouse-performance-browser-golden.mjs
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: warehouse-pagination-compact-evidence
+          path: runtime-evidence/warehouse-pagination/
