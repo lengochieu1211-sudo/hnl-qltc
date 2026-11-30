@@ -41,10 +41,24 @@ assert.match(room,/Nhấn Lưu trước, sau đó chọn Mặt bằng của hạ
 assert.match(room,/roomDraftDirtyRef\.current = true/);
 assert.match(room,/Đổi ĐVT không tự quy đổi KL đã lưu/);
 assert.match(room,/value=\{!item\.volumeUnit \? '__main__'/);
-assert.match(room,/Theo ĐVT chính \(\{getCategorySourceUnit\(catName\)\}\)/);
+assert.match(room,/Theo chính \(\{getCategorySourceUnit\(catName\)\}\)/);
 assert.match(room,/data-hnl-sub-unit-custom-editor="true"/);
 assert.match(room, /\['m²','m','md','m³','Cái','Thanh'\]\.map\(unit/);
 assert.match(room, /<option value="__custom__">\{item\.volumeUnit\} \(đã lưu\)<\/option>/);
+// Approved UI-only labels and stable touch quantity tracks.
+assert.match(room, /data-hnl-main-quantity-row="true"/);
+assert.match(room, />Khối lượng chính:<\/span>/);
+assert.match(room, />Khối lượng con:<\/span>/);
+assert.match(room, />Đơn vị con:/);
+assert.match(room, />Sửa đơn vị<\/button>/);
+const css = read('src/index.css');
+const mainTouch = css.slice(css.indexOf('/* Stable main quantity tracks on touch'), css.indexOf('/* Touch-only child quantity columns'));
+assert.match(mainTouch, /\(max-width: 1023px\) and \(pointer: coarse\)/);
+assert.match(mainTouch, /grid-template-columns: 6\.25rem minmax\(0, 1fr\)/);
+assert.match(mainTouch, /grid-template-columns: minmax\(0, 1fr\) fit-content\(35%\) 1\.25rem/);
+assert.match(mainTouch, /\[role="note"\]\) \{\s*grid-column: 1 \/ -1;/);
+assert.match(css, /--hnl-sub-quantity-label-width: 6\.25rem/);
+assert.match(css, /--hnl-pc-sub-quantity-label-width: 6\.25rem/);
 // Existing custom units keep their saved label; inherited and preset units must
 // always expose the same editor via the fallback option (no extra preset units).
 assert.match(room, /\{item\.volumeUnit && !\['m²','m','md','m³','Cái','Thanh'\]\.includes\(normalizeUnit\(item\.volumeUnit\)\)\s*\? <option value="__custom__">\{item\.volumeUnit\} \(đã lưu\)<\/option>\s*:\s*<option value="__custom__">Nhập đơn vị khác…<\/option>\}/);

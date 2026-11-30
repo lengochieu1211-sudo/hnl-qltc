@@ -1997,8 +1997,8 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
 
                       <div data-hnl-room-category-inline-actions="true" className="flex w-full xl:w-auto xl:shrink-0 flex-wrap items-center justify-between gap-2 mt-0.5 xl:mt-0">
                         {/* Interactive Input Volume directly in the list */}
-                        <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full bg-emerald-50/70 border border-emerald-100 rounded-xl px-2.5 py-1">
-                          <span className="shrink-0 whitespace-nowrap text-[10px] font-extrabold text-emerald-800">KL:</span>
+                        <div data-hnl-main-quantity-row="true" className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full bg-emerald-50/70 border border-emerald-100 rounded-xl px-2.5 py-1">
+                          <span className="shrink-0 whitespace-nowrap text-[10px] font-extrabold text-emerald-800">Khối lượng chính:</span>
                           {(() => {
                             const input=getQuantityInput(catName);
                             return <RoomQuantityCalculator label={'hạng mục chính '+catName} unit={getBasicMeasureUnit(catName) || getCategorySourceUnit(catName)} raw={input.raw} result={input.result} auto={input.auto} error={input.error}
@@ -2006,24 +2006,28 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                               onEdit={raw=>editQuantityInput(catName,raw)}
                               onRecalculate={()=>editQuantityInput(catName,input.raw)}/>;
                           })()}
-                          {ADVANCED_HIGHLIGHT_ENABLED && !structureReadOnly && roomItem?.id && onStartDrawOnMap && <button type="button" data-hnl-ui-only="true" data-hnl-main-quantity-map={catName}
-                            disabled={roomItem.inspectionStatus === 'Đạt nghiệm thu' || roomItem.positionLocked === true}
-                            onClick={() => {
-                              if (!itemsInCat.length) { launchCach2(catName, 'main'); return; }
-                              setMapPickerCategory(previous => previous === catName ? null : catName);
-                              setMapPickerTarget('main'); setMapPickerMessage(''); setMapPickerNewName('');
-                              setMapPickerRenameTarget(null); setMapPickerRenameText('');
-                            }}
-                            title={`Đo vẽ khối lượng của hạng mục chính: ${catName}`}
-                            className="shrink-0 border-l border-emerald-200 pl-1.5 text-[10px] font-extrabold text-indigo-700 hover:text-indigo-900 disabled:opacity-40">📐 Mặt bằng</button>}
+                          {(!structureReadOnly && ((ADVANCED_HIGHLIGHT_ENABLED && roomItem?.id && onStartDrawOnMap) || activeCategories.length > 1)) && (
+                            <div data-hnl-main-quantity-actions="true" className="contents">
+                              {ADVANCED_HIGHLIGHT_ENABLED && !structureReadOnly && roomItem?.id && onStartDrawOnMap && <button type="button" data-hnl-ui-only="true" data-hnl-main-quantity-map={catName}
+                                disabled={roomItem.inspectionStatus === 'Đạt nghiệm thu' || roomItem.positionLocked === true}
+                                onClick={() => {
+                                  if (!itemsInCat.length) { launchCach2(catName, 'main'); return; }
+                                  setMapPickerCategory(previous => previous === catName ? null : catName);
+                                  setMapPickerTarget('main'); setMapPickerMessage(''); setMapPickerNewName('');
+                                  setMapPickerRenameTarget(null); setMapPickerRenameText('');
+                                }}
+                                title={`Đo vẽ khối lượng của hạng mục chính: ${catName}`}
+                                className="shrink-0 border-l border-emerald-200 pl-1.5 text-[10px] font-extrabold text-indigo-700 hover:text-indigo-900 disabled:opacity-40">📐 Mặt bằng</button>}
 
-                          {!structureReadOnly && activeCategories.length > 1 && (
-                            <MoveOrderControls
-                              onMoveUp={() => handleMoveCategory(catName, 'up')}
-                              onMoveDown={() => handleMoveCategory(catName, 'down')}
-                              className="shrink-0 ml-1"
-                              label="Sắp thứ tự hạng mục chính"
-                            />
+                              {!structureReadOnly && activeCategories.length > 1 && (
+                                <MoveOrderControls
+                                  onMoveUp={() => handleMoveCategory(catName, 'up')}
+                                  onMoveDown={() => handleMoveCategory(catName, 'down')}
+                                  className="shrink-0 ml-1"
+                                  label="Sắp thứ tự hạng mục chính"
+                                />
+                              )}
+                            </div>
                           )}
                         </div>
                         {/* PC only: Add sub-item to the RIGHT of the main category volume.
@@ -2270,7 +2274,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                 })()}
                               </div>}
                               {!ADVANCED_HIGHLIGHT_ENABLED && !structureReadOnly && <div data-hnl-subitem-editable-quantity={item.id} className="flex flex-wrap items-center gap-1.5">
-                                <span className="shrink-0 whitespace-nowrap font-bold text-slate-600">KL con:</span>
+                                <span className="shrink-0 whitespace-nowrap font-bold text-slate-600">Khối lượng con:</span>
                                 {(() => {
                                   const input=getQuantityInput(catName,item);
                                   return <RoomQuantityCalculator label={'hạng mục con '+item.name} allowParent raw={input.raw} result={input.result} auto={input.auto} error={input.error}
@@ -2282,7 +2286,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                               </div>}
                               {/* ĐVT Cái: count positions are stored separately from m² highlights and Defects. */}
                               {!structureReadOnly && <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10.5px]" data-hnl-sub-unit-spacing="true">
-                                <label className="font-bold text-slate-600">ĐVT con:
+                                <label className="font-bold text-slate-600">Đơn vị con:
                                   <select aria-label={`Đơn vị hạng mục con ${item.name}`} data-hnl-sub-count-unit="true"
                                     disabled={item.status === 'Đã hoàn thành' || item.inspectionStatus === 'Đạt nghiệm thu' || roomItem?.inspectionStatus === 'Đạt nghiệm thu'}
                                     className="ml-1.5 rounded-lg border border-slate-200 px-2 py-1.5 bg-white text-slate-800"
@@ -2306,7 +2310,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                       });
                                       setCustomUnitStageId(null);
                                     }}>
-                                    <option value="__main__">Theo ĐVT chính ({getCategorySourceUnit(catName)})</option>
+                                    <option value="__main__">Theo chính ({getCategorySourceUnit(catName)})</option>
                                     {['m²','m','md','m³','Cái','Thanh'].map(unit =>
                                       <option key={unit} value={unit}>{unit}</option>)}
                                     {item.volumeUnit && !['m²','m','md','m³','Cái','Thanh'].includes(normalizeUnit(item.volumeUnit))
@@ -2318,7 +2322,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                   !['m²','m','md','m³','Cái','Thanh'].includes(normalizeUnit(item.volumeUnit)) &&
                                   item.status !== 'Đã hoàn thành' && item.inspectionStatus !== 'Đạt nghiệm thu' && roomItem?.inspectionStatus !== 'Đạt nghiệm thu' && (
                                     <button type="button" className="text-indigo-700 underline font-bold"
-                                      onClick={() => {setCustomUnitStageId(item.id);setCustomUnitText(item.volumeUnit || '');}}>Sửa ĐVT</button>
+                                      onClick={() => {setCustomUnitStageId(item.id);setCustomUnitText(item.volumeUnit || '');}}>Sửa đơn vị</button>
                                 )}
                                 {customUnitStageId === item.id && item.status !== 'Đã hoàn thành' && item.inspectionStatus !== 'Đạt nghiệm thu' && roomItem?.inspectionStatus !== 'Đạt nghiệm thu' && (
                                   <div className="flex items-center gap-1.5" data-hnl-sub-unit-custom-editor="true">
