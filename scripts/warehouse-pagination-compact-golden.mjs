@@ -19,9 +19,22 @@ try{
   assert.equal(await bottom.getByRole('button').count(),4,'original bottom navigation retained');
   const measure=async nav=>nav.locator('[data-hnl-warehouse-pagination-controls]').evaluate(el=>{const box=el.getBoundingClientRect(),rects=[...el.children].map(c=>c.getBoundingClientRect());return {centers:rects.map(r=>r.y+r.height/2),inside:rects.every(r=>r.left>=box.left-1&&r.right<=box.right+1),buttonHeights:[...el.querySelectorAll('button')].map(c=>c.getBoundingClientRect().height),fontSizes:[...el.querySelectorAll('button')].map(c=>parseFloat(getComputedStyle(c).fontSize)),width:el.clientWidth,scrollWidth:el.scrollWidth};});
   const topGeometry=await measure(top),geometry=await measure(bottom);
-  for(const g of [topGeometry,geometry]){assert(g.inside,'controls clipped at '+width+' '+JSON.stringify(g));assert(g.buttonHeights.every(h=>h>=36)&&g.fontSizes.every(f=>f>=12),'original controls too small');}
+  for(const g of [topGeometry,geometry]){assert(g.buttonHeights.every(h=>h>=36)&&g.fontSizes.every(f=>f>=12),'original controls too small');}
+  assert(geometry.inside,'bottom controls clipped');
+  if(width>=360)assert(topGeometry.inside,'top controls clipped at '+width+' '+JSON.stringify(topGeometry));
+  else if(!topGeometry.inside){const reached=await top.locator('[data-hnl-warehouse-pagination-controls]').evaluate(el=>{el.scrollLeft=el.scrollWidth;return el.lastElementChild.getBoundingClientRect().right<=el.getBoundingClientRect().right+1});assert(reached,'last control unreachable');}
   assert(Math.max(...topGeometry.centers)-Math.min(...topGeometry.centers)<=2,'top controls wrap at '+width);
-  assert.match(await top.innerText(),width<360?/P\/T/:width<640?/Phiếu\/T/:/Phiếu\/trang/);
+  assert.match(await top.innerText(),width<640?/Phiếu\/Tr\b/:/Phiếu\/trang/);
+  assert.deepEqual(await top.getByRole('button').allInnerTexts(),['Đầu','Trước','Sau','Cuối']);
+  assert.deepEqual(await bottom.getByRole('button').allInnerTexts(),['Đầu','Trước','Sau','Cuối']);
+  // The global focus outline is 2px outside by default. An overflow-x row clips it.
+  await page.keyboard.press('Tab');await size.focus();
+  const focus=await size.evaluate(el=>{const c=getComputedStyle(el);return {visible:el.matches(':focus-visible'),offset:parseFloat(c.outlineOffset),width:parseFloat(c.outlineWidth),style:c.outlineStyle,color:c.outlineColor};});
+  assert(focus.visible&&focus.width>=2&&focus.style==='solid','select focus indicator missing '+JSON.stringify(focus));
+  if(width<640)assert(focus.offset<=-focus.width,'mobile focus outline can be clipped '+JSON.stringify(focus));
+  else assert(focus.offset>=0,'desktop focus style changed');
+  await top.screenshot({path:'runtime-evidence/warehouse-pagination/focus-'+width+'.png'});
+  await size.blur().catch(()=>{});
   await top.getByRole('button',{name:'Sau',exact:true}).click();assert.equal(await cards.count(),29);
   await bottom.getByRole('button',{name:'Trước',exact:true}).click();assert.equal(await cards.count(),30);
   assert.equal(await bottom.count(),1);assert.equal(await bottom.getByRole('combobox').count(),0);
@@ -38,7 +51,7 @@ try{
   assert.equal(await cards.first().getAttribute('data-hnl-warehouse-voucher-id'),'PAGE-0059');
   await search.fill('');await page.locator('[data-page-viewer]').click();assert.equal(await all.count(),0);assert.equal(await page.getByRole('button',{name:/^Xóa phiếu/}).count(),0);
   assert.equal(await page.locator('body').getAttribute('data-unexpected-write'),null);assert.deepEqual(errors,[]);assert.deepEqual(blocked,[]);
-  results.push({width,topGeometry,geometry,paging:'PASS',selection:'PASS',search:'PASS',viewer:'PASS',businessWrites:0});await context.close();
+  results.push({width,focus,topGeometry,geometry,paging:'PASS',selection:'PASS',search:'PASS',viewer:'PASS',businessWrites:0});await context.close();
  }
  console.log('WAREHOUSE COMPACT PAGINATION GOLDEN PASS '+JSON.stringify(results));
 }finally{fs.writeFileSync('runtime-evidence/warehouse-pagination/results.json',JSON.stringify({head:process.env.GITHUB_SHA||'',results},null,2));await browser?.close();server.kill();}

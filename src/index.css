@@ -948,3 +948,10 @@ details[open] > summary.hnl-native-disclosure::after { transform: rotate(180deg)
     max-width: 100%;
   }
 }
+
+/* Keep the accessible focus outline inside the mobile journal scroll viewport. */
+@media (max-width: 639px) {
+  html [data-hnl-warehouse-pagination="top"] [data-hnl-warehouse-pagination-controls] :is(button, select):focus-visible {
+    outline-offset: -2px;
+  }
+}
