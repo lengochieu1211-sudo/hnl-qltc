@@ -49,7 +49,9 @@ assert.match(room, /<option value="__custom__">\{item\.volumeUnit\} \(đã lưu\
 assert.match(room, /data-hnl-main-quantity-row="true"/);
 assert.match(room, />Khối lượng chính:<\/span>/);
 assert.match(room, />Khối lượng con:<\/span>/);
-assert.match(room, />Đơn vị con:/);
+assert.match(room, />Đơn vị con:<\/span>/);
+assert.match(room, /data-hnl-sub-unit-edit-layout="true"/);
+assert.match(room, /data-hnl-sub-unit-edit="true"/);
 assert.match(room, />Sửa đơn vị<\/button>/);
 const css = read('src/index.css');
 const mainTouch = css.slice(css.indexOf('/* Stable main quantity tracks on touch'), css.indexOf('/* Touch-only child quantity columns'));
@@ -59,6 +61,8 @@ assert.match(mainTouch, /grid-template-columns: minmax\(0, 1fr\) fit-content\(35
 assert.match(mainTouch, /\[role="note"\]\) \{\s*grid-column: 1 \/ -1;/);
 assert.match(css, /--hnl-sub-quantity-label-width: 6\.25rem/);
 assert.match(css, /--hnl-pc-sub-quantity-label-width: 6\.25rem/);
+assert.match(css, /:has\(\[data-hnl-sub-unit-custom-saved="true"\]\)/);
+assert.match(css, /grid-template-columns: minmax\(0, 1fr\) var\(--hnl-sub-quantity-help-width\)/);
 // Existing custom units keep their saved label; inherited and preset units must
 // always expose the same editor via the fallback option (no extra preset units).
 assert.match(room, /\{item\.volumeUnit && !\['m²','m','md','m³','Cái','Thanh'\]\.includes\(normalizeUnit\(item\.volumeUnit\)\)\s*\? <option value="__custom__">\{item\.volumeUnit\} \(đã lưu\)<\/option>\s*:\s*<option value="__custom__">Nhập đơn vị khác…<\/option>\}/);
