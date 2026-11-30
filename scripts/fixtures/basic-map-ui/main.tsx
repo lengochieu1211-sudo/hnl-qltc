@@ -1,4 +1,6 @@
 import React from 'react';
+import { createFloorMetricCalibration } from '../../../src/utils/floorMetricCalibration';
+import { measureBasicRoomQuantity } from '../../../src/utils/basicRoomMetric';
 import { createRoot } from 'react-dom/client';
 import { FloorPlanDefectTab } from '../../../src/components/FloorPlanDefectTab';
 import { RoomHighlightModal } from '../../../src/components/RoomHighlightModal';
@@ -14,6 +16,8 @@ const role=q.get('role')==='ADMIN'?'ADMIN':q.get('role')==='EDITOR'?'EDITOR':'VI
 if(q.get('dark')==='1') document.documentElement.dataset.hnlTheme='dark';
 const image='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="600"><rect width="1000" height="600" fill="white"/><path d="M100 100H900V500H100Z M500 100V500" stroke="black" stroke-width="4" fill="none"/></svg>');
 const floor:FloorPlan={id:'FIXTURE-F1',floorName:'Tầng kiểm thử',imageUrl:image,uploadedAt:'2026-11-29'};
+const imageDimensions={width:1000,height:600};
+const calibratedFloor={...floor,highlightMetricCalibration:createFloorMetricCalibration(floor,imageDimensions,{x:0,y:0},{x:100,y:0},10,123) || undefined};
 const work:WorkVolume={id:'FIXTURE-C1',workCategoryId:'FIXTURE-C1',title:'Trần kiểm thử',floor:floor.floorName,floorId:floor.id,floorIds:[floor.id],category:'Trần',unit:'m²',planned:100,actual:0,unitPrice:0,status:'Chưa thi công'};
 const room:RoomProgressItem={id:'FIXTURE-R1',floorId:floor.id,floorName:floor.floorName,roomName:'Phòng kiểm thử',workCategory:work.title,workCategoryId:work.id,categoryVolumes:{[work.title]:25},categoryVolumeUnits:{[work.title]:'m²'},workVolume:25,volumeUnit:'m²',x:10,y:10,width:20,height:20,updatedAt:1,frameStatus:'Chưa làm',boardStatus:'Chưa làm',inspectionStatus:'Chưa nghiệm thu',subItems:[{id:'FIXTURE-S1',name:'Khung',category:work.title,workCategoryId:work.id,status:'Chưa làm',workVolume:20,volumeUnit:'m²'}]};
 const forbidden=()=>{document.body.dataset.fixtureUnexpectedWrite='true';throw new Error('Synthetic fixture: business writes forbidden');};
@@ -33,4 +37,4 @@ function MapFixture() {
    setPlan(prev=>({...prev,highlightMetricCalibration:c,revision:(prev.revision||0)+1}));
  }:undefined}/>;
 }
-root.render(q.get('mode')==='room'?<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={floor.id} floorName={floor.floorName} workVolumes={[work]} structureReadOnly={role!=='ADMIN'} onSaveRoom={forbidden} onDeleteRoom={forbidden} onStartRedraw2Point={forbidden}/>:<MapFixture/>);
+root.render(q.get('mode')==='room'?<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={floor.id} floorName={floor.floorName} workVolumes={[work]} structureReadOnly={role!=='ADMIN'} onMeasureBasicRoom={q.get('metricRoom')==='1' && role==='ADMIN' ? (r,source)=>measureBasicRoomQuantity(calibratedFloor,r,imageDimensions,source):undefined} onSaveRoom={forbidden} onDeleteRoom={forbidden} onStartRedraw2Point={forbidden}/>:<MapFixture/>);

@@ -147,5 +147,28 @@ try{
   checks.push({label:'calibration-'+width,points:'PASS',invalid:'PASS',rejectRetry:'PASS',saved:'PASS',roleUi:'PASS',businessWrites:0});
   await ctx.close();
  }
+ // Explicit measured formula inputs, calibrated synthetic room; never save actual business data.
+ for(const [width,height] of [[1280,800],[393,852],[360,640]]){
+  const touch=width<500;
+  const ctx=await browser.newContext({viewport:{width,height},locale:'vi-VN',isMobile:touch,hasTouch:touch});
+  await ctx.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
+  const page=await ctx.newPage();page.on('pageerror',e=>errors.push('metric-formula-'+width+': '+e.message));
+  await page.goto(url+'?mode=room&role=ADMIN&metricRoom=1',{waitUntil:'domcontentloaded'});
+  const modal=page.locator('[data-hnl-pc-v32-window="room-editor"]');await visible(modal);
+  const main=modal.getByRole('textbox',{name:/Khối lượng hạng mục chính/});
+  const sub=modal.locator('[data-hnl-room-subitem-card="FIXTURE-S1"]').getByRole('textbox',{name:/Khối lượng hạng mục con/});
+  await visible(main);await visible(sub);
+  const val=async el=>Number((await el.inputValue()).replace(',','.'));
+  await main.fill('S');await main.blur();assert.equal(await val(main),2.4);assert.equal(await main.getAttribute('aria-invalid'),'false');
+  await sub.fill('L*2.8');await sub.blur();assert.equal(await val(sub),17.92);
+  await sub.fill('KL*2');await sub.blur();assert.equal(await val(sub),4.8);
+  await sub.fill('P');assert.equal(await sub.getAttribute('aria-invalid'),'true');
+  await sub.fill('S');await sub.blur();assert.equal(await val(sub),2.4);assert.equal(await sub.getAttribute('aria-invalid'),'false');
+  const help=modal.getByRole('button',{name:/Hướng dẫn công thức hạng mục con/});await activate(help,touch);
+  assert.equal(await help.getAttribute('aria-expanded'),'true');
+  await inside(sub,'metric-formula-'+width);await page.screenshot({path:folder+'/metric-formula-'+width+'.png'});
+  assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);
+  checks.push({label:'metric-formula-'+width,area:'PASS',linear:'PASS',parent:'PASS',unitGuard:'PASS',businessWrites:0});await ctx.close();
+ }
  assert.deepEqual(errors,[]);console.log('BASIC MAP UI BROWSER GOLDEN PASS',JSON.stringify(checks));
 }finally{fs.writeFileSync(folder+'/result.json',JSON.stringify({checks,errors},null,2));await browser?.close();server.kill();}

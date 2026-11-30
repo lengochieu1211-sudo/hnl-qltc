@@ -1,3 +1,4 @@
+import { measureBasicRoomQuantity } from '../utils/basicRoomMetric';
 import { assertBasicQuantityDraftCurrent } from '../utils/roomQuantityFormula';
 import { FloorMetricCalibration } from './FloorMetricCalibration';
 import type { FloorMetricCalibration as FloorMetricCalibrationData } from '../types';
@@ -10212,6 +10213,18 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
           const latest = opened?.id ? roomProgressList.find(item => item.id === opened.id) : undefined;
           assertBasicQuantityDraftCurrent(opened, latest, room);
           return onSaveRoomProgress(room);
+        }}
+        onMeasureBasicRoom={(room, source) => {
+          const liveRoom=roomProgressList.find(item=>item.id===room.id&&!item.deletedAt);
+          const sourceFloor=floorPlans.find(item=>item.id===liveRoom?.floorId);
+          if(!canManageStructure||!liveRoom||lockedRoomIds.has(liveRoom.id)||liveRoom.updatedAt!==room.updatedAt||liveRoom.revision!==room.revision||liveRoom.floorId!==room.floorId){
+            return {valid:false,reason:'Phòng đã thay đổi, đã khóa hoặc không có quyền. Hãy mở lại phòng.'};
+          }
+          const img=imageContainerRef.current?.querySelector('img');
+          if(!sourceFloor?.imageUrl||activeFloor?.id!==sourceFloor.id||!img?.complete||img.getAttribute('src')!==sourceFloor.imageUrl||!img.naturalWidth||!img.naturalHeight){
+            return {valid:false,reason:'Chưa tải xong đúng ảnh mặt bằng của phòng.'};
+          }
+          return measureBasicRoomQuantity(sourceFloor,liveRoom,{width:img.naturalWidth,height:img.naturalHeight},source);
         }}
         structureReadOnly={!canManageStructure}
         focusOrphanRepair={Boolean(selectedRoomForEdit?.id && healthCenterOrphanRepairRoomId === selectedRoomForEdit.id)}

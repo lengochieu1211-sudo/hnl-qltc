@@ -75,6 +75,8 @@ type QuantitySaveRoom = {
   revision?: number;
   deletedAt?: number | null;
   subItems?: readonly {id: string; workVolume?: number}[];
+  workVolume?: number;
+  categoryVolumes?: Record<string, number>;
 };
 
 export function assertBasicQuantityDraftCurrent(
@@ -84,7 +86,12 @@ export function assertBasicQuantityDraftCurrent(
 ): void {
   if (!opened?.id) return; // Existing new-room creation path is unchanged.
   const original = new Map((opened.subItems || []).map(item => [item.id, item.workVolume]));
-  const hasQuantityEdit = (edited.subItems || []).some(item => !Object.is(original.get(item.id), item.workVolume));
+  const quantityMapEqual = (a?:Record<string,number>,b?:Record<string,number>) => {
+    const keys=Object.keys(a||{}), other=Object.keys(b||{});
+    return keys.length===other.length && keys.every(k=>Object.prototype.hasOwnProperty.call(b||{},k)&&Object.is(a?.[k],b?.[k]));
+  };
+  const mainChanged=!Object.is(opened.workVolume,edited.workVolume)||!quantityMapEqual(opened.categoryVolumes,edited.categoryVolumes);
+  const hasQuantityEdit = mainChanged || (edited.subItems || []).some(item => !Object.is(original.get(item.id), item.workVolume));
   if (!hasQuantityEdit) return; // No new quantity mutation: preserve legacy form behavior.
   if (!latest || latest.deletedAt != null || opened.id !== edited.id ||
       latest.id !== opened.id || latest.floorId !== opened.floorId ||
@@ -98,6 +105,7 @@ export function assertBasicQuantityDraftCurrent(
   const before = opened.subItems || [];
   if (new Set(before.map(item => item.id)).size !== before.length ||
       new Set((edited.subItems || []).map(item => item.id)).size !== (edited.subItems || []).length ||
+      (mainChanged && (!Object.is(latest.workVolume,opened.workVolume)||!quantityMapEqual(latest.categoryVolumes,opened.categoryVolumes))) ||
       actual.length !== before.length ||
       actual.some((item,i) => item.id !== before[i].id || !Object.is(item.workVolume,before[i].workVolume))) {
     throw new Error('Danh sách hoặc KL con đã thay đổi. Cần đối chiếu lại phòng trước khi lưu.');
