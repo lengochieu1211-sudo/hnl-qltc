@@ -1108,7 +1108,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
 
     // Never silently save a stale draft. Parent quantities may change while editing.
     if (!structureReadOnly) {
-      for(const [cat,raw] of Object.entries(mainMetricDrafts)){
+      for(const [cat,raw] of Object.entries<string>(mainMetricDrafts)){
         if(!activeCategories.includes(cat))continue;
         const error=mainMetricError(cat,raw);if(error){alert('Khối lượng chính '+cat+': '+error);return;}
       }
