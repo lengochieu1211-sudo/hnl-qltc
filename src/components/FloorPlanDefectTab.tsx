@@ -2580,7 +2580,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       ['6', 'Nếu dữ liệu cũ chỉ có tên đội/hạng mục, khi Xuất Excel ứng dụng sẽ tự bổ sung ID nếu tên khớp chính xác danh mục hiện hành.'],
       ['7', 'Sheet Kiem_Tra liệt kê lỗi logic nghiệm thu và các hạng mục chưa gán đội. CẢNH BÁO không chặn nhập; LỖI nghiệm thu sẽ được tự chuẩn hóa khi Nhập Excel.'],
       ['8', 'Quy tắc bắt buộc: chỉ được Đạt nghiệm thu khi Trạng Thái Thi Công = Đã hoàn thành.'],
-      ['9','Khoi_Luong_HNL: giữ nguyên các ID. Nhập số hoặc công thức HNL S/L/P/KL; đơn vị chính theo danh mục, con ghi Theo chính hoặc đơn vị riêng. Nếu nhập số tay hãy xóa công thức HNL.'],
+      ['9','Khoi_Luong_HNL: giữ nguyên các ID. Nhập số hoặc công thức HNL S/L/KL (KL chỉ dùng cho hạng mục con); P cũ vẫn tương thích; đơn vị chính theo danh mục, con ghi Theo chính hoặc đơn vị riêng. Nếu nhập số tay hãy xóa công thức HNL.'],
       ['10','Phòng/hạng mục mới: nhập và lưu trước bằng hai sheet cũ, sau đó xuất lại để có ID trước khi sửa công thức. Không dùng công thức Excel tham chiếu ô/hàm ngoài phép toán số.']
     ]);
     guideSheet['!cols'] = [{ wch: 8 }, { wch: 100 }];
@@ -10313,7 +10313,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         open={showQuickEdit}
         title="Bảng chỉnh nhanh · Mặt bằng"
         subtitle={quickEditMode === 'rooms'
-          ? 'Chỉnh nhiều tầng; công thức S, L, P, KL (chỉ con). Đơn vị chính theo danh mục, đơn vị con nhập Theo chính hoặc đơn vị riêng. Đổi hạng mục đã gán tại Highlight để giữ đúng ID.'
+          ? 'Chỉnh nhiều tầng; công thức S, L, KL (chỉ con). Công thức P cũ vẫn tương thích. Đơn vị chính theo danh mục, đơn vị con nhập Theo chính hoặc đơn vị riêng. Đổi hạng mục đã gán tại Highlight để giữ đúng ID.'
           : 'Defect được chỉnh theo defectId; ảnh trước/sau sửa không bị thay đổi.'}
         tabs={[
           { key: 'rooms', label: 'Căn & Hạng mục' },
