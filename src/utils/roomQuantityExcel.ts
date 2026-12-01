@@ -64,7 +64,7 @@ export function readRoomExcelQuantityRows(XLSX:Api,ws:WorkSheet):Data[]{
   if(formula){
    // Reject external references/functions and contradictory HNL text.
    const parsed=evaluateRoomQuantityFormula(formula);
-   if(parsed.valid===false)throw Error('Công thức Excel chỉ hỗ trợ số và phép toán; dùng cột Công thức HNL cho S, L, P, KL.');
+   if(parsed.valid===false)throw Error('Công thức Excel chỉ hỗ trợ số và phép toán; dùng cột Công thức HNL cho S, L, KL.');
    row.__excelFormula=formula;
   }
   return row;

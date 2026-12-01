@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import * as XLSX from 'xlsx';
+import { createFloorMetricCalibration } from '../src/utils/floorMetricCalibration';
 import type { FloorPlan,RoomProgressItem,WorkVolume } from '../src/types';
 import { applyRoomGridQuantities } from '../src/utils/roomQuickQuantity';
 import { ROOM_QUANTITY_SHEET,appendRoomQuantityExcelSheet,readRoomExcelQuantityRows,applyRoomExcelQuantityRows } from '../src/utils/roomQuantityExcel';
@@ -18,4 +19,18 @@ assert.throws(()=>applyRoomExcelQuantityRows(a,{...a,positionLocked:true},edits,
 assert.throws(()=>applyRoomExcelQuantityRows(a,a,[{...rows[1],__subItemId:'unknown'}],f,[c]));
 assert.throws(()=>applyRoomExcelQuantityRows(a,a,[{...rows[0],'Khối lượng':999}],f,[c]));
 sheet.I2={t:'n',v:1,f:'HYPERLINK("https://example.invalid","x")'};assert.throws(()=>readRoomExcelQuantityRows(XLSX,sheet));
+const metricFloor={...f,highlightMetricCalibration:createFloorMetricCalibration(f,{width:1000,height:500},{x:0,y:0},{x:10,y:0},1)!};
+const lengthCat={...c,unit:'md'};
+const lengthRoom={...r,volumeUnit:'md',categoryVolumeUnits:{C1:'md'}};
+const legacy=applyRoomGridQuantities(lengthRoom,metricFloor,[lengthCat],[{category:'Trần',raw:'P',volumeDirty:true},{category:'Trần',stageId:'S1',raw:'P*2',volumeDirty:true}]);
+assert.equal(legacy.workVolume,3);assert.equal(legacy.subItems![0].workVolume,6);
+const legacyBook=XLSX.utils.book_new();appendRoomQuantityExcelSheet(XLSX,legacyBook,[legacy],[lengthCat],[metricFloor]);
+const legacySheet=XLSX.read(XLSX.write(legacyBook,{type:'array',bookType:'xlsx'}),{type:'array',cellFormula:true}).Sheets[ROOM_QUANTITY_SHEET];
+assert.equal(legacySheet.K2.t,'s');assert.equal(legacySheet.K2.v,'P');assert.equal(legacySheet.K3.v,'P*2');
+const legacyRows=readRoomExcelQuantityRows(XLSX,legacySheet);
+assert.equal(applyRoomExcelQuantityRows(legacy,legacy,legacyRows,metricFloor,[lengthCat]),legacy);
+const changed=legacyRows.map(row=>({...row}));changed[0]['Công thức HNL']='L*2';changed[1]['Công thức HNL']='L*3';
+const migrated=applyRoomExcelQuantityRows(legacy,legacy,changed,metricFloor,[lengthCat]);
+assert.equal(migrated.workVolume,6);assert.equal(migrated.subItems![0].workVolume,9);
+assert.equal(legacy.quantityFormulaSettings!['main:id:C1'].expression,'P');
 console.log('ROOM QUANTITY XLSX ROUNDTRIP PASS: bytes, raw text, formula, IDs, linked quantities, locks, reject foreign expressions');

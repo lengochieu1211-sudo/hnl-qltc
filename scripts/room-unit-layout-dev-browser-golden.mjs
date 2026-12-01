@@ -29,6 +29,9 @@ try {
   const edit=card.locator('[data-hnl-sub-unit-edit-button="true"]');
   await edit.scrollIntoViewIfNeeded();await input.waitFor();await select.waitFor();
   const before=await input.boundingBox();same(before,await select.boundingBox(),width+': quantity/unit align');
+  const help=card.getByRole('button',{name:/^Hướng dẫn công thức /});
+  const helpText=await help.getAttribute('title');
+  assert.match(helpText,/S: Diện tích/);assert.match(helpText,/L: Chu vi\/chiều dài/);assert.match(helpText,/KL: Khối lượng hạng mục chính/);assert.doesNotMatch(helpText,/\bP:/);
   const eb=await edit.boundingBox(),sb=await select.boundingBox();assert(eb&&sb&&eb.x>=0&&eb.x+eb.width<=width+1);
   if(!touch&&eb.y<sb.y+sb.height)assert(Math.abs(eb.y+eb.height/2-sb.y-sb.height/2)<3,width+': edit button centered');
   await page.screenshot({path:folder+'/'+width+'-closed.png'});

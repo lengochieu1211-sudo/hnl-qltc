@@ -667,7 +667,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     const raw=normalizeBasicFormula(input),names=basicFormulaNames(input);
     if(structureReadOnly||roomItem?.positionLocked||roomItem?.inspectionStatus==='Đạt nghiệm thu'||(item&&isSubQuantityLocked(validatingSave?{...item,inspectionStatus:'Chưa nghiệm thu'}:item)))return fail('Khối lượng đã khóa hoặc đã chốt.');
     if(!names.length)return evaluateRoomQuantityFormula(raw);
-    if(names.some(name=>!['S','P','L','KL'].includes(name)))return fail('Chỉ hỗ trợ S, P, L, KL và phép tính số.');
+    if(names.some(name=>!['S','P','L','KL'].includes(name)))return fail('Chỉ hỗ trợ S, L, KL và phép tính số.');
     if(!item&&names.includes('KL'))return fail('KL chỉ dùng cho hạng mục con.');
     const norm = (value: string) => value.trim().toLocaleLowerCase('vi-VN');
     const matches = workVolumes.filter(v => !v.deletedAt && (v.id === cat || v.workCategoryId === cat || norm(v.title || '') === norm(cat)));

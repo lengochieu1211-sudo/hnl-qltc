@@ -33,7 +33,7 @@ jobs:
           git merge-base --is-ancestor 81f6c52349caf2904417a808a6d31243625e21e9 HEAD
           while IFS= read -r f; do
             case "$f" in
-              src/index.css|src/components/RoomHighlightModal.tsx|src/components/FloorPlanDefectTab.tsx|src/components/QuickEditGridModal.tsx|src/utils/roomQuickQuantity.ts|src/utils/roomQuantityExcel.ts|src/utils/excelExport.ts|scripts/room-quantity-xlsx-golden.ts|scripts/room-quick-quantity-golden.ts|scripts/linkage-calculation-golden.ts|.github/workflows/prod-pr561-room-unit-layout-candidate.yml|scripts/room-unit-layout-dev-browser-golden.mjs|scripts/fixtures/room-unit-layout-dev/main.tsx|scripts/fixtures/room-unit-layout-dev/index.html) ;;
+              src/index.css|src/components/RoomQuantityCalculator.tsx|src/utils/basicRoomMetric.ts|src/components/RoomHighlightModal.tsx|src/components/FloorPlanDefectTab.tsx|src/components/QuickEditGridModal.tsx|src/utils/roomQuickQuantity.ts|src/utils/roomQuantityExcel.ts|src/utils/excelExport.ts|scripts/room-quantity-xlsx-golden.ts|scripts/room-quick-quantity-golden.ts|scripts/linkage-calculation-golden.ts|.github/workflows/prod-pr561-room-unit-layout-candidate.yml|scripts/room-unit-layout-dev-browser-golden.mjs|scripts/fixtures/room-unit-layout-dev/main.tsx|scripts/fixtures/room-unit-layout-dev/index.html) ;;
               *) echo "Unexpected file $f"; exit 1;;
             esac
           done < <(git diff --name-only 81f6c52349caf2904417a808a6d31243625e21e9 HEAD)
