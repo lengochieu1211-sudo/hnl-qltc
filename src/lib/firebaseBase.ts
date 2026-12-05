@@ -46,7 +46,8 @@ import { CURRENT_DATA_SCHEMA_VERSION, getPendingDataSchemaMigrations, readDataSc
 import { clearRememberedVerifiedAuthIdentity } from '../utils/offlineAccess';
 import { assertP21DemoFullProjectSaveBoundary, assertP21DemoWriterBoundary } from '../utils/p21DemoWriterBoundary';
 import type { ProjectStructureConfig } from '../utils/structureGroupUtils';
-import type { RoomProgressItem, FloorPlan, CrewRecord, TeamInfo } from '../types';
+import type { RoomProgressItem, FloorPlan, CrewRecord, TeamInfo, WorkVolume } from '../types';
+import { validateEmptyRoomCategoryDetach, type EmptyRoomCategoryDetachRequest } from '../utils/emptyRoomCategoryDetach';
 import { crewAutoTeamId, normalizeTeamDirectoryName } from '../utils/teamDirectoryIntegrity';
 import { commitCrewAutoTeamPair } from './crewAutoTeamCloud';
 import type { DirectHighlightCommitRequest } from '../utils/floorHighlightDirectShapes';
@@ -2276,6 +2277,37 @@ export async function commitDirectHighlightCas(projectId: string, request: Direc
     }
     transaction.update(roomRef, sanitizePayloadForCloud(fields));
     return { ...changed, ...fields } as RoomProgressItem;
+  }, { maxAttempts: 3 });
+}
+
+/** Explicit, server-acknowledged unlink of a secondary empty category.
+ * Never uses merge:true (nested keys would survive). Replace only the two
+ * verified maps from the current server record; no other business field changes. */
+export async function commitEmptyRoomCategoryDetach(projectId: string, request: EmptyRoomCategoryDetachRequest): Promise<void> {
+  const user = getCurrentRealFirebaseUser();
+  if (!projectId || !user || (typeof navigator !== 'undefined' && !navigator.onLine)) throw new Error('Cần đăng nhập và online để gỡ liên kết.');
+  if (!request.roomId || !request.catalogId || [projectId, request.roomId, request.catalogId].some(id => id.includes('/'))) throw new Error('ID không hợp lệ.');
+  const role = await fetchProjectUserRoleFromCloud(projectId, user);
+  if (role.verification !== 'verified' || !role.allowed || role.role !== 'ADMIN') throw new Error('Chỉ ADMIN được gỡ liên kết hạng mục.');
+  const roomRef = doc(db, 'projects', projectId, 'rooms', request.roomId);
+  const catalogRef = doc(db, 'projects', projectId, 'work_volumes', request.catalogId);
+  await runTransaction(db, async transaction => {
+    const roomSnap = await transaction.get(roomRef);
+    const catalogSnap = await transaction.get(catalogRef);
+    if (!roomSnap.exists() || !catalogSnap.exists() || roomSnap.data().deleted === true || catalogSnap.data().deleted === true)
+      throw new Error('Phòng hoặc hạng mục không còn hoạt động.');
+    const current = roomSnap.data() as RoomProgressItem;
+    const catalog = { ...catalogSnap.data(), id: catalogSnap.id } as WorkVolume;
+    const plan = validateEmptyRoomCategoryDetach(current, [catalog], request);
+    const fields = {
+      categoryVolumes: plan.categoryVolumes,
+      ...(current.categoryVolumeUnits ? { categoryVolumeUnits: plan.categoryVolumeUnits } : {}),
+      revision: Number(current.revision) + 1,
+      updatedAt: Math.max(Date.now(), current.updatedAt + 1),
+      updatedByUid: user.uid, updatedByEmail: normalizeEmail(user.email),
+      updatedByDeviceId: getDeviceId(), updatedByDeviceName: getDeviceName(),
+    };
+    transaction.update(roomRef, sanitizePayloadForCloud(fields));
   }, { maxAttempts: 3 });
 }
 

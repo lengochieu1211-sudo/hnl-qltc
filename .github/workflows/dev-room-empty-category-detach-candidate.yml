@@ -1,0 +1,49 @@
+name: DEV Empty Room Category Detach Candidate (NO DEPLOY)
+on:
+  push:
+    branches: ['fix/dev-room-empty-category-detach-20261205']
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      VITE_APP_ENV: DEV
+      VITE_RUNTIME_BACKEND: firebase-only
+      VITE_USE_FIREBASE_EMULATORS: 'true'
+      VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Immutable baseline and scoped change
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor c31c99ce9d6ed5e8eb9a0dd252a04f1885eba495 HEAD
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = '81f6c52349caf2904417a808a6d31243625e21e9'
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = 'c31c99ce9d6ed5e8eb9a0dd252a04f1885eba495'
+          EXPECTED="$(printf '%s\n' '.github/workflows/dev-room-empty-category-detach-candidate.yml' 'scripts/empty-room-category-detach-golden.ts' 'scripts/fixtures/room-unit-layout-dev/main.tsx' 'scripts/room-unit-layout-dev-browser-golden.mjs' 'src/App.tsx' 'src/components/FloorPlanDefectTab.tsx' 'src/lib/firebaseBase.ts' 'src/utils/emptyRoomCategoryDetach.ts' | LC_ALL=C sort)"
+          ACTUAL="$(git diff --name-only c31c99ce9d6ed5e8eb9a0dd252a04f1885eba495 HEAD | LC_ALL=C sort)"
+          test "$EXPECTED" = "$ACTUAL"
+          git diff --exit-code c31c99ce9d6ed5e8eb9a0dd252a04f1885eba495 HEAD -- package.json package-lock.json .firebaserc firebase.json firestore.rules storage.rules cloudflare/
+      - run: npm ci
+      - run: npx --no-install tsx scripts/empty-room-category-detach-golden.ts
+      - run: npx --no-install tsx scripts/room-quick-quantity-golden.ts && npx --no-install tsx scripts/room-quantity-xlsx-golden.ts && npx --no-install tsx scripts/room-excel-roundtrip-golden.ts
+      - run: npm run typecheck && npm run lint && npm run test:rbac && npm run test:rules && npm run test:stability && npm run build
+      - run: |
+          npm install --no-save --package-lock=false playwright@1.55.0
+          npx playwright install --with-deps chromium
+          node scripts/room-unit-layout-dev-browser-golden.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: empty-category-detach-runtime
+          path: runtime-evidence/room-unit-layout-dev/
+          if-no-files-found: warn

@@ -141,7 +141,7 @@ function restoreLocalOmittedImages(cloudItem: any, localItem: any): any {
   }
   return merged;
 }
-import { subscribeToProjectRealtime, saveProjectDiffsToCloud, commitDirectHighlightCas, commitNewCrewTeamAndLog, queueProjectDiffsToFirestoreOffline, saveProjectToCloud, getCloudPayload, getCurrentRealFirebaseUser, onAuthUserChanged, fetchProjectUserRoleFromCloud, subscribeProjectUserRoleRealtime, subscribeCurrentUserPinResetRealtime, signOutGoogle, fetchCurrentUserProjectsFromCloud, subscribeCurrentUserProjectsRealtime, subscribeProjectSharedSettings, fetchProjectSharedSettingsSnapshot, saveProjectSharedSettings, saveProjectAuditLog, loadProjectFromFirestoreCache, fetchProjectFromCloud, updateProjectPresence } from './lib/firebase';
+import { subscribeToProjectRealtime, saveProjectDiffsToCloud, commitEmptyRoomCategoryDetach, commitDirectHighlightCas, commitNewCrewTeamAndLog, queueProjectDiffsToFirestoreOffline, saveProjectToCloud, getCloudPayload, getCurrentRealFirebaseUser, onAuthUserChanged, fetchProjectUserRoleFromCloud, subscribeProjectUserRoleRealtime, subscribeCurrentUserPinResetRealtime, signOutGoogle, fetchCurrentUserProjectsFromCloud, subscribeCurrentUserProjectsRealtime, subscribeProjectSharedSettings, fetchProjectSharedSettingsSnapshot, saveProjectSharedSettings, saveProjectAuditLog, loadProjectFromFirestoreCache, fetchProjectFromCloud, updateProjectPresence } from './lib/firebase';
 import { REALTIME_STATE_KEYS, STATE_KEY_TO_CLOUD_NAME } from './config/realtimeCollections';
 import { hasPendingChatOutboxForCurrentUser } from './lib/chatService';
 import { FIREBASE_ONLY_RUNTIME, LEGACY_LOCAL_BUSINESS_CACHE_WRITE_ENABLED, LEGACY_LOCAL_IMPORT_ENABLED } from './config/runtimeArchitecture';
@@ -162,6 +162,7 @@ import {
 } from './types';
 import { canApplyDirectHighlightShapes, canApplyDirectHighlightQuantity } from './utils/floorHighlightDirectShapes';
 import type { DirectHighlightCommitRequest } from './utils/floorHighlightDirectShapes';
+import { validateEmptyRoomCategoryDetach, type EmptyRoomCategoryDetachRequest } from './utils/emptyRoomCategoryDetach';
 import { floorMetricSourceKey } from './utils/highlightMetricGeometry';
 import { recalculateLinkedRoomQuantities, previewFloorCalibrationQuantities } from './utils/roomQuantityAutoUpdate';
 import { GoogleAuthHeader } from './components/GoogleAuthHeader';
@@ -7528,6 +7529,29 @@ function AuthenticatedApp() {
     }
   };
 
+  // Explicit room-category unlink; realtime remains the source of truth.
+  const handleDetachEmptyRoomCategory = async (request: EmptyRoomCategoryDetachRequest): Promise<void> => {
+    if (!isProjectRoleResolved || !canManageFloorPlanStructure(currentUserRole) ||
+        !FIREBASE_ONLY_RUNTIME || !isOnline || !cloudInitialReady || projectRoleSource !== 'cloud' || !projectRoleAllowed ||
+        businessDataSource !== 'cloud' || activeProjectIdRef.current !== activeProjectId || switchingProjectRef.current) {
+      throw new Error('Cần ADMIN đã xác minh, online và tải xong Firestore để gỡ liên kết.');
+    }
+    if (Number(localDirtyRevisionRef.current.roomProgressList || 0) > 0 ||
+        Number(localDirtyRevisionRef.current.workVolumes || 0) > 0) throw new Error('Còn dữ liệu phòng/hạng mục chờ đồng bộ. Hãy đồng bộ xong rồi thử lại.');
+    const existing = present.roomProgressList.find(r => r.id === request.roomId);
+    validateEmptyRoomCategoryDetach(existing, present.workVolumes, request);
+    const projectId = activeProjectId;
+    await queueCloudSave(async () => {
+      if (activeProjectIdRef.current !== projectId ||
+          Number(localDirtyRevisionRef.current.roomProgressList || 0) > 0 ||
+          Number(localDirtyRevisionRef.current.workVolumes || 0) > 0) throw new Error('Dự án hoặc dữ liệu chờ lưu đã đổi. Chưa gỡ.');
+      await commitEmptyRoomCategoryDetach(projectId, request);
+    });
+    if (activeProjectIdRef.current !== projectId) throw new Error('Dự án đã chuyển. Mở lại để xác minh trạng thái.');
+    // Do not enqueue another full-room write or overwrite a newer local draft.
+    // The existing realtime listener publishes the acknowledged room.
+  };
+
   // Point count is an explicit stage-scoped save. No historical room quantity,
   // other stage, acceptance or drawing geometry may be rewritten by this action.
   const handleSaveHighlightCount = (request: HighlightCountSaveRequest) => {
@@ -8594,6 +8618,7 @@ function AuthenticatedApp() {
               onDeleteMultipleDefects={handleDeleteMultipleDefects}
               onSaveRoomProgress={handleSaveRoomProgress}
               onSaveDirectHighlightShapes={handleSaveDirectHighlightShapes}
+              onDetachEmptyRoomCategory={handleDetachEmptyRoomCategory}
               onSaveHighlightCount={handleSaveHighlightCount}
               onBatchSaveRooms={handleBatchSaveRooms}
               onCommitPositionLocks={handleCommitPositionLocks}

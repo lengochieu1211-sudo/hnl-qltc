@@ -4,6 +4,7 @@ import { RoomHighlightModal } from '../../../src/components/RoomHighlightModal';
 import { FloorPlanDefectTab } from '../../../src/components/FloorPlanDefectTab';
 import { DEFAULT_STRUCTURE_CONFIG } from '../../../src/utils/structureGroupUtils';
 import { subscribeConfirm } from '../../../src/utils/confirmAsync';
+import { validateEmptyRoomCategoryDetach } from '../../../src/utils/emptyRoomCategoryDetach';
 import type { FloorPlan, RoomProgressItem, WorkVolume } from '../../../src/types';
 import '../../../src/index.css';
 import '../../../src/styles/desktopWorkspace.css';
@@ -19,9 +20,14 @@ const work2:WorkVolume={...work,id:'FIXTURE-C2',workCategoryId:'FIXTURE-C2',titl
 const catalog=[work,work2],floors=[plan];
 const gridRoom:RoomProgressItem={...room,categoryVolumes:{...room.categoryVolumes,[work2.id]:12},categoryVolumeUnits:{...room.categoryVolumeUnits,[work2.id]:'md'},subItems:[...room.subItems!,{id:'FIXTURE-S3',name:'Vách',category:work2.title,workCategoryId:work2.id,status:'Chưa làm',workVolume:12,volumeUnit:'md'}]};
 function GridFixture(){
- const [rooms,setRooms]=React.useState([gridRoom]);
+ const [rooms,setRooms]=React.useState([params.get('mode')==='detach'?{...room,revision:1,categoryVolumes:{...room.categoryVolumes,[work2.id]:0},categoryVolumeUnits:{...room.categoryVolumeUnits,[work2.id]:'md'}}:gridRoom]);
  React.useEffect(()=>subscribeConfirm(req=>{if(req)queueMicrotask(()=>req.resolve(true));}),[]);
  return <FloorPlanDefectTab projectId="fixture-quick-no-cloud" isActive roleResolved userRole={params.get('role')==='VIEWER'?'VIEWER':'ADMIN'} quickEditEnabled floorPlans={floors} structureConfig={DEFAULT_STRUCTURE_CONFIG} roomProgressList={rooms} defects={[]} workVolumes={catalog} onAddFloorPlan={forbidden} onUpdateFloorPlan={forbidden} onAddDefect={forbidden} onUpdateDefectStatus={forbidden} onDeleteDefect={forbidden} onSaveRoomProgress={forbidden} onDeleteRoomProgress={forbidden}
+ onDetachEmptyRoomCategory={params.get('mode')==='detach'?async request=>{
+  if(params.get('role')==='VIEWER')forbidden();
+  setRooms(prev=>prev.map(r=>{if(r.id!==request.roomId)return r;const p=validateEmptyRoomCategoryDetach(r,catalog,request);return {...r,categoryVolumes:p.categoryVolumes,categoryVolumeUnits:p.categoryVolumeUnits,revision:2,updatedAt:2};}));
+  document.body.dataset.fixtureDetached='true';
+ }:undefined}
  onBatchSaveRooms={(changed)=>{if(params.get('role')==='VIEWER')forbidden();document.body.dataset.fixtureSavedRooms=JSON.stringify(changed);setRooms(prev=>prev.map(r=>changed.find(x=>x.id===r.id)||r));}}/>;
 }
-createRoot(document.getElementById('root')!).render(params.get('mode')==='grid'?<GridFixture/>:<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={room.floorId} floorName={room.floorName} workVolumes={[work]} onSaveRoom={forbidden} onDeleteRoom={forbidden}/>);
+createRoot(document.getElementById('root')!).render(['grid','detach'].includes(params.get('mode')||'')?<GridFixture/>:<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={room.floorId} floorName={room.floorName} workVolumes={[work]} onSaveRoom={forbidden} onDeleteRoom={forbidden}/>);

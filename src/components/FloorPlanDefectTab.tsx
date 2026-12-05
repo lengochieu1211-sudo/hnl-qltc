@@ -76,6 +76,7 @@ import { ADVANCED_HIGHLIGHT_ENABLED, measureBasicRoomHighlight, measureBasicRoom
 import { FloorHighlightCountPoints } from './FloorHighlightCountPoints';
 import type { HighlightCountSaveRequest } from '../utils/highlightCountPoints';
 import type { DirectHighlightCommitRequest } from '../utils/floorHighlightDirectShapes';
+import { planEmptyRoomCategoryDetach, type EmptyRoomCategoryDetachRequest } from '../utils/emptyRoomCategoryDetach';
 import { resolveDirectHighlightLaunchCategory } from '../utils/floorHighlightDirectShapes';
 import { getRoomColorStyle, ROOM_COLOR_PALETTE } from '../utils/colorPalette';
 import { buildFloorHighlightColorLegend, mainHighlightColorKey, childHighlightColorKey } from '../utils/highlightCategoryColors';
@@ -385,6 +386,7 @@ interface FloorPlanDefectTabProps {
   onDeleteMultipleDefects?: (ids: string[]) => void;
   onSaveRoomProgress: (room: Omit<RoomProgressItem, 'id' | 'updatedAt'> & { id?: string }) => void;
   onSaveDirectHighlightShapes?: (request: DirectHighlightCommitRequest) => Promise<void>;
+  onDetachEmptyRoomCategory?: (request: EmptyRoomCategoryDetachRequest) => Promise<void>;
   onSaveHighlightCount?: (request: HighlightCountSaveRequest) => void;
   onBatchSaveRooms?: (rooms: RoomProgressItem[]) => void;
   onCommitPositionLocks?: (kind: 'room' | 'defect', entries: Array<{ id: string; expectedLocked: boolean }>, locked: boolean) => Promise<void>;
@@ -700,6 +702,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   onDeleteMultipleDefects,
   onSaveRoomProgress,
   onSaveDirectHighlightShapes,
+  onDetachEmptyRoomCategory,
   onSaveHighlightCount,
   onBatchSaveRooms,
   onCommitPositionLocks,
@@ -5101,6 +5104,23 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
 
   // Dynamic summary by active work categories configured in Khối lượng. Deleted
   // categories can remain in old room records for history but are excluded here.
+  const [detachingEmptyCategory, setDetachingEmptyCategory] = React.useState(false);
+  const emptyDetachBusyRef = React.useRef(false);
+  const detachEmptyCategory = async (request: EmptyRoomCategoryDetachRequest, roomName: string) => {
+    if (!canManageStructure || !onDetachEmptyRoomCategory || emptyDetachBusyRef.current) return;
+    emptyDetachBusyRef.current = true;
+    setDetachingEmptyCategory(true);
+    try {
+      if (!await confirmAsync('Gỡ hạng mục “' + request.category + '” khỏi “' + roomName + '”? Nhóm có KL = 0, không có công đoạn. Không xóa phòng, danh mục Khối lượng hoặc lịch sử của hạng mục khác.')) return;
+      await onDetachEmptyRoomCategory(request);
+    } catch (error) {
+      alert(error instanceof Error ? error.message : String(error));
+    } finally {
+      emptyDetachBusyRef.current = false;
+      setDetachingEmptyCategory(false);
+    }
+  };
+
   const floorCategorySummary = React.useMemo(() => {
     type CategoryStat = {
       name: string;
@@ -9816,6 +9836,8 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
           {floorCategorySummary.length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
               {floorCategorySummary.map((stat) => {
+                const emptyLinks = canManageStructure && onDetachEmptyRoomCategory && stat.totalSteps === 0
+                  ? floorRooms.flatMap(room => { const plan = planEmptyRoomCategoryDetach(room, workVolumes, stat.name); return plan ? [{room, request: plan.request}] : []; }) : [];
                 const workPercent = stat.roomCount > 0 ? Math.round((stat.workDoneCount / stat.roomCount) * 100) : 0;
                 const inspectionPercent = stat.roomCount > 0 ? Math.round((stat.inspectedCount / stat.roomCount) * 100) : 0;
                 const volumeText = (Object.entries(stat.volumeByUnit) as Array<[string, number]>)
@@ -9841,6 +9863,14 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                     {stat.totalSteps > 0 && (
                       <div className="text-[9.5px] text-slate-500 font-medium">Công đoạn: {stat.doneSteps}/{stat.totalSteps} xong · {stat.inspectedSteps}/{stat.totalSteps} đạt NT</div>
                     )}
+                    {emptyLinks.map(({room, request}) => (
+                      <div key={room.id} className="flex flex-wrap items-center justify-between gap-1 rounded-lg border border-amber-200 bg-amber-50 p-1.5 text-[10px] text-amber-900">
+                        <span className="min-w-0 break-words">{room.roomName}: KL 0 · không có công đoạn</span>
+                        <button type="button" data-hnl-empty-category-detach={request.catalogId} disabled={detachingEmptyCategory}
+                          onClick={() => void detachEmptyCategory(request, room.roomName)}
+                          className="rounded-md px-2 py-1 font-bold text-rose-700 border border-rose-200 bg-white disabled:opacity-50">Gỡ khỏi phòng</button>
+                      </div>
+                    ))}
                   </div>
                 );
               })}

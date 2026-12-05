@@ -97,5 +97,21 @@ try {
   assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);assert.deepEqual(errors,[]);
   results.push({width,role,quickGrid:'PASS',businessWrites:0});await ctx.close();
  }
+ for(const [width,height,role] of [[1280,800,'ADMIN'],[393,852,'ADMIN'],[393,852,'VIEWER']]){
+  const ctx=await browser.newContext({viewport:{width,height},locale:'vi-VN',isMobile:width<1024,hasTouch:width<1024});
+  await ctx.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
+  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(url+'?mode=detach&role='+role,{waitUntil:'domcontentloaded'});
+  const button=page.locator('[data-hnl-empty-category-detach="FIXTURE-C2"]');
+  if(role==='ADMIN'){
+   await button.waitFor({state:'visible',timeout:20000});await button.scrollIntoViewIfNeeded();
+   await page.screenshot({path:folder+'/detach-'+width+'-before.png'});
+   await button.click();await page.waitForFunction(()=>document.body.dataset.fixtureDetached==='true');
+   await button.waitFor({state:'hidden'});
+   await page.screenshot({path:folder+'/detach-'+width+'-after.png'});
+  }else{await page.getByText('Vách kiểm thử',{exact:true}).first().waitFor();assert.equal(await button.count(),0);}
+  assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);assert.deepEqual(errors,[]);
+  results.push({width,role,emptyCategoryDetach:'PASS'});await ctx.close();
+ }
  fs.writeFileSync(folder+'/report.json',JSON.stringify(results,null,2));console.log('DEV ROOM UNIT LAYOUT PASS '+JSON.stringify(results));
 } finally {await browser?.close();server.kill();}
