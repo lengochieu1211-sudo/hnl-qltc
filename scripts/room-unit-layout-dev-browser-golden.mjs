@@ -226,6 +226,11 @@ try {
    await page.waitForFunction(()=>{const e=document.querySelector('[data-hnl-highlight-layer-move="back"]');if(!e)return false;const b=e.getBoundingClientRect(),hit=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);return !!hit&&e.contains(hit);},{},{timeout:5000});
    const bounds=await panel.boundingBox();assert(bounds&&bounds.x>=0&&bounds.y>=0&&bounds.x+bounds.width<=width+1&&bounds.y+bounds.height<=height+1,'Fullscreen menu clipped: '+JSON.stringify({width,height,bounds}));
    assert.equal(await panel.evaluate(e=>e.parentElement.parentElement===document.body),true,'Menu must escape map stacking context');
+   // Labels can overlap the same physical point (especially landscape); explicitly
+   // choose the intended C in the overlap picker rather than assume the tap selected C.
+   const choice=page.locator('[data-hnl-highlight-layer-choice="layer-C"]');
+   if(touch)await choice.tap();else await choice.click();
+   await page.getByText('Căn: Layer C',{exact:true}).waitFor();
    await page.screenshot({path:folder+'/fullscreen-layer-'+width+'x'+height+'.png'});
    if(touch)await move.tap();else await move.click();
    await page.waitForFunction(()=>localStorage.getItem('fixture-layers')==='["layer-C","layer-A","layer-B"]');
