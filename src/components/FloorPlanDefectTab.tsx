@@ -9028,7 +9028,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
 
                   if (room.isPolyline && room.points && room.points.length >= 2) {
                     return (
-                      <g key={room.id} className="pointer-events-auto cursor-pointer">
+                      <g key={room.id} data-hnl-highlight-layer-room={room.id} className="pointer-events-auto cursor-pointer">
                         {/* Glow outer stroke */}
                         <polyline
                           points={room.points.map((p) => `${p.x},${p.y}`).join(' ')}
@@ -9079,6 +9079,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                   return isFreehand ? (
                     <polygon
                       key={room.id}
+                      data-hnl-highlight-layer-room={room.id}
                       points={room.points!.map((p) => `${p.x},${p.y}`).join(' ')}
                       fill={fillColor}
                       stroke={isSelectedForDrag ? '#f59e0b' : strokeColor}
@@ -9109,6 +9110,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                   ) : (
                     <rect
                       key={room.id}
+                      data-hnl-highlight-layer-room={room.id}
                       x={room.x}
                       y={room.y}
                       width={room.width}
@@ -13319,7 +13321,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
               {touchMenu.room ? `Căn: ${touchMenu.room.roomName}` : 'Mặt bằng'}
             </div>
             
-            {layerMenuRooms.length > 1 && (
+            {(layerMenuRooms.length > 1 || (!menuLayerRoom && layerMenuRooms.length > 0)) && (
               <div data-hnl-highlight-overlap-picker="true" className="flex flex-col gap-1 border-b border-slate-100 pb-1">
                 <span className="px-2 text-[10px] font-bold text-slate-500">Chọn Highlight chồng nhau ({layerMenuRooms.length})</span>
                 {layerMenuRooms.map((candidate, index) => (
