@@ -1,0 +1,112 @@
+name: DEV security dependency candidate 20261209 (NO DEPLOY)
+on:
+  push:
+    branches: ['fix/dev-security-deps-20261209']
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      VITE_APP_ENV: DEV
+      VITE_RUNTIME_BACKEND: firebase-only
+      VITE_USE_FIREBASE_EMULATORS: 'true'
+      VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Immutable source and isolated candidate guard
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = lengochieu1211-sudo/hnl-qltc
+          test "$GITHUB_REF" = refs/heads/fix/dev-security-deps-20261209
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 593d683beff7fee0d5df03690665d5e40aaa96e0
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/dev-security-deps-candidate-20261209.yml
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = 593d683beff7fee0d5df03690665d5e40aaa96e0
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = 81f6c52349caf2904417a808a6d31243625e21e9
+      - name: Resolve targeted patched versions from authoritative npm registry
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p security-evidence
+          npm config set registry https://registry.npmjs.org --location=user
+          pick() {
+            npm view "$1" version --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let a=JSON.parse(s);if(!Array.isArray(a))a=[a];a=a.filter(v=>/^\d+\.\d+\.\d+$/.test(v));if(!a.length)process.exit(1);a.sort((a,b)=>{let x=a.split(".").map(Number),y=b.split(".").map(Number);return x[0]-y[0]||x[1]-y[1]||x[2]-y[2]});process.stdout.write(a[0])})'
+          }
+          CROSS="$(pick 'cross-spawn@>7.1.0 <8')"
+          DRIVER="$(pick 'websocket-driver@>0.8.2 <1')"
+          DOM="$(pick 'dompurify@>3.4.18 <4')"
+          WS="$(pick 'ws@>8.22.2 <9')"
+          printf 'cross-spawn=%s\nwebsocket-driver=%s\ndompurify=%s\nws=%s\n' "$CROSS" "$DRIVER" "$DOM" "$WS" | tee security-evidence/versions.txt
+          npm pkg set "overrides.cross-spawn=$CROSS" "overrides.websocket-driver=$DRIVER" "overrides.dompurify=$DOM" "overrides.ws=$WS"
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          node --input-type=commonjs - <<'NODE'
+          const fs=require('fs'),cp=require('child_process'),assert=require('assert/strict');
+          const old=JSON.parse(cp.execFileSync('git',['show','HEAD:package.json']));
+          const cur=JSON.parse(fs.readFileSync('package.json','utf8'));
+          const keys=['cross-spawn','websocket-driver','dompurify','ws'];
+          for(const key of keys){assert.match(cur.overrides[key],/^\d+\.\d+\.\d+$/);delete cur.overrides[key];delete old.overrides[key]}
+          assert.deepEqual(cur,old,'Unexpected manifest changes');
+          const pkg=JSON.parse(fs.readFileSync('package.json','utf8'));
+          const lock=JSON.parse(fs.readFileSync('package-lock.json','utf8'));
+          for(const key of keys){
+            const found=Object.entries(lock.packages).filter(([p])=>p.endsWith('/'+key));
+            assert.ok(found.length,key+' not in lock');
+            for(const [p,v] of found){assert.equal(v.version,pkg.overrides[key],p);assert.match(v.integrity||'',/^sha(512|1)-/);assert.ok(v.resolved?.startsWith('https://registry.npmjs.org/'),p+' unexpected registry')}
+          }
+          const prev=JSON.parse(cp.execFileSync('git',['show','HEAD:package-lock.json']));
+          const diff=Object.keys({...prev.packages,...lock.packages}).filter(p=>JSON.stringify(prev.packages[p])!==JSON.stringify(lock.packages[p]));
+          console.log('Lockfile delta entries:',diff.length,diff.join('\n'));
+          assert.ok(diff.length<=60,'Unexpectedly broad dependency change; manual review required');
+          NODE
+          test "$(git diff --name-only | LC_ALL=C sort)" = "$(printf '%s\n' package-lock.json package.json)"
+          cp package.json package-lock.json security-evidence/
+          git diff -- package.json package-lock.json > security-evidence/dependency.patch
+          sha256sum package.json package-lock.json | tee security-evidence/SHA256SUMS.txt
+      - name: Clean install and mandatory security audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci
+          npm audit --omit=dev --audit-level=high --json > security-evidence/npm-audit.json || { cat security-evidence/npm-audit.json; exit 1; }
+          npm run security:audit
+      - name: TypeScript lint Rules stability and build
+        run: npm run verify
+      - name: Scoped detach and Excel regression
+        run: |
+          npx --no-install tsx scripts/empty-room-category-detach-golden.ts
+          npx --no-install tsx scripts/room-quick-quantity-golden.ts
+          npx --no-install tsx scripts/room-quantity-xlsx-golden.ts
+          npx --no-install tsx scripts/room-excel-roundtrip-golden.ts
+      - name: Browser regression with isolated Playwright dependency
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/hnl-playwright" --no-save --package-lock=false playwright@1.55.0
+          if [ ! -e node_modules/playwright ]; then ln -s "$RUNNER_TEMP/hnl-playwright/node_modules/playwright" node_modules/playwright; fi
+          "$RUNNER_TEMP/hnl-playwright/node_modules/.bin/playwright" install --with-deps chromium
+          node scripts/room-unit-layout-dev-browser-golden.mjs
+          sha256sum -c security-evidence/SHA256SUMS.txt
+          test "$(git diff --name-only | LC_ALL=C sort)" = "$(printf '%s\n' package-lock.json package.json)"
+      - name: Emit exact reviewed dependency diff
+        if: success()
+        run: |
+          echo 'HNL_SECURITY_PATCH_BEGIN'
+          git diff -- package.json package-lock.json
+          echo 'HNL_SECURITY_PATCH_END'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hnl-dev-security-candidate-20261209
+          path: |
+            security-evidence/
+            runtime-evidence/room-unit-layout-dev/
+          if-no-files-found: warn
