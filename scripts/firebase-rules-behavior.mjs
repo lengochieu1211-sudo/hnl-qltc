@@ -478,6 +478,9 @@ try {
     revision:1,updatedAt:ft,deleted:false,deletedAt:null,
   };
   await expectAllowed('ADMIN creates both retained formula expressions',()=>setDoc(formulaRef,formulaSeed));
+  const categoryRoomRef=doc(db,'projects',pid,'rooms','ROOM-CATEGORY-CHANGE');
+  await expectAllowed('ADMIN creates category correction fixture',()=>setDoc(categoryRoomRef,{...formulaSeed,id:'ROOM-CATEGORY-CHANGE'}));
+
   await expectAllowed('unrelated merge retains both stored expressions',async()=>{
     await setDoc(formulaRef,{notes:'unrelated edit',revision:2,updatedAt:ft+1},{merge:true});
     assert.deepEqual((await getDocFromServer(formulaRef)).data().quantityFormulaSettings,formulaSeed.quantityFormulaSettings);
@@ -529,6 +532,32 @@ try {
     },{merge:true}));
     assert.deepEqual((await getDocFromServer(undoLayerRef)).data().highlightLayerOrder,['LAYER-C','LAYER-A','LAYER-B']);
     console.log('PASS layer first Undo/Redo: merge-safe empty reset and second-client reload');
+    const categoryRemoteRef=doc(fd,'projects',pid,'rooms','ROOM-CATEGORY-CHANGE');
+    await expectAllowed('ADMIN replaces category maps without resurrecting old formula keys',()=>runTransaction(db,async tx=>{
+      const snap=await tx.get(categoryRoomRef);
+      const current=snap.data();assert.equal(current.revision,1);
+      tx.update(categoryRoomRef,{
+        workCategory:'Vách',workCategoryId:'CAT-NEW',
+        categoryVolumes:{'CAT-NEW':50},categoryVolumeUnits:{'CAT-NEW':'m²'},
+        quantityFormulaSettings:{
+          'main:id:CAT-NEW':{...formulaMain,categoryKey:'id:CAT-NEW'},
+          'sub:S1':{...formulaChild,categoryKey:'id:CAT-NEW'}
+        },
+        subItems:current.subItems.map(s=>({...s,category:'Vách',workCategoryId:'CAT-NEW'})),
+        revision:2,updatedAt:ft+1
+      });
+    }));
+    const changedCategory=(await getDocFromServer(categoryRemoteRef)).data();
+    assert.deepEqual(changedCategory.categoryVolumes,{'CAT-NEW':50});
+    assert.deepEqual(Object.keys(changedCategory.quantityFormulaSettings).sort(),['main:id:CAT-NEW','sub:S1']);
+    assert.equal(changedCategory.subItems[0].id,'S1');
+    assert.equal(changedCategory.workVolume,50);assert.equal(changedCategory.x,formulaSeed.x);
+    await expectDenied('stale category correction cannot overwrite current room',()=>updateDoc(categoryRoomRef,{
+      workCategory:'Trần',workCategoryId:'CAT',revision:2,updatedAt:ft+2
+    }));
+    assert.equal((await getDocFromServer(categoryRemoteRef)).data().workCategoryId,'CAT-NEW');
+    console.log('PASS category correction: whole-map replacement and stale revision denied');
+
 
     assert.equal((await getDocFromServer(fr)).data().quantityFormulaSettings['sub:S1'].expression,'KL*2');
     await disableNetwork(db);
@@ -604,6 +633,9 @@ try {
     quantityFormulaSettings:{'main:id:CAT':{...formulaMain,expression:'60',value:60}},
     revision:6,updatedAt:ft+6
   },{merge:true}));
+  await expectDenied('EDITOR cannot change room main category',()=>updateDoc(categoryRoomRef,{
+    workCategory:'Trần',workCategoryId:'CAT',revision:3,updatedAt:ft+3
+  }));
   await expectDenied('EDITOR cannot reorder floor highlights',()=>setDoc(layerFloorRef,{
     highlightLayerOrder:['LAYER-A','LAYER-B','LAYER-C'],revision:3,updatedAt:layerTime+3
   },{merge:true}));
