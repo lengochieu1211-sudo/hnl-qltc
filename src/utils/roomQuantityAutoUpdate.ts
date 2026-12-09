@@ -41,15 +41,34 @@ export function recalculateLinkedRoomQuantities(room:RoomProgressItem,floor:Floo
     if(savedUnit&&!areSameUnit(savedUnit,unit))return null;
     return {key,unit,categoryKey};
   };
-  // The legacy primary mirror and explicit ID must agree before any automatic
-  // update. Iterating a storage-key alias must not bypass a conflicting title/ID.
+  // A conflict in the primary mirror must freeze the implicated group(s), not
+  // independent quantities in the same room. Include both title and explicit ID
+  // candidates and all their aliases so storage-key iteration cannot bypass it.
   const primary=room.workCategory?resolve(room.workCategory):null;
-  if(room.workCategory && room.workCategoryId && (!primary ||
-    !catalogMatches(room.workCategory,catalog,room.floorId).some(v=>
+  const primaryMatches=room.workCategory?catalogMatches(room.workCategory,catalog,room.floorId):[];
+  const primaryIdConflict=Boolean(room.workCategory && room.workCategoryId && (!primary ||
+    !primaryMatches.some(v=>
       (v.id===room.workCategoryId||v.workCategoryId===room.workCategoryId) &&
-      'id:'+(v.workCategoryId||v.id)===primary.categoryKey))) return room;
-  if(primary && ((Number.isFinite(room.workVolume) && room.workVolume!==volumes[primary.key]) ||
-    (room.volumeUnit && !areSameUnit(room.volumeUnit,primary.unit)))) return room;
+      'id:'+(v.workCategoryId||v.id)===primary.categoryKey)));
+  const primaryMirrorConflict=Boolean(primary && ((Number.isFinite(room.workVolume) && room.workVolume!==volumes[primary.key]) ||
+    (room.volumeUnit && !areSameUnit(room.volumeUnit,primary.unit))));
+  const blockedKeys=new Set<string>();
+  const blockedAliases=new Set<string>();
+  if(primaryIdConflict || primaryMirrorConflict || (room.workCategory && !primary)){
+    const explicitMatches=room.workCategoryId?catalogMatches(room.workCategoryId,catalog,room.floorId):[];
+    for(const alias of [room.workCategory,room.workCategoryId])if(alias)blockedAliases.add(norm(alias));
+    for(const v of [...primaryMatches,...explicitMatches]){
+      const id=v.workCategoryId||v.id;
+      if(id)blockedKeys.add('id:'+id);
+      for(const alias of [v.id,v.workCategoryId,v.title])if(alias)blockedAliases.add(norm(alias));
+    }
+    if(primary){
+      blockedKeys.add(primary.categoryKey);
+      blockedAliases.add(norm(primary.key));
+    }
+  }
+  const isBlocked=(category:string,resolved:{key:string;categoryKey:string})=>
+    blockedKeys.has(resolved.categoryKey)||blockedAliases.has(norm(category))||blockedAliases.has(norm(resolved.key));
   let nextVolumes=volumes, nextSettings=settings, nextWorkVolume=room.workVolume;
   const failedMain=new Set<string>();
   const evaluate=(setting:RoomQuantityFormulaSetting,actual:number|undefined,unit:string,parent?:number,parentUnit?:string)=>{
@@ -80,7 +99,7 @@ export function recalculateLinkedRoomQuantities(room:RoomProgressItem,floor:Floo
   };
   const seen=new Set<string>();
   for(const cat of categories){
-    const resolved=resolve(cat);if(!resolved||seen.has(resolved.categoryKey))continue;
+    const resolved=resolve(cat);if(!resolved||isBlocked(cat,resolved)||seen.has(resolved.categoryKey))continue;
     if(room.workCategoryId && cat===room.workCategory && !catalogMatches(cat,catalog,room.floorId).some(v=>
       (v.id===room.workCategoryId||v.workCategoryId===room.workCategoryId)&&'id:'+(v.workCategoryId||v.id)===resolved.categoryKey))continue;
     seen.add(resolved.categoryKey);
@@ -99,7 +118,7 @@ export function recalculateLinkedRoomQuantities(room:RoomProgressItem,floor:Floo
     const id='sub:'+stage.id,setting=settings[id];
     if(!setting||setting.auto!==true)return stage;
     const resolved=resolve(stage.category||room.workCategory||'');
-    if(!resolved||setting.categoryKey!==resolved.categoryKey)return stage;
+    if(!resolved||isBlocked(stage.category||room.workCategory||'',resolved)||setting.categoryKey!==resolved.categoryKey)return stage;
     // Explicit stage identity is authoritative. Never recalculate a different
     // category merely because a legacy display name still matches.
     if(stage.workCategoryId && !catalogMatches(stage.category||room.workCategory||'',catalog,room.floorId).some(v=>
