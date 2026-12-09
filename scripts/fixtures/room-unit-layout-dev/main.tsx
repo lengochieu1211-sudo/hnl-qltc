@@ -6,6 +6,7 @@ import { DEFAULT_STRUCTURE_CONFIG } from '../../../src/utils/structureGroupUtils
 import { subscribeConfirm } from '../../../src/utils/confirmAsync';
 import { validateEmptyRoomCategoryDetach } from '../../../src/utils/emptyRoomCategoryDetach';
 import { validateHighlightLayerOrder } from '../../../src/utils/highlightLayerOrder';
+import {validateRoomMainCategoryChange} from '../../../src/utils/roomMainCategoryChange';
 import type { FloorPlan, RoomProgressItem, WorkVolume } from '../../../src/types';
 import '../../../src/index.css';
 import '../../../src/styles/desktopWorkspace.css';
@@ -30,6 +31,28 @@ function GridFixture(){
   document.body.dataset.fixtureDetached='true';
  }:undefined}
  onBatchSaveRooms={(changed)=>{if(params.get('role')==='VIEWER')forbidden();document.body.dataset.fixtureSavedRooms=JSON.stringify(changed);setRooms(prev=>prev.map(r=>changed.find(x=>x.id===r.id)||r));}}/>;
+}
+function CategoryFixture(){
+ const target:WorkVolume={...work,id:'FIXTURE-C3',workCategoryId:'FIXTURE-C3',title:'Trần mới kiểm thử'};
+ const categoryCatalog=React.useMemo(()=>[work,work2,target],[]);
+ const initial:RoomProgressItem={...room,revision:1,
+  subItems:[{...room.subItems![0],volumeUnit:'m²',workVolume:50}],
+  quantityFormulaSettings:{
+    'main:id:FIXTURE-C1':{expression:'5*5',auto:false,categoryKey:'id:FIXTURE-C1',unit:'m²',value:25},
+    'sub:FIXTURE-S1':{expression:'KL*2',auto:true,categoryKey:'id:FIXTURE-C1',unit:'m²',value:50}
+  }};
+ const [rooms,setRooms]=React.useState([initial]);
+ const role=params.get('role')==='VIEWER'?'VIEWER':'ADMIN';
+ React.useEffect(()=>subscribeConfirm(req=>{if(req)queueMicrotask(()=>req.resolve(true));}),[]);
+ return <FloorPlanDefectTab projectId="fixture-category-no-cloud" isActive roleResolved userRole={role} quickEditEnabled floorPlans={floors} structureConfig={DEFAULT_STRUCTURE_CONFIG} roomProgressList={rooms} defects={[]} workVolumes={categoryCatalog}
+ onAddFloorPlan={forbidden} onUpdateFloorPlan={forbidden} onAddDefect={forbidden} onUpdateDefectStatus={forbidden} onDeleteDefect={forbidden} onSaveRoomProgress={forbidden} onDeleteRoomProgress={forbidden} onBatchSaveRooms={forbidden}
+ onChangeRoomMainCategories={async requests=>{
+   if(role!=='ADMIN'||requests.length!==1)return forbidden();
+   const current=rooms[0];const p=validateRoomMainCategoryChange(current,categoryCatalog,requests[0]);
+   const next={...current,...p.patch,revision:2,updatedAt:2};
+   document.body.dataset.fixtureCategorySaved=JSON.stringify(next);
+   setRooms([next]);
+ }}/>;
 }
 function LayerFixture(){
  const rooms=[{...room,id:'layer-A',roomName:'Layer A'},{...room,id:'layer-B',roomName:'Layer B',x:12,y:12},{...room,id:'layer-C',roomName:'Layer C',x:14,y:14}];
@@ -61,4 +84,4 @@ function FormulaFixture(){
    localStorage.setItem(key,JSON.stringify(merged));document.body.dataset.fixtureFormulaSaved='true';setSaved(merged);
   }}/></>;
 }
-createRoot(document.getElementById('root')!).render(params.get('mode')==='layers'?<LayerFixture/>:params.get('mode')==='formula'?<FormulaFixture/>:['grid','detach'].includes(params.get('mode')||'')?<GridFixture/>:<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={room.floorId} floorName={room.floorName} workVolumes={[work]} onSaveRoom={forbidden} onDeleteRoom={forbidden}/>);
+createRoot(document.getElementById('root')!).render(params.get('mode')==='category'?<CategoryFixture/>:params.get('mode')==='layers'?<LayerFixture/>:params.get('mode')==='formula'?<FormulaFixture/>:['grid','detach'].includes(params.get('mode')||'')?<GridFixture/>:<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={room.floorId} floorName={room.floorName} workVolumes={[work]} onSaveRoom={forbidden} onDeleteRoom={forbidden}/>);
