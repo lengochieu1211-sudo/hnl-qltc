@@ -1064,3 +1064,54 @@ details[open] > summary.hnl-native-disclosure::after { transform: rotate(180deg)
 }
 [data-hnl-main-quantity-row="true"] [data-hnl-quantity-input-wrap] { max-width: 100%; white-space: nowrap; }
 [data-hnl-quantity-input-wrap] > input:has(+ [data-hnl-formula-retained]) { padding-inline-end: 1.5rem !important; }
+
+/* Dedicated Highlight order menu. The shared room context menu stays anchored. */
+[data-hnl-highlight-context-mode="layers"] [data-hnl-highlight-context-panel] {
+  width: 20rem;
+  max-width: calc(100vw - 20px);
+  color: #1e293b;
+}
+[data-hnl-highlight-context-mode="layers"] [data-hnl-highlight-menu-header] { order: -2; }
+[data-hnl-highlight-context-mode="layers"] [data-hnl-highlight-layer-actions] {
+  order: -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .375rem;
+  flex-shrink: 0;
+}
+[data-hnl-highlight-context-mode="layers"] [data-hnl-highlight-layer-move] {
+  min-height: 44px;
+  border: 1px solid #c7d2fe;
+  background-color: #eef2ff;
+  text-align: center;
+}
+[data-hnl-highlight-context-mode="layers"] [data-hnl-highlight-layer-choice] { min-height: 40px; }
+@media (max-width: 767px), (pointer: coarse) {
+  [data-hnl-highlight-context-mode="layers"] [data-hnl-highlight-context-panel] {
+    top: auto !important;
+    left: max(8px, env(safe-area-inset-left)) !important;
+    right: max(8px, env(safe-area-inset-right));
+    bottom: max(8px, env(safe-area-inset-bottom));
+    width: auto;
+    max-width: none;
+    max-height: min(85dvh, calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px)) !important;
+    border-radius: 1rem 1rem .75rem .75rem;
+    padding: .75rem;
+    animation: hnl-highlight-sheet-enter 150ms ease-out;
+    touch-action: pan-y;
+  }
+  [data-hnl-highlight-context-mode="layers"] [data-hnl-highlight-menu-header] {
+    position: sticky;
+    top: 0;
+    background: white;
+    z-index: 1;
+  }
+  [data-hnl-highlight-context-mode="layers"] [data-hnl-highlight-menu-header] button { width: 44px; height: 44px; }
+}
+@keyframes hnl-highlight-sheet-enter {
+  from { transform: translateY(16px); opacity: .5; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-hnl-highlight-context-mode="layers"] [data-hnl-highlight-context-panel] { animation: none; }
+}
