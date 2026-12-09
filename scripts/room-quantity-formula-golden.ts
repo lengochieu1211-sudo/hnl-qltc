@@ -223,6 +223,88 @@ assert.equal(idStorageUpdated.subItems?.[0].workVolume,24);
 assert.equal(previewFloorCalibrationQuantities(floor,newCalibration,[mirrorConflict,primaryConflict],catalog)?.changes.length,0);
 console.log('Primary identity / quantity mirror fail-closed Golden PASS');
 
+// Independent groups must keep calculating while the implicated primary group
+// is frozen in its entirety. This exercises a real multi-category room.
+const independentCatalog:WorkVolume[]=[...catalog,
+  {...catalog[0],id:'work-wall',workCategoryId:'cat-wall',title:'Vách'},
+  {...catalog[0],id:'work-other',workCategoryId:'cat-other',title:'Khác'}
+];
+const multi:RoomProgressItem={
+  ...resized,
+  categoryVolumes:{'Trần':8,'Vách':16,'Khác':8},
+  categoryVolumeUnits:{'Trần':'m²','Vách':'m²','Khác':'m²'},
+  subItems:[...(resized.subItems||[]),
+    {id:'wall-auto',name:'Tấm vách',category:'Vách',workCategoryId:'cat-wall',status:'Chưa làm',workVolume:32},
+    {id:'wall-manual',name:'Nhập tay',category:'Vách',status:'Chưa làm',workVolume:7},
+    {id:'wall-accepted',name:'Đã nghiệm thu',category:'Vách',status:'Đã hoàn thành',workVolume:16},
+    {id:'other-auto',name:'Khác',category:'Khác',status:'Chưa làm',workVolume:16}
+  ],
+  quantityFormulaSettings:{
+    ...resized.quantityFormulaSettings,
+    'main:id:cat-wall':{expression:'S*2',auto:true,categoryKey:'id:cat-wall',unit:'m²',value:16},
+    'main:id:cat-other':{expression:'S',auto:true,categoryKey:'id:cat-other',unit:'m²',value:8},
+    'sub:wall-auto':{expression:'KL*2',auto:true,categoryKey:'id:cat-wall',unit:'m²',value:32},
+    'sub:wall-manual':{expression:'S',auto:false,categoryKey:'id:cat-wall',unit:'m²',value:7},
+    'sub:wall-accepted':{expression:'KL',auto:true,categoryKey:'id:cat-wall',unit:'m²',value:16},
+    'sub:other-auto':{expression:'KL*2',auto:true,categoryKey:'id:cat-other',unit:'m²',value:16},
+  }
+};
+const subValue=(candidate:RoomProgressItem,id:string)=>candidate.subItems?.find(s=>s.id===id)?.workVolume;
+const multiSnapshot=JSON.stringify(multi);
+const validMulti=recalculateLinkedRoomQuantities(multi,floor,independentCatalog);
+assert.deepEqual(validMulti.categoryVolumes,{'Trần':12,'Vách':24,'Khác':12});
+assert.equal(validMulti.workVolume,12);
+assert.equal(subValue(validMulti,'sub1'),24);
+assert.equal(subValue(validMulti,'wall-auto'),48);
+assert.equal(subValue(validMulti,'other-auto'),24);
+assert.equal(subValue(validMulti,'wall-manual'),7);
+assert.equal(subValue(validMulti,'wall-accepted'),16);
+for(const [label,input,expectedPrimaryKey] of [
+  ['mirror value mismatch',{...multi,workVolume:99},'Trần'],
+  ['mirror unit mismatch',{...multi,volumeUnit:'m'},'Trần'],
+  ['ID alias with mismatched mirror',{...multi,workVolume:99,categoryVolumes:{cat1:8,'Vách':16,'Khác':8},categoryVolumeUnits:{cat1:'m²','Vách':'m²','Khác':'m²'}},'cat1'],
+  ['unknown explicit ID',{...multi,workCategoryId:'unknown-id'},'Trần'],
+  ['missing primary title resolution',{...multi,workCategory:'Tên cũ không khớp'},'Trần'],
+  ['duplicate primary storage aliases',{...multi,categoryVolumes:{...multi.categoryVolumes,cat1:8}},'Trần'],
+] as const){
+  const updated=recalculateLinkedRoomQuantities(input,floor,independentCatalog);
+  assert.equal(updated.workVolume,input.workVolume,label);
+  assert.equal(updated.categoryVolumes?.[expectedPrimaryKey],8,label);
+  assert.equal(updated.quantityFormulaSettings?.['main:id:cat1'].value,8,label);
+  assert.equal(subValue(updated,'sub1'),16,label);
+  assert.equal(updated.categoryVolumes?.['Vách'],24,label);
+  assert.equal(subValue(updated,'wall-auto'),48,label);
+  assert.equal(updated.categoryVolumes?.['Khác'],12,label);
+  assert.equal(subValue(updated,'other-auto'),24,label);
+  assert.equal(subValue(updated,'wall-manual'),7,label);
+  assert.equal(subValue(updated,'wall-accepted'),16,label);
+  assert.equal(recalculateLinkedRoomQuantities(updated,floor,independentCatalog),updated,label+' idempotent');
+}
+// A title/ID contradiction implicates BOTH groups, even though both have
+// separately valid storage keys. Only the third independent group may update.
+const contradictory={...multi,workCategoryId:'cat-wall'};
+const isolated=recalculateLinkedRoomQuantities(contradictory,floor,independentCatalog);
+assert.deepEqual(isolated.categoryVolumes,{'Trần':8,'Vách':16,'Khác':12});
+assert.equal(isolated.workVolume,8);
+assert.equal(subValue(isolated,'sub1'),16);
+assert.equal(subValue(isolated,'wall-auto'),32);
+assert.equal(subValue(isolated,'other-auto'),24);
+// A shared legacy title must not let an ID-based alias bypass the freeze.
+const ambiguousTitleCatalog=[...independentCatalog,{...independentCatalog[1],title:'Trần'}];
+const ambiguousTitle=recalculateLinkedRoomQuantities(multi,floor,ambiguousTitleCatalog);
+assert.deepEqual(ambiguousTitle.categoryVolumes,{'Trần':8,'Vách':16,'Khác':12});
+assert.equal(subValue(ambiguousTitle,'wall-auto'),32);
+const staleMulti={...floor,imageOfflineStale:true};
+assert.equal(recalculateLinkedRoomQuantities(contradictory,staleMulti,independentCatalog),contradictory);
+assert.equal(JSON.stringify(multi),multiSnapshot);
+const isolatedPreview=previewFloorCalibrationQuantities(floor,newCalibration,[{...multi,workVolume:99}],independentCatalog);
+assert.ok(isolatedPreview);
+assert.deepEqual(isolatedPreview.changes.map(c=>c.settingId),['main:id:cat-other','main:id:cat-wall','sub:other-auto','sub:wall-auto']);
+assert.equal(isolatedPreview.changedRooms.get(multi.id)?.workVolume,99);
+assert.equal(isolatedPreview.changedRooms.get(multi.id)?.categoryVolumes?.['Trần'],8);
+console.log('INDEPENDENT QUANTITY GROUP CONFLICT ISOLATION GOLDEN PASS');
+
+
 // Mobile-only child KL/ĐVT alignment: equal label/field tracks, reserved help
 // track and wrapping feedback, without changing fine-pointer PC markup.
 const mobileSubQuantityCss=helpCss.slice(helpCss.indexOf('/* Touch-only child quantity columns:'));
