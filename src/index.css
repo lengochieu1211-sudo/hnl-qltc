@@ -862,7 +862,7 @@ details[open] > summary.hnl-native-disclosure::after { transform: rotate(180deg)
     width: 100%;
     min-width: 0;
   }
-  [data-hnl-main-quantity-row="true"] > [data-hnl-quantity-calculator] > span:not([role]) {
+  [data-hnl-main-quantity-row="true"] > [data-hnl-quantity-calculator] > span:not([role]):not([data-hnl-quantity-input-wrap]) {
     max-width: 5rem;
     white-space: normal;
     overflow-wrap: anywhere;
