@@ -142,6 +142,11 @@ try {
    await page.reload({waitUntil:'domcontentloaded'});await main.waitFor({state:'visible',timeout:20000});
    await main.focus();assert.equal(await main.inputValue(),conflict?'5*5':'10*5');await main.blur();
    await sub.focus();assert.equal(await sub.inputValue(),'KL*2');await sub.blur();
+   for(const input of [main,sub]){
+     const mark=input.locator('..').locator('[data-hnl-formula-retained="true"]');
+     const box=await input.boundingBox(),fx=await mark.boundingBox();
+     assert(box&&fx&&fx.x>=box.x&&fx.x+fx.width<=box.x+box.width+1&&Math.abs(fx.y+fx.height/2-box.y-box.height/2)<2,'fx must remain inside quantity input: '+JSON.stringify({width,box,fx}));
+   }
    await page.screenshot({path:folder+'/formula-retention-'+width+'-'+(conflict?'conflict':'reopened')+'.png'});
    if(!conflict){
      await sub.focus();assert.equal(await sub.inputValue(),'KL*2');
@@ -154,6 +159,42 @@ try {
    assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);assert.deepEqual(errors,[]);assert.deepEqual(dialogs,[]);
    results.push({width,formulaRetention:conflict?'conflict preserved on save/reload':'main+sub save/reload, explicit numeric override',synthetic:true});await ctx.close();
   }
+ }
+ for(const [width,height,role] of [[1280,800,'ADMIN'],[393,852,'ADMIN'],[1280,800,'VIEWER']]){
+   const touch=width<1024,ctx=await browser.newContext({viewport:{width,height},locale:'vi-VN',isMobile:touch,hasTouch:touch});
+   await ctx.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
+   const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+   await page.goto(url+'?mode=layers&role='+role,{waitUntil:'domcontentloaded'});
+   const layer=page.locator('[data-hnl-highlight-layer-room="layer-C"]');
+   await layer.waitFor({state:'visible',timeout:20000});
+   const read=()=>page.locator('[data-hnl-highlight-layer-room]').evaluateAll(els=>els.map(e=>e.getAttribute('data-hnl-highlight-layer-room')));
+   const open=async()=>{
+     // Right-click invokes the same menu as the existing touch long-press.
+     const b=await layer.boundingBox();assert(b&&b.width>0&&b.height>0);
+     await layer.dispatchEvent('contextmenu',{clientX:b.x+b.width*.2,clientY:b.y+b.height*.2,bubbles:true,cancelable:true});
+   };
+   assert.deepEqual(await read(),['layer-A','layer-B','layer-C']);
+   await open();
+   if(role==='ADMIN'){
+     await page.locator('[data-hnl-highlight-layer-choice="layer-A"]').waitFor();
+     assert.deepEqual(await page.locator('[data-hnl-highlight-layer-choice]').evaluateAll(els=>els.map(e=>e.getAttribute('data-hnl-highlight-layer-choice'))),['layer-C','layer-B','layer-A']);
+     await page.locator('[data-hnl-highlight-layer-choice="layer-A"]').click();
+     await page.locator('[data-hnl-highlight-layer-move="front"]').click();
+     await page.waitForFunction(()=>localStorage.getItem('fixture-layers')==='["layer-B","layer-C","layer-A"]');
+     assert.deepEqual(await read(),['layer-B','layer-C','layer-A']);
+     await page.reload({waitUntil:'domcontentloaded'});await layer.waitFor();
+     assert.deepEqual(await read(),['layer-B','layer-C','layer-A']);
+     await open();await page.locator('[data-hnl-highlight-layer-choice="layer-A"]').click();
+     await page.locator('[data-hnl-highlight-layer-move="back"]').click();
+     await page.waitForFunction(()=>localStorage.getItem('fixture-layers')==='["layer-A","layer-B","layer-C"]');
+     assert.deepEqual(await read(),['layer-A','layer-B','layer-C']);
+   }else{
+     assert.equal(await page.locator('[data-hnl-highlight-layer-move]').count(),0);
+     assert.equal(await page.evaluate(()=>localStorage.getItem('fixture-layers')),null);
+   }
+   await page.screenshot({path:folder+'/layers-'+width+'-'+role+'.png'});
+   assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);assert.deepEqual(errors,[]);
+   results.push({width,role,layerOrder:'PASS',synthetic:true});await ctx.close();
  }
  fs.writeFileSync(folder+'/report.json',JSON.stringify(results,null,2));console.log('DEV ROOM UNIT LAYOUT PASS '+JSON.stringify(results));
 } finally {await browser?.close();server.kill();}
