@@ -1477,6 +1477,8 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
 
   // Touch Context Menu State for Mobile (Long-press)
   interface TouchContextMenuState {
+    /** Toolbar Lớp opens a dedicated display-order menu; context gestures keep room actions. */
+    mode?: 'layers';
     clientX: number;
     clientY: number;
     room: RoomProgressItem | null;
@@ -9351,7 +9353,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                         <button type="button" onClick={() => applySelectedRoomTransform('mirror-horizontal')} className="h-7 min-w-8 px-1.5 rounded-lg bg-slate-800 hover:bg-indigo-600 text-white text-sm font-black" title="Đối xứng ngang">↔</button>
                         <button type="button" onClick={() => applySelectedRoomTransform('mirror-vertical')} className="h-7 min-w-8 px-1.5 rounded-lg bg-slate-800 hover:bg-indigo-600 text-white text-sm font-black" title="Đối xứng dọc">↕</button>
                         <button type="button" data-hnl-highlight-layer-menu="true" className="h-7 min-w-9 px-1.5 rounded-lg bg-slate-800 hover:bg-indigo-600 text-white text-[10px] font-black" title="Thứ tự lớp Highlight"
-                          onClick={e => { const rect = e.currentTarget.getBoundingClientRect(); setTouchMenu({clientX: rect.left, clientY: rect.bottom, room, rawX: cx, rawY: cy}); }}>Lớp</button>
+                          onClick={e => { const rect = e.currentTarget.getBoundingClientRect(); setTouchMenu({mode: 'layers', clientX: rect.left, clientY: rect.bottom, room, rawX: cx, rawY: cy}); }}>Lớp</button>
                       </div>
                     </>
                   )}
@@ -13302,6 +13304,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       {canManageStructure && touchMenu && createPortal(
         <div
           data-hnl-highlight-context-overlay="true"
+          data-hnl-highlight-context-mode={touchMenu.mode === 'layers' ? 'layers' : 'context'}
           className={`fixed inset-0 ${isFullscreen ? 'z-[120]' : 'z-50'} bg-black/20 backdrop-blur-[1px]`} 
           onClick={(e) => {
             e.stopPropagation();
@@ -13312,17 +13315,22 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
             style={{
               position: 'fixed',
               top: Math.max(10, Math.min(window.innerHeight - 350, touchMenu.clientY)),
-              left: Math.max(10, Math.min(window.innerWidth - 228, touchMenu.clientX)),
+              left: Math.max(10, Math.min(window.innerWidth - (touchMenu.mode === 'layers' ? 330 : 228), touchMenu.clientX)),
               maxHeight: `calc(100dvh - ${Math.max(10, Math.min(window.innerHeight - 350, touchMenu.clientY)) + 10}px)`,
             }}
             data-hnl-highlight-context-panel="true"
+            role={touchMenu.mode === 'layers' ? 'dialog' : undefined}
+            aria-label={touchMenu.mode === 'layers' ? 'Thứ tự lớp Highlight' : undefined}
             onClick={(e) => e.stopPropagation()}
             onPointerDown={(e) => e.stopPropagation()}
             onTouchStart={(e) => e.stopPropagation()}
             className="bg-white border border-slate-200 shadow-2xl rounded-2xl p-2.5 w-56 max-w-[calc(100vw-20px)] overflow-y-auto overscroll-contain flex flex-col gap-1 z-55 animate-in fade-in zoom-in duration-100"
           >
-            <div className="flex shrink-0 items-center gap-2 px-2 py-1 text-[10px] text-slate-400 font-extrabold uppercase border-b border-slate-100 pb-1.5 mb-1">
-              <span className="min-w-0 flex-1 truncate">{touchMenu.room ? `Căn: ${touchMenu.room.roomName}` : 'Mặt bằng'}</span>
+            <div data-hnl-highlight-menu-header="true" className="flex shrink-0 items-center gap-2 px-2 py-1 text-[10px] text-slate-400 font-extrabold border-b border-slate-100 pb-1.5 mb-1">
+              <div className="min-w-0 flex-1">
+                {touchMenu.mode === 'layers' && <div className="flex items-center gap-2 text-sm text-slate-800 font-black"><Layers className="w-4 h-4 text-indigo-600 shrink-0"/>Thứ tự lớp Highlight</div>}
+                <div className="truncate">{touchMenu.room ? `Căn: ${touchMenu.room.roomName}` : 'Mặt bằng'}</div>
+              </div>
               <button type="button" aria-label="Đóng menu Highlight" onClick={() => setTouchMenu(null)} className="shrink-0 flex h-7 w-7 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100"><X className="w-4 h-4"/></button>
             </div>
             
@@ -13331,9 +13339,10 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                 <span className="px-2 text-[10px] font-bold text-slate-500">Chọn Highlight chồng nhau ({layerMenuRooms.length})</span>
                 {layerMenuRooms.map((candidate, index) => (
                   <button key={candidate.id} type="button" data-hnl-highlight-layer-choice={candidate.id}
+                    aria-pressed={menuLayerRoom?.id === candidate.id}
                     className={'w-full text-left px-2 py-1.5 rounded-lg text-xs break-words '+(menuLayerRoom?.id === candidate.id ? 'bg-indigo-100 text-indigo-900 font-bold' : 'hover:bg-slate-100 text-slate-700')}
                     onClick={() => { setSelectedRoomIds([candidate.id]); setSelectedRoomForDragId(candidate.id); setTouchMenu(prev => prev ? {...prev, room: candidate} : null); }}>
-                    {index + 1}. {candidate.roomName}{candidate.workCategory ? ' · '+candidate.workCategory : ''}
+                    {index + 1}. {candidate.roomName}{candidate.workCategory ? ' · '+candidate.workCategory : ''}{touchMenu.mode === 'layers' && (menuLayerRoom?.id === candidate.id ? ' · Đang chọn' : '')}
                   </button>
                 ))}
               </div>
@@ -13345,7 +13354,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                     className="w-full rounded-lg px-2.5 py-2 text-left text-xs font-bold text-indigo-700 hover:bg-indigo-50">{label}</button>)}
               </div>
             )}
-            {touchMenu.room ? (
+            {touchMenu.mode !== 'layers' && (touchMenu.room ? (
               <>
                 <button
                   type="button"
@@ -13431,7 +13440,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                   </div>
                 )}
               </>
-            )}
+            ))}
           </div>
         </div>,
         document.body
