@@ -223,8 +223,14 @@ try {
    const panel=page.locator('[data-hnl-highlight-context-panel="true"]');
    const move=page.locator('[data-hnl-highlight-layer-move="back"]');
    await panel.waitFor({state:'visible'});
+   assert.equal(await panel.getByRole('button',{name:/Sao chép căn|Dán thường|Dán đè|Xóa căn/}).count(),0,'Dedicated layer menu must omit business actions');
+   assert.equal(await panel.locator('[data-hnl-highlight-layer-move]').count(),4);
+   assert.equal(await panel.locator('[data-hnl-highlight-layer-actions]').evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length),2);
+   assert.equal(await panel.getAttribute('aria-label'),'Thứ tự lớp Highlight');
    await page.waitForFunction(()=>{const e=document.querySelector('[data-hnl-highlight-layer-move="back"]');if(!e)return false;const b=e.getBoundingClientRect(),hit=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);return !!hit&&e.contains(hit);},{},{timeout:5000});
+   await panel.evaluate(e=>Promise.all(e.getAnimations().map(a=>a.finished.catch(()=>{}))));
    const bounds=await panel.boundingBox();assert(bounds&&bounds.x>=0&&bounds.y>=0&&bounds.x+bounds.width<=width+1&&bounds.y+bounds.height<=height+1,'Fullscreen menu clipped: '+JSON.stringify({width,height,bounds}));
+   if(touch)assert(bounds.x<=10&&width-(bounds.x+bounds.width)<=10&&height-(bounds.y+bounds.height)<=10,'Mobile bottom sheet not anchored to safe viewport '+JSON.stringify(bounds));
    assert.equal(await panel.evaluate(e=>e.parentElement.parentElement===document.body),true,'Menu must escape map stacking context');
    // Labels can overlap the same physical point (especially landscape); explicitly
    // choose the intended C in the overlap picker rather than assume the tap selected C.
@@ -241,10 +247,13 @@ try {
    await layer.evaluate(el=>{const p=new DOMPoint(18,18).matrixTransform(el.ownerSVGElement.getScreenCTM());el.dispatchEvent(new MouseEvent('contextmenu',{clientX:p.x,clientY:p.y,bubbles:true,cancelable:true,button:2}));});
    const close=page.getByRole('button',{name:'Đóng menu Highlight',exact:true});
    await close.waitFor({state:'visible'});
+   assert.equal(await page.locator('[data-hnl-highlight-context-mode="context"]').count(),1);
+   assert.equal(await panel.getByRole('button',{name:'Sao chép căn',exact:true}).count(),1);
+   assert.equal(await panel.getByRole('button',{name:'Xóa căn',exact:true}).count(),1);
    if(touch)await close.tap();else await close.click();
    await panel.waitFor({state:'hidden'});
    assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);assert.deepEqual(errors,[]);
-   results.push({width,height,fullscreenLayer:'PASS',touch,actualPointerActivation:true,synthetic:true});await ctx.close();
+   results.push({width,height,fullscreenLayer:'PASS',dedicatedLayerOnly:true,contextActionsPreserved:true,bottomSheet:touch,actualPointerActivation:true,synthetic:true});await ctx.close();
  }
  fs.writeFileSync(folder+'/report.json',JSON.stringify(results,null,2));console.log('DEV ROOM UNIT LAYOUT PASS '+JSON.stringify(results));
 } finally {await browser?.close();server.kill();}
