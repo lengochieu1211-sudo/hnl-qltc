@@ -118,6 +118,8 @@ export interface FloorPlan {
   imageRevision?: number;
   /** Cách 2: optional source-bound image calibration; invalidated by changed binary/revision. */
   highlightMetricCalibration?: FloorMetricCalibration;
+  /** Back-to-front room IDs for map rendering only; legacy floors omit this field. */
+  highlightLayerOrder?: string[];
   imageCloudRevision?: number;
   imageCloudSyncedAt?: number;
   /** Durable shared binary identity. Multiple floors may reference the same immutable asset. */
