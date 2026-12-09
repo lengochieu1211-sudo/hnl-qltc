@@ -70,6 +70,7 @@
     "dotenv": "^17.2.3",
     "esbuild": "^0.25.0",
     "express": "^4.22.3",
+    "fflate": "^0.8.3",
     "firebase": "12.18.0",
     "googleapis": "^174.0.1",
     "jspdf": "^4.2.1",
@@ -84,17 +85,19 @@
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
     "typescript": "~5.8.2",
-    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
-    "fflate": "^0.8.3"
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "overrides": {
     "brace-expansion": "2.1.7",
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.0",
     "proxy-addr": "2.0.8",
     "source-map-js": "1.2.2",
     "@firebase/firestore": {
       "@grpc/grpc-js": "1.14.6"
-    }
+    },
+    "cross-spawn": "7.1.1",
+    "websocket-driver": "0.8.3",
+    "ws": "8.23.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.14",
