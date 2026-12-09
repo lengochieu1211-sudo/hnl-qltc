@@ -97,6 +97,38 @@ try {
   assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);assert.deepEqual(errors,[]);
   results.push({width,role,quickGrid:'PASS',businessWrites:0});await ctx.close();
  }
+ for(const [width,height,role] of [[1280,800,'ADMIN'],[393,852,'ADMIN'],[1280,800,'VIEWER']]){
+  const ctx=await browser.newContext({viewport:{width,height},locale:'vi-VN',isMobile:width<1024,hasTouch:width<1024});
+  await ctx.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
+  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(url+'?mode=category&role='+role,{waitUntil:'domcontentloaded'});
+  await page.getByRole('button',{name:'Quản lý dữ liệu',exact:true}).first().click();
+  await page.getByText('Bảng chỉnh nhanh',{exact:true}).first().click();
+  const grid=page.locator('[data-hnl-pc-v32-window="quick-grid"]');await grid.waitFor();
+  const cell=grid.locator('[data-quick-grid-cell="true"][data-row-key$="|FIXTURE-S1"][data-column-key="mainCategory"]');
+  await cell.waitFor();await cell.scrollIntoViewIfNeeded();
+  if(role==='ADMIN'){
+    await cell.dblclick();
+    const select=cell.locator('select');await select.waitFor();
+    await select.selectOption({label:'Trần mới kiểm thử'});await select.blur();
+    const save=grid.getByRole('button',{name:'Lưu thay đổi (1)',exact:true});
+    await save.click();await page.waitForFunction(()=>!!document.body.dataset.fixtureCategorySaved);
+    const saved=JSON.parse(await page.locator('body').getAttribute('data-fixture-category-saved'));
+    assert.equal(saved.id,'R1');assert.equal(saved.workCategoryId,'FIXTURE-C3');
+    assert.deepEqual(saved.categoryVolumes,{'Trần mới kiểm thử':25});
+    assert.equal(saved.subItems[0].id,'FIXTURE-S1');
+    assert.equal(saved.subItems[0].workCategoryId,'FIXTURE-C3');
+    assert.equal(saved.quantityFormulaSettings['main:id:FIXTURE-C3'].expression,'5*5');
+    assert.equal(saved.quantityFormulaSettings['sub:FIXTURE-S1'].categoryKey,'id:FIXTURE-C3');
+    assert.equal(saved.quantityFormulaSettings['main:id:FIXTURE-C1'],undefined);
+  }else{
+    assert.equal(await grid.getByRole('button',{name:/^Lưu thay đổi/}).count(),0);
+    assert.equal(await page.locator('body').getAttribute('data-fixture-category-saved'),null);
+  }
+  await page.screenshot({path:folder+'/main-category-'+width+'-'+role+'.png'});
+  assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);assert.deepEqual(errors,[]);
+  results.push({width,role,mainCategoryChange:'PASS',synthetic:true});await ctx.close();
+ }
  for(const [width,height,role] of [[1280,800,'ADMIN'],[393,852,'ADMIN'],[393,852,'VIEWER']]){
   const ctx=await browser.newContext({viewport:{width,height},locale:'vi-VN',isMobile:width<1024,hasTouch:width<1024});
   await ctx.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
