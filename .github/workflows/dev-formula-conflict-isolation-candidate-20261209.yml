@@ -1,0 +1,85 @@
+name: DEV Formula conflict isolation candidate (NO DEPLOY)
+on:
+  push:
+    branches: ['fix/dev-formula-conflict-isolation-20261209']
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      VITE_APP_ENV: DEV
+      VITE_RUNTIME_BACKEND: firebase-only
+      VITE_USE_FIREBASE_EMULATORS: 'true'
+      VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Immutable baseline and scoped source
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor d09f7198ba19584f348e0e1f2aec3a07ebd51bd5 HEAD
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = d09f7198ba19584f348e0e1f2aec3a07ebd51bd5
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = 4967eacb2cfe151b0b403bea492ad400d7c97616
+          EXPECTED="$(printf '%s\n' '.github/workflows/dev-formula-conflict-isolation-candidate-20261209.yml' 'scripts/room-quantity-formula-golden.ts' 'src/utils/roomQuantityAutoUpdate.ts' | LC_ALL=C sort)"
+          test "$(git diff --name-only d09f7198ba19584f348e0e1f2aec3a07ebd51bd5 HEAD | LC_ALL=C sort)" = "$EXPECTED"
+          git diff --exit-code d09f7198ba19584f348e0e1f2aec3a07ebd51bd5 HEAD -- package.json package-lock.json .firebaserc firebase.json firestore.rules storage.rules cloudflare/
+      - run: npm ci
+      - name: Highlight layer, formula retention and related regressions
+        run: |
+          npx --no-install tsx scripts/room-highlight-transform-golden.ts
+          npx --no-install tsx scripts/room-formula-retention-golden.ts
+          npx --no-install tsx scripts/room-quantity-formula-golden.ts
+          npx --no-install tsx scripts/room-quick-quantity-golden.ts
+          npx --no-install tsx scripts/room-quantity-xlsx-golden.ts
+          npx --no-install tsx scripts/room-excel-roundtrip-golden.ts
+          npx --no-install tsx scripts/empty-room-category-detach-golden.ts
+      - run: npm run typecheck
+      - run: npm run verify
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      VITE_APP_ENV: DEV
+      VITE_RUNTIME_BACKEND: firebase-only
+      VITE_USE_FIREBASE_EMULATORS: 'true'
+      VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Immutable baseline and scoped source
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor d09f7198ba19584f348e0e1f2aec3a07ebd51bd5 HEAD
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = d09f7198ba19584f348e0e1f2aec3a07ebd51bd5
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = 4967eacb2cfe151b0b403bea492ad400d7c97616
+          EXPECTED="$(printf '%s\n' '.github/workflows/dev-formula-conflict-isolation-candidate-20261209.yml' 'scripts/room-quantity-formula-golden.ts' 'src/utils/roomQuantityAutoUpdate.ts' | LC_ALL=C sort)"
+          test "$(git diff --name-only d09f7198ba19584f348e0e1f2aec3a07ebd51bd5 HEAD | LC_ALL=C sort)" = "$EXPECTED"
+          git diff --exit-code d09f7198ba19584f348e0e1f2aec3a07ebd51bd5 HEAD -- package.json package-lock.json .firebaserc firebase.json firestore.rules storage.rules cloudflare/
+      - run: npm ci
+      - name: Existing browser fixture without mutating lockfile
+        run: |
+          npm install --prefix "$RUNNER_TEMP/hnl-playwright" --no-save --package-lock=false playwright@1.55.0
+          if [ ! -e node_modules/playwright ]; then ln -s "$RUNNER_TEMP/hnl-playwright/node_modules/playwright" node_modules/playwright; fi
+          "$RUNNER_TEMP/hnl-playwright/node_modules/.bin/playwright" install --with-deps chromium
+          node scripts/room-unit-layout-dev-browser-golden.mjs
+          git diff --exit-code -- package.json package-lock.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dev-formula-conflict-isolation-runtime
+          path: runtime-evidence/room-unit-layout-dev/
+          if-no-files-found: warn
