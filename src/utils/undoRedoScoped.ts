@@ -31,6 +31,9 @@ const businessProjection = (record: RecordWithId | null): string => {
   const payload: Record<string, unknown> = {};
   for (const key of Object.keys(record).sort()) {
     if (metadataKeys.has(key)) continue;
+    // Absent and empty visual layer order both mean the original room-list order.
+    // Normalize only this optional field so an explicit merge-safe reset can be redone.
+    if (key === 'highlightLayerOrder' && (record[key] == null || (Array.isArray(record[key]) && (record[key] as unknown[]).length === 0))) continue;
     // Missing and empty tombstone fields are equivalent for active records,
     // but a real soft-delete marker is an authoritative conflict.
     if (deletionKeys.has(key) && (record[key] == null || record[key] === false || record[key] === '')) continue;
@@ -122,8 +125,17 @@ export function applyScopedUndoStep<T extends object>(
     const map = maps.get(collection)!;
     for (const change of step.changes.filter((change) => change.collection === collection)) {
       const target = change[targetSide];
-      if (target) map.set(change.id, target);
-      else map.delete(change.id);
+      if (target) {
+        const actual = map.get(change.id);
+        // Firestore writes are merge-based: omission would leave the previous
+        // saved array on the server after the first layer reorder is undone.
+        // An explicit empty array restores the legacy default without touching other fields.
+        if (collection === 'floorPlans' && target.highlightLayerOrder == null && Array.isArray(actual?.highlightLayerOrder) && actual.highlightLayerOrder.length > 0) {
+          map.set(change.id, { ...target, highlightLayerOrder: [] });
+        } else {
+          map.set(change.id, target);
+        }
+      } else map.delete(change.id);
     }
     const order = step.orders.find((candidate) => candidate.collection === collection);
     if (order) {
