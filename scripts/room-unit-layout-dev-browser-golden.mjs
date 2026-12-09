@@ -204,5 +204,42 @@ try {
    assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);assert.deepEqual(errors,[]);
    results.push({width,role,layerOrder:'PASS',synthetic:true});await ctx.close();
  }
+ // Fullscreen regression: visibility alone cannot detect a menu painted behind the map.
+ for(const [width,height] of [[393,852],[320,640],[852,393],[1280,800]]){
+   const touch=width<1024,ctx=await browser.newContext({viewport:{width,height},locale:'vi-VN',isMobile:touch,hasTouch:touch});
+   await ctx.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
+   const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+   await page.goto(url+'?mode=layers&role=ADMIN',{waitUntil:'domcontentloaded'});
+   const layer=page.locator('[data-hnl-highlight-layer-room="layer-C"]');
+   await layer.waitFor({state:'visible',timeout:20000});
+   await page.getByTitle('Toàn màn hình',{exact:true}).click();
+   const viewport=page.locator('[data-hnl-pc-plan-viewport="true"]');
+   await page.waitForFunction(()=>getComputedStyle(document.querySelector('[data-hnl-pc-plan-viewport="true"]')).position==='fixed');
+   const selectPoint=await layer.evaluate(el=>{const p=new DOMPoint(18,18).matrixTransform(el.ownerSVGElement.getScreenCTM());return {x:p.x,y:p.y};});
+   if(touch)await page.touchscreen.tap(selectPoint.x,selectPoint.y);else await page.mouse.click(selectPoint.x,selectPoint.y);
+   const layerButton=page.locator('[data-hnl-highlight-layer-menu="true"]');
+   await layerButton.waitFor({state:'visible',timeout:5000});
+   if(touch)await layerButton.tap();else await layerButton.click();
+   const panel=page.locator('[data-hnl-highlight-context-panel="true"]');
+   const move=page.locator('[data-hnl-highlight-layer-move="back"]');
+   await panel.waitFor({state:'visible'});
+   await page.waitForFunction(()=>{const e=document.querySelector('[data-hnl-highlight-layer-move="back"]');if(!e)return false;const b=e.getBoundingClientRect(),hit=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);return !!hit&&e.contains(hit);},{},{timeout:5000});
+   const bounds=await panel.boundingBox();assert(bounds&&bounds.x>=0&&bounds.y>=0&&bounds.x+bounds.width<=width+1&&bounds.y+bounds.height<=height+1,'Fullscreen menu clipped: '+JSON.stringify({width,height,bounds}));
+   assert.equal(await panel.evaluate(e=>e.parentElement.parentElement===document.body),true,'Menu must escape map stacking context');
+   await page.screenshot({path:folder+'/fullscreen-layer-'+width+'x'+height+'.png'});
+   if(touch)await move.tap();else await move.click();
+   await page.waitForFunction(()=>localStorage.getItem('fixture-layers')==='["layer-C","layer-A","layer-B"]');
+   await panel.waitFor({state:'hidden'});
+   assert.equal(await viewport.evaluate(e=>getComputedStyle(e).position),'fixed');
+   assert.deepEqual(await page.locator('[data-hnl-highlight-layer-room]').evaluateAll(els=>els.map(e=>e.getAttribute('data-hnl-highlight-layer-room'))),['layer-C','layer-A','layer-B']);
+   // Context menu must also be above the fullscreen canvas and dismissible.
+   await layer.evaluate(el=>{const p=new DOMPoint(18,18).matrixTransform(el.ownerSVGElement.getScreenCTM());el.dispatchEvent(new MouseEvent('contextmenu',{clientX:p.x,clientY:p.y,bubbles:true,cancelable:true,button:2}));});
+   const close=page.getByRole('button',{name:'Đóng menu Highlight',exact:true});
+   await close.waitFor({state:'visible'});
+   if(touch)await close.tap();else await close.click();
+   await panel.waitFor({state:'hidden'});
+   assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);assert.deepEqual(errors,[]);
+   results.push({width,height,fullscreenLayer:'PASS',touch,actualPointerActivation:true,synthetic:true});await ctx.close();
+ }
  fs.writeFileSync(folder+'/report.json',JSON.stringify(results,null,2));console.log('DEV ROOM UNIT LAYOUT PASS '+JSON.stringify(results));
 } finally {await browser?.close();server.kill();}
