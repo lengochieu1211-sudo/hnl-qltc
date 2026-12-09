@@ -1,6 +1,6 @@
 import type { WorkBook, WorkSheet } from 'xlsx';
 import type { FloorPlan,RoomProgressItem,RoomSubItem,WorkVolume } from '../types';
-import { resolveRoomQuantityGroup,readRoomQuantityRaw,applyRoomGridQuantities,isRoomQuantityLocked, type GridQuantityEdit } from './roomQuickQuantity';
+import { resolveRoomQuantityGroup,readRoomQuantityRaw,readRoomQuantityFormula,applyRoomGridQuantities,isRoomQuantityLocked, type GridQuantityEdit } from './roomQuickQuantity';
 import { evaluateRoomQuantityFormula,hasLinkedQuantityVariables } from './roomQuantityFormula';
 import { normalizeMathExpression } from './numberUtils';
 import { normalizeUnit,areSameUnit } from './unitUtils';
@@ -30,12 +30,12 @@ export function roomQuantityExcelRows(rooms:RoomProgressItem[],catalog:WorkVolum
    const savedUnit=room.categoryVolumeUnits?.[group.key]||room.categoryVolumeUnits?.[group.category]||(group.primary?room.volumeUnit:'');
    const base={'__recordId':room.id,'__floorId':room.floorId,'__workCategoryId':group.workCategoryId||'','Tầng':room.floorName||'','Căn / Phòng':room.roomName,'Hạng mục chính':group.category};
    const raw=readRoomQuantityRaw(room,group);
-   rows.push({...base,'__subItemId':'','Hạng mục con':'','Khối lượng':group.value??'','Đơn vị':savedUnit||group.unit,'Công thức HNL':typeof raw==='string'?raw:'','Cảnh báo':group.reason|| (isRoomQuantityLocked(room)?'Đã khóa':'')});
+   rows.push({...base,'__subItemId':'','Hạng mục con':'','Khối lượng':group.value??'','Đơn vị':savedUnit||group.unit,'Công thức HNL':typeof raw==='string'?raw:'','Cảnh báo':[group.reason,readRoomQuantityFormula(room,group)?.warning,isRoomQuantityLocked(room)?'Đã khóa':''].filter(Boolean).join(' · ')});
    for(const stage of room.subItems||[]){
     const sg=resolveRoomQuantityGroup(room,stage.category||room.workCategory||'',catalog,stage);
     if(sg.categoryKey!==group.categoryKey)continue;
     const raw=readRoomQuantityRaw(room,sg,stage);
-    rows.push({...base,'__subItemId':stage.id,'Hạng mục con':stage.name,'Khối lượng':stage.workVolume??'','Đơn vị':stage.volumeUnit||'Theo chính','Công thức HNL':typeof raw==='string'?raw:'','Cảnh báo':sg.reason||(isRoomQuantityLocked(room,stage)?'Đã khóa':'')});
+    rows.push({...base,'__subItemId':stage.id,'Hạng mục con':stage.name,'Khối lượng':stage.workVolume??'','Đơn vị':stage.volumeUnit||'Theo chính','Công thức HNL':typeof raw==='string'?raw:'','Cảnh báo':[sg.reason,readRoomQuantityFormula(room,sg,stage)?.warning,isRoomQuantityLocked(room,stage)?'Đã khóa':''].filter(Boolean).join(' · ')});
    }
   }
  }

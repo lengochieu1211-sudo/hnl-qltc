@@ -104,8 +104,9 @@ import { MoveOrderControls } from './MoveOrderControls';
 import { DataManagementMenu } from './DataManagementMenu';
 import type { QuickGridColumn, QuickGridRow } from './QuickEditGridModal';
 import type { QuickGridCellValue } from './QuickEditGridModal';
-import { resolveRoomQuantityGroup, readRoomQuantityRaw, evaluateGridRoomQuantity, roomGridMetricVariables, childGridUnit, isRoomQuantityLocked, applyRoomGridQuantities, type GridQuantityEdit } from '../utils/roomQuickQuantity';
+import { resolveRoomQuantityGroup, readRoomQuantityRaw, readRoomQuantityFormula, evaluateGridRoomQuantity, roomGridMetricVariables, childGridUnit, isRoomQuantityLocked, applyRoomGridQuantities, type GridQuantityEdit } from '../utils/roomQuickQuantity';
 import type { QuantityVariables } from '../utils/roomQuantityFormula';
+import { assertRoomFormulaSnapshotCurrent } from '../utils/roomFormulaRetention';
 const LazyQuickEditGridModal = React.lazy(() => import('./QuickEditGridModal').then((m) => ({ default: m.QuickEditGridModal })));
 import { UserRole, canManageFloorPlanStructure, canEditDefectData, canDeleteBusinessData } from '../utils/securityUtils';
 import { appendRuntimeDiagnostic } from '../lib/runtimeDiagnostics';
@@ -3456,6 +3457,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
           __canAssignCategory:!roomLocked&&byGroup.size===1&&!room.workCategory&&!Object.keys(room.categoryVolumes||{}).length&&!actualStages.length,
           __vars:vars,__mainOriginalRaw:mainRaw,__mainOriginalValue:group.value??null,
           __subOriginalRaw:subRaw,__subOriginalValue:subItem?.workVolume??null,__subOriginalUnit:subUnit,
+          __subFormulaConflict:!!(subItem&&readRoomQuantityFormula(room,subGroup,subItem)?.conflict),
           structureGroup:groupName,floorName:floor?.floorName||room.floorName||'',roomName:room.roomName,
           mainCategory:group.category,mainVolume:mainRaw,mainUnit:group.unit,
           subItemName:subItem?.name||'',subVolume:subRaw,subUnit:subItem?subUnit:'',
@@ -3475,7 +3477,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     return r.valid?r.value:null;
   };
   const resolveQuickSub=(value:QuickGridCellValue,row:QuickGridRow):number|null=>{
-    if(value===row.__subOriginalRaw && (row.mainVolume===row.__mainOriginalRaw||!row.__subWritable||row.subUnit!==row.__subOriginalUnit))
+    if(value===row.__subOriginalRaw && (row.mainVolume===row.__mainOriginalRaw||!row.__subWritable||row.__subFormulaConflict||row.subUnit!==row.__subOriginalUnit))
       return typeof row.__subOriginalValue==='number'?row.__subOriginalValue:null;
     const unit=childGridUnit(row.subUnit,String(row.mainUnit||''));
     const r=evaluateGridRoomQuantity(value,unit.effective,{...(row.__vars as QuantityVariables),KL:resolveQuickMain(row.mainVolume as QuickGridCellValue,row)??undefined},String(row.mainUnit||''),true);
@@ -10908,7 +10910,12 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         floorName={activeFloor?.floorName || 'Tầng 1'}
         floorPlanImageUrl={activeFloor?.imageUrl}
         checklistItems={checklistItems}
-        onSaveRoom={onSaveRoomProgress}
+        onSaveRoom={room=>{
+          const opened=selectedRoomForEdit;
+          const latest=opened?.id?quickLatestRef.current.roomProgressList.find(r=>r.id===opened.id):undefined;
+          assertRoomFormulaSnapshotCurrent(opened,latest,room);
+          return onSaveRoomProgress(room);
+        }}
         onMeasureBasicRoom={(room, unit, source) => {
           const liveRoom = roomProgressList.find(item => item.id === room.id && !item.deletedAt);
           const sourceFloor = floorPlans.find(item => item.id === liveRoom?.floorId);

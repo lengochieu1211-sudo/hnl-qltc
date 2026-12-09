@@ -4,6 +4,7 @@ import { measureBasicRoomQuantitySource } from './roomHighlightBasicMetric';
 import { normalizeMathExpression } from './numberUtils';
 import { normalizeUnit, areSameUnit, isHighlightLengthUnit } from './unitUtils';
 import { recalculateLinkedRoomQuantities } from './roomQuantityAutoUpdate';
+import { inspectRoomFormula } from './roomFormulaRetention';
 const norm=(s?:string)=>String(s||'').trim().toLocaleLowerCase('vi-VN');
 export type RoomQuantityGroup={category:string;categoryKey:string;key:string;unit:string;value:number|undefined;primary:boolean;writable:boolean;reason:string;workCategoryId?:string;aliases:string[]};
 export function resolveRoomQuantityGroup(room:RoomProgressItem,category:string,catalog:WorkVolume[],stage?:RoomSubItem):RoomQuantityGroup {
@@ -32,13 +33,13 @@ export function resolveRoomQuantityGroup(room:RoomProgressItem,category:string,c
   if(primary&&keys.length===1&&room.workVolume!==undefined&&room.workVolume!==value)reasons.push('Khối lượng chính và dữ liệu cũ không khớp.');
   return {category,categoryKey,key,unit,value,primary,writable:!reasons.length,reason:reasons.join(' '),workCategoryId:id,aliases:names};
 }
+export function readRoomQuantityFormula(room:RoomProgressItem,group:RoomQuantityGroup,stage?:RoomSubItem) {
+  return inspectRoomFormula(room.quantityFormulaSettings?.[stage?'sub:'+stage.id:'main:'+group.categoryKey],
+    group.categoryKey,normalizeUnit(stage?.volumeUnit||group.unit),stage?stage.workVolume:group.value);
+}
 export function readRoomQuantityRaw(room:RoomProgressItem,group:RoomQuantityGroup,stage?:RoomSubItem):string|number {
   const value=stage?stage.workVolume:group.value;
-  const unit=normalizeUnit(stage?.volumeUnit||group.unit);
-  const setting=room.quantityFormulaSettings?.[stage?'sub:'+stage.id:'main:'+group.categoryKey];
-  if(setting&&!setting.auto&&Number(setting.expression)===value)return value??'';
-  if(setting&&Number.isFinite(value)&&setting.value===value&&setting.categoryKey===group.categoryKey&&areSameUnit(setting.unit,unit)&&typeof setting.expression==='string'&&setting.expression.length<=256&&/[A-Za-z+*/()\-×÷:]/.test(setting.expression))return setting.expression;
-  return value??'';
+  return readRoomQuantityFormula(room,group,stage)?.expression ?? value ?? '';
 }
 export function evaluateGridRoomQuantity(raw:unknown,unit:string,vars:QuantityVariables,parentUnit?:string,allowParent=false) {
   const fail=(reason:string)=>({valid:false as const,reason});

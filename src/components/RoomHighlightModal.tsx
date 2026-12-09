@@ -40,6 +40,7 @@ import { ADVANCED_HIGHLIGHT_ENABLED, getBasicRoomMetricUnit, type BasicRoomQuant
 import { evaluateRoomQuantityFormula, hasLinkedQuantityVariables, type QuantityVariables } from '../utils/roomQuantityFormula';
 import { RoomQuantityCalculator } from './RoomQuantityCalculator';
 import { roomFormulaCategoryKey } from '../utils/roomQuantityAutoUpdate';
+import { inspectRoomFormula, storeRoomFormulaDraft } from '../utils/roomFormulaRetention';
 import type { MetricMeasure } from '../utils/highlightMetricGeometry';
 import { buildMaterialAliasMap, getMaterialIdentityKey, resolveNormMaterialId, normalizeMaterialNameKey } from '../utils/inventoryUtils';
 import { computeMaterialNeeds } from '../utils/materialNeedEngine';
@@ -793,6 +794,8 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     if (stage) {
       handleUpdateSubItem(stage.id,{workVolume:result.value,highlightVolumeMode:'manual',highlightCountMode:'manual'});
     } else {
+      // An explicit formula/number edit takes precedence over the legacy area mode.
+      setCategoryHighlightAutoMode(prev=>prev[cat]?{...prev,[cat]:false}:prev);
       setCategoryVolumes(prev=>({...prev,[key]:result.value}));
       setVolumeStrings(prev=>({...prev,[cat]:formatDecimal(result.value),[key]:formatDecimal(result.value)}));
       if (workCategory.trim().toLocaleLowerCase('vi-VN') === cat.trim().toLocaleLowerCase('vi-VN')) setWorkVolume(result.value);
@@ -810,10 +813,11 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     const actual=stage?stage.workVolume:categoryVolumes[getCategoryInputKey(cat)] ?? (workCategory===cat&&workVolume!==''?Number(workVolume):undefined);
     const unit=normalizeUnit(stage?.volumeUnit||getCategorySourceUnit(cat));
     const saved=roomItem?.quantityFormulaSettings?.[id];
-    const compatible=saved && typeof saved.expression==='string' && saved.expression.length<=256 && typeof saved.auto==='boolean' &&
-      saved.categoryKey===formulaCategoryKey(cat) && saved.unit===unit && saved.value===actual;
-    const draft: QuantityDraft | undefined=quantityDrafts[id] || (compatible?{raw:saved.expression,auto:saved.auto}:undefined);
-    return {id,raw:draft?.raw ?? (actual===undefined||actual===null?'':formatDecimal(actual)),auto:draft?.auto??false,
+    const stored=inspectRoomFormula(saved,formulaCategoryKey(cat),unit,actual);
+    const draft=quantityDrafts[id];
+    return {id,raw:draft?.raw ?? stored?.expression ?? (actual===undefined||actual===null?'':formatDecimal(actual)),
+      auto:draft?.auto ?? stored?.auto ?? false,
+      warning:draft?undefined:stored?.warning, storedFormula:!!stored && !draft,
       error:draft?.error,result:actual===undefined||actual===null||!Number.isFinite(actual)?null:actual};
   };
   const editQuantityInput = (cat:string, raw:string, stage?:RoomSubItem) => {
@@ -839,6 +843,14 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
       const old=prev[id];
       return old?.raw===next.raw && old?.auto===next.auto && old?.error===next.error?prev:{...prev,[id]:next};
     });
+  };
+  const recalculateQuantityInput = (cat:string,stage?:RoomSubItem) => {
+    const input=getQuantityInput(cat,stage);
+    if(!input.auto || input.warning || quantityLocked) return;
+    const result=computeDraftFormula(cat,input.raw,formulaSource(input.raw),stage);
+    // Opening a room with a valid saved expression is not a user edit. Missing
+    // geometry/temporary offline source must not discard or dirty the expression.
+    if(result.valid && result.value!==input.result) editQuantityInput(cat,input.raw,stage);
   };
   const getHighlightRoom = () => ({ x, y, width, height, points, isPolyline });
   const hasIndependentTotal = (cat: string) => Object.prototype.hasOwnProperty.call(categoryHighlightTotalVolumes, cat);
@@ -1463,18 +1475,18 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
       const id=formulaId(cat,stage), draft=quantityDrafts[id];
       if(!draft)return;
       const ref=formulaMeasuredRef.current[stage?'sub:'+stage.id:'main:'+cat];
-      const raw=draft.raw.trim();
-      if(!raw || !/[A-Za-z+*/()\-×÷:]/.test(raw)) {delete quantityFormulaSettings[id];return;}
-      if(ref && ref.expression===draft.raw && !draft.error) {
-        quantityFormulaSettings[id]={expression:raw,auto:hasLinkedQuantityVariables(raw),categoryKey:formulaCategoryKey(cat),unit:ref.unit,value:ref.value};
-      } else {
-        const saved=quantityFormulaSettings[id];
-        if(saved && saved.expression===raw && !draft.error) quantityFormulaSettings[id]={...saved,auto:hasLinkedQuantityVariables(raw)};
-      }
+      const actual=stage?stage.workVolume:finalCategoryVolumes[getCategoryInputKey(cat)];
+      const unit=normalizeUnit(stage?.volumeUnit||getCategorySourceUnit(cat));
+      storeRoomFormulaDraft(quantityFormulaSettings,id,formulaCategoryKey(cat),unit,draft.raw,actual,ref);
     };
     if(!structureReadOnly) {
-      activeCategories.forEach(cat=>saveFormulaSetting(cat));
-      finalSubItems.forEach(stage=>saveFormulaSetting(stage.category||effectiveWorkCategory,stage));
+      try {
+        activeCategories.forEach(cat=>saveFormulaSetting(cat));
+        finalSubItems.forEach(stage=>saveFormulaSetting(stage.category||effectiveWorkCategory,stage));
+      } catch(error) {
+        window.alert(error instanceof Error?error.message:'Không thể lưu công thức.');
+        return;
+      }
     }
     const roomData: Omit<RoomProgressItem, 'updatedAt'> = {
       id: roomItem?.id,
@@ -2001,10 +2013,10 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                           <span className="shrink-0 whitespace-nowrap text-[10px] font-extrabold text-emerald-800">Khối lượng chính:</span>
                           {(() => {
                             const input=getQuantityInput(catName);
-                            return <RoomQuantityCalculator label={'hạng mục chính '+catName} unit={getBasicMeasureUnit(catName) || getCategorySourceUnit(catName)} raw={input.raw} result={input.result} auto={input.auto} error={input.error}
+                            return <RoomQuantityCalculator label={'hạng mục chính '+catName} unit={getBasicMeasureUnit(catName) || getCategorySourceUnit(catName)} raw={input.raw} result={input.result} auto={input.auto} error={input.error} formulaWarning={input.warning} storedFormula={input.storedFormula}
                               disabled={quantityLocked} refreshKey={JSON.stringify([roomItem?.revision,roomItem?.updatedAt,getCategorySourceUnit(catName)])}
                               onEdit={raw=>editQuantityInput(catName,raw)}
-                              onRecalculate={()=>editQuantityInput(catName,input.raw)}/>;
+                              onRecalculate={()=>recalculateQuantityInput(catName)}/>;
                           })()}
                           {(!structureReadOnly && ((ADVANCED_HIGHLIGHT_ENABLED && roomItem?.id && onStartDrawOnMap) || activeCategories.length > 1)) && (
                             <div data-hnl-main-quantity-actions="true" className="contents">
@@ -2277,11 +2289,11 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                 <span className="shrink-0 whitespace-nowrap font-bold text-slate-600">Khối lượng con:</span>
                                 {(() => {
                                   const input=getQuantityInput(catName,item);
-                                  return <RoomQuantityCalculator label={'hạng mục con '+item.name} allowParent raw={input.raw} result={input.result} auto={input.auto} error={input.error}
+                                  return <RoomQuantityCalculator label={'hạng mục con '+item.name} allowParent raw={input.raw} result={input.result} auto={input.auto} error={input.error} formulaWarning={input.warning} storedFormula={input.storedFormula}
                                     disabled={quantityLocked || item.status==='Đã hoàn thành' || item.inspectionStatus==='Đạt nghiệm thu'}
                                     refreshKey={JSON.stringify([roomItem?.revision,roomItem?.updatedAt,getCategoryVolume(catName),item.volumeUnit,getCategorySourceUnit(catName)])}
                                     onEdit={raw=>editQuantityInput(catName,raw,item)}
-                                    onRecalculate={()=>editQuantityInput(catName,input.raw,item)}/>;
+                                    onRecalculate={()=>recalculateQuantityInput(catName,item)}/>;
                                 })()}
                               </div>}
                               {/* ĐVT Cái: count positions are stored separately from m² highlights and Defects. */}
