@@ -48,6 +48,7 @@ import { assertP21DemoFullProjectSaveBoundary, assertP21DemoWriterBoundary } fro
 import type { ProjectStructureConfig } from '../utils/structureGroupUtils';
 import type { RoomProgressItem, FloorPlan, CrewRecord, TeamInfo, WorkVolume } from '../types';
 import { validateEmptyRoomCategoryDetach, type EmptyRoomCategoryDetachRequest } from '../utils/emptyRoomCategoryDetach';
+import { validateRoomMainCategoryChange, type RoomMainCategoryChangeRequest } from '../utils/roomMainCategoryChange';
 import { crewAutoTeamId, normalizeTeamDirectoryName } from '../utils/teamDirectoryIntegrity';
 import { commitCrewAutoTeamPair } from './crewAutoTeamCloud';
 import type { DirectHighlightCommitRequest } from '../utils/floorHighlightDirectShapes';
@@ -2278,6 +2279,54 @@ export async function commitDirectHighlightCas(projectId: string, request: Direc
     transaction.update(roomRef, sanitizePayloadForCloud(fields));
     return { ...changed, ...fields } as RoomProgressItem;
   }, { maxAttempts: 3 });
+}
+
+/** Explicit category correction for a bounded set of unstarted rooms. Replace
+ * only verified top-level maps (Firestore merge would retain old category keys).
+ * Historical references are never rewritten. Server-side history scan is a
+ * conservative preflight; room/catalog revisions are rechecked transactionally. */
+export async function commitRoomMainCategoryChanges(projectId:string,requests:RoomMainCategoryChangeRequest[]):Promise<void>{
+  const user=getCurrentRealFirebaseUser();
+  if(!projectId||!user||(typeof navigator!=='undefined'&&!navigator.onLine))throw Error('Cần đăng nhập và online để đổi hạng mục.');
+  const roomIds=requests.map(r=>r.roomId);
+  if(!requests.length||requests.length>20||new Set(roomIds).size!==roomIds.length||
+    [projectId,...requests.flatMap(r=>[r.roomId,r.floorId,r.sourceCatalogId,r.targetCatalogId])].some(id=>!id||id.includes('/')))throw Error('Mỗi lần đổi tối đa 20 phòng, ID phải duy nhất và hợp lệ.');
+  const role=await fetchProjectUserRoleFromCloud(projectId,user);
+  if(role.verification!=='verified'||!role.allowed||role.role!=='ADMIN')throw Error('Chỉ ADMIN đã xác minh được đổi hạng mục.');
+  const root=(name:string)=>collection(db,'projects',projectId,name);
+  // Query only explicitly room-linked history; include tombstones. Do not
+  // infer a room association from ambiguous old floor-level receipts.
+  const [catalogSnap,warehouse,defects,checklist]=await Promise.all([
+    getDocsFromServer(root('work_volumes')),
+    getDocsFromServer(query(root('inventory'),where('sourceRoomId','in',roomIds),limit(1))),
+    getDocsFromServer(query(root('defects'),where('roomId','in',roomIds),limit(1))),
+    getDocsFromServer(query(root('checklist'),where('roomId','in',roomIds),limit(1))),
+  ]);
+  if(!warehouse.empty||!defects.empty||!checklist.empty)throw Error('Phòng có lịch sử Kho/Defect/Checklist. Không đổi tự động.');
+  const catalog=catalogSnap.docs.map(s=>({...s.data(),id:s.id} as WorkVolume));
+  const catalogIds=[...new Set(requests.flatMap(r=>[r.sourceCatalogId,r.targetCatalogId]))];
+  const catalogRefs=catalogIds.map(id=>doc(root('work_volumes'),id));
+  const roomRefs=roomIds.map(id=>doc(root('rooms'),id));
+  await runTransaction(db,async tx=>{
+    const catalogReads=await Promise.all(catalogRefs.map(ref=>tx.get(ref)));
+    const roomReads=await Promise.all(roomRefs.map(ref=>tx.get(ref)));
+    if(catalogReads.some(s=>!s.exists()||s.data()?.deleted===true))throw Error('Danh mục nguồn/đích không còn hoạt động.');
+    const latest=catalog.filter(v=>!catalogIds.includes(v.id));
+    latest.push(...catalogReads.map(s=>({...s.data(),id:s.id} as WorkVolume)));
+    const plans=roomReads.map((snap,i)=>{
+      if(!snap.exists()||snap.data()?.deleted===true)throw Error('Phòng không còn tồn tại.');
+      const room=snap.data() as RoomProgressItem;
+      const plan=validateRoomMainCategoryChange(room,latest,requests[i]);
+      return {room,patch:plan.patch};
+    });
+    plans.forEach(({room,patch},i)=>{
+      tx.update(roomRefs[i],sanitizePayloadForCloud({...patch,revision:Number(room.revision)+1,
+        updatedAt:Math.max(Date.now(),room.updatedAt+1),updatedByUid:user.uid,updatedByEmail:normalizeEmail(user.email),
+        updatedByDeviceId:getDeviceId(),updatedByDeviceName:getDeviceName()}));
+    });
+  },{maxAttempts:3});
+  void Promise.all(requests.map(r=>saveProjectAuditLog(projectId,{module:'rooms',action:'UPDATE',recordId:r.roomId,
+    description:'Đổi hạng mục chính: '+r.sourceTitle+' → '+r.targetTitle,actorRole:'ADMIN'}))).catch(err=>console.warn('Room category audit warning',err));
 }
 
 /** Explicit, server-acknowledged unlink of a secondary empty category.
