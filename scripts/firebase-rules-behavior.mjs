@@ -13,6 +13,9 @@ import {
   doc,
   setDoc,
   getDoc,
+  getDocFromServer,
+  disableNetwork,
+  enableNetwork,
   updateDoc,
   deleteDoc,
   deleteField,
@@ -451,6 +454,68 @@ try {
     workVolume: 50, inspectionStatus: 'Chưa nghiệm thu', revision: 1, updatedAt: Date.now(), deleted: false, deletedAt: null,
   }));
 
+  // Formula retention: isolated demo project only, two separately authenticated
+  // ADMIN clients, real Firestore merge and offline queue/reconnect.
+  assert.equal(projectId, 'demo-hnl-qltc-rules');
+  const formulaRef = doc(db, 'projects', pid, 'rooms', 'ROOM-FORMULA-RETENTION');
+  const ft = Date.now();
+  const formulaMain = {expression:'10*5',auto:false,categoryKey:'id:CAT',unit:'m²',value:50};
+  const formulaChild = {expression:'KL*2',auto:true,categoryKey:'id:CAT',unit:'m²',value:100};
+  const formulaSeed = {
+    id:'ROOM-FORMULA-RETENTION',floorId:'FP-RULE-1',roomName:'Formula fixture',
+    x:1,y:1,width:10,height:10,frameStatus:'Chưa làm',boardStatus:'Chưa làm',
+    workCategory:'Trần',workCategoryId:'CAT',workVolume:50,volumeUnit:'m²',
+    categoryVolumes:{CAT:50},categoryVolumeUnits:{CAT:'m²'},
+    inspectionStatus:'Chưa nghiệm thu',subItems:[{id:'S1',name:'Khung',category:'Trần',workCategoryId:'CAT',status:'Chưa làm',workVolume:100,volumeUnit:'m²'}],
+    quantityFormulaSettings:{'main:id:CAT':formulaMain,'sub:S1':formulaChild},
+    revision:1,updatedAt:ft,deleted:false,deletedAt:null,
+  };
+  await expectAllowed('ADMIN creates both retained formula expressions',()=>setDoc(formulaRef,formulaSeed));
+  await expectAllowed('unrelated merge retains both stored expressions',async()=>{
+    await setDoc(formulaRef,{notes:'unrelated edit',revision:2,updatedAt:ft+1},{merge:true});
+    assert.deepEqual((await getDocFromServer(formulaRef)).data().quantityFormulaSettings,formulaSeed.quantityFormulaSettings);
+  });
+  const formulaApp=initializeApp({apiKey:'demo-key',authDomain:`${projectId}.firebaseapp.com`,projectId},`rules-formula-second-${nonce}`);
+  try {
+    const fa=getAuth(formulaApp),fd=getFirestore(formulaApp);
+    connectAuthEmulator(fa,'http://127.0.0.1:9099',{disableWarnings:true});
+    connectFirestoreEmulator(fd,'127.0.0.1',8080);
+    await signInWithEmailAndPassword(fa,`admin2-${nonce}@example.test`,password);
+    const fr=doc(fd,'projects',pid,'rooms','ROOM-FORMULA-RETENTION');
+    assert.equal((await getDocFromServer(fr)).data().quantityFormulaSettings['sub:S1'].expression,'KL*2');
+    await disableNetwork(db);
+    try {
+      // Attach both handlers immediately; the offline promise is settled only
+      // after reconnect. Both writers start with revision 2.
+      const stale=setDoc(formulaRef,{workVolume:40,categoryVolumes:{CAT:40},
+        quantityFormulaSettings:{'main:id:CAT':{...formulaMain,expression:'40',value:40}},
+        revision:3,updatedAt:ft+2},{merge:true}).then(()=>({allowed:true}),error=>({allowed:false,error}));
+      await expectAllowed('second ADMIN saves new main/sub formula while first is offline',()=>setDoc(fr,{
+        workVolume:60,categoryVolumes:{CAT:60},
+        subItems:[{...formulaSeed.subItems[0],workVolume:120}],
+        quantityFormulaSettings:{'main:id:CAT':{...formulaMain,expression:'12*5',value:60},'sub:S1':{...formulaChild,value:120}},
+        revision:3,updatedAt:ft+3,
+      },{merge:true}));
+      await enableNetwork(db);
+      const outcome=await stale;
+      assert.equal(outcome.allowed,false,'stale queued numeric edit must not overwrite newer formula');
+      assert.match(String(outcome.error?.code||outcome.error?.message),/permission/i);
+      const fresh=(await getDocFromServer(formulaRef)).data();
+      assert.equal(fresh.workVolume,60);assert.equal(fresh.subItems[0].workVolume,120);
+      assert.equal(fresh.quantityFormulaSettings['main:id:CAT'].expression,'12*5');
+      assert.equal(fresh.quantityFormulaSettings['sub:S1'].expression,'KL*2');
+      console.log('PASS formula retention: offline stale merge denied after reconnect');
+    }finally {await enableNetwork(db);}
+    await expectAllowed('explicit numeric tombstone replaces only chosen formula',async()=>{
+      await setDoc(formulaRef,{quantityFormulaSettings:{'sub:S1':{...formulaChild,expression:'120',auto:false,value:120}},revision:4,updatedAt:ft+4},{merge:true});
+      const f=(await getDocFromServer(fr)).data();
+      assert.equal(f.quantityFormulaSettings['main:id:CAT'].expression,'12*5');
+      assert.equal(f.quantityFormulaSettings['sub:S1'].expression,'120');
+      assert.equal(f.quantityFormulaSettings['sub:S1'].auto,false);
+      assert.equal(f.workVolume,60);assert.equal(f.subItems[0].workVolume,120);
+    });
+  } finally {await deleteApp(formulaApp);}
+
   const materialNormRef = doc(db, 'projects', pid, 'material_norms', 'NORM-RULE-1');
   const teamRef = doc(db, 'projects', pid, 'teams', 'TEAM-RULE-1');
   const checklistRef = doc(db, 'projects', pid, 'checklist', 'CHK-RULE-1');
@@ -478,6 +543,16 @@ try {
 
   await signIn(editorEmail);
   await expectAllowed('EDITOR reads floor-plan and room structure', () => Promise.all([getDoc(floorPlanRef), getDoc(roomRef)]));
+  await expectAllowed('EDITOR operational merge preserves main and sub formula settings',async()=>{
+    await setDoc(formulaRef,{notes:'Editor progress note',revision:5,updatedAt:ft+5},{merge:true});
+    const f=(await getDocFromServer(formulaRef)).data();
+    assert.equal(f.quantityFormulaSettings['main:id:CAT'].expression,'12*5');
+    assert.equal(f.quantityFormulaSettings['sub:S1'].expression,'120');
+  });
+  await expectDenied('EDITOR cannot overwrite saved formula',()=>setDoc(formulaRef,{
+    quantityFormulaSettings:{'main:id:CAT':{...formulaMain,expression:'60',value:60}},
+    revision:6,updatedAt:ft+6
+  },{merge:true}));
   await expectDenied('EDITOR cannot create floor-plan structure', () => setDoc(doc(db, 'projects', pid, 'floor_plans', 'FP-EDITOR'), {
     id: 'FP-EDITOR', floorName: 'Editor floor', revision: 1, updatedAt: Date.now(), deleted: false, deletedAt: null,
   }));

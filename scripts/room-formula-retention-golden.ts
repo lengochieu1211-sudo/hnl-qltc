@@ -8,7 +8,7 @@ const settings:Record<string,RoomQuantityFormulaSetting>={
  'main:id:CID':{expression:'10*5',auto:false,categoryKey:'id:CID',unit:'m²',value:50},
  'sub:S':{expression:'KL*2',auto:true,categoryKey:'id:CID',unit:'m²',value:100}
 };
-const room={id:'R',floorId:'F',roomName:'R',updatedAt:1,revision:1,workCategory:'Trần',workCategoryId:'CID',workVolume:52,volumeUnit:'m²',categoryVolumes:{CAT:52},categoryVolumeUnits:{CAT:'m²'},subItems:[{id:'S',name:'Khung',category:'Trần',workCategoryId:'CID',workVolume:101,status:'Chưa làm'}],quantityFormulaSettings:settings} as RoomProgressItem;
+const room:RoomProgressItem={id:'R',floorId:'F',roomName:'R',x:0,y:0,width:10,height:10,frameStatus:'Chưa làm',boardStatus:'Chưa làm',inspectionStatus:'Chưa nghiệm thu',updatedAt:1,revision:1,workCategory:'Trần',workCategoryId:'CID',workVolume:52,volumeUnit:'m²',categoryVolumes:{CAT:52},categoryVolumeUnits:{CAT:'m²'},subItems:[{id:'S',name:'Khung',category:'Trần',workCategoryId:'CID',workVolume:101,status:'Chưa làm'}],quantityFormulaSettings:settings};
 const before=JSON.stringify(room);
 const group=resolveRoomQuantityGroup(room,'Trần',[c]);
 assert.equal(readRoomQuantityRaw(room,group),'10*5');
