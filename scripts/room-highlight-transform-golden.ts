@@ -116,8 +116,8 @@ console.log('HIGHLIGHT LAYER + FORMULA MARKER GOLDEN PASS');
 /** PR567 data safety regressions: first reorder Undo -> merge -> reload -> Redo. */
 const legacyFloor={...floor,highlightLayerOrder:undefined};
 const reorderedFloor={...floor,highlightLayerOrder:['D','B','A','C']};
-const beforeHistory={floorPlans:[legacyFloor],roomProgressList:layers};
-const afterHistory={floorPlans:[reorderedFloor],roomProgressList:layers};
+const beforeHistory:{floorPlans:FloorPlan[];roomProgressList:RoomProgressItem[]}={floorPlans:[legacyFloor],roomProgressList:layers};
+const afterHistory:{floorPlans:FloorPlan[];roomProgressList:RoomProgressItem[]}={floorPlans:[reorderedFloor],roomProgressList:layers};
 const history=captureScopedUndoStep(beforeHistory,afterHistory,'fixture-project');
 if(!history)throw Error('Expected scoped layer history');
 const undone=applyScopedUndoStep(afterHistory,history,'undo','fixture-project');
