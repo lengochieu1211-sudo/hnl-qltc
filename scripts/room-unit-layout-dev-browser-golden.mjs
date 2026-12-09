@@ -169,14 +169,22 @@ try {
    await layer.waitFor({state:'visible',timeout:20000});
    const read=()=>page.locator('[data-hnl-highlight-layer-room]').evaluateAll(els=>els.map(e=>e.getAttribute('data-hnl-highlight-layer-room')));
    const open=async()=>{
-     // Right-click invokes the same menu as the existing touch long-press.
-     const b=await layer.boundingBox();assert(b&&b.width>0&&b.height>0);
-     await layer.dispatchEvent('contextmenu',{clientX:b.x+b.width*.2,clientY:b.y+b.height*.2,bubbles:true,cancelable:true});
+     await layer.scrollIntoViewIfNeeded();
+     // Derive coordinates from the SVG viewBox itself, not a transient bounding box.
+     // This also gives a real MouseEvent rather than a generic synthetic Event.
+     await layer.evaluate((el)=>{
+       const p=new DOMPoint(18,18).matrixTransform(el.ownerSVGElement.getScreenCTM());
+       el.dispatchEvent(new MouseEvent('contextmenu',{clientX:p.x,clientY:p.y,bubbles:true,cancelable:true,button:2}));
+     });
+     if(role==='ADMIN'){
+       try{await page.locator('[data-hnl-highlight-layer-actions]').waitFor({timeout:5000});}
+       catch(e){await page.screenshot({path:folder+'/layer-menu-failure-'+width+'.png'});throw new Error('Layer menu failed; page errors: '+JSON.stringify(errors)+' '+e);}
+     }
    };
    assert.deepEqual(await read(),['layer-A','layer-B','layer-C']);
    await open();
    if(role==='ADMIN'){
-     await page.locator('[data-hnl-highlight-layer-choice="layer-A"]').waitFor();
+     try{await page.locator('[data-hnl-highlight-layer-choice="layer-A"]').waitFor({timeout:5000});}catch(e){await page.screenshot({path:folder+'/layer-overlap-failure-'+width+'.png'});throw new Error('Missing overlap picker: '+JSON.stringify({errors,choices:await page.locator('[data-hnl-highlight-layer-choice]').count(),body:(await page.locator('body').innerText()).slice(-1200)})+' '+e);}
      assert.deepEqual(await page.locator('[data-hnl-highlight-layer-choice]').evaluateAll(els=>els.map(e=>e.getAttribute('data-hnl-highlight-layer-choice'))),['layer-C','layer-B','layer-A']);
      await page.locator('[data-hnl-highlight-layer-choice="layer-A"]').click();
      await page.locator('[data-hnl-highlight-layer-move="front"]').click();
