@@ -507,6 +507,29 @@ try {
       console.log('PASS layer order: two ADMIN offline stale merge denied');
     }finally{await enableNetwork(db);}
 
+    // An omitted key cannot undo a merge-written layer array. Use the explicit
+    // empty array produced by scoped Undo, and verify the second client readback.
+    const undoLayerRef=doc(db,'projects',pid,'floor_plans','FP-LAYER-UNDO-TEST');
+    const remoteUndoLayerRef=doc(fd,'projects',pid,'floor_plans','FP-LAYER-UNDO-TEST');
+    const ut=Date.now();
+    await expectAllowed('ADMIN creates legacy floor without saved layer order',()=>setDoc(undoLayerRef,{
+      id:'FP-LAYER-UNDO-TEST',floorName:'Undo fixture',revision:1,updatedAt:ut,deleted:false,deletedAt:null
+    }));
+    await expectAllowed('ADMIN saves first layer reorder',()=>setDoc(undoLayerRef,{
+      highlightLayerOrder:['LAYER-C','LAYER-A','LAYER-B'],revision:2,updatedAt:ut+1
+    },{merge:true}));
+    await expectAllowed('ADMIN undo first reorder with explicit empty array',()=>setDoc(undoLayerRef,{
+      highlightLayerOrder:[],revision:3,updatedAt:ut+2
+    },{merge:true}));
+    const undoReload=(await getDocFromServer(remoteUndoLayerRef)).data();
+    assert.deepEqual(undoReload.highlightLayerOrder,[]);
+    assert.equal(undoReload.floorName,'Undo fixture');
+    await expectAllowed('ADMIN redo layer order after second-client readback',()=>setDoc(remoteUndoLayerRef,{
+      highlightLayerOrder:['LAYER-C','LAYER-A','LAYER-B'],revision:4,updatedAt:ut+3
+    },{merge:true}));
+    assert.deepEqual((await getDocFromServer(undoLayerRef)).data().highlightLayerOrder,['LAYER-C','LAYER-A','LAYER-B']);
+    console.log('PASS layer first Undo/Redo: merge-safe empty reset and second-client reload');
+
     assert.equal((await getDocFromServer(fr)).data().quantityFormulaSettings['sub:S1'].expression,'KL*2');
     await disableNetwork(db);
     try {
