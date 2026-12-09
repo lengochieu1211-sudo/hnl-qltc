@@ -16,6 +16,7 @@ import {
   getDocFromServer,
   disableNetwork,
   enableNetwork,
+  terminate,
   updateDoc,
   deleteDoc,
   deleteField,
@@ -514,7 +515,10 @@ try {
       assert.equal(f.quantityFormulaSettings['sub:S1'].auto,false);
       assert.equal(f.workVolume,60);assert.equal(f.subItems[0].workVolume,120);
     });
-  } finally {await deleteApp(formulaApp);}
+  } finally {
+    await terminate(getFirestore(formulaApp));
+    await deleteApp(formulaApp);
+  }
 
   const materialNormRef = doc(db, 'projects', pid, 'material_norms', 'NORM-RULE-1');
   const teamRef = doc(db, 'projects', pid, 'teams', 'TEAM-RULE-1');
@@ -1342,5 +1346,6 @@ try {
 
   console.log('FIREBASE RULES BEHAVIOR PASS');
 } finally {
-  await deleteApp(app).catch(() => {});
+  await terminate(db);
+  await deleteApp(app);
 }
