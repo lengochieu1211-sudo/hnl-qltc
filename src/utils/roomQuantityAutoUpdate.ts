@@ -106,6 +106,18 @@ export function recalculateLinkedRoomQuantities(room:RoomProgressItem,floor:Floo
     ...(nextWorkVolume!==undefined?{workVolume:nextWorkVolume}:{}),...(subChanged?{subItems:nextSubItems}: {})};
 }
 
+/** Geometry-only auto update. Do not trigger recalculation for unrelated room edits. */
+export function recalculateRoomAfterHighlightChange(previous: RoomProgressItem, candidate: RoomProgressItem,
+  floor: FloorPlan | undefined, catalog: WorkVolume[]): RoomProgressItem {
+  if (previous.deletedAt || previous.positionLocked || previous.inspectionStatus === 'Đạt nghiệm thu') return candidate;
+  if (previous.id !== candidate.id || previous.floorId !== candidate.floorId) return candidate;
+  const changed = previous.x !== candidate.x || previous.y !== candidate.y ||
+    previous.width !== candidate.width || previous.height !== candidate.height ||
+    !!previous.isPolyline !== !!candidate.isPolyline ||
+    JSON.stringify(previous.points || []) !== JSON.stringify(candidate.points || []);
+  return changed ? recalculateLinkedRoomQuantities(candidate, floor, catalog) : candidate;
+}
+
 /** Read-only preview shared by the panel and the local mutation. Never a remote CAS. */
 export function previewFloorCalibrationQuantities(floor: FloorPlan, calibration: FloorMetricCalibration, rooms: RoomProgressItem[], catalog: WorkVolume[]) {
   const nextFloor = {...floor, highlightMetricCalibration:calibration};
