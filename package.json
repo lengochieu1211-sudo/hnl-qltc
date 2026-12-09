@@ -89,12 +89,15 @@
   },
   "overrides": {
     "brace-expansion": "2.1.7",
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.0",
     "proxy-addr": "2.0.8",
     "source-map-js": "1.2.2",
     "@firebase/firestore": {
       "@grpc/grpc-js": "1.14.6"
-    }
+    },
+    "cross-spawn": "7.1.1",
+    "websocket-driver": "0.8.3",
+    "ws": "8.23.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.14",
