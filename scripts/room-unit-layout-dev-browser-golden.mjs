@@ -144,7 +144,9 @@ try {
    await sub.focus();assert.equal(await sub.inputValue(),'KL*2');await sub.blur();
    await page.screenshot({path:folder+'/formula-retention-'+width+'-'+(conflict?'conflict':'reopened')+'.png'});
    if(!conflict){
-     await sub.fill('80');await sub.blur();await save();const saved=await snapshot();
+     await sub.focus();assert.equal(await sub.inputValue(),'KL*2');
+     await sub.fill('80');assert.equal(await sub.inputValue(),'80');
+     await sub.blur();assert.equal(await sub.inputValue(),'80');await save();const saved=await snapshot();
      assert.equal(saved.quantityFormulaSettings['sub:FIXTURE-S1'].expression,'80');assert.equal(saved.quantityFormulaSettings['sub:FIXTURE-S1'].auto,false);
      assert.equal(saved.quantityFormulaSettings['main:id:FIXTURE-C1'].expression,'10*5');
      await page.reload({waitUntil:'domcontentloaded'});await sub.waitFor();await sub.focus();assert.equal(await sub.inputValue(),'80');await sub.blur();
