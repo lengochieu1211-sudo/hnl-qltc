@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { planRoomMainCategoryChange, validateRoomMainCategoryChange, canChangeRoomMainCategory } from '../src/utils/roomMainCategoryChange';
 import type { FloorPlan, RoomProgressItem, WorkVolume } from '../src/types';
 import { createFloorMetricCalibration } from '../src/utils/highlightMetricGeometry.ts';
 import { measureBasicRoomQuantitySource } from '../src/utils/roomHighlightBasicMetric.ts';
@@ -336,3 +337,57 @@ assert.ok(pcSubQuantityCss.includes('grid-column: 2;\n    margin-left: 0;'));
 assert.ok(!pcSubQuantityCss.includes('hnl-quantity-touch-help'));
 assert.ok(pcSubQuantityCss.includes('grid-column: 1 / -1;'));
 console.log('PC child quantity column alignment source Golden PASS');
+
+
+// PR569: one unstarted category, exact ID, same unit and whole-map replacement.
+const sourceCategoryRoom:RoomProgressItem={...linked,revision:7,updatedAt:70,
+  subItems:[{...linked.subItems![0],workCategoryId:'cat1'}],
+  quantityFormulaSettings:{'main:id:cat1':linked.quantityFormulaSettings!['main:id:cat1'],'sub:sub1':linked.quantityFormulaSettings!['sub:sub1']},
+  categoryHighlightRegions:{'Trần':{x:10,y:10,width:20,height:20}},
+  categoryHighlightTotalVolumes:{'Trần':8},categoryHighlightAutoMode:{'Trần':false}};
+const targetCategory:WorkVolume={...catalog[0],id:'work-wall',workCategoryId:'cat-wall',title:'Vách'};
+const reclassCatalog=[...catalog,targetCategory];
+const originalRoomJson=JSON.stringify(sourceCategoryRoom);
+const categoryPlan=planRoomMainCategoryChange(sourceCategoryRoom,reclassCatalog,'Vách');
+assert.equal(categoryPlan.patch.workCategoryId,'cat-wall');
+assert.equal(categoryPlan.patch.workCategory,'Vách');
+assert.deepEqual(categoryPlan.patch.categoryVolumes,{'Vách':8});
+assert.deepEqual(categoryPlan.patch.categoryVolumeUnits,{'Vách':'m²'});
+assert.deepEqual(categoryPlan.patch.categoryHighlightRegions,{'Vách':sourceCategoryRoom.categoryHighlightRegions!['Trần']});
+assert.deepEqual(categoryPlan.patch.categoryHighlightTotalVolumes,{'Vách':8});
+assert.equal(categoryPlan.patch.subItems?.[0].id,'sub1');
+assert.equal(categoryPlan.patch.subItems?.[0].workCategoryId,'cat-wall');
+assert.equal(categoryPlan.patch.subItems?.[0].workVolume,16);
+assert.equal(categoryPlan.patch.quantityFormulaSettings?.['main:id:cat-wall'].expression,'S');
+assert.equal(categoryPlan.patch.quantityFormulaSettings?.['sub:sub1'].expression,'KL*2');
+assert.equal(categoryPlan.patch.quantityFormulaSettings?.['sub:sub1'].categoryKey,'id:cat-wall');
+assert.equal(categoryPlan.patch.quantityFormulaSettings?.['main:id:cat1'],undefined);
+assert.equal(categoryPlan.patch.id,undefined);
+assert.equal(categoryPlan.patch.x,undefined);
+assert.equal(categoryPlan.patch.workVolume,undefined);
+const reclass={...sourceCategoryRoom,...categoryPlan.patch};
+assert.equal(reclass.id,sourceCategoryRoom.id);
+assert.equal(reclass.workVolume,8);
+assert.equal(JSON.stringify(sourceCategoryRoom),originalRoomJson);
+assert.deepEqual(validateRoomMainCategoryChange(sourceCategoryRoom,reclassCatalog,categoryPlan.request).patch,categoryPlan.patch);
+const resizedReclass=recalculateLinkedRoomQuantities({...reclass,width:60},floor,reclassCatalog);
+assert.equal(resizedReclass.workVolume,12);
+assert.equal(resizedReclass.subItems?.[0].workVolume,24);
+assert.throws(()=>validateRoomMainCategoryChange({...sourceCategoryRoom,revision:8},reclassCatalog,categoryPlan.request));
+assert.throws(()=>validateRoomMainCategoryChange(sourceCategoryRoom,[catalog[0],{...targetCategory,revision:2}],categoryPlan.request));
+assert.throws(()=>planRoomMainCategoryChange(sourceCategoryRoom,[catalog[0],{...targetCategory,unit:'m'}],'Vách'));
+assert.throws(()=>planRoomMainCategoryChange(sourceCategoryRoom,[catalog[0],{...targetCategory,floorId:'other',floorIds:['other']}],'Vách'));
+assert.throws(()=>planRoomMainCategoryChange({...sourceCategoryRoom,categoryVolumes:{'Trần':8,'Vách':5}},reclassCatalog,'Vách'));
+assert.throws(()=>planRoomMainCategoryChange({...sourceCategoryRoom,workCategoryId:'wrong'},reclassCatalog,'Vách'));
+assert.throws(()=>planRoomMainCategoryChange({...sourceCategoryRoom,workVolume:99},reclassCatalog,'Vách'));
+assert.throws(()=>planRoomMainCategoryChange({...sourceCategoryRoom,positionLocked:true},reclassCatalog,'Vách'));
+assert.throws(()=>planRoomMainCategoryChange({...sourceCategoryRoom,frameStatus:'Đang làm'},reclassCatalog,'Vách'));
+assert.throws(()=>planRoomMainCategoryChange({...sourceCategoryRoom,subItems:[{...sourceCategoryRoom.subItems![0],status:'Đã hoàn thành'}]},reclassCatalog,'Vách'));
+assert.throws(()=>planRoomMainCategoryChange(sourceCategoryRoom,[...reclassCatalog,{...targetCategory,id:'duplicate',workCategoryId:'duplicate'}],'Vách'));
+assert.equal(canChangeRoomMainCategory({...sourceCategoryRoom,revision:undefined}),false);
+assert.match(floorUi,/await onChangeRoomMainCategories\(requests\)/);
+assert.match(appCalibration,/await commitRoomMainCategoryChanges\(projectId,requests\)/);
+const categoryCloud=fs.readFileSync('src/lib/firebaseBase.ts','utf8');
+assert.match(categoryCloud,/validateRoomMainCategoryChange\(room,latest,requests\[i\]\)/);
+assert.match(categoryCloud,/tx\.update\(roomRefs\[i\],sanitizePayloadForCloud/);
+console.log('QUICK MAIN CATEGORY SAME-UNIT CHANGE GOLDEN PASS');
