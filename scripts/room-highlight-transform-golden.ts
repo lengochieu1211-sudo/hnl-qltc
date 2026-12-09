@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import {captureScopedUndoStep,applyScopedUndoStep} from '../src/utils/undoRedoScoped';
+import {remapDuplicatedHighlightOrder,remapDuplicatedRoomFormulaSettings} from '../src/utils/floorPlanDuplicateMetadata';
 import type { FloorPlan, RoomProgressItem } from '../src/types';
 import { resolveHighlightLayerOrder, moveHighlightLayers, validateHighlightLayerOrder, highlightLayerToken, hitHighlightLayer } from '../src/utils/highlightLayerOrder';
 import {
@@ -110,3 +112,36 @@ check(floorPlanUi.includes('data-hnl-highlight-overlap-picker')&&floorPlanUi.inc
 const quantityUI=fs.readFileSync('src/components/RoomQuantityCalculator.tsx','utf8');
 check(quantityUI.includes('data-hnl-quantity-input-wrap') && quantityUI.includes('absolute right-1.5 top-1/2') && quantityUI.includes('data-hnl-formula-retained'),'Formula marker stays anchored inside input wrapper');
 console.log('HIGHLIGHT LAYER + FORMULA MARKER GOLDEN PASS');
+
+/** PR567 data safety regressions: first reorder Undo -> merge -> reload -> Redo. */
+const legacyFloor={...floor,highlightLayerOrder:undefined};
+const reorderedFloor={...floor,highlightLayerOrder:['D','B','A','C']};
+const beforeHistory={floorPlans:[legacyFloor],roomProgressList:layers};
+const afterHistory={floorPlans:[reorderedFloor],roomProgressList:layers};
+const history=captureScopedUndoStep(beforeHistory,afterHistory,'fixture-project');
+if(!history)throw Error('Expected scoped layer history');
+const undone=applyScopedUndoStep(afterHistory,history,'undo','fixture-project');
+if(!undone.ok)throw Error('First reorder Undo rejected');
+check(JSON.stringify(undone.state.floorPlans[0].highlightLayerOrder)==='[]','Undo must explicitly clear persisted order for merge writes');
+const serverAfterUndo={...reorderedFloor,...JSON.parse(JSON.stringify(undone.state.floorPlans[0])),revision:3,updatedAt:30};
+check(ids(resolveHighlightLayerOrder(layers,serverAfterUndo.highlightLayerOrder))==='A,B,C,D','Merged/reloaded undo restores legacy order');
+const redone=applyScopedUndoStep({floorPlans:[serverAfterUndo],roomProgressList:layers},history,'redo','fixture-project');
+check(redone.ok&&redone.state.floorPlans[0].highlightLayerOrder?.join(',')==='D,B,A,C','Redo must accept absent/empty order equivalence');
+const remoteFloor={...reorderedFloor,highlightLayerOrder:['C','A','D','B']};
+check(!applyScopedUndoStep({floorPlans:[remoteFloor],roomProgressList:layers},history,'undo','fixture-project').ok,'Remote reorder blocks stale Undo');
+check(!applyScopedUndoStep(afterHistory,history,'undo','different-project').ok,'Cross-project history must fail');
+check(undone.state.roomProgressList===layers&&JSON.stringify(layers)===layerSnapshot,'Undo must not alter room data');
+check(remapDuplicatedHighlightOrder(layers,['D','B','A','C','unknown'],{A:'A-new',B:'B-new',C:'C-new',D:'D-new'})?.join(',')==='D-new,B-new,A-new,C-new','Duplicate preserves visual order with new room IDs only');
+check(remapDuplicatedHighlightOrder(layers,undefined,{A:'A-new'})===undefined,'Legacy duplicate has no forced order');
+const formulaSetting={expression:'KL*2',auto:true,categoryKey:'id:cat-1',unit:'m²',value:16};
+const stage={id:'S-old',name:'Khung',status:'Chưa làm' as const,workVolume:16,volumeUnit:'m²'};
+const sourceFormulaRoom:RoomProgressItem={...base,subItems:[stage],quantityFormulaSettings:{'main:id:cat-1':{...formulaSetting,expression:'S',value:8},'sub:S-old':formulaSetting}};
+const sourceFormulaSnapshot=JSON.stringify(sourceFormulaRoom);
+const copied=remapDuplicatedRoomFormulaSettings(sourceFormulaRoom,[{...stage,id:'S-new'}]);
+check(copied?.['sub:S-new']?.expression==='KL*2'&&copied?.['sub:S-new']?.value===16&&!copied?.['sub:S-old'],'Stage formula key follows cloned stage ID');
+check(copied?.['main:id:cat-1']?.expression==='S','Main category formula must stay intact');
+check(JSON.stringify(sourceFormulaRoom)===sourceFormulaSnapshot,'Source room/formula untouched');
+const ambiguous=remapDuplicatedRoomFormulaSettings({...sourceFormulaRoom,subItems:[stage,stage]},[{...stage,id:'S-new1'},{...stage,id:'S-new2'}]);
+check(!ambiguous?.['sub:S-new1']&&!ambiguous?.['sub:S-new2'],'Duplicate legacy IDs must not guess formula ownership');
+check(appLayerSource.includes('remapDuplicatedHighlightOrder(sourceRooms, sourcePlan.highlightLayerOrder, roomIdMap)')&&appLayerSource.includes('remapDuplicatedRoomFormulaSettings(cloned, clonedStages)'),'Duplicate-floor path must bind metadata remapping');
+console.log('HIGHLIGHT HISTORY + DUPLICATE METADATA SAFETY GOLDEN PASS');
