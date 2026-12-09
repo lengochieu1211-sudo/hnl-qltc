@@ -1,5 +1,6 @@
 import { DesktopWorkspaceMetrics } from './DesktopWorkspaceMetrics';
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useLanguage } from '../context/LanguageContext';
 import { assertSafeExcelImportFile,readExcelFormulaByHeaders } from '../utils/excelImportUtils';
 import { ROOM_QUANTITY_SHEET,appendRoomQuantityExcelSheet,readRoomExcelQuantityRows,applyRoomExcelQuantityRows } from '../utils/roomQuantityExcel';
@@ -13298,9 +13299,10 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       )}
 
       {/* MOBILE LONG PRESS TOUCH CONTEXT MENU */}
-      {canManageStructure && touchMenu && (
-        <div 
-          className="fixed inset-0 z-50 bg-black/20 backdrop-blur-[1px]" 
+      {canManageStructure && touchMenu && createPortal(
+        <div
+          data-hnl-highlight-context-overlay="true"
+          className={`fixed inset-0 ${isFullscreen ? 'z-[120]' : 'z-50'} bg-black/20 backdrop-blur-[1px]`} 
           onClick={(e) => {
             e.stopPropagation();
             setTouchMenu(null);
@@ -13311,14 +13313,17 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
               position: 'fixed',
               top: Math.max(10, Math.min(window.innerHeight - 350, touchMenu.clientY)),
               left: Math.max(10, Math.min(window.innerWidth - 228, touchMenu.clientX)),
-              maxHeight: 'calc(100dvh - 20px)',
+              maxHeight: `calc(100dvh - ${Math.max(10, Math.min(window.innerHeight - 350, touchMenu.clientY)) + 10}px)`,
             }}
+            data-hnl-highlight-context-panel="true"
             onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
             onTouchStart={(e) => e.stopPropagation()}
-            className="bg-white border border-slate-200 shadow-2xl rounded-2xl p-2.5 w-56 max-w-[calc(100vw-20px)] overflow-y-auto flex flex-col gap-1 z-55 animate-in fade-in zoom-in duration-100"
+            className="bg-white border border-slate-200 shadow-2xl rounded-2xl p-2.5 w-56 max-w-[calc(100vw-20px)] overflow-y-auto overscroll-contain flex flex-col gap-1 z-55 animate-in fade-in zoom-in duration-100"
           >
-            <div className="px-2 py-1 text-[10px] text-slate-400 font-extrabold uppercase border-b border-slate-100 pb-1.5 mb-1 truncate">
-              {touchMenu.room ? `Căn: ${touchMenu.room.roomName}` : 'Mặt bằng'}
+            <div className="flex shrink-0 items-center gap-2 px-2 py-1 text-[10px] text-slate-400 font-extrabold uppercase border-b border-slate-100 pb-1.5 mb-1">
+              <span className="min-w-0 flex-1 truncate">{touchMenu.room ? `Căn: ${touchMenu.room.roomName}` : 'Mặt bằng'}</span>
+              <button type="button" aria-label="Đóng menu Highlight" onClick={() => setTouchMenu(null)} className="shrink-0 flex h-7 w-7 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100"><X className="w-4 h-4"/></button>
             </div>
             
             {(layerMenuRooms.length > 1 || (!menuLayerRoom && layerMenuRooms.length > 0)) && (
@@ -13428,7 +13433,8 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
               </>
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
