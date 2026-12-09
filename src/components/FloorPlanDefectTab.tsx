@@ -108,6 +108,7 @@ import type { QuickGridCellValue } from './QuickEditGridModal';
 import { resolveRoomQuantityGroup, readRoomQuantityRaw, readRoomQuantityFormula, evaluateGridRoomQuantity, roomGridMetricVariables, childGridUnit, isRoomQuantityLocked, applyRoomGridQuantities, type GridQuantityEdit } from '../utils/roomQuickQuantity';
 import type { QuantityVariables } from '../utils/roomQuantityFormula';
 import { assertRoomFormulaSnapshotCurrent } from '../utils/roomFormulaRetention';
+import { canChangeRoomMainCategory, planRoomMainCategoryChange, type RoomMainCategoryChangeRequest } from '../utils/roomMainCategoryChange';
 const LazyQuickEditGridModal = React.lazy(() => import('./QuickEditGridModal').then((m) => ({ default: m.QuickEditGridModal })));
 import { UserRole, canManageFloorPlanStructure, canEditDefectData, canDeleteBusinessData } from '../utils/securityUtils';
 import { appendRuntimeDiagnostic } from '../lib/runtimeDiagnostics';
@@ -390,6 +391,7 @@ interface FloorPlanDefectTabProps {
   onSaveRoomProgress: (room: Omit<RoomProgressItem, 'id' | 'updatedAt'> & { id?: string }) => void;
   onSaveDirectHighlightShapes?: (request: DirectHighlightCommitRequest) => Promise<void>;
   onDetachEmptyRoomCategory?: (request: EmptyRoomCategoryDetachRequest) => Promise<void>;
+  onChangeRoomMainCategories?: (requests: RoomMainCategoryChangeRequest[]) => Promise<void>;
   onSaveHighlightCount?: (request: HighlightCountSaveRequest) => void;
   onBatchSaveRooms?: (rooms: RoomProgressItem[]) => void;
   onCommitPositionLocks?: (kind: 'room' | 'defect', entries: Array<{ id: string; expectedLocked: boolean }>, locked: boolean) => Promise<void>;
@@ -706,6 +708,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   onSaveRoomProgress,
   onSaveDirectHighlightShapes,
   onDetachEmptyRoomCategory,
+  onChangeRoomMainCategories,
   onSaveHighlightCount,
   onBatchSaveRooms,
   onCommitPositionLocks,
@@ -3459,6 +3462,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
           __category:group.category,__mainWritable:group.writable&&!roomLocked,
           __subWritable:subGroup.writable&&!stageLocked,
           __canAssignCategory:!roomLocked&&byGroup.size===1&&!room.workCategory&&!Object.keys(room.categoryVolumes||{}).length&&!actualStages.length,
+          __canReassignCategory:!!onChangeRoomMainCategories&&!roomLocked&&byGroup.size===1&&canChangeRoomMainCategory(room)&&roomDefectCount===0&&!inventory.some(v=>v.sourceRoomId===room.id)&&!checklistItems.some(v=>v.roomId===room.id),
           __vars:vars,__mainOriginalRaw:mainRaw,__mainOriginalValue:group.value??null,
           __subOriginalRaw:subRaw,__subOriginalValue:subItem?.workVolume??null,__subOriginalUnit:subUnit,
           __subFormulaConflict:!!(subItem&&readRoomQuantityFormula(room,subGroup,subItem)?.conflict),
@@ -3473,7 +3477,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     }
     return rows;
   });
-  }, [showQuickEdit,roomProgressList,defects,quickFloorById,quickPrimaryRoomIdByFloor,normalizedStructureConfig,teams,workVolumes,lockedRoomIds]);
+  }, [showQuickEdit,roomProgressList,defects,quickFloorById,quickPrimaryRoomIdByFloor,normalizedStructureConfig,teams,workVolumes,lockedRoomIds,onChangeRoomMainCategories,inventory,checklistItems]);
 
   const resolveQuickMain=(value:QuickGridCellValue,row:QuickGridRow):number|null=>{
     if(value===row.__mainOriginalRaw)return typeof row.__mainOriginalValue==='number'?row.__mainOriginalValue:null;
@@ -3550,7 +3554,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       width: 125,
     },
     { key: 'roomName', label: 'Căn / Phòng', editable: (row) => canManageStructure && Boolean(row.__groupPrimary), required: true, width: 155 },
-    { key: 'mainCategory', label: 'Hạng mục chính', editable: (row) => canManageStructure && Boolean(row.__canAssignCategory), type: 'select', options: quickWorkCategoryOptions, width: 230 },
+    { key: 'mainCategory', label: 'Hạng mục chính', editable: (row) => canManageStructure && Boolean(row.__canAssignCategory||row.__canReassignCategory), type: 'select', options: quickWorkCategoryOptions, width: 230 },
     { key: 'mainVolume', label: 'Khối lượng chính', editable: row=>canManageStructure&&Boolean(row.__categoryPrimary&&row.__mainWritable), type: 'number', width: 145, allowExpression:true, resolveExpression:resolveQuickMain, syncGroupKey:row=>String(row.__categoryGroupKey||''), placeholder:'VD: S hoặc L*2.8' },
     { key: 'mainUnit', label: 'Đơn vị chính', editable:false, width:105 },
     { key: 'subItemName', label: 'Hạng mục con', editable: canManageStructure, width: 230 },
@@ -3590,6 +3594,31 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     if (!canManageStructure) return;
     const dirtyRowKeys = new Set(Array.from(dirtyCellKeys).map((key) => key.split('::')[0]));
     const dirtyRows = rows.filter((row) => dirtyRowKeys.has(row.__rowKey));
+
+    const categoryRows=dirtyRows.filter(row=>dirtyCellKeys.has(row.__rowKey+'::mainCategory'));
+    if(categoryRows.some(row=>quickRoomById.get(String(row.__recordId||''))?.workCategory)){
+      if(!onChangeRoomMainCategories)throw Error('Phiên bản chưa hỗ trợ đổi hạng mục đã gán.');
+      if([...dirtyCellKeys].some(key=>!key.endsWith('::mainCategory')))throw Error('Chỉ lưu đổi hạng mục chính trong lần này. Lưu các cột khác riêng.');
+      const requests:RoomMainCategoryChangeRequest[]=[];
+      for(const id of new Set(categoryRows.map(row=>String(row.__recordId||'')))){
+        const room=quickRoomById.get(id);
+        const selected=categoryRows.filter(row=>String(row.__recordId||'')===id);
+        const targets=[...new Set(selected.map(row=>String(row.mainCategory||'').trim()))];
+        if(!room?.workCategory||targets.length!==1||!targets[0])throw Error('Không trộn gán mới và đổi hạng mục đã có. Chọn duy nhất một hạng mục đích cho mỗi phòng.');
+        if(targets[0]===room.workCategory)continue;
+        if(lockedRoomIds.has(room.id)||selected.some(row=>!row.__canReassignCategory||row.__revision!==(room.revision??null)||row.__updatedAt!==room.updatedAt))
+          throw Error('Phòng bị khóa, có lịch sử hoặc đã thay đổi. Mở lại bảng.');
+        requests.push(planRoomMainCategoryChange(room,workVolumes,targets[0]).request);
+      }
+      if(!requests.length)return;
+      if(requests.length>20)throw Error('Mỗi lần đổi tối đa 20 phòng để bảo đảm giao dịch an toàn.');
+      const confirmed=await confirmAsync('Đổi hạng mục chính cho '+requests.length+' phòng? Giữ ID, hình học, khối lượng và công thức có cùng đơn vị; chuyển liên kết các hạng mục con. Chỉ đổi phòng chưa thi công, không có lịch sử Kho/Defect/Checklist. Dữ liệu cần online; chưa hỗ trợ Undo/Làm lại sau khi lưu Cloud.');
+      if(!confirmed)return false;
+      const live=quickLatestRef.current;
+      if(!live.canManageStructure||live.roomProgressList!==roomProgressList||live.workVolumes!==workVolumes||live.floorPlans!==floorPlans||live.lockedRoomIds!==lockedRoomIds)throw Error('Dữ liệu hoặc quyền đã thay đổi trong khi xác nhận. Chưa đổi.');
+      await onChangeRoomMainCategories(requests);
+      return;
+    }
 
     const floorEditById = new Map<string, { floorName: string; structureGroupId?: string; structureGroupName: string }>();
     const dirtyFloorIds = Array.from(new Set(
