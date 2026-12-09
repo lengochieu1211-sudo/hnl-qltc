@@ -1,5 +1,7 @@
 import fs from 'node:fs';
-import type { RoomProgressItem } from '../src/types';
+import type { FloorPlan, RoomProgressItem, WorkVolume } from '../src/types';
+import { createFloorMetricCalibration } from '../src/utils/floorMetricCalibration';
+import { recalculateRoomAfterHighlightChange } from '../src/utils/roomQuantityAutoUpdate';
 import {
   getRoomHighlightBounds,
   mirrorRoomHighlight,
@@ -79,3 +81,48 @@ check(floorPlanUi.includes('remapPointBetweenCadAlignments'), 'CAD alignment mus
 check(floorPlanUi.includes('cadAlignment'), 'Floor-plan alignment must persist on the FloorPlan record.');
 
 console.log('ROOM HIGHLIGHT TRANSFORM GOLDEN PASS');
+
+ // PROD resize auto-update: use the same persistence representation as the existing room editor.
+ const floor: FloorPlan = {id:'floor-a',floorName:'Test',imageUrl:'https://example.invalid/test.png',uploadedAt:'2026-12-09'};
+ const calibration = createFloorMetricCalibration(floor,{width:1000,height:500},{x:0,y:0},{x:10,y:0},1);
+ if (!calibration) throw new Error('Test calibration missing');
+ floor.highlightMetricCalibration = calibration;
+ const catalog = [
+   {id:'work1',workCategoryId:'cat-1',title:'Trần',floorId:floor.id,unit:'m²'},
+   {id:'work2',workCategoryId:'cat-2',title:'Bả sơn',floorId:floor.id,unit:'m²'}
+ ] as WorkVolume[];
+ const linked: RoomProgressItem = {...base,x:10,y:10,width:40,height:40,volumeUnit:'m²',workVolume:8,
+   categoryVolumes:{'Trần':8,'Bả sơn':12},categoryVolumeUnits:{'Trần':'m²','Bả sơn':'m²'},
+   subItems:[
+     {id:'s1',name:'Tấm',category:'Trần',status:'Chưa làm',workVolume:16},
+     {id:'s2',name:'Bả',category:'Bả sơn',status:'Chưa làm',workVolume:24},
+     {id:'s3',name:'Sơn',category:'Bả sơn',status:'Chưa làm',workVolume:8},
+     {id:'s4',name:'Đã nghiệm thu',category:'Trần',status:'Đã hoàn thành',inspectionStatus:'Đạt nghiệm thu',workVolume:8},
+     {id:'s5',name:'Nhập tay',category:'Trần',status:'Chưa làm',workVolume:7}
+   ],
+   quantityFormulaSettings:{
+     'main:id:cat-1':{expression:'S',auto:true,categoryKey:'id:cat-1',unit:'m²',value:8},
+     'main:id:cat-2':{expression:'S*1.5',auto:true,categoryKey:'id:cat-2',unit:'m²',value:12},
+     'sub:s1':{expression:'KL*2',auto:true,categoryKey:'id:cat-1',unit:'m²',value:16},
+     'sub:s2':{expression:'KL*2',auto:true,categoryKey:'id:cat-2',unit:'m²',value:24},
+     'sub:s3':{expression:'S',auto:true,categoryKey:'id:cat-2',unit:'m²',value:8},
+     'sub:s4':{expression:'KL',auto:true,categoryKey:'id:cat-1',unit:'m²',value:8}
+   }
+ };
+ const before = JSON.stringify(linked);
+ const geometryEdit = {...linked,width:60};
+ const updated = recalculateRoomAfterHighlightChange(linked,geometryEdit,floor,catalog);
+ check(updated.workVolume===12 && updated.categoryVolumes?.['Trần']===12 && updated.categoryVolumes?.['Bả sơn']===18,'Both linked main categories must recalculate on resize');
+ check(JSON.stringify(updated.subItems?.map(s=>s.workVolume))===JSON.stringify([24,36,12,8,7]),'Linked children must recalculate after main quantities; accepted and manual rows stay fixed');
+ check(updated.quantityFormulaSettings?.['sub:s2']?.expression==='KL*2' && updated.quantityFormulaSettings?.['sub:s2']?.value===36,'Keep original formula and update stored result together');
+ check(JSON.stringify(linked)===before,'Previous room snapshot must stay immutable');
+ const nonGeometryEdit = {...linked,notes:'Test'};
+ check(recalculateRoomAfterHighlightChange(linked,nonGeometryEdit,floor,catalog)===nonGeometryEdit,'Do not recalculate unrelated edits');
+ const locked = {...linked,positionLocked:true};
+ const lockedEdit = {...locked,width:60};
+ check(recalculateRoomAfterHighlightChange(locked,lockedEdit,floor,catalog)===lockedEdit,'Do not recalculate locked rooms');
+ check(recalculateRoomAfterHighlightChange(linked,geometryEdit,{...floor,imageOfflineStale:true},catalog)===geometryEdit,'Do not recalculate with stale calibration');
+ const app = fs.readFileSync('src/App.tsx','utf8');
+ check(app.includes('recalculateRoomAfterHighlightChange(existing, candidate, prev.floorPlans.find') &&
+   app.includes('recalculateRoomAfterHighlightChange(r, candidate, prev.floorPlans.find'),'Single and batch saves must both connect the geometry recalculation');
+ console.log('PROD HIGHLIGHT AUTO RECALC GOLDEN PASS');
