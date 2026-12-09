@@ -117,6 +117,7 @@ import { ContactMenu } from './ContactMenu';
 import { ShareEntityMenu } from './ShareEntityMenu';
 import { buildDefectShareText, resolveDefectTeam } from '../utils/defectContactUtils';
 import { isPointInsideRoom, reconcileDefectLinkage, resolveDefectLinkageFromSelection } from '../utils/defectLinkageUtils';
+import { resolveHighlightLayerOrder, moveHighlightLayers, highlightLayerToken, hitHighlightLayer, type HighlightLayerMove } from '../utils/highlightLayerOrder';
 import { MIN_ROOM_HIGHLIGHT_PERCENT, getPreciseRoomHighlightRect, getRoomHighlightBounds, mirrorRoomHighlight, resizeRoomHighlightSide, resizeRoomHighlightToBounds, rotateRoomHighlight, snapRotationDelta } from '../utils/roomHighlightGeometry';
 import { snapRoomPointOrthogonal } from '../utils/roomHighlightSnap';
 import { getHighlightShapeFloorPoints } from '../utils/highlightTotalGeometry';
@@ -4086,6 +4087,34 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     if (!draggingRoomsPreview) return floorRooms;
     return floorRooms.map((r) => draggingRoomsPreview[r.id] || r);
   }, [floorRooms, draggingRoomsPreview]);
+
+  // Visual order only: business room list, color assignment and Defect linkage stay unchanged.
+  const layerFloorRooms = React.useMemo(() => floorRooms.filter(room => room.deletedAt == null), [floorRooms]);
+  const layerDisplayRooms = React.useMemo(() => resolveHighlightLayerOrder(
+    displayedFloorRooms.filter(room => room.deletedAt == null), activeFloor?.highlightLayerOrder
+  ), [displayedFloorRooms, activeFloor?.highlightLayerOrder]);
+  const roomColorIndices = React.useMemo(() => new Map(displayedFloorRooms.map((room, i) => [room.id, i])), [displayedFloorRooms]);
+  const menuLayerRoom = touchMenu?.room && layerFloorRooms.find(room => room.id === touchMenu.room?.id);
+  const layerMenuRooms = (() => {
+    if (!touchMenu || !mapLayers.roomRegions || (viewMode !== 'highlight' && viewMode !== 'all')) return [];
+    const rect = imageContainerRef.current?.getBoundingClientRect();
+    const rotated = rotation === 90 || rotation === 270;
+    const width = rect ? (rotated ? rect.height : rect.width) : 1000;
+    const height = rect ? (rotated ? rect.width : rect.height) : 1000;
+    return [...layerDisplayRooms].reverse().filter(room => room.id === menuLayerRoom?.id ||
+      hitHighlightLayer(room, touchMenu.rawX, touchMenu.rawY, width, height));
+  })();
+  const changeHighlightLayer = (move: HighlightLayerMove) => {
+    if (!canManageStructure || !activeFloor || !onUpdateFloorPlan || !menuLayerRoom ||
+        isRoomCreationDrawing || isShapeDrawing || isDefectPinPlacementMode || relocatingDefectId) return;
+    const order = resolveHighlightLayerOrder(layerFloorRooms, activeFloor.highlightLayerOrder).map(room => room.id);
+    const ids = selectedRoomIds.includes(menuLayerRoom.id) ? selectedRoomIds : [menuLayerRoom.id];
+    const next = moveHighlightLayers(order, ids, move);
+    if (JSON.stringify(next) !== JSON.stringify(order)) {
+      onUpdateFloorPlan(activeFloor.id, {highlightLayerOrder: next}, highlightLayerToken(activeFloor, layerFloorRooms));
+    }
+    setTouchMenu(null);
+  };
 
   // Read-only, deterministic floor-wide colors for both main and child stages.
   const highlightColorLegend = React.useMemo(() => buildFloorHighlightColorLegend(floorRooms), [floorRooms]);
@@ -8992,8 +9021,8 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                     and horizontal outlines equally thick while preserving stored coordinates,
                     hit targets, drag/resize mapping, zoom and the Defect overlay. */}
                 {/* Render All Saved Room Highlights */}
-                {displayedFloorRooms.map((room, roomIdx) => {
-                  const { fill: fillColor, stroke: strokeColor } = getRoomColorStyle(room, roomIdx, roomColorMode);
+                {layerDisplayRooms.map((room) => {
+                  const { fill: fillColor, stroke: strokeColor } = getRoomColorStyle(room, roomColorIndices.get(room.id) ?? 0, roomColorMode);
                   const isSelectedForDrag = selectedRoomForDragId === room.id || selectedRoomIds.includes(room.id);
 
                   if (room.isPolyline && room.points && room.points.length >= 2) {
@@ -9317,6 +9346,8 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                         <button type="button" onClick={() => applySelectedRoomTransform('rotate180')} className="h-7 min-w-9 px-1.5 rounded-lg bg-slate-800 hover:bg-indigo-600 text-white text-[10px] font-black" title="Xoay 180°">180°</button>
                         <button type="button" onClick={() => applySelectedRoomTransform('mirror-horizontal')} className="h-7 min-w-8 px-1.5 rounded-lg bg-slate-800 hover:bg-indigo-600 text-white text-sm font-black" title="Đối xứng ngang">↔</button>
                         <button type="button" onClick={() => applySelectedRoomTransform('mirror-vertical')} className="h-7 min-w-8 px-1.5 rounded-lg bg-slate-800 hover:bg-indigo-600 text-white text-sm font-black" title="Đối xứng dọc">↕</button>
+                        <button type="button" data-hnl-highlight-layer-menu="true" className="h-7 min-w-9 px-1.5 rounded-lg bg-slate-800 hover:bg-indigo-600 text-white text-[10px] font-black" title="Thứ tự lớp Highlight"
+                          onClick={e => { const rect = e.currentTarget.getBoundingClientRect(); setTouchMenu({clientX: rect.left, clientY: rect.bottom, room, rawX: cx, rawY: cy}); }}>Lớp</button>
                       </div>
                     </>
                   )}
@@ -9443,7 +9474,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
             {/* MINIMALIST OR FULL TEXT BADGES OVERLAY */}
             {mapLayers.roomLabels && (viewMode === 'all' || viewMode === 'highlight') && (
               <>
-                {displayedFloorRooms.map((room) => {
+                {layerDisplayRooms.map((room) => {
                   const isPassed = room.inspectionStatus === 'Đạt nghiệm thu';
                   const isFailed = room.inspectionStatus === 'Chưa đạt (Cần sửa)';
                   const isHovered = hoveredRoomId === room.id;
@@ -13275,17 +13306,37 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
           <div
             style={{
               position: 'fixed',
-              top: Math.min(window.innerHeight - 200, Math.max(10, touchMenu.clientY)),
-              left: Math.min(window.innerWidth - 200, Math.max(10, touchMenu.clientX)),
+              top: Math.max(10, Math.min(window.innerHeight - 350, touchMenu.clientY)),
+              left: Math.max(10, Math.min(window.innerWidth - 228, touchMenu.clientX)),
+              maxHeight: 'calc(100dvh - 20px)',
             }}
             onClick={(e) => e.stopPropagation()}
             onTouchStart={(e) => e.stopPropagation()}
-            className="bg-white border border-slate-200 shadow-2xl rounded-2xl p-2.5 w-52 flex flex-col gap-1 z-55 animate-in fade-in zoom-in duration-100"
+            className="bg-white border border-slate-200 shadow-2xl rounded-2xl p-2.5 w-56 max-w-[calc(100vw-20px)] overflow-y-auto flex flex-col gap-1 z-55 animate-in fade-in zoom-in duration-100"
           >
             <div className="px-2 py-1 text-[10px] text-slate-400 font-extrabold uppercase border-b border-slate-100 pb-1.5 mb-1 truncate">
               {touchMenu.room ? `Căn: ${touchMenu.room.roomName}` : 'Mặt bằng'}
             </div>
             
+            {layerMenuRooms.length > 1 && (
+              <div data-hnl-highlight-overlap-picker="true" className="flex flex-col gap-1 border-b border-slate-100 pb-1">
+                <span className="px-2 text-[10px] font-bold text-slate-500">Chọn Highlight chồng nhau ({layerMenuRooms.length})</span>
+                {layerMenuRooms.map((candidate, index) => (
+                  <button key={candidate.id} type="button" data-hnl-highlight-layer-choice={candidate.id}
+                    className={'w-full text-left px-2 py-1.5 rounded-lg text-xs break-words '+(menuLayerRoom?.id === candidate.id ? 'bg-indigo-100 text-indigo-900 font-bold' : 'hover:bg-slate-100 text-slate-700')}
+                    onClick={() => { setSelectedRoomIds([candidate.id]); setSelectedRoomForDragId(candidate.id); setTouchMenu(prev => prev ? {...prev, room: candidate} : null); }}>
+                    {index + 1}. {candidate.roomName}{candidate.workCategory ? ' · '+candidate.workCategory : ''}
+                  </button>
+                ))}
+              </div>
+            )}
+            {menuLayerRoom && onUpdateFloorPlan && mapLayers.roomRegions && !isRoomCreationDrawing && !isShapeDrawing && !isDefectPinPlacementMode && !relocatingDefectId && (
+              <div data-hnl-highlight-layer-actions="true" className="flex flex-col gap-1 border-b border-slate-100 pb-1">
+                {([['front','⇈ Đưa lên trên cùng'],['forward','↑ Đưa lên một lớp'],['backward','↓ Đưa xuống một lớp'],['back','⇊ Đưa xuống dưới cùng']] as const).map(([move,label]) =>
+                  <button type="button" key={move} data-hnl-highlight-layer-move={move} onClick={() => changeHighlightLayer(move)}
+                    className="w-full rounded-lg px-2.5 py-2 text-left text-xs font-bold text-indigo-700 hover:bg-indigo-50">{label}</button>)}
+              </div>
+            )}
             {touchMenu.room ? (
               <>
                 <button
