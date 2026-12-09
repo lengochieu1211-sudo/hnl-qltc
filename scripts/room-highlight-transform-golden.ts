@@ -1,5 +1,6 @@
 import fs from 'node:fs';
-import type { RoomProgressItem } from '../src/types';
+import type { FloorPlan, RoomProgressItem } from '../src/types';
+import { resolveHighlightLayerOrder, moveHighlightLayers, validateHighlightLayerOrder, highlightLayerToken, hitHighlightLayer } from '../src/utils/highlightLayerOrder';
 import {
   getRoomHighlightBounds,
   mirrorRoomHighlight,
@@ -79,3 +80,33 @@ check(floorPlanUi.includes('remapPointBetweenCadAlignments'), 'CAD alignment mus
 check(floorPlanUi.includes('cadAlignment'), 'Floor-plan alignment must persist on the FloorPlan record.');
 
 console.log('ROOM HIGHLIGHT TRANSFORM GOLDEN PASS');
+
+const layerA={...base,id:'A',roomName:'A'},layerB={...base,id:'B',roomName:'B'},layerC={...base,id:'C',roomName:'C'},layerD={...base,id:'D',roomName:'D'};
+const layers=[layerA,layerB,layerC,layerD];
+const layerSnapshot=JSON.stringify(layers);
+const ids=(rows:RoomProgressItem[])=>rows.map(r=>r.id).join(',');
+check(ids(resolveHighlightLayerOrder(layers,undefined))==='A,B,C,D','Legacy layer order remains unchanged');
+check(ids(resolveHighlightLayerOrder(layers,['C','missing','C','A']))==='C,A,B,D','Normalize missing/duplicate IDs and append new rooms');
+check(moveHighlightLayers(['A','B','C','D'],['B','D'],'front').join(',')==='A,C,B,D','Bring selected layers to front in relative order');
+check(moveHighlightLayers(['A','B','C','D'],['B','D'],'back').join(',')==='B,D,A,C','Send selected layers to back in relative order');
+check(moveHighlightLayers(['A','B','C','D'],['B','C'],'forward').join(',')==='A,D,B,C','Move adjacent selected block forward');
+check(moveHighlightLayers(['A','B','C','D'],['B','C'],'backward').join(',')==='B,C,A,D','Move adjacent selected block backward');
+const floor:FloorPlan={id:base.floorId,floorName:'Test',imageUrl:'',uploadedAt:'',revision:2,highlightLayerOrder:['A','B','C','D']};
+const token=highlightLayerToken(floor,layers);
+check(validateHighlightLayerOrder(floor,layers,['B','C','A','D'],token),'Valid order should be accepted');
+check(!validateHighlightLayerOrder(floor,layers,['B','C','A','A'],token),'Duplicate layer IDs must be rejected');
+check(!validateHighlightLayerOrder(floor,layers,['B','C','A','other'],token),'Foreign room IDs must be rejected');
+check(!validateHighlightLayerOrder({...floor,revision:3},layers,['B','C','A','D'],token),'Stale floor revision must be rejected');
+check(!validateHighlightLayerOrder(floor,layers.slice(1),['B','C','D'],token),'Changed room membership must be rejected');
+check(JSON.stringify(layers)===layerSnapshot,'Layer operations must preserve all room data and original order');
+check(hitHighlightLayer(layerA,30,35,1000,1000)&&hitHighlightLayer(layerB,30,35,1000,1000),'Overlapping rectangles both selectable');
+const line={...layerA,isPolyline:true,points:[{x:20,y:30},{x:40,y:30}]};
+check(hitHighlightLayer(line,30,30.5,1000,1000),'Near polyline is selectable');
+check(!hitHighlightLayer(line,30,35,1000,1000),'Polyline bounding box must not capture empty space');
+const appLayerSource=fs.readFileSync('src/App.tsx','utf8');
+check(appLayerSource.includes('validateHighlightLayerOrder(currentFloor, rooms, updates.highlightLayerOrder, expectedPreviewToken)'),'Layer persistence uses stale-token validation');
+check(floorPlanUi.includes('layerDisplayRooms.map')&&floorPlanUi.includes('roomColorIndices.get(room.id)'),'Visual layer order must preserve original color index');
+check(floorPlanUi.includes('data-hnl-highlight-overlap-picker')&&floorPlanUi.includes('data-hnl-highlight-layer-move'),'Overlap picker and four layer actions are wired');
+const quantityUI=fs.readFileSync('src/components/RoomQuantityCalculator.tsx','utf8');
+check(quantityUI.includes('data-hnl-quantity-input-wrap') && quantityUI.includes('absolute right-1.5 top-1/2') && quantityUI.includes('data-hnl-formula-retained'),'Formula marker stays anchored inside input wrapper');
+console.log('HIGHLIGHT LAYER + FORMULA MARKER GOLDEN PASS');
