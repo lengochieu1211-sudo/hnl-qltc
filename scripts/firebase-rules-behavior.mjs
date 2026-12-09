@@ -458,6 +458,12 @@ try {
   // Formula retention: isolated demo project only, two separately authenticated
   // ADMIN clients, real Firestore merge and offline queue/reconnect.
   assert.equal(projectId, 'demo-hnl-qltc-rules');
+  const layerFloorRef = doc(db, 'projects', pid, 'floor_plans', 'FP-LAYER-ORDER-TEST');
+  const layerTime=Date.now();
+  await expectAllowed('ADMIN creates synthetic floor layer order',()=>setDoc(layerFloorRef,{
+    id:'FP-LAYER-ORDER-TEST',floorName:'Layer fixture',order:0,revision:1,updatedAt:layerTime,deleted:false,deletedAt:null,
+    highlightLayerOrder:['LAYER-A','LAYER-B','LAYER-C']
+  }));
   const formulaRef = doc(db, 'projects', pid, 'rooms', 'ROOM-FORMULA-RETENTION');
   const ft = Date.now();
   const formulaMain = {expression:'10*5',auto:false,categoryKey:'id:CAT',unit:'m²',value:50};
@@ -483,6 +489,24 @@ try {
     connectFirestoreEmulator(fd,'127.0.0.1',8080);
     await signInWithEmailAndPassword(fa,`admin2-${nonce}@example.test`,password);
     const fr=doc(fd,'projects',pid,'rooms','ROOM-FORMULA-RETENTION');
+    const remoteLayerRef=doc(fd,'projects',pid,'floor_plans','FP-LAYER-ORDER-TEST');
+    assert.deepEqual((await getDocFromServer(remoteLayerRef)).data().highlightLayerOrder,['LAYER-A','LAYER-B','LAYER-C']);
+    await disableNetwork(db);
+    try {
+      const staleLayer=setDoc(layerFloorRef,{highlightLayerOrder:['LAYER-C','LAYER-A','LAYER-B'],revision:2,updatedAt:layerTime+1},{merge:true}).then(()=>({allowed:true}),error=>({allowed:false,error}));
+      await expectAllowed('second ADMIN saves new layer order while first is offline',()=>setDoc(remoteLayerRef,{
+        highlightLayerOrder:['LAYER-B','LAYER-C','LAYER-A'],revision:2,updatedAt:layerTime+2
+      },{merge:true}));
+      await enableNetwork(db);
+      const layerOutcome=await staleLayer;
+      assert.equal(layerOutcome.allowed,false,'stale offline layer change must not overwrite latest order');
+      assert.match(String(layerOutcome.error?.code||layerOutcome.error?.message),/permission/i);
+      const latestLayer=(await getDocFromServer(layerFloorRef)).data();
+      assert.deepEqual(latestLayer.highlightLayerOrder,['LAYER-B','LAYER-C','LAYER-A']);
+      assert.equal(latestLayer.floorName,'Layer fixture');
+      console.log('PASS layer order: two ADMIN offline stale merge denied');
+    }finally{await enableNetwork(db);}
+
     assert.equal((await getDocFromServer(fr)).data().quantityFormulaSettings['sub:S1'].expression,'KL*2');
     await disableNetwork(db);
     try {
@@ -556,6 +580,9 @@ try {
   await expectDenied('EDITOR cannot overwrite saved formula',()=>setDoc(formulaRef,{
     quantityFormulaSettings:{'main:id:CAT':{...formulaMain,expression:'60',value:60}},
     revision:6,updatedAt:ft+6
+  },{merge:true}));
+  await expectDenied('EDITOR cannot reorder floor highlights',()=>setDoc(layerFloorRef,{
+    highlightLayerOrder:['LAYER-A','LAYER-B','LAYER-C'],revision:3,updatedAt:layerTime+3
   },{merge:true}));
   await expectDenied('EDITOR cannot create floor-plan structure', () => setDoc(doc(db, 'projects', pid, 'floor_plans', 'FP-EDITOR'), {
     id: 'FP-EDITOR', floorName: 'Editor floor', revision: 1, updatedAt: Date.now(), deleted: false, deletedAt: null,
