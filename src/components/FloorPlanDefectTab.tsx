@@ -4095,15 +4095,6 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   ), [displayedFloorRooms, activeFloor?.highlightLayerOrder]);
   const roomColorIndices = React.useMemo(() => new Map(displayedFloorRooms.map((room, i) => [room.id, i])), [displayedFloorRooms]);
   const menuLayerRoom = touchMenu?.room && layerFloorRooms.find(room => room.id === touchMenu.room?.id);
-  const layerMenuRooms = (() => {
-    if (!touchMenu || !mapLayers.roomRegions || (viewMode !== 'highlight' && viewMode !== 'all')) return [];
-    const rect = imageContainerRef.current?.getBoundingClientRect();
-    const rotated = rotation === 90 || rotation === 270;
-    const width = rect ? (rotated ? rect.height : rect.width) : 1000;
-    const height = rect ? (rotated ? rect.width : rect.height) : 1000;
-    return [...layerDisplayRooms].reverse().filter(room => room.id === menuLayerRoom?.id ||
-      hitHighlightLayer(room, touchMenu.rawX, touchMenu.rawY, width, height));
-  })();
   const changeHighlightLayer = (move: HighlightLayerMove) => {
     if (!canManageStructure || !activeFloor || !onUpdateFloorPlan || !menuLayerRoom ||
         isRoomCreationDrawing || isShapeDrawing || isDefectPinPlacementMode || relocatingDefectId) return;
@@ -4492,6 +4483,16 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
 
   const photoInputRef = useRef<HTMLInputElement>(null);
   const imageContainerRef = useRef<HTMLDivElement>(null);
+  const layerMenuRooms = (() => {
+    if (!touchMenu || !mapLayers.roomRegions || (viewMode !== 'highlight' && viewMode !== 'all')) return [];
+    const rect = imageContainerRef.current?.getBoundingClientRect();
+    const rotated = rotation === 90 || rotation === 270;
+    const width = rect ? (rotated ? rect.height : rect.width) : 1000;
+    const height = rect ? (rotated ? rect.width : rect.height) : 1000;
+    return [...layerDisplayRooms].reverse().filter(room => room.id === menuLayerRoom?.id ||
+      hitHighlightLayer(room, touchMenu.rawX, touchMenu.rawY, width, height));
+  })();
+
 
   // Keyboard shortcuts: Ctrl+C (copy selected room), Ctrl+V (paste copied room), Delete / Backspace (delete selected room with confirmation)
   // Native touch handlers for pinch-to-zoom + cursor-anchored desktop wheel zoom.
