@@ -42,6 +42,33 @@ jobs:
           npx --no-install tsx scripts/empty-room-category-detach-golden.ts
       - run: npm run typecheck
       - run: npm run verify
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      VITE_APP_ENV: DEV
+      VITE_RUNTIME_BACKEND: firebase-only
+      VITE_USE_FIREBASE_EMULATORS: 'true'
+      VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Immutable baseline and scoped source
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 86ca081ae8f7d23e48e98bc89f150dbbb4431a95 HEAD
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = 86ca081ae8f7d23e48e98bc89f150dbbb4431a95
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = 81f6c52349caf2904417a808a6d31243625e21e9
+          EXPECTED="$(printf '%s\n' 'src/components/RoomHighlightModal.tsx' 'src/components/RoomQuantityCalculator.tsx' 'src/utils/roomQuickQuantity.ts' 'src/utils/roomQuantityExcel.ts' 'src/components/FloorPlanDefectTab.tsx' 'src/utils/roomFormulaRetention.ts' 'scripts/room-formula-retention-golden.ts' 'scripts/room-quantity-formula-golden.ts' 'scripts/firebase-rules-behavior.mjs' 'scripts/fixtures/room-unit-layout-dev/main.tsx' 'scripts/room-unit-layout-dev-browser-golden.mjs' '.github/workflows/dev-room-formula-retention-candidate-20261209.yml' | LC_ALL=C sort)"
+          test "$(git diff --name-only 86ca081ae8f7d23e48e98bc89f150dbbb4431a95 HEAD | LC_ALL=C sort)" = "$EXPECTED"
+          git diff --exit-code 86ca081ae8f7d23e48e98bc89f150dbbb4431a95 HEAD -- package.json package-lock.json .firebaserc firebase.json firestore.rules storage.rules cloudflare/
+      - run: npm ci
       - name: Existing browser fixture without mutating lockfile
         run: |
           npm install --prefix "$RUNNER_TEMP/hnl-playwright" --no-save --package-lock=false playwright@1.55.0

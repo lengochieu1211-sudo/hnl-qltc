@@ -1345,7 +1345,14 @@ try {
   await expectDenied('VIEWER cannot read business records from deleted project', () => getDoc(recordRef));
 
   console.log('FIREBASE RULES BEHAVIOR PASS');
-} finally {
+ } finally {
+  await signOut(auth);
   await terminate(db);
   await deleteApp(app);
 }
+// This executable harness has awaited every assertion, write and client cleanup.
+// The Firebase Node SDK can retain transport timers after reconnect/termination.
+// Exit only after the successful try/finally path and flush logs; any assertion
+// or cleanup rejection propagates before this point and fails the process.
+await Promise.all([process.stdout,process.stderr].map(stream=>new Promise((resolve,reject)=>stream.write('',error=>error?reject(error):resolve()))));
+process.exit(process.exitCode || 0);
