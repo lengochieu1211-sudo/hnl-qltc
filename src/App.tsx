@@ -165,6 +165,7 @@ import type { DirectHighlightCommitRequest } from './utils/floorHighlightDirectS
 import { validateEmptyRoomCategoryDetach, type EmptyRoomCategoryDetachRequest } from './utils/emptyRoomCategoryDetach';
 import { floorMetricSourceKey } from './utils/highlightMetricGeometry';
 import { recalculateLinkedRoomQuantities, previewFloorCalibrationQuantities } from './utils/roomQuantityAutoUpdate';
+import { validateHighlightLayerOrder } from './utils/highlightLayerOrder';
 import { GoogleAuthHeader } from './components/GoogleAuthHeader';
 import { OfflineSyncBanner } from './components/OfflineSyncBanner';
 import { ProjectManagerModal } from './components/ProjectManagerModal';
@@ -6869,6 +6870,15 @@ function AuthenticatedApp() {
     if (!isProjectRoleResolved || !canManageFloorPlanStructure(currentUserRole)) return;
     updateAppData((prev) => {
       const currentFloor = prev.floorPlans.find(fp=>fp.id===id);
+      if (Object.prototype.hasOwnProperty.call(updates, 'highlightLayerOrder')) {
+        const rooms = prev.roomProgressList.filter(room => room.floorId === id && room.deletedAt == null);
+        if (!currentFloor || Object.keys(updates).length !== 1 ||
+            !validateHighlightLayerOrder(currentFloor, rooms, updates.highlightLayerOrder, expectedPreviewToken)) {
+          window.setTimeout(() => alert('Thứ tự lớp hoặc danh sách Highlight đã thay đổi. Chưa lưu, hãy chọn lại.'), 0);
+          return prev;
+        }
+        return { ...prev, floorPlans: prev.floorPlans.map(fp => fp.id === id ? { ...fp, highlightLayerOrder: [...updates.highlightLayerOrder!] } : fp) };
+      }
       const preview = updates.highlightMetricCalibration && currentFloor ? previewFloorCalibrationQuantities(currentFloor,updates.highlightMetricCalibration,prev.roomProgressList,prev.workVolumes) : null;
       if (updates.highlightMetricCalibration && (!preview || !expectedPreviewToken || preview.token !== expectedPreviewToken)) {
         window.setTimeout(()=>alert('Mặt bằng hoặc khối lượng đã thay đổi sau khi xem trước. Chưa lưu tỷ lệ hay khối lượng; hãy mở lại Đo tỷ lệ.'),0);
