@@ -1,0 +1,157 @@
+name: Audit PROD room formula retention (READ ONLY, NO DEPLOY)
+on:
+  push:
+    branches: ['audit/prod-room-formula-retention-20261209']
+    paths: ['.github/workflows/audit-prod-room-formula-retention-20261209.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact branch and unchanged canonical sources
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = lengochieu1211-sudo/hnl-qltc
+          test "$GITHUB_REF" = refs/heads/audit/prod-room-formula-retention-20261209
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 86ca081ae8f7d23e48e98bc89f150dbbb4431a95
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/audit-prod-room-formula-retention-20261209.yml
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = 81f6c52349caf2904417a808a6d31243625e21e9
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = 86ca081ae8f7d23e48e98bc89f150dbbb4431a95
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read only masked PROD documents and aggregate formula retention status
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_COM_EXAMPLE_QLCT_61329 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import {createSign,createHash} from 'node:crypto';
+          const project='com-example-qlct-61329';
+          const sa=JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT||'{}');
+          if(sa.project_id!==project||sa.type!=='service_account'||!sa.private_key||!sa.client_email)throw Error('PROD credential isolation gate failed');
+          const jwt=v=>Buffer.from(JSON.stringify(v)).toString('base64url');
+          const now=Math.floor(Date.now()/1000);
+          const input=jwt({alg:'RS256',typ:'JWT'})+'.'+jwt({iss:sa.client_email,scope:'https://www.googleapis.com/auth/datastore',aud:'https://oauth2.googleapis.com/token',iat:now,exp:now+900});
+          const sign=createSign('RSA-SHA256');sign.update(input);sign.end();
+          const assertion=input+'.'+sign.sign(sa.private_key).toString('base64url');
+          const tokenRes=await fetch('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:jwt-bearer',assertion}),signal:AbortSignal.timeout(30000)});
+          if(!tokenRes.ok)throw Error('OAuth failed: '+tokenRes.status);
+          const token=(await tokenRes.json()).access_token;
+          if(typeof token!=='string'||!token)throw Error('Missing token');
+          // No Firestore write methods. Only GET, exact fixed host/project,
+          // field masks, bounded document counts, no raw records written or logged.
+          const prefix='https://firestore.googleapis.com/v1/projects/'+project+'/databases/(default)/documents/';
+          const readTime=new Date(Date.now()-5000).toISOString();
+          let reads=0,documents=0;
+          const MAX_DOCS=15000,MAX_PROJECTS=100,MAX_READS=1000;
+          async function list(segments,fields){
+            if(!([1,3].includes(segments.length)&&segments[0]==='projects'&&(segments.length===1||['rooms','work_volumes'].includes(segments[2]))))throw Error('Path not allowed');
+            let pageToken='',out=[];
+            do{
+              const qs=new URLSearchParams({pageSize:'100',readTime});
+              for(const f of fields)qs.append('mask.fieldPaths',f);
+              if(pageToken)qs.set('pageToken',pageToken);
+              if(++reads>MAX_READS)throw Error('Request cap');
+              const r=await fetch(prefix+segments.map(encodeURIComponent).join('/')+'?'+qs,{method:'GET',headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(30000)});
+              if(!r.ok)throw Error('Masked Firestore GET failed HTTP '+r.status);
+              const j=await r.json();
+              const items=j.documents||[];
+              documents+=items.length;if(documents>MAX_DOCS)throw Error('Document cap');
+              out.push(...items);pageToken=j.nextPageToken||'';
+            }while(pageToken);
+            return out;
+          }
+          function val(v){if(!v||'nullValue'in v)return null;if('integerValue'in v)return Number(v.integerValue);if('doubleValue'in v)return Number(v.doubleValue);if('stringValue'in v)return v.stringValue;if('booleanValue'in v)return v.booleanValue;if('timestampValue'in v)return v.timestampValue;if('mapValue'in v)return obj(v.mapValue.fields||{});if('arrayValue'in v)return (v.arrayValue.values||[]).map(val);return null;}
+          const obj=f=>Object.fromEntries(Object.entries(f||{}).map(([k,v])=>[k,val(v)]));
+          const doc=d=>({...obj(d.fields),_docId:d.name.split('/').at(-1)});
+          const norm=s=>String(s||'').trim().toLocaleLowerCase('vi-VN');
+          const unit=s=>{const x=norm(s).replace(/\s+/g,'').replace(/²/g,'2').replace(/³/g,'3').replace(/\^/g,'');if(['m2','métvuông','metvuong','sqm'].includes(x))return'm2';if(['m3','métkhối','metkhoi','cbm'].includes(x))return'm3';if(['m','mét','met','meter','metre'].includes(x))return'm';if(['bộ','bo'].includes(x))return'bộ';if(['cái','cai'].includes(x))return'cái';if(['tấm','tam'].includes(x))return'tấm';if(['hộp','hop'].includes(x))return'hộp';if(['bao'].includes(x))return'bao';if(['cuộn','cuon'].includes(x))return'cuộn';if(['kg','kilogram','kilograms'].includes(x))return'kg';return norm(s)};
+          const expression=s=>typeof s==='string'&&s.length<=256&&/[A-Za-z+*/()\-×÷:]/.test(s);
+          const linked=s=>(String(s).toUpperCase().match(/[A-Z]+/g)||[]).some(x=>['S','P','L','KL'].includes(x));
+          const deleted=x=>!!(x.deleted||x.deletedAt);
+          function identity(cat,catalog,floorId,stage){
+            const all=catalog.filter(v=>!deleted(v)&&(v.id===cat||v.workCategoryId===cat||norm(v.title)===norm(cat)));
+            const scoped=all.filter(v=>v.floorId===floorId||v.floorIds?.includes(floorId)),rows=scoped.length?scoped:all;
+            const ids=[...new Set(rows.map(v=>v.workCategoryId||v.id).filter(Boolean))],units=[...new Set(rows.map(v=>unit(v.unit)).filter(Boolean))];
+            if(ids.length!==1||units.length!==1||(stage?.workCategoryId&&stage.workCategoryId!==ids[0]))return null;
+            return {id:stage?'sub:'+stage.id:'main:id:'+ids[0],categoryKey:'id:'+ids[0],unit:unit(stage?.volumeUnit||units[0]),aliases:[cat,...rows.flatMap(v=>[v.id,v.title,v.workCategoryId]).filter(Boolean)]};
+          }
+          const counts=()=>({entries:0,expression:0,linkedExpression:0,arithmeticExpression:0,numericTombstone:0,malformed:0,visibleExact:0,hiddenValueMismatch:0,hiddenAliasOrMissingValue:0,hiddenIdentity:0,hiddenUnit:0,orphan:0,hiddenAutoAtRiskOnSave:0});
+          const report={status:'READ_ONLY_COMPLETED',project,mainHead:'81f6c52349caf2904417a808a6d31243625e21e9',devHead:'86ca081ae8f7d23e48e98bc89f150dbbb4431a95',auditHead:process.env.GITHUB_SHA,readTime,projects:0,activeRooms:0,activeStages:0,roomsWithSettings:0,roomsWithoutSettings:0,roomsWithExpression:0,roomsWithHiddenExpression:0,roomsWithNumericTombstone:0,main:counts(),sub:counts(),unrecognizedSettingKeys:0,projectBreakdown:[],limitations:'Current masked snapshot only; no history of formula edits, no per-formula timestamps, no reconstruction of missing expressions. Numeric tombstone does not prove accidental loss. No raw IDs, names or formulas exported.'};
+          const projects=(await list(['projects'],['deleted','deletedAt'])).map(doc).filter(x=>!deleted(x));
+          if(projects.length>MAX_PROJECTS||!projects.length)throw Error('Project scope cap/empty');
+          report.projects=projects.length;
+          for(const p of projects){
+            const id=p._docId;
+            const catalog=(await list(['projects',id,'work_volumes'],['id','workCategoryId','title','floorId','floorIds','unit','deleted','deletedAt'])).map(doc).map(v=>({...v,id:v.id||v._docId}));
+            const rooms=(await list(['projects',id,'rooms'],['id','floorId','workCategory','workCategoryId','workVolume','volumeUnit','categoryVolumes','subItems','quantityFormulaSettings','deleted','deletedAt','positionLocked','inspectionStatus'])).map(doc).filter(r=>!deleted(r));
+            const before={rooms:report.activeRooms,expr:report.roomsWithExpression,hidden:report.roomsWithHiddenExpression,settings:report.roomsWithSettings};
+            for(const room of rooms){
+              report.activeRooms++;
+              const stages=Array.isArray(room.subItems)?room.subItems:[];
+              report.activeStages+=stages.length;
+              const settings=room.quantityFormulaSettings;
+              if(!settings||typeof settings!=='object'||Array.isArray(settings)||!Object.keys(settings).length){report.roomsWithoutSettings++;continue;}
+              report.roomsWithSettings++;
+              const volumes=room.categoryVolumes||((room.workCategory&&room.workVolume!=null)?{[room.workCategory]:room.workVolume}:{});
+              const cats=[...new Set([...Object.keys(volumes).map(k=>catalog.find(v=>v.id===k)?.title||k),room.workCategory,...stages.map(s=>s.category||room.workCategory)].filter(Boolean))];
+              const mainIdentities=cats.map(cat=>({cat,identity:identity(cat,catalog,room.floorId)}));
+              let hasExpression=false,hasHidden=false,hasTombstone=false;
+              for(const [key,setting] of Object.entries(settings)){
+                const isMain=key.startsWith('main:'),isSub=key.startsWith('sub:');
+                if(!isMain&&!isSub){report.unrecognizedSettingKeys++;continue;}
+                const c=isMain?report.main:report.sub;c.entries++;
+                if(!setting||typeof setting!=='object'||typeof setting.expression!=='string'||!Number.isFinite(setting.value)||typeof setting.auto!=='boolean'){c.malformed++;continue;}
+                if(!expression(setting.expression)){
+                  if(!setting.auto&&setting.expression.trim()!==''&&Number(setting.expression)===setting.value){c.numericTombstone++;hasTombstone=true;}else c.malformed++;
+                  continue;
+                }
+                c.expression++;hasExpression=true;
+                if(linked(setting.expression))c.linkedExpression++;else c.arithmeticExpression++;
+                let ident,actual,aliasActual,orphan=false;
+                if(isMain){
+                  const matches=mainIdentities.filter(x=>x.identity?.id===key);
+                  if(matches.length){ident=matches[0].identity;const candidate=matches.find(x=>Number.isFinite(volumes[x.cat]));actual=candidate?volumes[candidate.cat]:undefined;const aliases=matches.flatMap(x=>x.identity.aliases);const keys=Object.keys(volumes).filter(k=>aliases.includes(k));if(keys.length===1)aliasActual=volumes[keys[0]];}
+                  else orphan=!cats.length;
+                }else{
+                  const match=stages.filter(s=>s.id===key.slice(4));
+                  if(match.length===1){const stage=match[0];ident=identity(stage.category||room.workCategory||'',catalog,room.floorId,stage);actual=stage.workVolume;}
+                  else orphan=match.length===0;
+                }
+                if(orphan){c.orphan++;hasHidden=true;}
+                else if(!ident||ident.categoryKey!==setting.categoryKey){c.hiddenIdentity++;hasHidden=true;if(setting.auto&&!room.positionLocked&&room.inspectionStatus!=='Đạt nghiệm thu'&&isMain&&!mainIdentities.some(x=>x.identity?.id===key))c.hiddenAutoAtRiskOnSave++;}
+                else if(unit(setting.unit)!==ident.unit){c.hiddenUnit++;hasHidden=true;}
+                else if(!Number.isFinite(actual)){c.hiddenAliasOrMissingValue++;hasHidden=true;}
+                else if(setting.value!==actual){c.hiddenValueMismatch++;hasHidden=true;}
+                else c.visibleExact++;
+              }
+              if(hasExpression)report.roomsWithExpression++;
+              if(hasHidden)report.roomsWithHiddenExpression++;
+              if(hasTombstone)report.roomsWithNumericTombstone++;
+            }
+            report.projectBreakdown.push({projectOrdinal:report.projectBreakdown.length+1,rooms:report.activeRooms-before.rooms,roomsWithSettings:report.roomsWithSettings-before.settings,roomsWithExpression:report.roomsWithExpression-before.expr,roomsWithHiddenExpression:report.roomsWithHiddenExpression-before.hidden});
+          }
+          if(!report.activeRooms)throw Error('No active PROD rooms; refuse empty audit');
+          report.documentsRead=documents;report.getRequests=reads;
+          fs.mkdirSync('formula-audit',{recursive:true});
+          const out=JSON.stringify(report,null,2)+'\n';fs.writeFileSync('formula-audit/PROD-FORMULA-RETENTION.json',out);
+          fs.writeFileSync('formula-audit/SHA256SUMS.txt',createHash('sha256').update(out).digest('hex')+'  PROD-FORMULA-RETENTION.json\n');
+          console.log('HNL_PROD_FORMULA_AUDIT_BEGIN');console.log(JSON.stringify(report));console.log('HNL_PROD_FORMULA_AUDIT_END');
+          NODE
+      - name: Upload aggregate only (no raw room or credential)
+        uses: actions/upload-artifact@v4
+        with:
+          name: HNL-QLTC-PROD-FORMULA-RETENTION-READONLY-20261209
+          path: formula-audit/
+          if-no-files-found: error
+          retention-days: 30
