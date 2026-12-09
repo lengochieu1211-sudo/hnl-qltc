@@ -1,5 +1,6 @@
 import { mergeBasicRoomOperationalStages } from './utils/roomQuantityFormula';
 import { applyFloorMetricCalibration, floorCalibrationDraftToken } from './utils/floorMetricCalibration';
+import { recalculateRoomAfterHighlightChange } from './utils/roomQuantityAutoUpdate';
 import type { FloorMetricCalibration } from './types';
 import { mergeMaterialNormUpserts } from './utils/materialNormImportDelta';
 import {useWarehouseOrderSync} from './hooks/useWarehouseOrderSync';
@@ -7445,9 +7446,12 @@ function AuthenticatedApp() {
     updateAppData((prev) => {
       const existing = room.id ? prev.roomProgressList.find((r) => r.id === room.id) : undefined;
       if (existing) {
-        const nextRoom = canManageFloorPlanStructure(currentUserRole)
+        const candidate = canManageFloorPlanStructure(currentUserRole)
           ? { ...existing, ...room, id: existing.id, createdAt: existing.createdAt || updatedAt, updatedAt }
           : { ...applyEditorRoomOperationalUpdate(existing, room), updatedAt };
+        const nextRoom = canManageFloorPlanStructure(currentUserRole)
+          ? recalculateRoomAfterHighlightChange(existing, candidate, prev.floorPlans.find(fp => fp.id === candidate.floorId), prev.workVolumes)
+          : candidate;
         return {
           ...prev,
           roomProgressList: prev.roomProgressList.map((r) => (r.id === existing.id ? nextRoom : r)),
@@ -7471,9 +7475,12 @@ function AuthenticatedApp() {
       roomProgressList: prev.roomProgressList.map((r) => {
         const updated = roomMap.get(r.id);
         if (!updated) return r;
-        return canManageFloorPlanStructure(currentUserRole)
+        const candidate = canManageFloorPlanStructure(currentUserRole)
           ? { ...r, ...updated, updatedAt }
           : { ...applyEditorRoomOperationalUpdate(r, updated), updatedAt };
+        return canManageFloorPlanStructure(currentUserRole)
+          ? recalculateRoomAfterHighlightChange(r, candidate, prev.floorPlans.find(fp => fp.id === candidate.floorId), prev.workVolumes)
+          : candidate;
       }),
     }));
   };
