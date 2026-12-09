@@ -30,4 +30,23 @@ function GridFixture(){
  }:undefined}
  onBatchSaveRooms={(changed)=>{if(params.get('role')==='VIEWER')forbidden();document.body.dataset.fixtureSavedRooms=JSON.stringify(changed);setRooms(prev=>prev.map(r=>changed.find(x=>x.id===r.id)||r));}}/>;
 }
-createRoot(document.getElementById('root')!).render(['grid','detach'].includes(params.get('mode')||'')?<GridFixture/>:<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={room.floorId} floorName={room.floorName} workVolumes={[work]} onSaveRoom={forbidden} onDeleteRoom={forbidden}/>);
+function FormulaFixture(){
+ const conflict=params.get('conflict')==='1';
+ const key='fixture-formula-retention-'+(conflict?'conflict':'normal');
+ const initial:RoomProgressItem={...room,subItems:room.subItems!.map(s=>s.id==='FIXTURE-S1'?{...s,volumeUnit:'m²',workVolume:conflict?49:20}:s),
+  ...(conflict?{workVolume:26,categoryVolumes:{[work.title]:26},quantityFormulaSettings:{
+   'main:id:FIXTURE-C1':{expression:'5*5',auto:false,categoryKey:'id:FIXTURE-C1',unit:'m²',value:25},
+   'sub:FIXTURE-S1':{expression:'KL*2',auto:true,categoryKey:'id:FIXTURE-C1',unit:'m²',value:50}
+  }}:{})};
+ const [saved,setSaved]=React.useState<RoomProgressItem>(()=>JSON.parse(localStorage.getItem(key)||'null')||initial);
+ const [open,setOpen]=React.useState(true);
+ return <><button type="button" onClick={()=>setOpen(true)}>Mở lại phòng fixture</button>
+  <RoomHighlightModal isOpen={open} onClose={()=>setOpen(false)} roomItem={saved} floorId={saved.floorId} floorName={saved.floorName} workVolumes={[work]} onDeleteRoom={forbidden}
+  onSaveRoom={next=>{
+   // Synthetic nested map merge models persistence/reload; no Firebase connection.
+   const merged={...saved,...next,id:saved.id,updatedAt:saved.updatedAt+1,revision:(saved.revision||0)+1,
+     quantityFormulaSettings:{...saved.quantityFormulaSettings,...next.quantityFormulaSettings}} as RoomProgressItem;
+   localStorage.setItem(key,JSON.stringify(merged));document.body.dataset.fixtureFormulaSaved='true';setSaved(merged);
+  }}/></>;
+}
+createRoot(document.getElementById('root')!).render(params.get('mode')==='formula'?<FormulaFixture/>:['grid','detach'].includes(params.get('mode')||'')?<GridFixture/>:<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={room.floorId} floorName={room.floorName} workVolumes={[work]} onSaveRoom={forbidden} onDeleteRoom={forbidden}/>);

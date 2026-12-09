@@ -113,5 +113,45 @@ try {
   assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);assert.deepEqual(errors,[]);
   results.push({width,role,emptyCategoryDetach:'PASS'});await ctx.close();
  }
+ for(const [width,height] of [[1280,800],[393,852]]){
+  for(const conflict of [false,true]){
+   const ctx=await browser.newContext({viewport:{width,height},locale:'vi-VN',isMobile:width<1024,hasTouch:width<1024});
+   await ctx.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
+   const page=await ctx.newPage();const errors=[],dialogs=[];
+   page.on('pageerror',e=>errors.push(e.message));page.on('dialog',async d=>{dialogs.push(d.message());await d.dismiss();});
+   await page.goto(url+'?mode=formula'+(conflict?'&conflict=1':''),{waitUntil:'domcontentloaded'});
+   const main=page.getByRole('textbox',{name:'Khối lượng hạng mục chính Trần kiểm thử',exact:true});
+   const sub=page.getByRole('textbox',{name:'Khối lượng hạng mục con Khung',exact:true});
+   await main.waitFor({state:'visible',timeout:20000});await sub.waitFor();
+   const save=async()=>{await page.getByRole('button',{name:'Lưu thay đổi nghiệm thu',exact:true}).click();await page.waitForFunction(()=>document.body.dataset.fixtureFormulaSaved==='true');};
+   const snapshot=()=>page.evaluate(c=>JSON.parse(localStorage.getItem('fixture-formula-retention-'+(c?'conflict':'normal'))),conflict);
+   if(conflict){
+     assert.equal(await main.inputValue(),'26');assert.equal(await sub.inputValue(),'49');
+     await main.focus();assert.equal(await main.inputValue(),'5*5');await main.blur();
+     await sub.focus();assert.equal(await sub.inputValue(),'KL*2');await sub.blur();
+     assert.equal(await page.locator('[data-hnl-formula-retained="true"]').count(),2);
+     assert.equal(await page.getByText(/Khối lượng khác kết quả công thức đã lưu/).count(),2);
+     await save();const saved=await snapshot();assert.equal(saved.workVolume,26);assert.equal(saved.subItems.find(s=>s.id==='FIXTURE-S1').workVolume,49);
+     assert.equal(saved.quantityFormulaSettings['main:id:FIXTURE-C1'].expression,'5*5');assert.equal(saved.quantityFormulaSettings['sub:FIXTURE-S1'].expression,'KL*2');
+   }else{
+     await main.fill('10*5');await main.blur();await sub.fill('KL*2');await sub.blur();
+     assert.equal(await main.inputValue(),'50');assert.equal(await sub.inputValue(),'100');
+     await save();const saved=await snapshot();assert.equal(saved.workVolume,50);assert.equal(saved.subItems.find(s=>s.id==='FIXTURE-S1').workVolume,100);
+     assert.equal(saved.quantityFormulaSettings['main:id:FIXTURE-C1'].expression,'10*5');assert.equal(saved.quantityFormulaSettings['sub:FIXTURE-S1'].expression,'KL*2');
+   }
+   await page.reload({waitUntil:'domcontentloaded'});await main.waitFor({state:'visible',timeout:20000});
+   await main.focus();assert.equal(await main.inputValue(),conflict?'5*5':'10*5');await main.blur();
+   await sub.focus();assert.equal(await sub.inputValue(),'KL*2');await sub.blur();
+   await page.screenshot({path:folder+'/formula-retention-'+width+'-'+(conflict?'conflict':'reopened')+'.png'});
+   if(!conflict){
+     await sub.fill('80');await sub.blur();await save();const saved=await snapshot();
+     assert.equal(saved.quantityFormulaSettings['sub:FIXTURE-S1'].expression,'80');assert.equal(saved.quantityFormulaSettings['sub:FIXTURE-S1'].auto,false);
+     assert.equal(saved.quantityFormulaSettings['main:id:FIXTURE-C1'].expression,'10*5');
+     await page.reload({waitUntil:'domcontentloaded'});await sub.waitFor();await sub.focus();assert.equal(await sub.inputValue(),'80');await sub.blur();
+   }
+   assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);assert.deepEqual(errors,[]);assert.deepEqual(dialogs,[]);
+   results.push({width,formulaRetention:conflict?'conflict preserved on save/reload':'main+sub save/reload, explicit numeric override',synthetic:true});await ctx.close();
+  }
+ }
  fs.writeFileSync(folder+'/report.json',JSON.stringify(results,null,2));console.log('DEV ROOM UNIT LAYOUT PASS '+JSON.stringify(results));
 } finally {await browser?.close();server.kill();}

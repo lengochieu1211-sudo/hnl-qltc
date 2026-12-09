@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { RoomProgressItem, RoomQuantityFormulaSetting, WorkVolume } from '../src/types';
-import { inspectRoomFormula,storeRoomFormulaDraft,assertRoomFormulaSnapshotCurrent } from '../src/utils/roomFormulaRetention';
+import { inspectRoomFormula,storeRoomFormulaDraft,assertRoomFormulaSnapshotCurrent,isStoredRoomExpression } from '../src/utils/roomFormulaRetention';
 import { resolveRoomQuantityGroup,readRoomQuantityRaw } from '../src/utils/roomQuickQuantity';
 import { roomQuantityExcelRows,applyRoomExcelQuantityRows } from '../src/utils/roomQuantityExcel';
 const c={id:'CAT',workCategoryId:'CID',title:'Trần',floorId:'F',unit:'m²'} as WorkVolume;
@@ -34,6 +34,9 @@ assert.equal(copy['sub:S'].expression,'101');assert.equal(copy['sub:S'].auto,fal
 assert.equal(inspectRoomFormula(copy['sub:S'],'id:CID','m²',101),undefined);
 storeRoomFormulaDraft(copy,'sub:S','id:CID','m²','',undefined);
 assert.equal(copy['sub:S'].expression,'');assert.equal(copy['sub:S'].auto,false);
+assert.equal(isStoredRoomExpression('1e-7'),false);
+assert.equal(isStoredRoomExpression('1e+21'),false);
+assert.equal(isStoredRoomExpression('1+2'),true);
 assert.doesNotThrow(()=>assertRoomFormulaSnapshotCurrent(room,JSON.parse(before),room));
 assert.throws(()=>assertRoomFormulaSnapshotCurrent(room,{...room,revision:2},room));
 assert.throws(()=>assertRoomFormulaSnapshotCurrent(room,{...room,quantityFormulaSettings:{...settings,'sub:S':{...settings['sub:S'],expression:'KL*3'}}},room));

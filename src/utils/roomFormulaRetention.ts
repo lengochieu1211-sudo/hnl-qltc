@@ -4,7 +4,9 @@ import { hasLinkedQuantityVariables } from './roomQuantityFormula';
 
 /** Numeric results are authoritative. A mismatched formula is evidence, not permission to recalculate. */
 export function isStoredRoomExpression(raw: unknown): raw is string {
-  return typeof raw === 'string' && raw.trim().length > 0 && raw.length <= 256 && /[A-Za-z+*/()\-×÷:]/.test(raw);
+  return typeof raw === 'string' && raw.trim().length > 0 && raw.length <= 256 &&
+    !/^[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)(?:e[+-]?\d+)?$/i.test(raw.trim()) &&
+    /[A-Za-z+*/()\-×÷:]/.test(raw);
 }
 export function inspectRoomFormula(setting: RoomQuantityFormulaSetting | undefined, categoryKey: string, unit: string, actual: number | undefined) {
   if (!setting || !isStoredRoomExpression(setting.expression)) return undefined;
@@ -20,7 +22,7 @@ export function inspectRoomFormula(setting: RoomQuantityFormulaSetting | undefin
 export function storeRoomFormulaDraft(settings: Record<string, RoomQuantityFormulaSetting>, id: string, categoryKey: string,
   unit: string, raw: string, actual: number | undefined, measured?: { expression: string; unit: string; value: number }) {
   if (!isStoredRoomExpression(raw)) {
-    if (settings[id]) settings[id] = { expression: Number.isFinite(actual) ? String(actual) : '', auto: false, categoryKey, unit, value: actual ?? 0 };
+    if (settings[id]) settings[id] = { expression: Number.isFinite(actual) ? String(actual) : '', auto: false, categoryKey, unit, value: Number.isFinite(actual) ? actual! : 0 };
     return;
   }
   if (!measured || measured.expression !== raw || !Number.isFinite(actual) || actual !== measured.value || !areSameUnit(measured.unit,unit)) {
