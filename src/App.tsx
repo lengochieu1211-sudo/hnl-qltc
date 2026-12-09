@@ -166,6 +166,7 @@ import { validateEmptyRoomCategoryDetach, type EmptyRoomCategoryDetachRequest } 
 import { floorMetricSourceKey } from './utils/highlightMetricGeometry';
 import { recalculateLinkedRoomQuantities, previewFloorCalibrationQuantities } from './utils/roomQuantityAutoUpdate';
 import { validateHighlightLayerOrder } from './utils/highlightLayerOrder';
+import { remapDuplicatedHighlightOrder, remapDuplicatedRoomFormulaSettings } from './utils/floorPlanDuplicateMetadata';
 import { GoogleAuthHeader } from './components/GoogleAuthHeader';
 import { OfflineSyncBanner } from './components/OfflineSyncBanner';
 import { ProjectManagerModal } from './components/ProjectManagerModal';
@@ -7293,6 +7294,14 @@ function AuthenticatedApp() {
         const cloned = JSON.parse(JSON.stringify(r)) as RoomProgressItem;
         const newRoomId = createEntityId('ROOM');
         roomIdMap[r.id] = newRoomId;
+        const clonedStages = cloned.subItems?.map((sub) => ({
+          ...sub,
+          id: createEntityId('sub'),
+          status: 'Chưa làm' as const,
+          inspectionStatus: 'Chưa nghiệm thu' as const,
+          targetDate: '',
+        }));
+        const copiedFormulaSettings = remapDuplicatedRoomFormulaSettings(cloned, clonedStages);
         return {
           ...cloned,
           id: newRoomId,
@@ -7307,17 +7316,16 @@ function AuthenticatedApp() {
           notes: '',
           targetFrameDate: '',
           targetBoardDate: '',
-          subItems: cloned.subItems?.map((sub) => ({
-            ...sub,
-            id: createEntityId('sub'),
-            status: 'Chưa làm',
-            inspectionStatus: 'Chưa nghiệm thu',
-            targetDate: '',
-          })),
+          subItems: clonedStages,
+          ...(copiedFormulaSettings !== undefined ? { quantityFormulaSettings: copiedFormulaSettings } : {}),
           createdAt: now,
           updatedAt: now,
         };
       });
+
+      const copiedLayerOrder = remapDuplicatedHighlightOrder(sourceRooms, sourcePlan.highlightLayerOrder, roomIdMap);
+      if (copiedLayerOrder !== undefined) newPlan.highlightLayerOrder = copiedLayerOrder;
+      else delete newPlan.highlightLayerOrder;
 
       // Checklist criteria are useful as a template, but all result/history fields
       // are reset for the new floor. Defects are intentionally NOT duplicated.
