@@ -1,3 +1,4 @@
+import { getMaterialDeletionBlockers, materialDeletionError, type MaterialDeletionSnapshot } from '../src/utils/materialCatalogDeletion';
 import { getEquipmentDeletionBlockers, isEquipmentVoucherDeletionProtected } from '../src/utils/equipmentCatalogDeletion';
 import assert from 'node:assert/strict';
 import { calculateStockSummary, buildMaterialAliasMap, getMaterialIdentityKey, normalizeMaterialNameKey, resolveNormMaterialId, type MaterialStockSummary } from '../src/utils/inventoryUtils';
@@ -408,3 +409,47 @@ console.log('WAREHOUSE PHASE 4 CACHE GOLDEN PASS: snapshot identity, new scope, 
   assert.match(warehouseSource, /item\.itemKind === 'equipment' && isActiveWarehouseLedgerItem\(item\)/);
 }
 console.log('WAREHOUSE CATALOG DELETION regression PASS');
+
+/* PR572: material catalog dependency guard (single/bulk share one policy). */
+{
+  const now = 2_000_000_000_000;
+  const norm: MaterialNorm = { id:'N572', materialId:'M572', materialName:'Tấm test', unit:'Tấm', category:'Khác', quotaQuantity:0 };
+  const row = { itemKind:'material', materialName:norm.materialName, materialId:norm.materialId, unit:norm.unit };
+  const active = {...row, deleted:false};
+  const trash = {...row, deleted:true, deletedAt:now-1000, trashRecoverable:true, trashExpiresAt:now+1000};
+  const discarded = {...trash, trashRecoverable:false, trashDiscardedAt:now-1};
+  const zero = {...row,onHand:0};
+  const check = (patch: Partial<MaterialDeletionSnapshot> = {}, target=norm) =>
+    getMaterialDeletionBlockers(target, {vouchers:[],balances:[],incoming:[],orders:[],...patch},now);
+  assert.deepEqual(check(),[]);
+  assert.deepEqual(check({vouchers:[active]}),['VOUCHER_ACTIVE_OR_RECOVERABLE']);
+  assert.deepEqual(check({vouchers:[trash]}),['VOUCHER_ACTIVE_OR_RECOVERABLE']);
+  assert.deepEqual(check({vouchers:[discarded],balances:[zero]}),[]);
+  assert.deepEqual(check({vouchers:[{...trash,trashExpiresAt:now-1}],balances:[zero]}),[]);
+  assert.deepEqual(check({vouchers:[{...discarded,warehouseTransferId:'T'}]}),['VOUCHER_ACTIVE_OR_RECOVERABLE']);
+  assert.deepEqual(check({vouchers:[{...active,itemKind:'equipment'}],balances:[{...row,itemKind:'equipment',onHand:5}]}),[]);
+  assert.deepEqual(check({vouchers:[{...active,itemKind:undefined,materialName:'old name',materialId:'MAT-N572'}]}),['VOUCHER_ACTIVE_OR_RECOVERABLE']);
+  assert.deepEqual(check({vouchers:[{...active,materialName:'old name',materialId:'old-id',sourceNormId:norm.id}]}),['VOUCHER_ACTIVE_OR_RECOVERABLE']);
+  assert.deepEqual(check({vouchers:[{...active,materialName:'  TẤM TEST ',materialId:undefined}]}),['VOUCHER_ACTIVE_OR_RECOVERABLE']);
+  for(const onHand of [1,-1,NaN,Infinity,'0',undefined,null])
+    assert.deepEqual(check({balances:[{...row,onHand}]}),['BALANCE_NONZERO_OR_INVALID']);
+  assert.deepEqual(check({balances:[{id:getWarehouseMaterialKey({itemKind:'material',materialId:'M572',materialName:'old',unit:'Tấm'}),onHand:3}]}),['BALANCE_NONZERO_OR_INVALID']);
+  assert.deepEqual(check({incoming:[{...row,originalMaterialId:'M572'}]}),['TRANSFER_LINK']);
+  const itemKey=JSON.stringify(['material','tấm test','tấm']);
+  assert.deepEqual(check({orders:[{itemKey,quantity:2,kgPerUnit:null}]}),['ORDER_DRAFT']);
+  assert.deepEqual(check({orders:[{itemKey,quantity:0,kgPerUnit:null}]}),[]);
+  assert.deepEqual(check({}, {...norm,workCategoryId:'WORK',unitNormPerM2:1}),['NORM_LINK']);
+  const snapshot={vouchers:[active],balances:[zero],incoming:[],orders:[]};
+  assert.match(materialDeletionError([norm,{...norm,id:'N-other',materialId:'M-other',materialName:'other'}],snapshot),/Tấm test/);
+  assert.equal(materialDeletionError([{...norm,id:'N-other',materialId:'M-other',materialName:'other'}],snapshot),'');
+  const app = readFileSync('src/App.tsx','utf8');
+  assert.match(app,/const handleDeleteNorm = \(id: string\) => handleDeleteMultipleNorms\(\[id\]\)/);
+  assert.match(app,/await assertMaterialCatalogDeletionAllowed\(projectId, targets\)/);
+  const service=readFileSync('src/lib/materialCatalogDeletion.ts','utf8');
+  for(const name of ['inventory','inventory_balances','material_norms','warehouse_incoming','warehouse_order_drafts'])
+    assert.ok(service.includes("'" + name + "'"));
+  const modal=readFileSync('src/components/MaterialNormModal.tsx','utf8');
+  assert.match(modal,/await onDeleteMultipleNorms\(idsToDelete\)/);
+  assert.match(modal,/await onDeleteNorm\(deletingNormTarget\.id\)/);
+}
+console.log('PR572 MATERIAL CATALOG DELETION regression PASS');
