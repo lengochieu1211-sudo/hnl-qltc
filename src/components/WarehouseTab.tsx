@@ -1269,6 +1269,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
   const warehouseOrderItems = useMemo<WarehouseOrderItem[]>(() => {
     const unique = new Map<string, WarehouseOrderItem>();
     for (const norm of materialNorms) {
+      if (norm.deletedAt != null || (norm as { deleted?: boolean }).deleted === true) continue;
       const name = String(norm.materialName || '').trim();
       const unit = normalizeUnit(norm.unit) || String(norm.unit || '').trim();
       if (!name || !unit) continue;
