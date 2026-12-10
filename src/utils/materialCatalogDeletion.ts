@@ -19,7 +19,7 @@ export type MaterialDeletionSnapshot = {
   vouchers: readonly Voucher[]; balances: readonly Balance[];
   incoming: readonly MaterialReference[]; orders: readonly Order[];
 };
-export type MaterialDeletionBlocker = 'IDENTITY_INVALID' | 'VOUCHER_ACTIVE_OR_RECOVERABLE' | 'BALANCE_NONZERO_OR_INVALID' | 'TRANSFER_LINK' | 'ORDER_DRAFT' | 'NORM_LINK';
+export type MaterialDeletionBlocker = 'IDENTITY_INVALID' | 'VOUCHER_ACTIVE_OR_RECOVERABLE' | 'BALANCE_NONZERO_OR_INVALID' | 'TRANSFER_LINK' | 'ORDER_DRAFT';
 
 /** Conservative name fallback protects legacy and renamed IDs. Never treat
  * an equipment record as a material dependency, or sum across units. */
@@ -50,11 +50,22 @@ export function getMaterialDeletionBlockers(norm: MaterialNorm, snapshot: Materi
         && (row.quantity !== 0 || row.kgPerUnit != null || Boolean(row.quantityExpression || row.kgPerUnitExpression));
     } catch { return false; } // expected delivery date is not a material row
   })) result.push('ORDER_DRAFT');
-  const scoped = Boolean(norm.workCategory || norm.workCategoryId || norm.workCategories?.length || norm.workCategoryIds?.length);
-  if (scoped && (Number(norm.quotaQuantity || 0) !== 0 || Number(norm.unitNormPerM2 || 0) !== 0 ||
-    Object.values(norm.workCategoryNorms || {}).some(v => v !== 0) ||
-    Object.values(norm.workCategoryNormsById || {}).some(v => v !== 0))) result.push('NORM_LINK');
   return result;
+}
+
+/** Scope and quantity are configuration, not proof of a live warehouse dependency.
+ * Warn ADMIN before deleting these norms; never turn this into a bypass of blockers. */
+export function hasMaterialNormDeletionWarning(norm: MaterialNorm): boolean {
+  const scoped = Boolean(norm.workCategory || norm.workCategoryId || norm.workCategories?.length || norm.workCategoryIds?.length);
+  return scoped && (Number(norm.quotaQuantity || 0) !== 0 || Number(norm.unitNormPerM2 || 0) !== 0 ||
+    Object.values(norm.workCategoryNorms || {}).some(v => v !== 0) ||
+    Object.values(norm.workCategoryNormsById || {}).some(v => v !== 0));
+}
+export function materialNormDeletionWarning(targets: readonly MaterialNorm[]): string {
+  const names = targets.filter(hasMaterialNormDeletionWarning).map(norm => norm.materialName + ' (' + norm.unit + ')');
+  if (!names.length) return '';
+  return 'Các vật tư sau đang có khai báo định mức cho hạng mục thi công:\n' + names.map(name => '• ' + name).join('\n') +
+    '\n\nXóa định mức có thể làm thay đổi nhu cầu vật tư và báo cáo công trình. Bạn có chắc muốn xóa?';
 }
 const labels: Record<MaterialDeletionBlocker, string> = {
   IDENTITY_INVALID: 'mã vật tư hoặc ĐVT không hợp lệ',
@@ -62,7 +73,6 @@ const labels: Record<MaterialDeletionBlocker, string> = {
   BALANCE_NONZERO_OR_INVALID: 'tồn kho khác 0 hoặc cần đối chiếu số dư',
   TRANSFER_LINK: 'còn liên kết điều chuyển dự án',
   ORDER_DRAFT: 'còn dữ liệu đặt hàng',
-  NORM_LINK: 'còn định mức sử dụng cho hạng mục thi công',
 };
 export function materialDeletionError(targets: readonly MaterialNorm[], snapshot: MaterialDeletionSnapshot): string {
   return targets.flatMap(norm => getMaterialDeletionBlockers(norm, snapshot).map(reason => norm.materialName + ': ' + labels[reason])).join('; ');

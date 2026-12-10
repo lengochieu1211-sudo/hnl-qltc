@@ -1,7 +1,7 @@
 import { collection, getDocsFromServer } from 'firebase/firestore';
 import { db, fetchProjectUserRoleFromCloud, getCurrentRealFirebaseUser } from './firebase';
 import type { MaterialNorm } from '../types';
-import { materialDeletionError, type MaterialDeletionSnapshot } from '../utils/materialCatalogDeletion';
+import { materialDeletionError, materialNormDeletionWarning, type MaterialDeletionSnapshot } from '../utils/materialCatalogDeletion';
 import { resolveNormMaterialId } from '../utils/inventoryUtils';
 import { loadWarehouseOrderDraft } from '../utils/warehouseCatalogOrder';
 import { loadPendingOrderChanges } from '../utils/warehouseOrderSyncCore';
@@ -24,7 +24,7 @@ export function localMaterialOrderRows(projectId: string, uid: string): Material
 /** Server-authoritative dependency preflight, not a cross-collection write lock.
  * No warehouse, order, or norm document is mutated here. The existing norm soft-delete
  * / undo pipeline owns persistence. Old clients remain outside this UI guard. */
-export async function assertMaterialCatalogDeletionAllowed(projectId: string, targets: readonly MaterialNorm[]): Promise<void> {
+export async function assertMaterialCatalogDeletionAllowed(projectId: string, targets: readonly MaterialNorm[]): Promise<string> {
   const user = getCurrentRealFirebaseUser();
   if (!projectId || !user?.uid || !user.email || (typeof navigator !== 'undefined' && !navigator.onLine))
     throw new Error('Xóa vật tư cần đăng nhập và kết nối Cloud.');
@@ -56,4 +56,5 @@ export async function assertMaterialCatalogDeletionAllowed(projectId: string, ta
   };
   const reason = materialDeletionError(current, snapshot);
   if (reason) throw new Error('Không thể xóa vật tư: ' + reason);
+  return materialNormDeletionWarning(current);
 }
