@@ -1,5 +1,5 @@
 import { assertMaterialCatalogDeletionAllowed, localMaterialOrderRows, sameMaterialDeletionTarget } from './lib/materialCatalogDeletion';
-import { materialDeletionError, materialNormDeletionWarning } from './utils/materialCatalogDeletion';
+import { materialDeletionError, materialDeletionWarnings } from './utils/materialCatalogDeletion';
 import { mergeMaterialNormUpserts } from './utils/materialNormImportDelta';
 import {useWarehouseOrderSync} from './hooks/useWarehouseOrderSync';
 import { createWarehouseReadCache } from './utils/warehouseReadCache';
@@ -6346,8 +6346,10 @@ function AuthenticatedApp() {
     }
     materialDeleteBusyRef.current = true;
     try {
+      const initialLocalOrders = localMaterialOrderRows(projectId, actor.uid);
+      const localWarning = materialDeletionWarnings(targets, initialLocalOrders);
       const localReason = materialDeletionError(targets, {
-        vouchers: present.inventory, balances: [], incoming: [], orders: localMaterialOrderRows(projectId, actor.uid),
+        vouchers: present.inventory, balances: [], incoming: [], orders: initialLocalOrders,
       });
       if (localReason) throw new Error('Không thể xóa vật tư: ' + localReason);
       const warning = await assertMaterialCatalogDeletionAllowed(projectId, targets);
@@ -6359,15 +6361,15 @@ function AuthenticatedApp() {
         }
       };
       ensureCurrentMaterialDeleteContext();
-      if (warning) {
-        const confirmed = await confirmAsync(warning, {
-          title: 'Cảnh báo xóa định mức vật tư', confirmLabel: 'Vẫn xóa', cancelLabel: 'Hủy',
+      if (warning.message) {
+        const confirmed = await confirmAsync(warning.message, {
+          title: 'Cảnh báo xóa vật tư', confirmLabel: 'Vẫn xóa', cancelLabel: 'Hủy',
         });
         if (!confirmed) return false;
         ensureCurrentMaterialDeleteContext();
         // Confirmation is not permission to bypass new stock or voucher dependencies.
         const refreshedWarning = await assertMaterialCatalogDeletionAllowed(projectId, targets);
-        if (refreshedWarning !== warning) throw new Error('Định mức đã thay đổi. Hãy kiểm tra lại trước khi xóa.');
+        if (refreshedWarning.signature !== warning.signature) throw new Error('Định mức hoặc dữ liệu đặt hàng đã thay đổi. Hãy kiểm tra lại trước khi xóa.');
       }
       if (switchingProjectRef.current || activeProjectIdRef.current !== projectId ||
           getCurrentRealFirebaseUser()?.uid !== actor.uid || !navigator.onLine ||
@@ -6378,10 +6380,12 @@ function AuthenticatedApp() {
         const current = prev.materialNorms.filter(norm => deleteSet.has(norm.id));
         const unchanged = current.length === targets.length &&
           targets.every(target => current.some(norm => sameMaterialDeletionTarget(target, norm)));
+        const currentLocalOrders = localMaterialOrderRows(projectId, actor.uid);
         const reason = materialDeletionError(current, {
-          vouchers: prev.inventory, balances: [], incoming: [], orders: localMaterialOrderRows(projectId, actor.uid),
+          vouchers: prev.inventory, balances: [], incoming: [], orders: currentLocalOrders,
         });
-        if (!unchanged || reason || materialNormDeletionWarning(current) !== warning || activeProjectIdRef.current !== projectId ||
+        if (!unchanged || reason || materialDeletionWarnings(current, currentLocalOrders).signature !== localWarning.signature ||
+            activeProjectIdRef.current !== projectId ||
             getCurrentRealFirebaseUser()?.uid !== actor.uid) {
           window.setTimeout(() => alert('Chưa xóa vật tư: ' + (reason || 'dữ liệu đã thay đổi, vui lòng tải lại.')), 0);
           return prev;
