@@ -129,7 +129,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
     onClose();
   };
   const hasImportAccess = roleResolved && canImportData(userRole);
-  const activeMaterialNorms = React.useMemo(() => materialNorms.filter((norm) => norm.deletedAt === undefined || norm.deletedAt === null), [materialNorms]);
+  const activeMaterialNorms = React.useMemo(() => materialNorms.filter((norm) => norm.deletedAt == null && (norm as { deleted?: boolean }).deleted !== true), [materialNorms]);
   const activeWorkVolumes = React.useMemo(() => (workVolumes || []).filter((volume) => volume.deletedAt === undefined || volume.deletedAt === null), [workVolumes]);
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('all');
   const [normSortBy, setNormSortBy] = useState<'none' | 'materialName' | 'category' | 'unit' | 'quotaQuantity' | 'stock'>('none');
