@@ -129,7 +129,9 @@ assert.ok(projectDialogs.includes('data-hnl-viewport-overlay="json-export-scope"
   'JSON scope has full-viewport overlay without changing export or inline project behavior');
 assert.ok(mergeDialogs.includes('z-[320]') && normDialogs.includes('z-[330]'),
   'Nested merge and delete overlays have global stacking above their parents');
-assert.ok(normDialogs.includes('<ViewportModalPortal>') && normDialogs.includes('onDeleteNorm(deletingNormTarget.id);'),
+assert.ok(normDialogs.includes('<ViewportModalPortal>') && normDialogs.includes('if (await onDeleteNorm(deletingNormTarget.id)) setDeletingNormTarget(null);') &&
+  normDialogs.includes('if (await onDeleteMultipleNorms(idsToDelete))') &&
+  normDialogs.includes('{hasManageAccess && deletingNormTarget && ('),
   'Material norm UI and existing ADMIN delete action preserved');
 assert.ok(report.includes('<ViewportModalPortal>') && report.includes('max-h-[calc(100dvh-1rem)]') &&
   report.includes('data-hnl-report-fixed-header="true"') && report.includes('data-hnl-report-scrollbody="true"') &&
