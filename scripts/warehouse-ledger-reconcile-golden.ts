@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { assertWarehouseVoucherKindUnchanged, inspectWarehouseKindConversion, type WarehouseKindAuditSnapshot } from '../src/utils/warehouseKindConversionPreflight';
 import { calculateStockSummary, buildMaterialAliasMap, getMaterialIdentityKey, normalizeMaterialNameKey, resolveNormMaterialId, type MaterialStockSummary } from '../src/utils/inventoryUtils';
 import { normalizeUnit } from '../src/utils/unitUtils';
 import { sortWarehouseJournal, type WarehouseJournalSortKey } from '../src/utils/warehouseJournalSort';
@@ -370,3 +371,46 @@ const appSource = readFileSync('src/App.tsx', 'utf8');
 assert.match(appSource, /warehouseCacheUid, cloudUserKey, activeProjectId, isProjectRoleResolved, projectRoleAllowed,\s*currentUserRole, inventory, computedMaterialNorms/);
 assert.match(appSource, /isMobileRuntime \? activeTab === 'warehouse'/);
 console.log('WAREHOUSE PHASE 4 CACHE GOLDEN PASS: snapshot identity, new scope, new rows/norms, sort variants, mobile unmount');
+
+/* PR570: read-only conversion preflight; no migration is authorized by this result. */
+{
+  const source = { itemKind: 'material' as const, materialId: 'MAT-P570', materialName: 'Máy khoan', unit: 'Cái' };
+  const materialKey = getWarehouseMaterialKey(source);
+  const inbound: InventoryItem = { ...legacyBoard, ...source, id: 'NK-P570', quantity: 10 };
+  const outbound: InventoryItem = { ...inbound, id: 'XK-P570', type: 'out', quantity: 3, sourceTeamId: 'TEAM-A' };
+  const norm: MaterialNorm = { ...source, id: 'NORM-P570', category: 'Khác', quotaQuantity: 0 };
+  const balance = { ...source, id: materialKey, onHand: 7 };
+  const snapshot = { vouchers: [inbound, outbound], balances: [balance], norms: [norm], equipment: [], incoming: [] };
+  const inspect = (patch: Partial<WarehouseKindAuditSnapshot> = {}) => inspectWarehouseKindConversion(source, undefined, { ...snapshot, ...patch });
+  assert.deepEqual(inspect().blockers, []);
+  assert.equal(inspect().onHand, 7);
+  assert.equal(inspect().totalIn, 10);
+  assert.equal(inspect().totalOut, 3);
+  assert.equal(inspect().activeCount, 2);
+  assert.ok(inspect({ vouchers: [inbound, { ...outbound, deleted: true }] }).blockers.includes('DELETED_VOUCHER'));
+  assert.ok(inspect({ vouchers: [inbound, { ...outbound, warehouseTransferId: 'T' }] }).blockers.includes('CROSS_PROJECT_TRANSFER'));
+  assert.ok(inspect({ vouchers: [inbound, { ...outbound, sourceNormId: norm.id }] }).blockers.includes('NORM_PROVENANCE'));
+  assert.ok(inspect({ vouchers: [inbound, { ...outbound, quantity: 11 }] }).blockers.includes('NEGATIVE_OR_INVALID_LEDGER'));
+  assert.ok(inspect({ vouchers: [inbound, { ...outbound, quantity: NaN }] }).blockers.includes('INVALID_VOUCHER'));
+  assert.ok(inspect({ vouchers: [inbound, inbound] }).blockers.includes('DUPLICATE_VOUCHER'));
+  assert.ok(inspect({ vouchers: [inbound, { ...outbound, materialId: 'ALIAS' }] }).blockers.includes('LEDGER_IDENTITY_COLLISION'));
+  assert.ok(inspect({ norms: [{ ...norm, unitNormPerM2: 1 }] }).blockers.includes('NORM_IN_USE'));
+  assert.ok(inspect({ norms: [{ ...norm, workCategoryIds: ['WORK-A'] }] }).blockers.includes('NORM_IN_USE'));
+  assert.ok(inspect({ balances: [] }).blockers.includes('SOURCE_BALANCE_MISSING_OR_DUPLICATE'));
+  assert.ok(inspect({ balances: [{ ...balance, onHand: 8 }] }).blockers.includes('SOURCE_BALANCE_MISMATCH'));
+  assert.ok(inspect({ balances: [{ ...balance, renamedTo: 'OLD' }] }).blockers.includes('SOURCE_BALANCE_IDENTITY'));
+  assert.ok(inspect({ balances: [balance, { ...balance, id: inspect().targetKey, onHand: 0, renamedTo: materialKey }] }).blockers.includes('DESTINATION_BALANCE_EXISTS'));
+  assert.ok(inspect({ equipment: [{ name: source.materialName, unit: source.unit }] }).blockers.includes('DESTINATION_EQUIPMENT_EXISTS'));
+  assert.ok(inspect({ incoming: [{ materialName: source.materialName }] }).blockers.includes('CROSS_PROJECT_TRANSFER'));
+  const equipment = { ...source, itemKind: 'equipment' as const, materialId: undefined };
+  const reverse = inspectWarehouseKindConversion(equipment, 'MAT-P570', {
+    vouchers: [{ ...inbound, ...equipment }], balances: [{ ...equipment, id: getWarehouseMaterialKey(equipment), onHand: 10 }],
+    norms: [], equipment: [{ name: source.materialName, unit: source.unit }], incoming: [],
+  });
+  assert.deepEqual(reverse.blockers, []);
+  assert.equal(reverse.targetKey, materialKey);
+  assert.doesNotThrow(() => assertWarehouseVoucherKindUnchanged({}, { itemKind: 'material' }));
+  assert.throws(() => assertWarehouseVoucherKindUnchanged(source, equipment), /WAREHOUSE_KIND_CHANGE_REQUIRES_MIGRATION/);
+  assert.throws(() => assertWarehouseVoucherKindUnchanged(equipment, source), /WAREHOUSE_KIND_CHANGE_REQUIRES_MIGRATION/);
+}
+console.log('PR570 read-only warehouse kind preflight assertions PASS');
