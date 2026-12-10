@@ -169,3 +169,19 @@ export function saveWarehouseOrderDraft(projectId: string, rows: Record<string, 
   try { localStorage.setItem(PREFIX + projectId, JSON.stringify(rows)); return true; }
   catch { return false; }
 }
+
+/** Keep order drafts discoverable even if their material catalog entry was
+ * soft-deleted. Do not reinsert into active order totals or modify stored rows. */
+export function retainedMaterialOrderDrafts(items: readonly WarehouseOrderItem[], draft: Readonly<Record<string, WarehouseOrderValues>>) {
+  const active = new Set(items.map(item => item.key));
+  return Object.entries(draft).flatMap(([key, values]) => {
+    if (active.has(key) || !values || (values.quantity === 0 && values.kgPerUnit == null &&
+        !values.quantityExpression && !values.kgPerUnitExpression)) return [];
+    try {
+      const tuple: unknown = JSON.parse(key);
+      if (!Array.isArray(tuple) || tuple.length !== 3 || tuple[0] !== 'material' ||
+          typeof tuple[1] !== 'string' || !tuple[1] || typeof tuple[2] !== 'string' || !tuple[2]) return [];
+      return [{ key, name: tuple[1], unit: tuple[2], values }];
+    } catch { return []; }
+  }).sort((a,b) => a.name.localeCompare(b.name,'vi') || a.unit.localeCompare(b.unit,'vi'));
+}
