@@ -2,6 +2,8 @@ import { collection, doc, getDocsFromServer, onSnapshot, runTransaction, type Un
 import { db, getCurrentRealFirebaseUser } from './firebase';
 import { normalizeMaterialNameKey } from '../utils/inventoryUtils';
 import { normalizeUnit } from '../utils/unitUtils';
+import { getEquipmentDeletionBlockers } from '../utils/equipmentCatalogDeletion';
+import { getWarehouseMaterialKey } from '../utils/warehouseLedgerMath';
 
 /** A master-data description only. Warehouse inventory is still calculated from vouchers. */
 export interface EquipmentCatalogRecord {
@@ -222,23 +224,36 @@ export async function softDeleteEquipmentCatalogBatch(
     if (equipmentCatalogId(item.name) !== item.id) throw new Error('Mã thiết bị không khớp tên. Hủy xóa.');
   }
 
-  // Never remove an equipment identity that can still be referenced by an
-  // inventory voucher, even a voucher presently in the trash.
-  const [ledger, balances] = await Promise.all([
+  // Keep all irreversible voucher and balance tombstones, but do not let
+  // them permanently block catalog soft deletion.
+  const [ledger, balances, incoming] = await Promise.all([
     getDocsFromServer(collection(db, 'projects', projectId, 'inventory')),
     getDocsFromServer(collection(db, 'projects', projectId, 'inventory_balances')),
+    getDocsFromServer(collection(db, 'projects', projectId, 'warehouse_incoming')),
   ]);
-  const occupied = new Set(ledger.docs.filter(row => row.data().itemKind === 'equipment')
-    .map(row => equipmentIdentityKey(String(row.data().materialName || ''))));
-  // Even a stale/renamed balance tombstone is an identity dependency.
-  balances.docs.forEach(row => {
-    const balance = row.data();
-    if (balance.itemKind === 'equipment') occupied.add(equipmentIdentityKey(String(balance.materialName || '')));
-  });
-  const referenced = targets.filter(item => occupied.has(equipmentIdentityKey(item.name)));
-  if (referenced.length) {
-    throw new Error('Không thể xóa thiết bị đã có lịch sử nhập/xuất (kể cả phiếu trong thùng rác): '
-      + referenced.map(item => item.name).join(', ') + '. Hãy giữ danh mục để không mất liên kết dữ liệu.');
+  const voucherRows = ledger.docs.map(row => row.data());
+  const balanceRows = balances.docs.map(row => row.data());
+  const incomingRows = incoming.docs.map(row => row.data());
+  const reasons = targets.flatMap(item => getEquipmentDeletionBlockers(item.name, voucherRows, balanceRows, incomingRows)
+    .map(reason => item.name + ': ' + ({
+      VOUCHER_ACTIVE_OR_RECOVERABLE: 'còn phiếu kho hoặc phiếu có thể khôi phục',
+      BALANCE_NONZERO_OR_INVALID: 'tồn kho khác 0 hoặc cần đối chiếu số dư',
+      TRANSFER_LINK: 'còn liên kết điều chuyển liên dự án',
+    })[reason]));
+  if (reasons.length) throw new Error('Không thể xóa thiết bị: ' + reasons.join('; '));
+  const targetNames = new Set(targets.map(item => equipmentIdentityKey(item.name)));
+  const relevantBalanceDocs = balances.docs.filter(row => row.data().itemKind === 'equipment'
+    && targetNames.has(equipmentIdentityKey(String(row.data().materialName || ''))));
+  const relevantVoucherDocs = ledger.docs.filter(row => row.data().itemKind === 'equipment'
+    && targetNames.has(equipmentIdentityKey(String(row.data().materialName || ''))));
+  // Also read the canonical balance key, including when no balance exists yet.
+  // Current writers modify this document together with their voucher.
+  const balanceIds = new Set(relevantBalanceDocs.map(row => row.id));
+  for (const row of relevantVoucherDocs) {
+    const data = row.data();
+    balanceIds.add(String(data.materialKey || getWarehouseMaterialKey({
+      itemKind: 'equipment', materialName: String(data.materialName || ''), unit: String(data.unit || ''),
+    })));
   }
 
   await runTransaction(db, async tx => {
@@ -254,6 +269,20 @@ export async function softDeleteEquipmentCatalogBatch(
         throw new Error('Thiết bị đã thay đổi trên thiết bị khác. Hãy tải lại trước khi xóa.');
       }
     });
+    for (const snap of snaps) {
+      const current = snap.data() as EquipmentCatalogRecord;
+      balanceIds.add(getWarehouseMaterialKey({ itemKind: 'equipment', materialName: current.name, unit: current.unit }));
+    }
+    for (const id of balanceIds) {
+      const current = await tx.get(doc(db, 'projects', projectId, 'inventory_balances', id));
+      if (current.exists() && (typeof current.data().onHand !== 'number' || current.data().onHand !== 0)) {
+        throw new Error('Tồn kho đã thay đổi hoặc cần đối chiếu. Hãy tải lại trước khi xóa.');
+      }
+      const before = balances.docs.find(row => row.id === id);
+      if (Boolean(before) !== current.exists() || (before && current.data()?.revision !== before.data().revision)) {
+        throw new Error('Kho đã thay đổi trên thiết bị khác. Hãy tải lại trước khi xóa.');
+      }
+    }
     const now = Date.now();
     targets.forEach((item, index) => {
       const current = snaps[index].data() as EquipmentCatalogRecord;
