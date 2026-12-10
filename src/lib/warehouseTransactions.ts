@@ -3,6 +3,7 @@ import type { InventoryItem } from '../types';
 import { db, fetchProjectUserRoleFromCloud, getCurrentRealFirebaseUser, sanitizePayloadForCloud } from './firebase';
 import { calculateRestoredWarehouseBalance, calculateWarehouseLedgerOnHand, getWarehouseMaterialKey, getWarehouseSignedDelta, type WarehouseLedgerItem } from '../utils/warehouseLedgerMath';
 import { areSameUnit } from '../utils/unitUtils';
+import { assertWarehouseVoucherKindUnchanged } from '../utils/warehouseKindConversionPreflight';
 import type { TrashSettings } from './trash';
 import { DEFAULT_TRASH_SETTINGS } from './trash';
 import { createWarehouseTrashMetadata, isWarehouseVoucherRecoverable, type WarehouseTrashMetadata } from '../utils/warehouseTrashPolicy';
@@ -166,6 +167,7 @@ export async function updateWarehouseTransactionAtomic(
     const currentSnap = await tx.get(transactionRef);
     if (!currentSnap.exists() || currentSnap.data()?.deleted) throw new Error('Giao dịch kho không còn tồn tại trên Cloud.');
     const current = currentSnap.data() as InventoryItem & { materialKey?: string };
+    assertWarehouseVoucherKindUnchanged(current, nextItem);
     if (current.warehouseTransferId) {
       throw new Error('TRANSFER_LINKED_EDIT_BLOCKED: Phiếu liên dự án chỉ được sửa qua Điều chỉnh đồng bộ hai kho.');
     }
