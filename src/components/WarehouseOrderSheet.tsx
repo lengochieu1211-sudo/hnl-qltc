@@ -4,7 +4,7 @@ import {SettingsFeatureSheet} from './SettingsFeatureSheet';
 import {WarehouseReportActions} from './WarehouseReportActions';
 import type {WarehouseReport} from '../utils/warehouseCatalogReport';
 import {
-  evaluateWarehouseOrderInput, isWarehouseOrderExpression, orderWeightSummary, parseOrderQuantity, parseOrderWeight,
+  evaluateWarehouseOrderInput, isWarehouseOrderExpression, orderWeightSummary, parseOrderQuantity, parseOrderWeight, retainedMaterialOrderDrafts,
   type WarehouseOrderItem, type WarehouseOrderKind, type WarehouseOrderValues,
 } from '../utils/warehouseCatalogOrder';
 import { compareWarehouseOrderDisplayItems } from '../utils/catalogDisplayOrder';
@@ -65,6 +65,7 @@ export const WarehouseOrderSheet:React.FC<Props>=({open,onClose,projectId,projec
   useEffect(()=>{setKind(initialKind);setSearch('');},[projectId,initialKind]);
   const {draft,expectedDate,cloudError,saveError,pendingCount,conflicts,setValue,updateExpectedDate}=sync;
   const filtered=useMemo(()=>items.filter(x=>x.kind===kind && (!search.trim()||`${x.name} ${x.category} ${x.unit}`.toLocaleLowerCase('vi-VN').includes(search.trim().toLocaleLowerCase('vi-VN')))).sort(compareWarehouseOrderDisplayItems),[items,kind,search]);
+  const retainedDrafts=useMemo(()=>retainedMaterialOrderDrafts(items,draft),[items,draft]);
   const selected=useMemo(()=>items.filter(x=>(draft[x.key]?.quantity||0)>0).sort(compareWarehouseOrderDisplayItems),[items,draft]);
   const summary=useMemo(()=>orderWeightSummary(selected.map(row=>({quantity:draft[row.key]?.quantity||0,kgPerUnit:effectiveOrderMass(row,draft[row.key])}))),[selected,draft]);
   // The visible table covers the active kind/search only; keep its total scoped
@@ -133,6 +134,21 @@ export const WarehouseOrderSheet:React.FC<Props>=({open,onClose,projectId,projec
           </tfoot>
         </table>
       </div>
+      {kind==='material'&&retainedDrafts.length>0&&<details data-hnl-retained-material-order-drafts="true" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs">
+        <summary className="cursor-pointer font-bold text-amber-900">Dữ liệu đặt hàng đã giữ lại ({retainedDrafts.length})</summary>
+        <p className="mt-2 text-slate-700">Các dòng không còn trong danh mục vẫn được lưu, chỉ xem và không tính vào tổng hoặc đơn xuất hiện tại. Khôi phục đúng tên và ĐVT để sử dụng lại.</p>
+        <div className="mt-2 max-h-60 overflow-auto rounded-lg border border-amber-200 bg-white">
+          <table className="w-max min-w-full text-left text-xs">
+            <thead className="sticky top-0 bg-amber-100"><tr>{['Vật tư','ĐVT','SL đặt','KL/ĐVT (kg)','Công thức'].map(label=><th key={label} className="whitespace-nowrap px-2 py-2">{label}</th>)}</tr></thead>
+            <tbody>{retainedDrafts.map(row=><tr key={row.key} className="border-t border-amber-100">
+              <td className="max-w-[260px] break-words px-2 py-2">{row.name}</td><td className="px-2 py-2">{row.unit}</td>
+              <td className="px-2 py-2 text-right tabular-nums">{vi(row.values.quantity)}</td>
+              <td className="px-2 py-2 text-right tabular-nums">{row.values.kgPerUnit==null?'—':vi(row.values.kgPerUnit)}</td>
+              <td className="max-w-[260px] break-words px-2 py-2">{[row.values.quantityExpression,row.values.kgPerUnitExpression].filter(Boolean).join(' · ')||'—'}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+      </details>}
       {saveError&&<p role="alert" className="rounded-lg bg-rose-50 p-2 text-xs text-rose-700">Thiết bị không lưu được bản nháp. Không nên đóng ứng dụng trước khi sao chép thông tin đặt hàng.</p>}
       <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-xs" data-hnl-warehouse-order-summary="true">
         <p className="font-bold text-slate-800">Đã chọn {summary.selected} vật tư / thiết bị trong cả hai nhóm. Tổng phiếu xuất: {vi(summary.kilograms)} kg ({vi(summary.tonnes)} tấn).</p>
