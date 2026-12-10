@@ -1,3 +1,5 @@
+import { assertMaterialCatalogDeletionAllowed, localMaterialOrderRows, sameMaterialDeletionTarget } from './lib/materialCatalogDeletion';
+import { materialDeletionError, materialDeletionWarnings } from './utils/materialCatalogDeletion';
 import { mergeBasicRoomOperationalStages } from './utils/roomQuantityFormula';
 import { applyFloorMetricCalibration, floorCalibrationDraftToken } from './utils/floorMetricCalibration';
 import { recalculateRoomAfterHighlightChange } from './utils/roomQuantityAutoUpdate';
@@ -3429,6 +3431,7 @@ function AuthenticatedApp() {
 
   // Sync Lock Ref to avoid circular loops
   const syncLockRef = React.useRef(false);
+  const materialDeleteBusyRef = React.useRef(false);
   // A deletion Undo cannot be shown as restored until its Firestore transaction succeeds.
   const undoCloudBusyRef = React.useRef(false);
 
@@ -6269,16 +6272,84 @@ function AuthenticatedApp() {
     updateAppData((prev) => ({ ...prev, materialNorms: prev.materialNorms.map((norm) => norm.id === id ? candidate : norm) }));
   };
 
-  const handleDeleteNorm = (id: string) => {
-    if (!isProjectRoleResolved || !canManageMaterialNorms(currentUserRole)) { console.warn('[RBAC] Chỉ ADMIN được xóa định mức vật tư.'); return; }
-    updateAppData((prev) => ({ ...prev, materialNorms: prev.materialNorms.filter((norm) => norm.id !== id) }));
+  const handleDeleteMultipleNorms = async (ids: string[]): Promise<boolean> => {
+    if (!isProjectRoleResolved || !canManageMaterialNorms(currentUserRole)) {
+      alert('Chỉ ADMIN được xóa định mức vật tư.'); return false;
+    }
+    if (materialDeleteBusyRef.current) return false;
+    const projectId = activeProjectId;
+    const actor = getCurrentRealFirebaseUser();
+    if (!FIREBASE_ONLY_RUNTIME || !isOnline || !cloudInitialReady || projectRoleSource !== 'cloud' ||
+        !projectRoleAllowed || businessDataSource !== 'cloud' || !actor?.uid ||
+        switchingProjectRef.current || syncLockRef.current || activeProjectIdRef.current !== projectId ||
+        syncDiagnosticPendingData > 0 || firestorePendingWriteCountRef.current > 0 ||
+        warehouseOrderSync.pendingCount > 0 || warehouseOrderSync.cloudState !== 'ready' ||
+        dataCloudStatus.phase === 'syncing') {
+      alert('Cần kết nối mạng và đồng bộ xong dữ liệu kho/đặt hàng trước khi xóa vật tư.'); return false;
+    }
+    const deleteSet = new Set(ids);
+    const targets = present.materialNorms.filter(norm => deleteSet.has(norm.id));
+    if (!targets.length || targets.length !== deleteSet.size || targets.length > 50) {
+      alert('Chọn từ 1 đến 50 vật tư còn tồn tại trong danh mục.'); return false;
+    }
+    materialDeleteBusyRef.current = true;
+    try {
+      const initialLocalOrders = localMaterialOrderRows(projectId, actor.uid);
+      const localWarning = materialDeletionWarnings(targets, initialLocalOrders);
+      const localReason = materialDeletionError(targets, {
+        vouchers: present.inventory, balances: [], incoming: [], orders: initialLocalOrders,
+      });
+      if (localReason) throw new Error('Không thể xóa vật tư: ' + localReason);
+      const warning = await assertMaterialCatalogDeletionAllowed(projectId, targets);
+      const ensureCurrentMaterialDeleteContext = () => {
+        if (switchingProjectRef.current || activeProjectIdRef.current !== projectId ||
+            getCurrentRealFirebaseUser()?.uid !== actor.uid || !navigator.onLine ||
+            syncLockRef.current || firestorePendingWriteCountRef.current > 0) {
+          throw new Error('Dự án, tài khoản hoặc dữ liệu đã thay đổi. Chưa xóa vật tư.');
+        }
+      };
+      ensureCurrentMaterialDeleteContext();
+      if (warning.message) {
+        const confirmed = await confirmAsync(warning.message, {
+          title: 'Cảnh báo xóa vật tư', confirmLabel: 'Vẫn xóa', cancelLabel: 'Hủy',
+        });
+        if (!confirmed) return false;
+        ensureCurrentMaterialDeleteContext();
+        // Confirmation is not permission to bypass new stock or voucher dependencies.
+        const refreshedWarning = await assertMaterialCatalogDeletionAllowed(projectId, targets);
+        if (refreshedWarning.signature !== warning.signature) throw new Error('Định mức hoặc dữ liệu đặt hàng đã thay đổi. Hãy kiểm tra lại trước khi xóa.');
+      }
+      if (switchingProjectRef.current || activeProjectIdRef.current !== projectId ||
+          getCurrentRealFirebaseUser()?.uid !== actor.uid || !navigator.onLine ||
+          syncLockRef.current || firestorePendingWriteCountRef.current > 0) {
+        throw new Error('Dự án, tài khoản hoặc dữ liệu đã thay đổi. Chưa xóa vật tư.');
+      }
+      updateAppData(prev => {
+        const current = prev.materialNorms.filter(norm => deleteSet.has(norm.id));
+        const unchanged = current.length === targets.length &&
+          targets.every(target => current.some(norm => sameMaterialDeletionTarget(target, norm)));
+        const currentLocalOrders = localMaterialOrderRows(projectId, actor.uid);
+        const reason = materialDeletionError(current, {
+          vouchers: prev.inventory, balances: [], incoming: [], orders: currentLocalOrders,
+        });
+        if (!unchanged || reason || materialDeletionWarnings(current, currentLocalOrders).signature !== localWarning.signature ||
+            activeProjectIdRef.current !== projectId ||
+            getCurrentRealFirebaseUser()?.uid !== actor.uid) {
+          window.setTimeout(() => alert('Chưa xóa vật tư: ' + (reason || 'dữ liệu đã thay đổi, vui lòng tải lại.')), 0);
+          return prev;
+        }
+        return { ...prev, materialNorms: prev.materialNorms.filter(norm => !deleteSet.has(norm.id)) };
+      });
+      return true;
+    } catch (error) {
+      alert(error instanceof Error ? error.message : String(error));
+      return false;
+    } finally {
+      materialDeleteBusyRef.current = false;
+    }
   };
 
-  const handleDeleteMultipleNorms = (ids: string[]) => {
-    if (!isProjectRoleResolved || !canManageMaterialNorms(currentUserRole)) { console.warn('[RBAC] Chỉ ADMIN được xóa định mức vật tư.'); return; }
-    const deleteSet = new Set(ids);
-    updateAppData((prev) => ({ ...prev, materialNorms: prev.materialNorms.filter((norm) => !deleteSet.has(norm.id)) }));
-  };
+  const handleDeleteNorm = (id: string) => handleDeleteMultipleNorms([id]);
 
   const handleReorderMaterialNorms = (orderedActiveIds: string[]) => {
     if (!isProjectRoleResolved || !canManageMaterialNorms(currentUserRole)) return;

@@ -1,3 +1,5 @@
+import { isEquipmentVoucherDeletionProtected } from '../utils/equipmentCatalogDeletion';
+import { isActiveWarehouseLedgerItem } from '../utils/warehouseLedgerMath';
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Edit3, Plus, Search, Save, Trash2, RotateCcw, X } from 'lucide-react';
 import { AddSourceMenu } from './AddSourceMenu';
@@ -93,6 +95,10 @@ export const EquipmentCatalogPanel: React.FC<Props> = ({
     inventory.filter(item => item.itemKind === 'equipment')
       .map(item => equipmentIdentityKey(String(item.materialName || ''))),
   ), [inventory]);
+  const deletionProtectedNames = useMemo(() => new Set(
+    inventory.filter(item => item.itemKind === 'equipment' && isEquipmentVoucherDeletionProtected(item))
+      .map(item => equipmentIdentityKey(String(item.materialName || ''))),
+  ), [inventory]);
   const editingHasHistory = Boolean(edit && historicalNames.has(equipmentIdentityKey(edit.name)));
   const editingHistoricalUnits = useMemo(() => edit ? Array.from(new Set(inventory
     .filter(item => item.itemKind === 'equipment'
@@ -121,7 +127,7 @@ export const EquipmentCatalogPanel: React.FC<Props> = ({
 
   const items = useMemo(() => {
     const map = new Map<string, EquipmentCatalogInput & { historical: boolean; order?: number }>();
-    inventory.filter(item => item.itemKind === 'equipment' && item.deletedAt == null).forEach(item => {
+    inventory.filter(item => item.itemKind === 'equipment' && isActiveWarehouseLedgerItem(item)).forEach(item => {
       const name = String(item.materialName || '').trim();
       const unit = normalizeUnit(item.unit) || item.unit;
       const key = equipmentIdentityKey(name);
@@ -148,8 +154,8 @@ export const EquipmentCatalogPanel: React.FC<Props> = ({
   }, [inventory, activeRecords, search, equipmentSortBy, equipmentSortOrder, hasSavedOrder]);
 
   const deletableVisibleItems = useMemo(() => items.filter(item =>
-    Boolean(item.id) && !historicalNames.has(equipmentIdentityKey(item.name))),
-  [items, historicalNames]);
+    Boolean(item.id) && !deletionProtectedNames.has(equipmentIdentityKey(item.name))),
+  [items, deletionProtectedNames]);
   const selectedVisibleItems = useMemo(() => deletableVisibleItems.filter(item =>
     item.id && selectedEquipmentIds.includes(item.id)),
   [deletableVisibleItems, selectedEquipmentIds]);
@@ -317,7 +323,7 @@ export const EquipmentCatalogPanel: React.FC<Props> = ({
     if (!canManage || busy || status !== 'ready' || !targets.length) return;
     const approved = await confirmAsync(
       'Chuyển ' + targets.length + ' thiết bị vào thùng rác?\n'
-      + 'Chỉ xóa thiết bị chưa có lịch sử nhập/xuất (kể cả phiếu đã xóa). '
+      + 'Chỉ xóa khi không còn phiếu hoạt động hoặc có thể khôi phục, tồn kho bằng 0 và không có điều chuyển liên dự án. '
       + 'Dữ liệu và mã gốc được giữ để khôi phục.',
     );
     if (!approved) return;
@@ -544,7 +550,7 @@ export const EquipmentCatalogPanel: React.FC<Props> = ({
           Chưa có thiết bị. ADMIN có thể thêm thiết bị trước khi nhập kho.
         </p>}
         {items.map(item => {
-          const historyProtected = historicalNames.has(equipmentIdentityKey(item.name));
+          const historyProtected = deletionProtectedNames.has(equipmentIdentityKey(item.name));
           const deletable = Boolean(item.id) && !historyProtected;
           const target = item.id ? activeRecords.find(record => record.id === item.id) : undefined;
           return <div key={item.id || equipmentIdentityKey(item.name)}
@@ -561,7 +567,7 @@ export const EquipmentCatalogPanel: React.FC<Props> = ({
             {canManage && <input type="checkbox"
               aria-label={'Chọn thiết bị ' + item.name}
               disabled={busy || !deletable}
-              title={!deletable ? 'Chỉ được xóa thiết bị đã lưu, không có phiếu kho' : 'Chọn để xóa'}
+              title={!deletable ? 'Chỉ xóa thiết bị đã lưu, không còn phiếu hoạt động hoặc có thể khôi phục' : 'Chọn để xóa'}
               checked={Boolean(item.id && selectedEquipmentIds.includes(item.id))}
               onChange={event => setSelectedEquipmentIds(previous =>
                 event.target.checked ? (previous.includes(item.id!) ? previous : [...previous, item.id!])
@@ -600,7 +606,7 @@ export const EquipmentCatalogPanel: React.FC<Props> = ({
               <button type="button" disabled={busy || !deletable || !target}
                 onClick={() => { if (target) void deleteCatalogItems([target]); }}
                 className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-rose-600 transition-colors hover:bg-rose-50 hover:text-rose-700 disabled:opacity-30"
-                title={deletable ? 'Chuyển thiết bị vào thùng rác' : 'Không thể xóa thiết bị có lịch sử phiếu kho'}
+                title={deletable ? 'Chuyển thiết bị vào thùng rác' : 'Không thể xóa thiết bị còn phiếu hoạt động hoặc có thể khôi phục'}
                 aria-label={'Xóa thiết bị ' + item.name}>
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
