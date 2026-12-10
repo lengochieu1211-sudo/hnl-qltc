@@ -19,7 +19,7 @@ export type MaterialDeletionSnapshot = {
   vouchers: readonly Voucher[]; balances: readonly Balance[];
   incoming: readonly MaterialReference[]; orders: readonly Order[];
 };
-export type MaterialDeletionBlocker = 'IDENTITY_INVALID' | 'VOUCHER_ACTIVE_OR_RECOVERABLE' | 'BALANCE_NONZERO_OR_INVALID' | 'TRANSFER_LINK' | 'ORDER_DRAFT';
+export type MaterialDeletionBlocker = 'IDENTITY_INVALID' | 'VOUCHER_ACTIVE_OR_RECOVERABLE' | 'BALANCE_NONZERO_OR_INVALID' | 'TRANSFER_LINK';
 
 /** Conservative name fallback protects legacy and renamed IDs. Never treat
  * an equipment record as a material dependency, or sum across units. */
@@ -43,13 +43,6 @@ export function getMaterialDeletionBlockers(norm: MaterialNorm, snapshot: Materi
   if (snapshot.balances.some(row => (matches(row) || (row.itemKind !== 'equipment' && Boolean(row.id && keys.has(row.id))))
     && (typeof row.onHand !== 'number' || !Number.isFinite(row.onHand) || row.onHand !== 0))) result.push('BALANCE_NONZERO_OR_INVALID');
   if (snapshot.incoming.some(matches)) result.push('TRANSFER_LINK');
-  if (snapshot.orders.some(row => {
-    try {
-      const key: unknown = JSON.parse(row.itemKey || '');
-      return Array.isArray(key) && key[0] === 'material' && normalizeMaterialNameKey(String(key[1] || '')) === name
-        && (row.quantity !== 0 || row.kgPerUnit != null || Boolean(row.quantityExpression || row.kgPerUnitExpression));
-    } catch { return false; } // expected delivery date is not a material row
-  })) result.push('ORDER_DRAFT');
   return result;
 }
 
@@ -67,12 +60,44 @@ export function materialNormDeletionWarning(targets: readonly MaterialNorm[]): s
   return 'Các vật tư sau đang có khai báo định mức cho hạng mục thi công:\n' + names.map(name => '• ' + name).join('\n') +
     '\n\nXóa định mức có thể làm thay đổi nhu cầu vật tư và báo cáo công trình. Bạn có chắc muốn xóa?';
 }
+/** Order drafts are planning data, not stock. Match conservatively by name,
+ * including historical units; never modify a draft when deleting a norm. */
+export function materialOrderDeletionWarnings(targets: readonly MaterialNorm[], orders: readonly Order[]): { names: string[]; signature: string } {
+  const names = new Set(targets.map(norm => normalizeMaterialNameKey(norm.materialName)).filter(Boolean));
+  const matched = new Set<string>();
+  const display = new Set<string>();
+  for (const row of orders) {
+    try {
+      const key: unknown = JSON.parse(row.itemKey || '');
+      if (!Array.isArray(key) || key.length !== 3 || key[0] !== 'material' ||
+          typeof key[1] !== 'string' || typeof key[2] !== 'string' ||
+          !names.has(normalizeMaterialNameKey(key[1]))) continue;
+      if (row.quantity === 0 && row.kgPerUnit == null && !row.quantityExpression && !row.kgPerUnitExpression) continue;
+      display.add(key[1] + ' (' + key[2] + ')');
+      // Normalize empty expressions only; distinguish changed numeric values.
+      matched.add(JSON.stringify([row.itemKey, row.quantity, row.kgPerUnit ?? null,
+        row.quantityExpression || '', row.kgPerUnitExpression || '']));
+    } catch { /* expected delivery date and unrelated malformed keys are not material rows */ }
+  }
+  return { names: [...display].sort(), signature: JSON.stringify([...matched].sort()) };
+}
+export function materialDeletionWarnings(targets: readonly MaterialNorm[], orders: readonly Order[]): { message: string; signature: string } {
+  const norm = materialNormDeletionWarning(targets);
+  const order = materialOrderDeletionWarnings(targets, orders);
+  const orderMessage = order.names.length
+    ? 'Các vật tư sau còn dữ liệu đặt hàng dự kiến:\n' + order.names.map(name => '• ' + name).join('\n') +
+      '\nBản nháp và công thức vẫn được lưu. Nếu không còn trong danh mục, dòng sẽ nằm ở mục dữ liệu đặt hàng đã giữ lại, không tính vào đơn hiện tại. Khôi phục hoặc tạo lại đúng tên và ĐVT sẽ hiển thị lại bản nháp cũ.'
+    : '';
+  return {
+    message: [norm, orderMessage, !norm && orderMessage ? 'Bạn có chắc muốn xóa?' : ''].filter(Boolean).join('\n\n'),
+    signature: JSON.stringify([norm, order.signature]),
+  };
+}
 const labels: Record<MaterialDeletionBlocker, string> = {
   IDENTITY_INVALID: 'mã vật tư hoặc ĐVT không hợp lệ',
   VOUCHER_ACTIVE_OR_RECOVERABLE: 'còn phiếu nhập/xuất hoặc phiếu có thể khôi phục',
   BALANCE_NONZERO_OR_INVALID: 'tồn kho khác 0 hoặc cần đối chiếu số dư',
   TRANSFER_LINK: 'còn liên kết điều chuyển dự án',
-  ORDER_DRAFT: 'còn dữ liệu đặt hàng',
 };
 export function materialDeletionError(targets: readonly MaterialNorm[], snapshot: MaterialDeletionSnapshot): string {
   return targets.flatMap(norm => getMaterialDeletionBlockers(norm, snapshot).map(reason => norm.materialName + ': ' + labels[reason])).join('; ');
