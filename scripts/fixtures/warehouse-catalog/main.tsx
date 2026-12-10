@@ -51,7 +51,7 @@ function NormLayoutFixture() {
       initialTab={tab} initialTarget={target} currentProjectId=""
       userRole={role} roleResolved={true}
       materialNorms={norms} inventory={inventory}
-      onAddNorm={() => {}} onUpdateNorm={() => {}} onDeleteNorm={() => {}}
+      onAddNorm={() => {}} onUpdateNorm={() => {}} onDeleteNorm={async () => false}
     />}
     <WarehouseTab isActive quickEditEnabled={false} orderSync={orderSyncFixture} currentProjectId=""
       projectName="Công trình Trung tâm Kiểm thử QLTC"
