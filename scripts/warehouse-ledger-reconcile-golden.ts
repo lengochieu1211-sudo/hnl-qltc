@@ -1,3 +1,4 @@
+import { getEquipmentDeletionBlockers, isEquipmentVoucherDeletionProtected } from '../src/utils/equipmentCatalogDeletion';
 import assert from 'node:assert/strict';
 import { calculateStockSummary, buildMaterialAliasMap, getMaterialIdentityKey, normalizeMaterialNameKey, resolveNormMaterialId, type MaterialStockSummary } from '../src/utils/inventoryUtils';
 import { normalizeUnit } from '../src/utils/unitUtils';
@@ -370,3 +371,40 @@ const appSource = readFileSync('src/App.tsx', 'utf8');
 assert.match(appSource, /warehouseCacheUid, cloudUserKey, activeProjectId, isProjectRoleResolved, projectRoleAllowed,\s*currentUserRole, inventory, computedMaterialNorms/);
 assert.match(appSource, /isMobileRuntime \? activeTab === 'warehouse'/);
 console.log('WAREHOUSE PHASE 4 CACHE GOLDEN PASS: snapshot identity, new scope, new rows/norms, sort variants, mobile unmount');
+
+/* Catalog deletion regression: PROD historical tombstones remain in Cloud. */
+{
+  const name = 'Máy khoan';
+  const row = { itemKind: 'equipment', materialName: name };
+  const now = 2_000_000_000_000;
+  const active = { ...row, deleted: false };
+  const recoverable = { ...row, deleted: true, deletedAt: now - 1000, trashExpiresAt: now + 1000, trashRecoverable: true };
+  const discarded = { ...recoverable, trashRecoverable: false, trashDiscardedAt: now - 1 };
+  const expired = { ...recoverable, trashExpiresAt: now - 1 };
+  const zero = { ...row, onHand: 0, renamedTo: 'old-unit' };
+  const check = (vouchers: Parameters<typeof getEquipmentDeletionBlockers>[1], balances: Parameters<typeof getEquipmentDeletionBlockers>[2] = [zero], incoming: Parameters<typeof getEquipmentDeletionBlockers>[3] = []) =>
+    getEquipmentDeletionBlockers(name, vouchers, balances, incoming, now);
+  assert.deepEqual(check([], []), []);
+  assert.deepEqual(check([discarded]), []);
+  assert.deepEqual(check([expired]), []);
+  assert.deepEqual(check([active]), ['VOUCHER_ACTIVE_OR_RECOVERABLE']);
+  assert.deepEqual(check([recoverable]), ['VOUCHER_ACTIVE_OR_RECOVERABLE']);
+  assert.deepEqual(check([{ ...row, deleted: true }]), ['VOUCHER_ACTIVE_OR_RECOVERABLE']);
+  assert.deepEqual(check([{ ...discarded, warehouseTransferId: 'T1' }]), ['VOUCHER_ACTIVE_OR_RECOVERABLE']);
+  assert.deepEqual(check([discarded], [zero], [row]), ['TRANSFER_LINK']);
+  for (const amount of [1, -1, NaN, Infinity, '0', undefined, null]) {
+    assert.deepEqual(check([discarded], [{ ...row, onHand: amount }]), ['BALANCE_NONZERO_OR_INVALID']);
+  }
+  assert.deepEqual(check([{ ...active, itemKind: 'material' }], [{ ...row, materialName: 'Máy cắt', onHand: 12 }]), []);
+  assert.deepEqual(check([discarded, { ...active, materialName: '  MÁY KHOAN  ' }]), ['VOUCHER_ACTIVE_OR_RECOVERABLE']);
+  assert.equal(isEquipmentVoucherDeletionProtected(discarded, now), false);
+  assert.equal(isEquipmentVoucherDeletionProtected(recoverable, now), true);
+  const catalogSource = readFileSync('src/lib/equipmentCatalog.ts', 'utf8');
+  assert.match(catalogSource, /getEquipmentDeletionBlockers\(item\.name/);
+  assert.match(catalogSource, /for \(const id of balanceIds\)/);
+  const panelSource = readFileSync('src/components/EquipmentCatalogPanel.tsx', 'utf8');
+  assert.match(panelSource, /!deletionProtectedNames\.has/);
+  const warehouseSource = readFileSync('src/components/WarehouseTab.tsx', 'utf8');
+  assert.match(warehouseSource, /item\.itemKind === 'equipment' && isActiveWarehouseLedgerItem\(item\)/);
+}
+console.log('WAREHOUSE CATALOG DELETION regression PASS');
