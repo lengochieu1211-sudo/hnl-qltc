@@ -1,3 +1,4 @@
+import { isActiveWarehouseLedgerItem } from '../utils/warehouseLedgerMath';
 import { collectMaterialNormUpserts } from '../utils/materialNormImportDelta';
 import { ExpressionDisplayInput } from './ExpressionDisplayInput';
 import { DesktopWorkspaceMetrics } from './DesktopWorkspaceMetrics';
@@ -1064,7 +1065,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
       byKey.set(key, { name: item.name, displayName: item.displayName || item.name, unit: item.unit, lastDate: '' });
     });
     inventory
-      .filter((item) => item.itemKind === 'equipment')
+      .filter((item) => item.itemKind === 'equipment' && isActiveWarehouseLedgerItem(item))
       .forEach((item) => {
         const name = String(item.materialName || '').trim();
         const unitValue = normalizeUnit(item.unit) || String(item.unit || '').trim();
@@ -1100,7 +1101,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         }));
     }
     const byKey = new Map<string, { key: string; name: string; unit: string; category: string; hasNorm: boolean }>();
-    materialNorms.forEach((norm) => {
+    materialNorms.filter(norm => norm.deletedAt == null && (norm as { deleted?: boolean }).deleted !== true).forEach((norm) => {
       const key = `${normalizeMaterialSearch(norm.materialName)}|${normalizeMaterialSearch(normalizeUnit(norm.unit) || norm.unit)}`;
       if (!byKey.has(key)) byKey.set(key, { key: `material:${key}`, name: norm.materialName, unit: normalizeUnit(norm.unit) || norm.unit, category: norm.category || 'Vật tư', hasNorm: true });
     });
