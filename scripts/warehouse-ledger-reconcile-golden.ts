@@ -1,3 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { retainedMaterialOrderDrafts, warehouseOrderKey as retainedOrderKey } from '../src/utils/warehouseCatalogOrder';
+import { getMaterialDeletionBlockers, materialDeletionError, materialNormDeletionWarning, hasMaterialNormDeletionWarning, materialDeletionWarnings, materialOrderDeletionWarnings, type MaterialDeletionSnapshot } from '../src/utils/materialCatalogDeletion';
+import { getEquipmentDeletionBlockers, isEquipmentVoucherDeletionProtected } from '../src/utils/equipmentCatalogDeletion';
 import assert from 'node:assert/strict';
 import { calculateStockSummary } from '../src/utils/inventoryUtils';
 import { createWarehouseDisplayNames } from '../src/utils/warehouseDisplayName';
@@ -106,3 +110,138 @@ const renamedAgain = createWarehouseDisplayNames([{ ...renamedNorm, materialName
 assert.equal(renamedAgain.forItem(materialVoucher), 'Tấm lần 2');
 assert.equal(renamedAgain.forItem(equipmentVoucher), 'Máy khoan lần 2');
 console.log('WAREHOUSE DISPLAY NAME GOLDEN PASS: stable IDs, aliases, unit/kind/duplicate/deleted guards, immutable receipt copies, rename twice, ledger unchanged');
+
+/* Catalog deletion regression: PROD historical tombstones remain in Cloud. */
+{
+  const name = 'Máy khoan';
+  const row = { itemKind: 'equipment', materialName: name };
+  const now = 2_000_000_000_000;
+  const active = { ...row, deleted: false };
+  const recoverable = { ...row, deleted: true, deletedAt: now - 1000, trashExpiresAt: now + 1000, trashRecoverable: true };
+  const discarded = { ...recoverable, trashRecoverable: false, trashDiscardedAt: now - 1 };
+  const expired = { ...recoverable, trashExpiresAt: now - 1 };
+  const zero = { ...row, onHand: 0, renamedTo: 'old-unit' };
+  const check = (vouchers: Parameters<typeof getEquipmentDeletionBlockers>[1], balances: Parameters<typeof getEquipmentDeletionBlockers>[2] = [zero], incoming: Parameters<typeof getEquipmentDeletionBlockers>[3] = []) =>
+    getEquipmentDeletionBlockers(name, vouchers, balances, incoming, now);
+  assert.deepEqual(check([], []), []);
+  assert.deepEqual(check([discarded]), []);
+  assert.deepEqual(check([expired]), []);
+  assert.deepEqual(check([active]), ['VOUCHER_ACTIVE_OR_RECOVERABLE']);
+  assert.deepEqual(check([recoverable]), ['VOUCHER_ACTIVE_OR_RECOVERABLE']);
+  assert.deepEqual(check([{ ...row, deleted: true }]), ['VOUCHER_ACTIVE_OR_RECOVERABLE']);
+  assert.deepEqual(check([{ ...discarded, warehouseTransferId: 'T1' }]), ['VOUCHER_ACTIVE_OR_RECOVERABLE']);
+  assert.deepEqual(check([discarded], [zero], [row]), ['TRANSFER_LINK']);
+  for (const amount of [1, -1, NaN, Infinity, '0', undefined, null]) {
+    assert.deepEqual(check([discarded], [{ ...row, onHand: amount }]), ['BALANCE_NONZERO_OR_INVALID']);
+  }
+  assert.deepEqual(check([{ ...active, itemKind: 'material' }], [{ ...row, materialName: 'Máy cắt', onHand: 12 }]), []);
+  assert.deepEqual(check([discarded, { ...active, materialName: '  MÁY KHOAN  ' }]), ['VOUCHER_ACTIVE_OR_RECOVERABLE']);
+  assert.equal(isEquipmentVoucherDeletionProtected(discarded, now), false);
+  assert.equal(isEquipmentVoucherDeletionProtected(recoverable, now), true);
+  const catalogSource = readFileSync('src/lib/equipmentCatalog.ts', 'utf8');
+  assert.match(catalogSource, /getEquipmentDeletionBlockers\(item\.name/);
+  assert.match(catalogSource, /for \(const id of balanceIds\)/);
+  const panelSource = readFileSync('src/components/EquipmentCatalogPanel.tsx', 'utf8');
+  assert.match(panelSource, /!deletionProtectedNames\.has/);
+  const warehouseSource = readFileSync('src/components/WarehouseTab.tsx', 'utf8');
+  assert.match(warehouseSource, /item\.itemKind === 'equipment' && isActiveWarehouseLedgerItem\(item\)/);
+}
+console.log('WAREHOUSE CATALOG DELETION regression PASS');
+
+/* PR572: material catalog dependency guard (single/bulk share one policy). */
+{
+  const now = 2_000_000_000_000;
+  const norm: MaterialNorm = { id:'N572', materialId:'M572', materialName:'Tấm test', unit:'Tấm', category:'Khác', quotaQuantity:0 };
+  const row = { itemKind:'material', materialName:norm.materialName, materialId:norm.materialId, unit:norm.unit };
+  const active = {...row, deleted:false};
+  const trash = {...row, deleted:true, deletedAt:now-1000, trashRecoverable:true, trashExpiresAt:now+1000};
+  const discarded = {...trash, trashRecoverable:false, trashDiscardedAt:now-1};
+  const zero = {...row,onHand:0};
+  const check = (patch: Partial<MaterialDeletionSnapshot> = {}, target=norm) =>
+    getMaterialDeletionBlockers(target, {vouchers:[],balances:[],incoming:[],orders:[],...patch},now);
+  assert.deepEqual(check(),[]);
+  assert.deepEqual(check({vouchers:[active]}),['VOUCHER_ACTIVE_OR_RECOVERABLE']);
+  assert.deepEqual(check({vouchers:[trash]}),['VOUCHER_ACTIVE_OR_RECOVERABLE']);
+  assert.deepEqual(check({vouchers:[discarded],balances:[zero]}),[]);
+  assert.deepEqual(check({vouchers:[{...trash,trashExpiresAt:now-1}],balances:[zero]}),[]);
+  assert.deepEqual(check({vouchers:[{...discarded,warehouseTransferId:'T'}]}),['VOUCHER_ACTIVE_OR_RECOVERABLE']);
+  assert.deepEqual(check({vouchers:[{...active,itemKind:'equipment'}],balances:[{...row,itemKind:'equipment',onHand:5}]}),[]);
+  assert.deepEqual(check({vouchers:[{...active,itemKind:undefined,materialName:'old name',materialId:'MAT-N572'}]}),['VOUCHER_ACTIVE_OR_RECOVERABLE']);
+  assert.deepEqual(check({vouchers:[{...active,materialName:'old name',materialId:'old-id',sourceNormId:norm.id}]}),['VOUCHER_ACTIVE_OR_RECOVERABLE']);
+  assert.deepEqual(check({vouchers:[{...active,materialName:'  TẤM TEST ',materialId:undefined}]}),['VOUCHER_ACTIVE_OR_RECOVERABLE']);
+  for(const onHand of [1,-1,NaN,Infinity,'0',undefined,null])
+    assert.deepEqual(check({balances:[{...row,onHand}]}),['BALANCE_NONZERO_OR_INVALID']);
+  assert.deepEqual(check({balances:[{id:getWarehouseMaterialKey({itemKind:'material',materialId:'M572',materialName:'old',unit:'Tấm'}),onHand:3}]}),['BALANCE_NONZERO_OR_INVALID']);
+  assert.deepEqual(check({incoming:[{...row,originalMaterialId:'M572'}]}),['TRANSFER_LINK']);
+  const itemKey=JSON.stringify(['material','tấm test','tấm']);
+  assert.deepEqual(check({orders:[{itemKey,quantity:2,kgPerUnit:null}]}),[]);
+  assert.deepEqual(check({orders:[{itemKey,quantity:0,kgPerUnit:null}]}),[]);
+  // PR573: configured norms are an explicit confirmation, not a hard stock blocker.
+  const configured = {...norm,workCategoryId:'WORK',unitNormPerM2:1};
+  assert.deepEqual(check({}, configured),[]);
+  assert.equal(hasMaterialNormDeletionWarning(configured),true);
+  assert.equal(hasMaterialNormDeletionWarning(norm),false);
+  assert.equal(materialNormDeletionWarning([norm]),'');
+  assert.match(materialNormDeletionWarning([configured]),/Tấm test/);
+  assert.match(materialNormDeletionWarning([configured]),/nhu cầu vật tư và báo cáo/);
+  assert.deepEqual(check({vouchers:[active]}, configured),['VOUCHER_ACTIVE_OR_RECOVERABLE']);
+  assert.deepEqual(check({vouchers:[trash]}, configured),['VOUCHER_ACTIVE_OR_RECOVERABLE']);
+  assert.deepEqual(check({balances:[{...row,onHand:1}]}, configured),['BALANCE_NONZERO_OR_INVALID']);
+  assert.deepEqual(check({incoming:[row]}, configured),['TRANSFER_LINK']);
+  assert.deepEqual(check({orders:[{itemKey,quantity:2,kgPerUnit:null}]}, configured),[]);
+  assert.deepEqual(check({vouchers:[discarded],balances:[zero]}, configured),[]);
+  assert.equal(materialDeletionError([configured],{vouchers:[],balances:[],incoming:[],orders:[]}), '');
+  assert.match(materialDeletionError([configured],{vouchers:[active],balances:[],incoming:[],orders:[]}),/còn phiếu/);
+  // PR574: planning-only warning preserves drafts, including formulas and old unit keys.
+  const order={itemKey,quantity:2,kgPerUnit:0.5,quantityExpression:'1+1',kgPerUnitExpression:'1/2'};
+  const warning=materialDeletionWarnings([norm],[order]);
+  assert.match(warning.message,/dữ liệu đặt hàng dự kiến/);
+  assert.match(warning.message,/bản nháp cũ/);
+  assert.equal(materialDeletionWarnings([norm],[]).message,'');
+  assert.equal(materialOrderDeletionWarnings([norm],[{itemKey,quantity:0,kgPerUnit:null}]).names.length,0);
+  assert.equal(materialOrderDeletionWarnings([norm],[{...order,itemKey:JSON.stringify(['equipment','tấm test','tấm'])}]).names.length,0);
+  assert.equal(materialDeletionWarnings([norm],[order,{...order}]).signature,warning.signature);
+  assert.notEqual(materialDeletionWarnings([norm],[{...order,quantity:3}]).signature,warning.signature);
+  assert.notEqual(materialDeletionWarnings([norm],[{...order,quantityExpression:'2*1'}]).signature,warning.signature);
+  assert.match(materialDeletionWarnings([configured],[order]).message,/khai báo định mức/);
+  assert.match(materialDeletionWarnings([configured],[order]).message,/dữ liệu đặt hàng dự kiến/);
+  assert.deepEqual(check({vouchers:[active],orders:[order]},configured),['VOUCHER_ACTIVE_OR_RECOVERABLE']);
+  assert.deepEqual(check({vouchers:[trash],orders:[order]},configured),['VOUCHER_ACTIVE_OR_RECOVERABLE']);
+  assert.deepEqual(check({balances:[{...row,onHand:2}],orders:[order]},configured),['BALANCE_NONZERO_OR_INVALID']);
+  assert.deepEqual(check({incoming:[row],orders:[order]},configured),['TRANSFER_LINK']);
+  const key=retainedOrderKey('material',norm.materialName,norm.unit);
+  const values={quantity:2,kgPerUnit:0.5,quantityExpression:'1+1',kgPerUnitExpression:'1/2'};
+  const retainedSource=Object.freeze({[key]:Object.freeze(values),[retainedOrderKey('equipment','Máy','cái')]:values});
+  const retainedBefore=JSON.stringify(retainedSource);
+  assert.equal(retainedMaterialOrderDrafts([],retainedSource).length,1);
+  assert.deepEqual(retainedMaterialOrderDrafts([],retainedSource)[0].values,values);
+  assert.equal(retainedMaterialOrderDrafts([{key,kind:'material',name:norm.materialName,unit:norm.unit,category:'Khác'}],retainedSource).length,0);
+  assert.equal(JSON.stringify(retainedSource),retainedBefore);
+  const orderSheet=readFileSync('src/components/WarehouseOrderSheet.tsx','utf8');
+  assert.match(orderSheet,/retainedMaterialOrderDrafts\(items,draft\)/);
+  assert.match(orderSheet,/data-hnl-retained-material-order-drafts="true"/);
+  assert.match(orderSheet,/const selected=useMemo\(\(\)=>items\.filter/);
+  const snapshot={vouchers:[active],balances:[zero],incoming:[],orders:[]};
+  assert.match(materialDeletionError([norm,{...norm,id:'N-other',materialId:'M-other',materialName:'other'}],snapshot),/Tấm test/);
+  assert.equal(materialDeletionError([{...norm,id:'N-other',materialId:'M-other',materialName:'other'}],snapshot),'');
+  const app = readFileSync('src/App.tsx','utf8');
+  assert.match(app,/const handleDeleteNorm = \(id: string\) => handleDeleteMultipleNorms\(\[id\]\)/);
+  assert.match(app,/await assertMaterialCatalogDeletionAllowed\(projectId, targets\)/);
+  const deletionHandler=app.slice(app.indexOf('const handleDeleteMultipleNorms ='),app.indexOf('const handleReorderMaterialNorms ='));
+  assert.match(deletionHandler,/const warning = await assertMaterialCatalogDeletionAllowed/);
+  assert.match(deletionHandler,/await confirmAsync\(warning\.message,/);
+  assert.match(deletionHandler,/if \(!confirmed\) return false;/);
+  assert.match(deletionHandler,/const refreshedWarning = await assertMaterialCatalogDeletionAllowed/);
+  assert.match(deletionHandler,/refreshedWarning\.signature !== warning\.signature/);
+  assert.match(deletionHandler,/materialDeletionWarnings\(current, currentLocalOrders\)\.signature !== localWarning\.signature/);
+  assert.ok(deletionHandler.indexOf('if (!confirmed) return false;') < deletionHandler.indexOf('const refreshedWarning = await'));
+  assert.ok(deletionHandler.indexOf('const refreshedWarning = await') < deletionHandler.indexOf('updateAppData(prev =>'));
+  const service=readFileSync('src/lib/materialCatalogDeletion.ts','utf8');
+  for(const name of ['inventory','inventory_balances','material_norms','warehouse_incoming','warehouse_order_drafts'])
+    assert.ok(service.includes("'" + name + "'"));
+  assert.ok(service.indexOf('if (reason) throw') < service.indexOf('return materialDeletionWarnings(current, snapshot.orders)'));
+  const modal=readFileSync('src/components/MaterialNormModal.tsx','utf8');
+  assert.match(modal,/await onDeleteMultipleNorms\(idsToDelete\)/);
+  assert.match(modal,/await onDeleteNorm\(deletingNormTarget\.id\)/);
+}
+console.log('PR572 MATERIAL CATALOG DELETION regression PASS');
