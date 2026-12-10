@@ -56,8 +56,8 @@ interface MaterialNormModalProps {
   onAddNorm: (norm: Omit<MaterialNorm, 'id'>) => void;
   onUpdateNorm: (id: string, updated: Omit<MaterialNorm, 'id'>) => void;
   onRenameWarehouseUnit?: (input: { kind: 'material' | 'equipment'; materialId?: string; materialName: string; fromUnit: string; toUnit: string }) => Promise<{ norms: number; vouchers: number }>;
-  onDeleteNorm: (id: string) => void;
-  onDeleteMultipleNorms?: (ids: string[]) => void;
+  onDeleteNorm: (id: string) => Promise<boolean>;
+  onDeleteMultipleNorms?: (ids: string[]) => Promise<boolean>;
   onReorderNorms?: (orderedActiveIds: string[]) => void;
   onImportNorms?: (norms: MaterialNorm[]) => void;
   inventory: InventoryItem[];
@@ -165,6 +165,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
   const directCatalogTargetHandled = React.useRef(false);
   const [directCatalogMatchCount, setDirectCatalogMatchCount] = useState(0);
   const [deletingNormTarget, setDeletingNormTarget] = useState<MaterialNorm | null>(null);
+  const [normDeleteBusy, setNormDeleteBusy] = useState(false);
 
   useEffect(() => {
     if (!hasManageAccess) {
@@ -1175,16 +1176,21 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
                     {selectedNormIds.some(id => sortedFilteredNorms.some(item => item.id === id)) && (
                       <button
                         type="button"
+                        disabled={normDeleteBusy}
                         onClick={async () => {
                           const idsToDelete = selectedNormIds.filter(id => sortedFilteredNorms.some(item => item.id === id));
-                          if (await confirmAsync(`Bạn có chắc muốn xóa ${idsToDelete.length} định mức đã chọn?`)) {
-                            if (onDeleteMultipleNorms) {
-                              onDeleteMultipleNorms(idsToDelete);
-                            } else {
-                              idsToDelete.forEach(id => onDeleteNorm(id));
-                            }
-                            setSelectedNormIds(prev => prev.filter(id => !idsToDelete.includes(id)));
+                          if (normDeleteBusy || !idsToDelete.length) return;
+                          if (!(await confirmAsync(`Bạn có chắc muốn xóa ${idsToDelete.length} định mức đã chọn? Hệ thống sẽ kiểm tra kho và các liên kết trên Cloud.`))) return;
+                          if (!onDeleteMultipleNorms) {
+                            alert('Không có thao tác xóa hàng loạt an toàn. Hãy xóa từng vật tư.');
+                            return;
                           }
+                          setNormDeleteBusy(true);
+                          try {
+                            if (await onDeleteMultipleNorms(idsToDelete)) {
+                              setSelectedNormIds(prev => prev.filter(id => !idsToDelete.includes(id)));
+                            }
+                          } finally { setNormDeleteBusy(false); }
                         }}
                         className="text-rose-600 hover:text-rose-700 font-extrabold flex items-center gap-1 cursor-pointer transition-colors"
                       >
@@ -1735,6 +1741,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
             <div className="flex gap-2">
               <button
                 type="button"
+                disabled={normDeleteBusy}
                 onClick={() => setDeletingNormTarget(null)}
                 className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs"
               >
@@ -1742,13 +1749,17 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  onDeleteNorm(deletingNormTarget.id);
-                  setDeletingNormTarget(null);
+                disabled={normDeleteBusy}
+                onClick={async () => {
+                  if (normDeleteBusy) return;
+                  setNormDeleteBusy(true);
+                  try {
+                    if (await onDeleteNorm(deletingNormTarget.id)) setDeletingNormTarget(null);
+                  } finally { setNormDeleteBusy(false); }
                 }}
                 className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-bold text-xs shadow"
               >
-                Xác nhận xóa
+                {normDeleteBusy ? 'Đang kiểm tra Cloud...' : 'Xác nhận xóa'}
               </button>
             </div>
           </div>
