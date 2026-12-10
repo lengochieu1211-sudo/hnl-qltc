@@ -1,5 +1,5 @@
 import { assertMaterialCatalogDeletionAllowed, localMaterialOrderRows, sameMaterialDeletionTarget } from './lib/materialCatalogDeletion';
-import { materialDeletionError } from './utils/materialCatalogDeletion';
+import { materialDeletionError, materialNormDeletionWarning } from './utils/materialCatalogDeletion';
 import { mergeMaterialNormUpserts } from './utils/materialNormImportDelta';
 import {useWarehouseOrderSync} from './hooks/useWarehouseOrderSync';
 import { createWarehouseReadCache } from './utils/warehouseReadCache';
@@ -6350,7 +6350,25 @@ function AuthenticatedApp() {
         vouchers: present.inventory, balances: [], incoming: [], orders: localMaterialOrderRows(projectId, actor.uid),
       });
       if (localReason) throw new Error('Không thể xóa vật tư: ' + localReason);
-      await assertMaterialCatalogDeletionAllowed(projectId, targets);
+      const warning = await assertMaterialCatalogDeletionAllowed(projectId, targets);
+      const ensureCurrentMaterialDeleteContext = () => {
+        if (switchingProjectRef.current || activeProjectIdRef.current !== projectId ||
+            getCurrentRealFirebaseUser()?.uid !== actor.uid || !navigator.onLine ||
+            syncLockRef.current || firestorePendingWriteCountRef.current > 0) {
+          throw new Error('Dự án, tài khoản hoặc dữ liệu đã thay đổi. Chưa xóa vật tư.');
+        }
+      };
+      ensureCurrentMaterialDeleteContext();
+      if (warning) {
+        const confirmed = await confirmAsync(warning, {
+          title: 'Cảnh báo xóa định mức vật tư', confirmLabel: 'Vẫn xóa', cancelLabel: 'Hủy',
+        });
+        if (!confirmed) return false;
+        ensureCurrentMaterialDeleteContext();
+        // Confirmation is not permission to bypass new stock or voucher dependencies.
+        const refreshedWarning = await assertMaterialCatalogDeletionAllowed(projectId, targets);
+        if (refreshedWarning !== warning) throw new Error('Định mức đã thay đổi. Hãy kiểm tra lại trước khi xóa.');
+      }
       if (switchingProjectRef.current || activeProjectIdRef.current !== projectId ||
           getCurrentRealFirebaseUser()?.uid !== actor.uid || !navigator.onLine ||
           syncLockRef.current || firestorePendingWriteCountRef.current > 0) {
@@ -6363,7 +6381,7 @@ function AuthenticatedApp() {
         const reason = materialDeletionError(current, {
           vouchers: prev.inventory, balances: [], incoming: [], orders: localMaterialOrderRows(projectId, actor.uid),
         });
-        if (!unchanged || reason || activeProjectIdRef.current !== projectId ||
+        if (!unchanged || reason || materialNormDeletionWarning(current) !== warning || activeProjectIdRef.current !== projectId ||
             getCurrentRealFirebaseUser()?.uid !== actor.uid) {
           window.setTimeout(() => alert('Chưa xóa vật tư: ' + (reason || 'dữ liệu đã thay đổi, vui lòng tải lại.')), 0);
           return prev;
