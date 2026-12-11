@@ -136,9 +136,14 @@ export const WarehouseDeletedVoucherRecovery: React.FC<{
     })();
   }, [purgeAllToken]);
 
-  // A successfully checked empty recovery section adds no useful controls.
-  // Keep pending/error state visible; do not render repeated empty blocks.
-  if (rows.length === 0 && !busy && !error) return null;
+  // Compact empty state; retain refresh so a newly deleted voucher is discoverable.
+  // The Trash sheet unmounts on close to avoid stale hidden recovery instances.
+  if (rows.length === 0 && !busy && !error) return (
+    <div data-hnl-warehouse-empty-recovery="true" className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">
+      <span>Không có phiếu kho cần khôi phục.</span>
+      <button type="button" onClick={() => void refresh()} className="min-h-10 rounded-lg border border-slate-300 px-3 font-bold text-indigo-700">Kiểm tra lại</button>
+    </div>
+  );
   return <div className="space-y-2 border-t border-slate-200 pt-3" data-hnl-warehouse-deleted-recovery="true">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="text-[11px] font-bold text-indigo-800">Phiếu nhập/xuất kho · {rows.length} mục</p>

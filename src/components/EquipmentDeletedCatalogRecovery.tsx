@@ -1,41 +1,43 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { RotateCcw, Trash2 } from 'lucide-react';
 import { discardEquipmentCatalogTrashBatch, restoreEquipmentCatalog, subscribeEquipmentCatalog, type EquipmentCatalogRecord } from '../lib/equipmentCatalog';
-import { isEquipmentTrashRecoverable, isEquipmentTrashPastRetention } from '../utils/equipmentTrashPolicy';
+import { isEquipmentTrashRecoverable, isEquipmentTrashPastRetention, type EquipmentTrashTarget } from '../utils/equipmentTrashPolicy';
 import { confirmAsync } from '../utils/confirmAsync';
 import { formatDateTime } from '../utils/dateFormatter';
+
+export type EquipmentTrashPurgeRequest = { projectId: string; token: number; targets: readonly EquipmentTrashTarget[] };
 
 // Existing equipment tombstones remain authoritative. Never synthesize a generic
 // trash receipt or send equipment to the binary purge/retention pipeline.
 export const EquipmentDeletedCatalogRecovery: React.FC<{
   projectId: string;
-  onCountChange: (projectId: string, count: number) => void;
-  purgeAllToken?: number;
+  onCountChange: (projectId: string, count: number, targets: readonly EquipmentTrashTarget[]) => void;
+  purgeRequest?: EquipmentTrashPurgeRequest | null;
   retentionDays: number;
-}> = ({ projectId, onCountChange, purgeAllToken = 0, retentionDays }) => {
+}> = ({ projectId, onCountChange, purgeRequest, retentionDays }) => {
   const [rows, setRows] = useState<EquipmentCatalogRecord[]>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const epoch = useRef(0);
   const busyRef = useRef(false);
-  const seenPurgeToken = useRef(purgeAllToken);
+  const seenPurgeToken = useRef(purgeRequest?.token ?? 0);
 
   useEffect(() => {
     const scope = ++epoch.current;
     busyRef.current = false;
     setRows([]); setStatus('loading'); setError(''); setBusy(false);
-    onCountChange(projectId, 0);
+    onCountChange(projectId, 0, []);
     const unsubscribe = subscribeEquipmentCatalog(projectId, (records) => {
       if (epoch.current !== scope) return;
       const deleted = records.filter(isEquipmentTrashRecoverable)
         .sort((a,b) => Number(b.deletedAt) - Number(a.deletedAt));
       setRows(deleted); setStatus('ready'); setError('');
-      onCountChange(projectId, deleted.length);
+      onCountChange(projectId, deleted.length, deleted);
     }, (err) => {
       if (epoch.current !== scope) return;
       setRows([]); setStatus('error'); setError(err.message);
-      onCountChange(projectId, 0);
+      onCountChange(projectId, 0, []);
     }, { includeDeleted: true });
     return () => { ++epoch.current; unsubscribe(); };
   }, [projectId, onCountChange]);
@@ -56,7 +58,7 @@ export const EquipmentDeletedCatalogRecovery: React.FC<{
     }
   };
 
-  const discardRows = async (targets: readonly EquipmentCatalogRecord[], confirmed = false) => {
+  const discardRows = async (targets: readonly EquipmentTrashTarget[], confirmed = false) => {
     if (!targets.length) return;
     if (busyRef.current || status !== 'ready') {
       setError('Chưa thể dọn thiết bị. Hãy đợi thao tác hiện tại hoàn tất và thử lại.');
@@ -79,12 +81,13 @@ export const EquipmentDeletedCatalogRecovery: React.FC<{
     }
   };
   useEffect(() => {
-    if (purgeAllToken === seenPurgeToken.current) return;
-    seenPurgeToken.current = purgeAllToken;
+    if (!purgeRequest || purgeRequest.token === seenPurgeToken.current) return;
+    seenPurgeToken.current = purgeRequest.token;
+    if (purgeRequest.projectId !== projectId) return;
     if (status !== 'ready') { setError('Chưa tải xong danh mục thiết bị đã xóa; hãy dọn lại sau.'); return; }
-    void discardRows(rows, true);
+    void discardRows(purgeRequest.targets, true);
   // Only an explicit confirmed parent action starts cleanup, never a listener update.
-  }, [purgeAllToken]);
+  }, [purgeRequest]);
 
   const expired = rows.filter(row => isEquipmentTrashPastRetention(row, retentionDays, Date.now()));
   return <section data-hnl-equipment-trash-common="true" className="space-y-2 rounded-xl border border-slate-200 p-3">

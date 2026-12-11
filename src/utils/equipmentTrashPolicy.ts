@@ -9,3 +9,9 @@ export function isEquipmentTrashPastRetention(row: EquipmentTrashLifecycle, days
   return isEquipmentTrashRecoverable(row) && [3,7,15,30,60,90].includes(days) &&
     Number.isFinite(now) && now - row.deletedAt! >= days * 86400000;
 }
+
+export type EquipmentTrashTarget = { id: string; name: string; revision: number; deletedAt?: number | null };
+/** Capture only the confirmed identities/versions, not newly arriving listener rows. */
+export function snapshotEquipmentTrashTargets(rows: readonly EquipmentTrashTarget[]): EquipmentTrashTarget[] {
+  return rows.map(({id,name,revision,deletedAt}) => ({id,name,revision,deletedAt}));
+}

@@ -84,7 +84,7 @@ assert.match(read('src/lib/firebaseBase.ts'), /serverSnapshotVerified: !snap\.me
 console.log('TRASH RECOVERY SAFETY GOLDEN PASS — 8 core classes, stock split, atomic and retained media');
 
 // Equipment discard is one-way, independent of voucher or order data.
-import { isEquipmentTrashRecoverable, isEquipmentTrashPastRetention } from '../src/utils/equipmentTrashPolicy.ts';
+import { isEquipmentTrashRecoverable, isEquipmentTrashPastRetention, snapshotEquipmentTrashTargets } from '../src/utils/equipmentTrashPolicy.ts';
 assert.equal(isEquipmentTrashRecoverable({deletedAt:now}),true);
 assert.equal(isEquipmentTrashRecoverable({deletedAt:now,trashDiscardedAt:now+1}),false);
 assert.equal(isEquipmentTrashRecoverable({deletedAt:null}),false);
@@ -106,5 +106,13 @@ assert.doesNotMatch(eqDiscardBody,/deleteDoc\(|tx\.delete\(|'inventory'|'invento
 assert.match(read('src/components/EquipmentDeletedCatalogRecovery.tsx'),/discardEquipmentCatalogTrashBatch\(projectId, targets\)/);
 assert.match(config,/purgeableTrashCount = trashOperations\.length \+ warehouseTrashCount \+ equipmentTrashCount/);
 assert.match(rules,/resource\.data\.get\('trashDiscardedAt', null\) == null/);
-assert.match(read('src/components/WarehouseDeletedVoucherRecovery.tsx'),/if \(rows\.length === 0 && !busy && !error\) return null/);
+assert.match(read('src/components/WarehouseDeletedVoucherRecovery.tsx'),/if \(rows\.length === 0 && !busy && !error\) return \(/);
+assert.match(config,/id="trash-recovery-card"\s+unmountOnClose/);
+const confirmedRows = [{id:'EQ-A',name:'Máy A',revision:3,deletedAt:now}];
+const fixedTargets = snapshotEquipmentTrashTargets(confirmedRows);
+confirmedRows[0].revision = 4;
+confirmedRows.push({id:'EQ-B',name:'Máy B',revision:1,deletedAt:now});
+assert.deepEqual(fixedTargets,[{id:'EQ-A',name:'Máy A',revision:3,deletedAt:now}]);
+assert.match(config,/snapshotEquipmentTrashTargets\(equipmentTrash\.targets\)/);
+assert.match(read('src/components/EquipmentDeletedCatalogRecovery.tsx'),/discardRows\(purgeRequest\.targets, true\)/);
 console.log('EQUIPMENT TRASH DISCARD GOLDEN PASS: stable IDs, explicit retention cleanup, revision and project scope, no business writes, old-client rule guard');
