@@ -386,8 +386,12 @@ function matchingNormsForContribution(c: NeedContribution, norms: MaterialNorm[]
 }
 
 function factorForContribution(c: NeedContribution, norm: MaterialNorm, workVolumes: WorkVolume[]): number | null {
-  const validFactor = (value: number | undefined): number | null =>
-    typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+  const validFactor = (value: unknown): number | null => {
+    // Keep legacy numeric strings compatible, but do not interpret missing/blank as zero.
+    if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null;
+    const numeric = Number(value);
+    return Number.isFinite(numeric) && numeric >= 0 ? numeric : null;
+  };
   if (c.workCategoryId && norm.workCategoryNormsById && Object.keys(norm.workCategoryNormsById).length > 0) {
     if (norm.workCategoryNormsById[c.workCategoryId] !== undefined) return validFactor(norm.workCategoryNormsById[c.workCategoryId]);
     const legacyEntries = Object.entries(norm.workCategoryNormsById).filter(([ref]) => canonicalWorkCategoryId(resolveWorkVolumeStrict(ref, workVolumes).work) === c.workCategoryId);
