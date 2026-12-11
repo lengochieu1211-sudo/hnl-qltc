@@ -194,22 +194,43 @@ try {
     workCategoryNormsById: { A: 0.5, B: 0.8 }, revision: 2, updatedAt: Date.now() + 2,
   }));
   await expectAllowed('offline ADMIN clears all remaining overrides; reconnect removes keys', async () => {
-    await disableNetwork(db);
+    // Use a separate SDK instance for the reconnect test. The primary Rules client
+    // switches accounts immediately afterward; do not restart its Watch stream.
+    const reconnectApp = initializeApp(app.options, `norm-reset-reconnect-${nonce}`);
+    const reconnectAuth = getAuth(reconnectApp);
+    const reconnectDb = getFirestore(reconnectApp);
+    connectAuthEmulator(reconnectAuth, 'http://127.0.0.1:9099', { disableWarnings: true });
+    connectFirestoreEmulator(reconnectDb, '127.0.0.1', 8080);
+    let networkDisabled = false;
     try {
-      const pending = replaceNormMaps({
+      await signInWithEmailAndPassword(reconnectAuth, ownerEmail, password);
+      const reconnectRef = doc(reconnectDb, 'projects', pid, 'material_norms', normResetRef.id);
+      assert.equal((await getDocFromServer(reconnectRef)).data().revision, 2);
+      await disableNetwork(reconnectDb);
+      networkDisabled = true;
+      const payload = {
         workCategoryNormsById: {}, workCategoryNorms: {}, inputExpressions: { unitNormPerM2: '7/20' },
         revision: 3, updatedAt: Date.now() + 3,
-      });
+      };
+      const batch = writeBatch(reconnectDb);
+      batch.set(reconnectRef, payload, { mergeFields: Object.keys(payload) });
+      const pending = batch.commit();
       pending.catch(() => {});
-      await enableNetwork(db);
+      await enableNetwork(reconnectDb);
+      networkDisabled = false;
       await pending;
+      // Read from the independent primary client to verify server durability.
       const stored = (await getDocFromServer(normResetRef)).data();
       assert.deepEqual(stored.workCategoryNormsById, {});
       assert.deepEqual(stored.workCategoryNorms, {});
       assert.deepEqual(stored.inputExpressions, { unitNormPerM2: '7/20' });
       assert.equal(stored.unitNormPerM2, 0.35);
       assert.equal(stored.revision, 3);
-    } finally { await enableNetwork(db); }
+    } finally {
+      if (networkDisabled) await enableNetwork(reconnectDb);
+      await terminate(reconnectDb);
+      await deleteApp(reconnectApp);
+    }
   });
   await signIn(editorEmail);
   await expectDenied('EDITOR cannot overwrite norm maps', () => replaceNormMaps({
