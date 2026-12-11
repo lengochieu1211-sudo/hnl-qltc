@@ -50,7 +50,8 @@ jobs:
           test "$GITHUB_EVENT_NAME" = push
           test "$GITHUB_REF" = refs/heads/dev
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = "$APPROVED_SOURCE"
+          test "$(git rev-parse HEAD^)" = 'fca811b655da0687a081a3e4449f9708bb8fedb1'
+          test "$(git rev-parse HEAD^^)" = "$APPROVED_SOURCE"
           test "$(git diff --name-only "$APPROVED_SOURCE" HEAD)" = '.github/workflows/hnl-dev-pr576-vietnamese-search-hosting-only-20261211.yml'
           test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$GITHUB_SHA"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = 'ef0a09daf819175dbffb36b2c21e31229a5a03af'
@@ -207,7 +208,7 @@ jobs:
           const fs=require('fs'),crypto=require('crypto'),j=require(process.argv[2]);
           const h=crypto.createHash('sha256').update(fs.readFileSync(process.argv[3])).digest('hex');
           if(h!==j.entrySha256)throw Error('Live entrypoint checksum differs');
-          console.log('PR574-MATERIAL-ORDER-WARNING DEV LIVE EXACT HEAD AND ENTRY SHA256 PASS',j.gitCommit);
+          console.log('PR576-VIETNAMESE-SEARCH DEV LIVE EXACT HEAD AND ENTRY SHA256 PASS',j.gitCommit);
           NODE
       - name: Package exact DEV HEAD FULL, PATCH, REPORT, SHA256
         if: success()
@@ -230,7 +231,7 @@ jobs:
           paths=[p.decode() for p in subprocess.check_output(['git','diff','--name-only','--diff-filter=ACMR','-z',base,head]).split(b'\x00') if p]
           with zipfile.ZipFile('deliverables/PATCH.zip','w',zipfile.ZIP_DEFLATED) as z:
               for path in paths:z.writestr(path,subprocess.check_output(['git','show',head+':'+path]))
-          report='\n'.join(['# HNL QLTC DEV PR574 Material Order Warning Release 2026-12-10','',f'Exact HEAD: {head}',f'Canonical DEV baseline: {base}','Project: hnl-qltc-dev; site: hnl-qltc-dev.web.app','Scope: Vietnamese display-only search across Web, preserve IDs, original labels, business keys, date filters, selection and pagination; no new writes. Short group/numeric tokens and field-scoped ledger search; project-scoped chat.
+          report='\n'.join(['# HNL QLTC DEV PR576 Vietnamese Search Release 2026-12-11','',f'Exact HEAD: {head}',f'Canonical DEV baseline: {base}','Project: hnl-qltc-dev; site: hnl-qltc-dev.web.app','Scope: Vietnamese presentation-only search; keep data, ID, project scope, date and pagination.','Gates: exact candidate CI 7/7; search logic 33/33; synthetic browser four widths; exact DEV CI, build, live readback.','Remaining: authenticated runtime, physical Windows/Android, offline/reconnect and multi-user not certified; native Windows queue search and equipment trash separate.'])+'\n'
           open('deliverables/REPORT.md','w').write(report)
           for name in ['FULL_SOURCE.zip','PATCH.zip']:
               with zipfile.ZipFile('deliverables/'+name) as z:
