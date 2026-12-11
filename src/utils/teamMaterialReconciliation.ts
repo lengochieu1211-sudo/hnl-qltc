@@ -1,6 +1,6 @@
 import type { InventoryItem, MaterialNorm, TeamInfo, WorkVolume } from '../types';
 import type { TeamStatistics } from './teamUtils';
-import { canonicalNormCategoryIds, validateMaterialNormCatalog } from './linkageIntegrity';
+import { canonicalNormCategoryIds, canonicalWorkCategoryId, resolveWorkVolumeRef, validateMaterialNormCatalog } from './linkageIntegrity';
 import { buildMaterialAliasMap, getMaterialIdentityKey, resolveNormMaterialId } from './inventoryUtils';
 import { areSameUnit, normalizeUnit } from './unitUtils';
 import { naturalCompare } from './sortUtils';
@@ -42,10 +42,15 @@ function normFactorForCategory(
     if (norm.workCategoryNormsById[categoryId] !== undefined) {
       return Math.max(0, Number(norm.workCategoryNormsById[categoryId]) || 0);
     }
-    return 0;
-  }
-
-  if ((!norm.workCategoryIds || norm.workCategoryIds.length === 0) && !norm.workCategoryId) {
+    const aliases = Object.entries(norm.workCategoryNormsById).filter(([ref]) => {
+      const byId = resolveWorkVolumeRef({ workVolumes, workCategoryId: ref });
+      const resolved = byId.state === 'missing' ? resolveWorkVolumeRef({ workVolumes, workCategoryName: ref }) : byId;
+      return resolved.state === 'resolved' && canonicalWorkCategoryId(resolved.work) === categoryId;
+    });
+    if (aliases.length > 1) return 0;
+    if (aliases.length === 1) return Math.max(0, Number(aliases[0][1]) || 0);
+    // An absent override in this scoped category uses the compatible general norm.
+  } else if ((!norm.workCategoryIds || norm.workCategoryIds.length === 0) && !norm.workCategoryId) {
     const byName = norm.workCategoryNorms?.[category.categoryName];
     if (byName !== undefined) return Math.max(0, Number(byName) || 0);
   }

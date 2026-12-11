@@ -2434,7 +2434,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         specificNorm: hasSpecific
           ? (norm.inputExpressions?.[`workCategoryNorm:${workCategoryId}`] || Number(specific))
           : '',
-        generalNorm: norm.inputExpressions?.unitNormPerM2 || norm.unitNormPerM2 || '',
+        generalNorm: norm.inputExpressions?.unitNormPerM2 || (norm.unitNormPerM2 ?? ''),
         quotaQuantity: norm.quotaQuantity ?? 0,
         notes: norm.notes || '',
       };
@@ -2454,7 +2454,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
       workCategory: '',
       normSource: 'Định mức chung',
       specificNorm: '',
-      generalNorm: norm.inputExpressions?.unitNormPerM2 || norm.unitNormPerM2 || '',
+      generalNorm: norm.inputExpressions?.unitNormPerM2 || (norm.unitNormPerM2 ?? ''),
       quotaQuantity: norm.quotaQuantity ?? 0,
       notes: norm.notes || '',
     }];
@@ -2898,6 +2898,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         const selectedIds: string[] = [];
         const selectedNames: string[] = [];
         const selectedSpecific: Record<string, number> = {};
+        const selectedSpecificByName: Record<string, number> = {};
         const seenIds = new Set<string>();
 
         for (const row of groupRows) {
@@ -2918,6 +2919,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
             const specific = evaluateMathExpression(specificRaw);
             if (specific === null || specific < 0) throw new Error(`ĐM riêng của “${workName}” không hợp lệ.`);
             selectedSpecific[categoryId] = specific;
+            selectedSpecificByName[work.title] = specific;
           }
         }
 
@@ -2956,7 +2958,8 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
           workCategoryId: selectedIds[0],
           workCategories: selectedNames.length ? selectedNames : undefined,
           workCategoryIds: selectedIds.length ? selectedIds : undefined,
-          workCategoryNormsById: Object.keys(selectedSpecific).length ? selectedSpecific : undefined,
+          workCategoryNormsById: selectedSpecific,
+          workCategoryNorms: selectedSpecificByName,
         });
       }
 
