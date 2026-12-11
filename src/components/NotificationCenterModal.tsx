@@ -66,6 +66,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
   const activeAlerts = allAlerts;
 
   const filteredAlerts = useMemo(() => {
+    const searchTokens = displaySearchTokens(searchQuery);
     return activeAlerts.filter(alert => {
       // Deadline filter
       if (filterType === 'overdue' && !alert.isOverdue) return false;
@@ -76,7 +77,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
 
       // Search query filter
       if (searchQuery.trim()) {
-        return matchesDisplaySearch(displaySearchTokens(searchQuery), alert.title, alert.floor, alert.category);
+        return matchesDisplaySearch(searchTokens, alert.title, alert.floor, alert.category);
       }
       return true;
     });
