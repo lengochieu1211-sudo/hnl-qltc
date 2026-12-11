@@ -1,3 +1,4 @@
+import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import { collectMaterialNormUpserts } from '../utils/materialNormImportDelta';
 import { ExpressionDisplayInput } from './ExpressionDisplayInput';
 import React, { useState, useEffect } from 'react';
@@ -551,12 +552,10 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
       || a.localeCompare(b, 'vi', { numeric: true, sensitivity: 'base' }));
   }, [categoriesInUse]);
 
+  const normSearchTokens = displaySearchTokens(searchTerm);
   const filteredNorms = activeMaterialNorms.filter((norm) => {
     const matchesCategory = selectedCategoryFilter === 'all' || norm.category === selectedCategoryFilter;
-    const matchesSearch = 
-      norm.materialName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      norm.category.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      norm.unit.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesSearch = matchesDisplaySearch(normSearchTokens, norm.materialName, norm.category, norm.unit);
     return matchesCategory && matchesSearch;
   });
 
