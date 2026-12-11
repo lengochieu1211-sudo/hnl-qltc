@@ -21,7 +21,9 @@ import {
   writeBatch,
   serverTimestamp,
   runTransaction,
-  deleteField
+  deleteField,
+  FieldPath,
+  type SetOptions
 } from 'firebase/firestore';
 import {
   getAuth,
@@ -2074,8 +2076,21 @@ export function sanitizePayloadForCloud(obj: any): any {
   return copy;
 }
 
+// Material norm writes carry complete records; replace their override/expression maps
+// at the top level. Firestore merge:true recursively merges nonempty maps and
+// would keep removed keys. Missing maps here mean the editor cleared all keys.
+function businessRecordMergeOptions(subcollection: string, payload: Record<string, any>): SetOptions {
+  if (subcollection !== 'material_norms') return { merge: true };
+  return { mergeFields: Object.keys(payload).map(key => new FieldPath(key)) };
+}
+
 function sanitizeSubcollectionItemForCloud(subcollection: string, item: any): any {
   const sanitized = sanitizePayloadForCloud(item);
+  if (subcollection === 'material_norms' && sanitized && typeof sanitized === 'object') {
+    for (const key of ['workCategoryNorms', 'workCategoryNormsById', 'inputExpressions']) {
+      if (sanitized[key] === undefined) sanitized[key] = {};
+    }
+  }
 
   // Financial fields are stored in the ADMIN-only work_volume_financials collection.
   // Firestore cannot hide one field from a readable document, so unitPrice must never
@@ -2741,7 +2756,7 @@ export async function saveProjectToCloud(project: { id: string; name: string; sy
                 }
               : {};
 
-          batch.set(docRef, {
+          const businessPayload = {
             ...sanitized,
             ...authoritativeDefectArchiveCleanup,
             ...(removeLegacyWorkVolumeUnitPrice ? { unitPrice: deleteField() } : {}),
@@ -2751,7 +2766,8 @@ export async function saveProjectToCloud(project: { id: string; name: string; sy
             deletedBy: null,
             revision: nextRevision,
             updatedAt: restoredUpdatedAt
-          }, { merge: true });
+          };
+          batch.set(docRef, businessPayload, businessRecordMergeOptions(cloudName, businessPayload));
           operationCount++;
 
           // Keep per-record diagnostics for authoritative work-volume restore. Legacy
@@ -2957,7 +2973,7 @@ export function queueProjectDiffsToFirestoreOffline(
           if (operationCount >= 400) flush();
         }
       }
-      batch.set(docRef, {
+      const businessPayload = {
         ...sanitized,
         id: String(item.id),
         deleted: false,
@@ -2970,7 +2986,8 @@ export function queueProjectDiffsToFirestoreOffline(
         updatedByEmail: normalizeEmail(currentUser?.email),
         updatedByDeviceId: getDeviceId(),
         updatedByDeviceName: getDeviceName(),
-      }, { merge: true });
+      };
+      batch.set(docRef, businessPayload, businessRecordMergeOptions(subName, businessPayload));
       operationCount++;
       queuedRecords++;
       if (operationCount >= 400) flush();
@@ -3147,7 +3164,7 @@ export async function saveProjectDiffsToCloud(
         }
 
         const incomingRevision = Math.max(Number(item.revision || 0), 1);
-        batch.set(docRef, {
+        const businessPayload = {
           ...sanitized,
           deleted: false,
           deletedAt: null,
@@ -3160,7 +3177,8 @@ export async function saveProjectDiffsToCloud(
           updatedByEmail: normalizeEmail(currentUser?.email),
           updatedByDeviceId: getDeviceId(),
           updatedByDeviceName: getDeviceName()
-        }, { merge: true });
+        };
+        batch.set(docRef, businessPayload, businessRecordMergeOptions(subName, businessPayload));
         operationCount++;
 
         if (operationCount >= 400) {

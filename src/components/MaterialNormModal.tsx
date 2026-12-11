@@ -665,7 +665,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
         if (workCategoryNorms && workCategoryNorms[cat] !== undefined) {
           factor = workCategoryNorms[cat];
           hasNorms = true;
-        } else if (!hasMixedBasisUnits && unitNormPerM2 && Number(unitNormPerM2) > 0) {
+        } else if (!hasMixedBasisUnits && unitNormPerM2 !== '' && Number(unitNormPerM2) >= 0) {
           factor = Number(unitNormPerM2);
           hasNorms = true;
         }
@@ -673,7 +673,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
       }
     });
     
-    if (hasNorms && totalQuota > 0) {
+    if (hasNorms) {
       return Math.round(totalQuota * 100) / 100;
     }
     return null;
@@ -743,9 +743,9 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
 
     setQuotaQuantity(norm.quotaQuantity);
     setQuotaQuantityStr(norm.quotaQuantity.toString());
-    setUnitNormPerM2(norm.unitNormPerM2 || '');
+    setUnitNormPerM2(norm.unitNormPerM2 ?? '');
     setUnitNormPerM2Str(norm.inputExpressions?.unitNormPerM2 || (norm.unitNormPerM2 !== undefined ? norm.unitNormPerM2.toString() : ''));
-    setWorkCategoryNorms(norm.workCategoryNorms || {});
+    const initialNorms: Record<string, number> = { ...(norm.workCategoryNorms || {}) };
     const initialNormsStr: Record<string, string> = {};
     if (norm.workCategoryNorms) {
       Object.entries(norm.workCategoryNorms).forEach(([cat, val]) => {
@@ -754,15 +754,15 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
         initialNormsStr[cat] = (canonicalId && norm.inputExpressions?.[`workCategoryNorm:${canonicalId}`]) || val.toString();
       });
     }
-    if (norm.workCategories) {
-      norm.workCategories.forEach((cat) => {
-        if (initialNormsStr[cat] !== undefined) return;
-        const matched = activeWorkVolumes.find((work) => work.title === cat || work.id === cat || work.workCategoryId === cat);
-        const canonicalId = matched?.workCategoryId || matched?.id;
-        const value = canonicalId ? norm.workCategoryNormsById?.[canonicalId] : undefined;
-        if (value !== undefined) initialNormsStr[cat] = (canonicalId && norm.inputExpressions?.[`workCategoryNorm:${canonicalId}`]) || String(value);
-      });
-    }
+    // Canonical ID values take priority over legacy display-name aliases.
+    activeWorkVolumes.forEach((work) => {
+      const canonicalId = work.workCategoryId || work.id;
+      const value = norm.workCategoryNormsById?.[canonicalId] ?? norm.workCategoryNormsById?.[work.id];
+      if (value === undefined) return;
+      initialNorms[work.title] = value;
+      initialNormsStr[work.title] = norm.inputExpressions?.[`workCategoryNorm:${canonicalId}`] || String(value);
+    });
+    setWorkCategoryNorms(initialNorms);
     setWorkCategoryNormsStr(initialNormsStr);
     setNotes(norm.notes || '');
     setMode('edit');
@@ -926,9 +926,17 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
     }
 
 
-    const generalNormValue = unitNormPerM2 === '' ? 0 : Number(unitNormPerM2);
+    // Submit from current input text, not a previous React numeric state.
+    const submittedCategoryNorms: Record<string, number> = {};
+    workCategories.forEach((cat) => {
+      const raw = String(workCategoryNormsStr[cat] || '').trim();
+      const parsed = raw ? parseInteractiveNumericInput(raw) : null;
+      if (parsed !== null) submittedCategoryNorms[cat] = parsed;
+    });
+    const submittedGeneralNorm = unitNormPerM2Str.trim() ? parseInteractiveNumericInput(unitNormPerM2Str) : null;
+    const generalNormValue = submittedGeneralNorm ?? 0;
     if (hasMixedBasisUnits && generalNormValue > 0) {
-      const categoriesWithoutOverride = workCategories.filter((cat) => !(workCategoryNorms[cat] > 0));
+      const categoriesWithoutOverride = workCategories.filter((cat) => submittedCategoryNorms[cat] === undefined || submittedCategoryNorms[cat] < 0);
       if (categoriesWithoutOverride.length > 0) {
         alert(
           'Các hạng mục đang dùng nhiều đơn vị khối lượng nguồn khác nhau.\n\n' +
@@ -949,7 +957,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
         const canonicalCategoryId = matched.workCategoryId || matched.id;
         if (!canonicalCategoryId) return;
         if (!selectedWorkCategoryIds.includes(canonicalCategoryId)) selectedWorkCategoryIds.push(canonicalCategoryId);
-        if (workCategoryNorms[catName] !== undefined) normCategoryNormsById[canonicalCategoryId] = workCategoryNorms[catName];
+        if (submittedCategoryNorms[catName] !== undefined) normCategoryNormsById[canonicalCategoryId] = submittedCategoryNorms[catName];
       });
     });
 
@@ -978,13 +986,13 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
       workCategoryIds: selectedWorkCategoryIds,
       workCategory: workCategories[0] || '',
       workCategories: workCategories,
-      workCategoryNorms: workCategoryNorms,
+      workCategoryNorms: submittedCategoryNorms,
       workCategoryNormsById: normCategoryNormsById,
       materialName: materialName.trim(),
       unit: finalUnit,
       kgPerUnit: parsedKgPerUnit,
       quotaQuantity: derivedQuotaQuantity,
-      unitNormPerM2: unitNormPerM2 ? Number(unitNormPerM2) : undefined,
+      unitNormPerM2: submittedGeneralNorm ?? undefined,
       inputExpressions: Object.keys(inputExpressions).length ? inputExpressions : undefined,
       normBasisUnit: !hasMixedBasisUnits && selectedBasisUnits.length === 1
         ? (Object.values(selectedWorkCategoryUnits).find((u): u is string => typeof u === 'string' && Boolean(u) && u !== 'Nhiều ĐVT') || undefined)
