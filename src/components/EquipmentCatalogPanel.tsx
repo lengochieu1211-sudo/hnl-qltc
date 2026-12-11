@@ -10,6 +10,7 @@ import { catalogOrderRank, reorderVisibleCatalogItems } from '../utils/catalogDi
 import type { InventoryItem } from '../types';
 import type { WarehouseUnitRenameInput } from '../lib/warehouseUnitMigration';
 import { isEquipmentVoucherDeletionProtected } from '../utils/equipmentCatalogDeletion';
+import { isEquipmentTrashRecoverable } from '../utils/equipmentTrashPolicy';
 import { isActiveWarehouseLedgerItem } from '../utils/warehouseLedgerMath';
 import { confirmAsync } from '../utils/confirmAsync';
 import { normalizeUnit, areSameUnit } from '../utils/unitUtils';
@@ -92,7 +93,7 @@ export const EquipmentCatalogPanel: React.FC<Props> = ({
   }, [projectId]);
 
   const activeRecords = useMemo(() => records.filter(item => item.deletedAt == null), [records]);
-  const deletedRecords = useMemo(() => records.filter(item => item.deletedAt != null), [records]);
+  const deletedRecords = useMemo(() => records.filter(isEquipmentTrashRecoverable), [records]);
   const historicalNames = useMemo(() => new Set(
     inventory.filter(item => item.itemKind === 'equipment')
       .map(item => equipmentIdentityKey(String(item.materialName || ''))),

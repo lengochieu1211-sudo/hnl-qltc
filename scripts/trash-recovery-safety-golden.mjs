@@ -82,3 +82,37 @@ assert.match(read('src/components/SecurityModal.tsx'), /Lần cuối hoạt đ�
 assert.match(read('src/components/SecurityModal.tsx'), /Đăng nhập Firebase gần nhất/, 'last login and last activity timestamps are distinguished');
 assert.match(read('src/lib/firebaseBase.ts'), /serverSnapshotVerified: !snap\.metadata\.fromCache/, 'cached presence cannot impersonate live user');
 console.log('TRASH RECOVERY SAFETY GOLDEN PASS — 8 core classes, stock split, atomic and retained media');
+
+// Equipment discard is one-way, independent of voucher or order data.
+import { isEquipmentTrashRecoverable, isEquipmentTrashPastRetention, snapshotEquipmentTrashTargets } from '../src/utils/equipmentTrashPolicy.ts';
+assert.equal(isEquipmentTrashRecoverable({deletedAt:now}),true);
+assert.equal(isEquipmentTrashRecoverable({deletedAt:now,trashDiscardedAt:now+1}),false);
+assert.equal(isEquipmentTrashRecoverable({deletedAt:null}),false);
+assert.equal(isEquipmentTrashRecoverable({deletedAt:0}),false);
+assert.equal(isEquipmentTrashRecoverable({deletedAt:NaN}),false);
+assert.equal(isEquipmentTrashRecoverable({deletedAt:now,trashDiscardedAt:-1}),false);
+assert.equal(isEquipmentTrashPastRetention({deletedAt:now-7*86400000},7,now),true);
+assert.equal(isEquipmentTrashPastRetention({deletedAt:now-7*86400000+1},7,now),false);
+assert.equal(isEquipmentTrashPastRetention({deletedAt:now-8*86400000,trashDiscardedAt:now},7,now),false);
+assert.equal(isEquipmentTrashPastRetention({deletedAt:now-8*86400000},0,now),false);
+const eqDiscardService = read('src/lib/equipmentCatalog.ts');
+const eqDiscardBody = eqDiscardService.slice(eqDiscardService.indexOf('export async function discardEquipmentCatalogTrashBatch('),eqDiscardService.indexOf('/** Restore exactly the same catalog ID;'));
+assert.match(eqDiscardBody,/fetchProjectUserRoleFromCloud\(projectId, user\)/);
+assert.match(eqDiscardBody,/current\.revision !== target\.revision/);
+assert.match(eqDiscardBody,/current\.deletedAt !== target\.deletedAt/);
+assert.match(eqDiscardBody,/current\.projectId !== projectId/);
+assert.match(eqDiscardBody,/updates\.forEach\(\(update, index\) => tx\.update\(refs\[index\], update\)\)/);
+assert.doesNotMatch(eqDiscardBody,/deleteDoc\(|tx\.delete\(|'inventory'|'inventory_balances'|'warehouse_order_drafts'|deleteEntityPhotos\(/);
+assert.match(read('src/components/EquipmentDeletedCatalogRecovery.tsx'),/discardEquipmentCatalogTrashBatch\(projectId, targets\)/);
+assert.match(config,/purgeableTrashCount = trashOperations\.length \+ warehouseTrashCount \+ equipmentTrashCount/);
+assert.match(rules,/resource\.data\.get\('trashDiscardedAt', null\) == null/);
+assert.match(read('src/components/WarehouseDeletedVoucherRecovery.tsx'),/if \(rows\.length === 0 && !busy && !error\) return \(/);
+assert.match(config,/id="trash-recovery-card"\s+unmountOnClose/);
+const confirmedRows = [{id:'EQ-A',name:'Máy A',revision:3,deletedAt:now}];
+const fixedTargets = snapshotEquipmentTrashTargets(confirmedRows);
+confirmedRows[0].revision = 4;
+confirmedRows.push({id:'EQ-B',name:'Máy B',revision:1,deletedAt:now});
+assert.deepEqual(fixedTargets,[{id:'EQ-A',name:'Máy A',revision:3,deletedAt:now}]);
+assert.match(config,/snapshotEquipmentTrashTargets\(equipmentTrash\.targets\)/);
+assert.match(read('src/components/EquipmentDeletedCatalogRecovery.tsx'),/discardRows\(purgeRequest\.targets, true\)/);
+console.log('EQUIPMENT TRASH DISCARD GOLDEN PASS: stable IDs, explicit retention cleanup, revision and project scope, no business writes, old-client rule guard');

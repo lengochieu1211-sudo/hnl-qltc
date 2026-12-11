@@ -309,6 +309,35 @@ try {
     kgPerUnit: null, revision: 8, updatedAt: Date.now() + 150,
   }));
 
+  // Irreversible discard reserves the equipment ID and prevents old-client restore.
+  const discardedEquipmentRef = doc(db, 'projects', pid, 'equipment_catalog', 'EQ-RULE-DISCARD-1');
+  const discardedEquipmentFixture = { ...equipmentFixture, id: 'EQ-RULE-DISCARD-1', name: 'Máy dọn kiểm thử' };
+  await expectAllowed('ADMIN creates equipment for discard test', () => setDoc(discardedEquipmentRef, discardedEquipmentFixture));
+  const trashDeletedAt = Date.now() + 1000;
+  const trashDiscardedAt = trashDeletedAt + 100;
+  const discardEquipmentFields = { trashDiscardedAt, trashDiscardedByUid: ownerUid, revision: 3, updatedAt: trashDiscardedAt };
+  await expectDenied('ADMIN cannot discard active equipment', () => updateDoc(discardedEquipmentRef, { ...discardEquipmentFields, revision: 2 }));
+  await expectAllowed('ADMIN soft-deletes equipment for discard', () => updateDoc(discardedEquipmentRef, {
+    deletedAt: trashDeletedAt, deletedByUid: ownerUid, revision: 2, updatedAt: trashDeletedAt,
+  }));
+  await signIn(editorEmail);
+  await expectDenied('EDITOR cannot discard equipment tombstone', () => updateDoc(discardedEquipmentRef, { ...discardEquipmentFields, trashDiscardedByUid: auth.currentUser.uid }));
+  await signIn(viewerEmail);
+  await expectDenied('VIEWER cannot discard equipment tombstone', () => updateDoc(discardedEquipmentRef, { ...discardEquipmentFields, trashDiscardedByUid: auth.currentUser.uid }));
+  await signIn(ownerEmail);
+  await expectDenied('ADMIN cannot discard equipment with stale revision', () => updateDoc(discardedEquipmentRef, { ...discardEquipmentFields, revision: 4 }));
+  await expectDenied('ADMIN cannot discard equipment and change metadata', () => updateDoc(discardedEquipmentRef, { ...discardEquipmentFields, unit: 'Mét' }));
+  await expectDenied('ADMIN cannot discard using another actor', () => updateDoc(discardedEquipmentRef, { ...discardEquipmentFields, trashDiscardedByUid: 'another' }));
+  await expectAllowed('ADMIN discards deleted equipment preserving identity', () => updateDoc(discardedEquipmentRef, discardEquipmentFields));
+  await expectDenied('ADMIN old-client restore denied after discard', () => updateDoc(discardedEquipmentRef, { deletedAt: null, deletedByUid: null, revision: 4, updatedAt: trashDiscardedAt + 1 }));
+  await expectDenied('ADMIN cannot clear discard marker', () => updateDoc(discardedEquipmentRef, { trashDiscardedAt: null, revision: 4, updatedAt: trashDiscardedAt + 1 }));
+  await expectDenied('ADMIN cannot hard-delete discarded identity', () => deleteDoc(discardedEquipmentRef));
+  const discardedEquipmentReadback = (await getDoc(discardedEquipmentRef)).data();
+  assert.equal(discardedEquipmentReadback.id, discardedEquipmentFixture.id);
+  assert.equal(discardedEquipmentReadback.name, discardedEquipmentFixture.name);
+  assert.equal(discardedEquipmentReadback.deletedAt, trashDeletedAt);
+  assert.equal(discardedEquipmentReadback.trashDiscardedAt, trashDiscardedAt);
+
   // One project-scoped draft per material/unit; no stock mutation.
   const orderKey = JSON.stringify(['material','thanh xương','cây']);
   const orderRef = doc(db, 'projects', pid, 'warehouse_order_drafts', encodeURIComponent(orderKey));
