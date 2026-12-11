@@ -30,7 +30,7 @@ const report=read('src/utils/warehouseCatalogReport.ts');
 const app=read('src/App.tsx');
 assert.match(warehouse,/syncGroupColumns=\{quickEditMode === 'norms' \? \[.*'kgPerUnit'/);
 assert.match(warehouse,/kgPerUnit:\s*\(\(\) =>/,'quick equipment save must persist edited mass');
-assert.match(warehouse,/kgPerUnit:\s*norm\.kgPerUnit \?\? ''/);
+assert.match(warehouse,/kgPerUnit:\s*formatWarehouseOrderEditableNumber\(norm\.kgPerUnit, 'kgPerUnit'\)/);
 assert.match(warehouse,/totalKg:/,'quick stock must show derived mass');
 assert.match(warehouse,/kgConflict: activeMasses\.size > 1/,'catalog retains conflict detection for orders');
 assert.doesNotMatch(warehouse,/<th scope="col" className="px-2 py-0 text-right">KL\/đơn vị \(kg\)<\/th>/,'catalog list should not show auxiliary kg column');
