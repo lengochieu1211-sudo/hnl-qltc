@@ -160,6 +160,88 @@ try {
     revision: 1, createdAt: Date.now(), updatedAt: Date.now(), deleted: false, deletedAt: null,
   }));
 
+  // Material norm reset: top-level masks must replace maps even when one key remains.
+  const normResetRef = doc(db, 'projects', pid, 'material_norms', 'NORM-RESET-RULE-1');
+  const normResetFixture = {
+    id: 'NORM-RESET-RULE-1', materialId: 'MAT-RESET-1', materialName: 'Tấm kiểm thử',
+    category: 'Tấm', unit: 'Tấm', quotaQuantity: 0, unitNormPerM2: 0.35,
+    workCategoryIds: ['A', 'B'], workCategories: ['Trần.A', 'Trần B'],
+    workCategoryNormsById: { A: 0.5, B: 0.8 },
+    workCategoryNorms: { 'Trần.A': 0.5, 'Trần B': 0.8 },
+    inputExpressions: { 'workCategoryNorm:A': '1/2', 'workCategoryNorm:B': '4/5', unitNormPerM2: '7/20' },
+    revision: 1, updatedAt: Date.now(), deleted: false, deletedAt: null,
+  };
+  await expectAllowed('ADMIN creates norm reset fixture', () => setDoc(normResetRef, normResetFixture));
+  const replaceNormMaps = (payload) => {
+    const batch = writeBatch(db);
+    batch.set(normResetRef, payload, { mergeFields: Object.keys(payload) });
+    return batch.commit();
+  };
+  await expectAllowed('ADMIN clears one override and expression, preserving zero and other keys', async () => {
+    await replaceNormMaps({
+      workCategoryNormsById: { B: 0 }, workCategoryNorms: { 'Trần B': 0 },
+      inputExpressions: { unitNormPerM2: '7/20' }, revision: 2, updatedAt: Date.now() + 1,
+    });
+    const stored = (await getDocFromServer(normResetRef)).data();
+    assert.deepEqual(stored.workCategoryNormsById, { B: 0 });
+    assert.deepEqual(stored.workCategoryNorms, { 'Trần B': 0 });
+    assert.deepEqual(stored.inputExpressions, { unitNormPerM2: '7/20' });
+    assert.equal(stored.materialId, normResetFixture.materialId);
+    assert.deepEqual(stored.workCategoryIds, normResetFixture.workCategoryIds);
+    assert.equal(stored.unitNormPerM2, 0.35);
+  });
+  await expectDenied('same revision cannot replay stale norm map', () => replaceNormMaps({
+    workCategoryNormsById: { A: 0.5, B: 0.8 }, revision: 2, updatedAt: Date.now() + 2,
+  }));
+  await expectAllowed('offline ADMIN clears all remaining overrides; reconnect removes keys', async () => {
+    // Use a separate SDK instance for the reconnect test. The primary Rules client
+    // switches accounts immediately afterward; do not restart its Watch stream.
+    const reconnectApp = initializeApp(app.options, `norm-reset-reconnect-${nonce}`);
+    const reconnectAuth = getAuth(reconnectApp);
+    const reconnectDb = getFirestore(reconnectApp);
+    connectAuthEmulator(reconnectAuth, 'http://127.0.0.1:9099', { disableWarnings: true });
+    connectFirestoreEmulator(reconnectDb, '127.0.0.1', 8080);
+    let networkDisabled = false;
+    try {
+      await signInWithEmailAndPassword(reconnectAuth, ownerEmail, password);
+      const reconnectRef = doc(reconnectDb, 'projects', pid, 'material_norms', normResetRef.id);
+      assert.equal((await getDocFromServer(reconnectRef)).data().revision, 2);
+      await disableNetwork(reconnectDb);
+      networkDisabled = true;
+      const payload = {
+        workCategoryNormsById: {}, workCategoryNorms: {}, inputExpressions: { unitNormPerM2: '7/20' },
+        revision: 3, updatedAt: Date.now() + 3,
+      };
+      const batch = writeBatch(reconnectDb);
+      batch.set(reconnectRef, payload, { mergeFields: Object.keys(payload) });
+      const pending = batch.commit();
+      pending.catch(() => {});
+      await enableNetwork(reconnectDb);
+      networkDisabled = false;
+      await pending;
+      // Read from the independent primary client to verify server durability.
+      const stored = (await getDocFromServer(normResetRef)).data();
+      assert.deepEqual(stored.workCategoryNormsById, {});
+      assert.deepEqual(stored.workCategoryNorms, {});
+      assert.deepEqual(stored.inputExpressions, { unitNormPerM2: '7/20' });
+      assert.equal(stored.unitNormPerM2, 0.35);
+      assert.equal(stored.revision, 3);
+    } finally {
+      if (networkDisabled) await enableNetwork(reconnectDb);
+      await terminate(reconnectDb);
+      await deleteApp(reconnectApp);
+    }
+  });
+  await signIn(editorEmail);
+  await expectDenied('EDITOR cannot overwrite norm maps', () => replaceNormMaps({
+    workCategoryNormsById: { B: 9 }, revision: 4, updatedAt: Date.now() + 4,
+  }));
+  await signIn(viewerEmail);
+  await expectDenied('VIEWER cannot overwrite norm maps', () => replaceNormMaps({
+    workCategoryNormsById: { B: 9 }, revision: 4, updatedAt: Date.now() + 4,
+  }));
+  await signIn(ownerEmail);
+
   // Equipment catalog: ADMIN-only metadata, reversible soft delete, never hard delete.
   const equipmentRef = doc(db, 'projects', pid, 'equipment_catalog', 'EQ-RULE-TEST-1');
   const equipmentFixture = {

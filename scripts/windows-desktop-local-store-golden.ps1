@@ -124,6 +124,10 @@ internal static class DesktopLocalStoreGolden
             Assert(reopened.CountQueuePending() == 3, "retryable batch work remains in durable SQLite queue");
             List<SyncQueueRow> batchRows = reopened.GetQueueRows(20, "pending", "batch-");
             Assert(batchRows.Count == 2, "Sync Center state/search filter returns the two matching batch rows");
+            Assert(reopened.GetQueueRows(1, "pending", "ANH THU NGHIEM").Count == 1, "Vietnamese accentless case-insensitive tokens match before LIMIT");
+            Assert(reopened.GetQueueRows(20, "pending", "ẢNH thử nghiệm").Count == 1, "Vietnamese accented search parity");
+            Assert(reopened.GetQueueRows(20, "completed", "anh thu nghiem").Count == 0, "search preserves state filter");
+            Assert(reopened.GetQueueRows(20, "pending", "%").Count == 0, "literal percent must not match all rows");
             var batchKeys = new List<string>();
             foreach (SyncQueueRow row in batchRows) batchKeys.Add(row.QueueKey);
             BatchRetryResult batchRetry = reopened.RetryQueueItems(batchKeys, 50);

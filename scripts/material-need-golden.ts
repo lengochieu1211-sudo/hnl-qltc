@@ -422,3 +422,12 @@ assert.equal(stillValidNeed.lines[0]?.estimatedQty, 35, 'A valid norm must remai
 console.log('PASS material need: orphan norm fail-closed and valid norm unchanged');
 
 console.log('MATERIAL NEED GOLDEN PASS');
+
+// A partial per-category override map must not suppress the compatible default.
+const resetScopeNorm = { ...norm, workCategoryId: 'wc-w12', workCategoryIds: ['wc-w12', 'wc-c04'], workCategoryNormsById: { 'wc-w12': 0 }, unitNormPerM2: 0.35 } as MaterialNorm;
+const resetScope = computeMaterialNeeds({ rooms: [roomBhs], materialNorms: [resetScopeNorm], inventory: [], workVolumes: categoryWorkVolumes, teams });
+assert.equal(resetScope.lines[0]?.estimatedQty, 17.5, 'Explicit zero remains zero; missing override uses default for C04');
+assert.equal(resetScope.warnings.some(w => w.code === 'UNIT_MISMATCH'), false, 'Explicit zero is not a unit mismatch');
+const resetAll = computeMaterialNeeds({ rooms: [roomBhs], materialNorms: [{ ...resetScopeNorm, workCategoryNormsById: {} }], inventory: [], workVolumes: categoryWorkVolumes, teams });
+assert.equal(resetAll.lines[0]?.estimatedQty, 79.89, 'Cleared override map restores the general norm for both categories');
+console.log('Material norm reset/zero regression: PASS');

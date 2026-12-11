@@ -486,6 +486,27 @@ CREATE INDEX IF NOT EXISTS idx_sync_history_occurred ON sync_history(occurred_ut
             return (value ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", "\\r").Replace("\n", "\\n");
         }
 
+        // Fold Vietnamese marks (including đ/Đ) without changing stored paths or IDs.
+        private static string NormalizeQueueSearch(string value)
+        {
+            var text = new StringBuilder();
+            foreach (char ch in (value ?? "").Normalize(NormalizationForm.FormD))
+            {
+                UnicodeCategory category = CharUnicodeInfo.GetUnicodeCategory(ch);
+                if (category == UnicodeCategory.NonSpacingMark || category == UnicodeCategory.SpacingCombiningMark || category == UnicodeCategory.EnclosingMark) continue;
+                text.Append(ch == 'đ' || ch == 'Đ' ? 'd' : char.ToLowerInvariant(ch));
+            }
+            return text.ToString().Normalize(NormalizationForm.FormC);
+        }
+
+        private static bool MatchesQueueSearch(string path, string error, string[] tokens)
+        {
+            string haystack = NormalizeQueueSearch(path + " " + error);
+            foreach (string token in tokens)
+                if (haystack.IndexOf(token, StringComparison.Ordinal) < 0) return false;
+            return true;
+        }
+
         internal List<SyncQueueRow> GetQueueRows(int limit)
         {
             return GetQueueRows(limit, "", "");
@@ -501,15 +522,12 @@ CREATE INDEX IF NOT EXISTS idx_sync_history_occurred ON sync_history(occurred_ut
                 string where = "1=1";
                 string safeState = NormalizeQueueStateFilter(stateFilter);
                 if (!string.IsNullOrEmpty(safeState)) where += " AND q.state=" + Sql(safeState);
-                string search = (searchText ?? "").Trim();
-                if (!string.IsNullOrEmpty(search))
-                {
-                    string like = "%" + search + "%";
-                    where += " AND (q.relative_path LIKE " + Sql(like) + " OR COALESCE(q.last_error,'') LIKE " + Sql(like) + ")";
-                }
+                string[] tokens = Regex.Split(NormalizeQueueSearch(searchText).Trim(), @"\s+");
+                bool searching = tokens.Length > 0 && tokens[0].Length > 0;
                 SqliteCallback callback = delegate(IntPtr _, int count, IntPtr values, IntPtr names)
                 {
-                    if (count < 9) return 0;
+                    if (count < 9 || rows.Count >= safeLimit) return 0;
+                    if (searching && !MatchesQueueSearch(ValueAt(values, 1), ValueAt(values, 6), tokens)) return 0;
                     rows.Add(new SyncQueueRow
                     {
                         QueueKey = ValueAt(values, 0),
@@ -524,7 +542,7 @@ CREATE INDEX IF NOT EXISTS idx_sync_history_occurred ON sync_history(occurred_ut
                     });
                     return 0;
                 };
-                Exec("SELECT q.queue_key,q.relative_path,q.state,CAST(q.attempts AS TEXT),COALESCE(q.next_attempt_utc,''),q.updated_utc,COALESCE(q.last_error,''),COALESCE(f.sha256,''),CAST(COALESCE(f.size_bytes,0) AS TEXT) FROM sync_queue q LEFT JOIN workspace_files f ON f.relative_path=q.relative_path WHERE " + where + " ORDER BY CASE q.state WHEN 'retry' THEN 0 WHEN 'pending' THEN 1 WHEN 'ready_for_app_sync' THEN 2 WHEN 'completed' THEN 3 ELSE 4 END,q.updated_utc DESC LIMIT " + safeLimit.ToString(CultureInfo.InvariantCulture) + ";", callback);
+                Exec("SELECT q.queue_key,q.relative_path,q.state,CAST(q.attempts AS TEXT),COALESCE(q.next_attempt_utc,''),q.updated_utc,COALESCE(q.last_error,''),COALESCE(f.sha256,''),CAST(COALESCE(f.size_bytes,0) AS TEXT) FROM sync_queue q LEFT JOIN workspace_files f ON f.relative_path=q.relative_path WHERE " + where + " ORDER BY CASE q.state WHEN 'retry' THEN 0 WHEN 'pending' THEN 1 WHEN 'ready_for_app_sync' THEN 2 WHEN 'completed' THEN 3 ELSE 4 END,q.updated_utc DESC,q.queue_key ASC" + (searching ? "" : " LIMIT " + safeLimit.ToString(CultureInfo.InvariantCulture)) + ";", callback);
                 return rows;
             }
         }

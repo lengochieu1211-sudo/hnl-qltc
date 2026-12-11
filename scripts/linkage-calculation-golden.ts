@@ -191,6 +191,20 @@ assert.equal(teamMaterialLine.expectedConstructedQty, 10);
 assert.equal(teamMaterialLine.issuedQty, 8);
 assert.equal(teamMaterialLine.varianceQty, -2);
 console.log('PASS teams: material reconciliation compares issued project stock against constructed volume × norm');
+const partialTeamNorm = { ...teamMaterialNorm, workCategoryIds: ['CAT-F1', 'CAT-F2'],
+  workCategoryNormsById: { 'CAT-F2': 0 }, unitNormPerM2: 0.35, normBasisUnit: 'm²' };
+const partialTeamResult = computeTeamMaterialReconciliation({
+  team: teamA, stats: stats['TEAM-A'], inventory: [], materialNorms: [partialTeamNorm], workVolumes: [w1, w2],
+});
+assert.equal(partialTeamResult.find((line) => line.materialId === 'MAT-TEAM')?.expectedAssignedQty, 17.5,
+  'team demand uses general factor when one category override is removed');
+const zeroTeamResult = computeTeamMaterialReconciliation({
+  team: teamA, stats: stats['TEAM-A'], inventory: [], materialNorms: [{ ...partialTeamNorm, workCategoryNormsById: { 'CAT-F1': 0 } }], workVolumes: [w1, w2],
+});
+assert.equal(zeroTeamResult.find((line) => line.materialId === 'MAT-TEAM')?.expectedAssignedQty ?? 0, 0,
+  'team demand preserves an explicit zero factor');
+console.log('PASS teams: cleared overrides use default; explicit zero remains zero');
+
 
 // P0: duplicate material+category norms must never double expected demand.
 // Retain issued warehouse quantity and surface the catalog warning instead.

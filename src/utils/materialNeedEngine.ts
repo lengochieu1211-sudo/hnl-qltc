@@ -385,17 +385,24 @@ function matchingNormsForContribution(c: NeedContribution, norms: MaterialNorm[]
   });
 }
 
-function factorForContribution(c: NeedContribution, norm: MaterialNorm, workVolumes: WorkVolume[]): number {
+function factorForContribution(c: NeedContribution, norm: MaterialNorm, workVolumes: WorkVolume[]): number | null {
+  const validFactor = (value: unknown): number | null => {
+    // Keep legacy numeric strings compatible, but do not interpret missing/blank as zero.
+    if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null;
+    const numeric = Number(value);
+    return Number.isFinite(numeric) && numeric >= 0 ? numeric : null;
+  };
   if (c.workCategoryId && norm.workCategoryNormsById && Object.keys(norm.workCategoryNormsById).length > 0) {
-    if (norm.workCategoryNormsById[c.workCategoryId] !== undefined) return Number(norm.workCategoryNormsById[c.workCategoryId]) || 0;
+    if (norm.workCategoryNormsById[c.workCategoryId] !== undefined) return validFactor(norm.workCategoryNormsById[c.workCategoryId]);
     const legacyEntries = Object.entries(norm.workCategoryNormsById).filter(([ref]) => canonicalWorkCategoryId(resolveWorkVolumeStrict(ref, workVolumes).work) === c.workCategoryId);
-    return legacyEntries.length === 1 ? Number(legacyEntries[0][1]) || 0 : 0;
-  }
-  if ((!norm.workCategoryIds || norm.workCategoryIds.length === 0) && !norm.workCategoryId && norm.workCategoryNorms?.[c.workCategoryName] !== undefined) {
-    return Number(norm.workCategoryNorms[c.workCategoryName]) || 0;
+    if (legacyEntries.length > 1) return null; // Ambiguous alias: fail closed.
+    if (legacyEntries.length === 1) return validFactor(legacyEntries[0][1]);
+    // No override for this already matched category: use the compatible default below.
+  } else if ((!norm.workCategoryIds || norm.workCategoryIds.length === 0) && !norm.workCategoryId && norm.workCategoryNorms?.[c.workCategoryName] !== undefined) {
+    return validFactor(norm.workCategoryNorms[c.workCategoryName]);
   }
   const basis = normalizeUnit(norm.normBasisUnit || 'm²') || 'm²';
-  return areSameUnit(basis, c.sourceUnit) ? Number(norm.unitNormPerM2) || 0 : 0;
+  return areSameUnit(basis, c.sourceUnit) ? validFactor(norm.unitNormPerM2) : null;
 }
 
 export function computeMaterialNeeds(params: {
@@ -461,8 +468,9 @@ export function computeMaterialNeeds(params: {
     let usable = 0;
     norms.forEach((norm) => {
       const factor = factorForContribution(c, norm, workVolumes);
-      if (factor <= 0) return;
+      if (factor === null) return;
       usable++;
+      if (factor === 0) return; // Valid explicit zero, not a missing/incompatible norm.
       const materialId = resolveNormMaterialId(norm);
       const key = canonicalKey(materialId, norm.materialName, norm.unit);
       const existing = demand.get(key) || { materialId, materialName: norm.materialName, category: norm.category || 'Vật tư', unit: normalizeUnit(norm.unit) || norm.unit, qty: 0, normIds: new Set<string>(), normDetails: new Map<string, { normId: string; workCategory: string; workCategoryId?: string; factor: number; basisUnit: string }>() };

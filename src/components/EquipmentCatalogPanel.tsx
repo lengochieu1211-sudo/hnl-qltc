@@ -1,6 +1,6 @@
 import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Edit3, Plus, Search, Save, Trash2, RotateCcw, X } from 'lucide-react';
+import { AlertTriangle, Edit3, Plus, Search, Save, Trash2, X } from 'lucide-react';
 import { AddSourceMenu } from './AddSourceMenu';
 import { QuickSortBar } from './QuickSortBar';
 import { CatalogTemplatePickerModal } from './CatalogTemplatePickerModal';
@@ -16,7 +16,7 @@ import { parseOrderWeight } from '../utils/warehouseCatalogOrder';
 import { buildEquipmentTemplateSourceItems } from '../utils/equipmentTemplateSource';
 import {
   equipmentIdentityKey, EquipmentUnitMigrationRequiredError, saveEquipmentCatalogBatch, softDeleteEquipmentCatalogBatch,
-  restoreEquipmentCatalog, reorderEquipmentCatalog, subscribeEquipmentCatalog,
+  reorderEquipmentCatalog, subscribeEquipmentCatalog,
   type EquipmentCatalogRecord, type EquipmentCatalogInput,
 } from '../lib/equipmentCatalog';
 
@@ -58,7 +58,6 @@ export const EquipmentCatalogPanel: React.FC<Props> = ({
   const [showEquipmentSourcePicker, setShowEquipmentSourcePicker] = useState(false);
   const [equipmentSortBy, setEquipmentSortBy] = useState<'none' | 'name' | 'category' | 'unit' | 'brand'>('none');
   const [equipmentSortOrder, setEquipmentSortOrder] = useState<'asc' | 'desc'>('asc');
-  const [showDeleted, setShowDeleted] = useState(false);
   const [draggedEquipmentId, setDraggedEquipmentId] = useState<string | null>(null);
   const [customGroup, setCustomGroup] = useState(false);
   const [originalEditUnit, setOriginalEditUnit] = useState('');
@@ -74,7 +73,6 @@ export const EquipmentCatalogPanel: React.FC<Props> = ({
     setEdit(null);
     setEditingExisting(false);
     setSelectedEquipmentIds([]);
-    setShowDeleted(false);
     setStatus('loading');
     setNotice('');
     if (!projectId) {
@@ -348,26 +346,9 @@ export const EquipmentCatalogPanel: React.FC<Props> = ({
         id: item.id, name: item.name, revision: item.revision,
       })));
       setSelectedEquipmentIds([]);
-      setNotice('Đã chuyển ' + targets.length + ' thiết bị vào thùng rác; có thể khôi phục bằng mã gốc.');
+      setNotice('Đã chuyển ' + targets.length + ' thiết bị vào Thùng rác chung (Cài đặt); có thể khôi phục bằng mã gốc.');
     } catch (err) {
       setNotice('Chưa xóa thiết bị: ' + (err instanceof Error ? err.message : String(err)));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const restoreCatalogItem = async (item: EquipmentCatalogRecord) => {
-    if (!canManage || busy || status !== 'ready') return;
-    if (!(await confirmAsync('Khôi phục thiết bị “' + item.name + '” bằng mã đã lưu?'))) return;
-    setBusy(true);
-    setNotice('');
-    try {
-      await restoreEquipmentCatalog(projectId, {
-        id: item.id, name: item.name, unit: item.unit, revision: item.revision,
-      });
-      setNotice('Đã khôi phục thiết bị “' + item.name + '”.');
-    } catch (err) {
-      setNotice('Chưa khôi phục thiết bị: ' + (err instanceof Error ? err.message : String(err)));
     } finally {
       setBusy(false);
     }
@@ -560,11 +541,7 @@ export const EquipmentCatalogPanel: React.FC<Props> = ({
             className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-2 text-xs font-bold text-rose-700 disabled:opacity-40">
             <Trash2 className="h-4 w-4" /> Xóa đã chọn ({selectedVisibleItems.length})
           </button>}
-          {deletedRecords.length > 0 && <button type="button" disabled={busy}
-            onClick={() => setShowDeleted(previous => !previous)}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-700">
-            <RotateCcw className="h-4 w-4" /> Thùng rác ({deletedRecords.length})
-          </button>}
+          {deletedRecords.length > 0 && <span className="text-[10px] text-slate-600">Đã xóa: {deletedRecords.length} · Khôi phục tại Cài đặt → Thùng rác.</span>}
         </div>
       </div>}
       <div className="max-h-[44vh] space-y-2 overflow-y-auto">
@@ -637,16 +614,6 @@ export const EquipmentCatalogPanel: React.FC<Props> = ({
           </div>;
         })}
       </div>
-      {canManage && showDeleted && deletedRecords.length > 0 && <section className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
-        <h3 className="text-xs font-extrabold text-amber-900">Thiết bị đã xóa (giữ mã gốc)</h3>
-        {deletedRecords.map(item => <div key={item.id} className="flex items-center justify-between gap-2 rounded-lg bg-white p-2">
-          <span className="min-w-0 break-words text-xs text-slate-700">{item.displayName || item.name} · {item.unit}</span>
-          <button type="button" disabled={busy} onClick={() => { void restoreCatalogItem(item); }}
-            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-200 px-2 py-1.5 text-xs font-bold text-amber-800 disabled:opacity-40">
-            <RotateCcw className="h-3.5 w-3.5" /> Khôi phục
-          </button>
-        </div>)}
-      </section>}
     </div>}
     <CatalogTemplatePickerModal
       open={showEquipmentSourcePicker && canManage}

@@ -465,6 +465,7 @@ assert(warehouse.includes('...buildWarehouseIssueScope(itemKind, issuePurpose, {
 assert(warehouse.includes('Thiết bị quản lý toàn công trình/dự án, không tính theo Căn/Phòng và không tham gia định mức vật tư.'), 'Warehouse catalog must state the project-wide equipment/material-norm separation');
 
 const equipmentCatalogUi = read('src/components/EquipmentCatalogPanel.tsx');
+const equipmentTrashUi = read('src/components/EquipmentDeletedCatalogRecovery.tsx');
 const normEditorTextSize = materialNormModal.match(/<form onSubmit=\{handleSubmit\}[^>]*className="[^"]*\b(text-(?:xs|sm|base))\b/);
 const equipmentEditorControl = equipmentCatalogUi.match(/const FIELD_CLASS = '([^']+)'/);
 assert(normEditorTextSize?.[1] === 'text-xs' && equipmentEditorControl?.[1].split(' ').includes(normEditorTextSize[1]),
@@ -521,7 +522,15 @@ assert(
   equipmentCatalogUi.includes('Chọn tất cả (')
   && equipmentCatalogUi.includes('Xóa đã chọn (')
    && equipmentCatalogUi.includes("aria-label={'Xóa thiết bị ' + item.name}")
-  && equipmentCatalogUi.includes('restoreCatalogItem(item)')
+  && config.includes('EquipmentDeletedCatalogRecovery')
+  && config.includes('purgeableTrashCount > 0')
+  && config.includes('trashOperations.length + warehouseTrashCount + equipmentTrashCount')
+  && equipmentTrashUi.includes('restoreEquipmentCatalog(projectId, { id: item.id, name: item.name, unit: item.unit, revision: item.revision })')
+  && equipmentTrashUi.includes('includeDeleted: true')
+  && equipmentTrashUi.includes('epoch.current !== scope')
+  && !equipmentTrashUi.includes('purgeTrashOperation')
+  && equipmentCatalogUi.includes('Khôi phục tại Cài đặt → Thùng rác.')
+  && !equipmentCatalogUi.includes('restoreCatalogItem(item)')
   && equipmentCatalogUi.includes('disabled={busy || !deletable || !target}'),
   'Equipment catalog must offer safe single/bulk delete and restore while disabling legacy/history deletions',
 );

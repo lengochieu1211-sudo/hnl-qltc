@@ -1653,21 +1653,19 @@ function AuthenticatedApp() {
         if (resolved.state !== 'resolved' || !resolved.work) return;
         const work = resolved.work;
         const canonicalId = canonicalWorkCategoryId(work);
-        let factor = Number(
-          norm.workCategoryNormsById?.[canonicalId]
-          ?? norm.workCategoryNormsById?.[work.id]
-          ?? 0,
-        );
+        let rawFactor = norm.workCategoryNormsById?.[canonicalId]
+          ?? norm.workCategoryNormsById?.[work.id];
 
-        // Once an ID factor map exists, never widen scope/factor by matching title.
-        if (!(factor > 0) && !hasIdFactorMap && norm.workCategoryNorms?.[work.title] !== undefined) {
-          factor = Number(norm.workCategoryNorms[work.title]);
+        // Only absence (not explicit zero) permits the default; ID scope stays authoritative.
+        if (rawFactor === undefined && !hasIdFactorMap) {
+          rawFactor = norm.workCategoryNorms?.[work.title];
         }
-        if (!(factor > 0) && Number(norm.unitNormPerM2 || 0) > 0) {
+        if (rawFactor === undefined) {
           const basisUnit = norm.normBasisUnit || 'm²';
-          if (areSameUnit(basisUnit, work.unit)) factor = Number(norm.unitNormPerM2);
+          if (areSameUnit(basisUnit, work.unit)) rawFactor = norm.unitNormPerM2;
         }
-        if (!(factor > 0)) return;
+        const factor = Number(rawFactor);
+        if (!Number.isFinite(factor) || factor <= 0) return;
 
         totalQuota += Math.max(0, Number(work.planned) || 0) * factor;
         applied = true;
