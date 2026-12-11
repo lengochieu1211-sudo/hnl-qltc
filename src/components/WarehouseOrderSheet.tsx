@@ -1,3 +1,4 @@
+import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import React, {useEffect,useMemo,useRef,useState} from 'react';
 import {ClipboardList, Search} from 'lucide-react';
 import {SettingsFeatureSheet} from './SettingsFeatureSheet';
@@ -64,7 +65,7 @@ export const WarehouseOrderSheet:React.FC<Props>=({open,onClose,projectId,projec
   const [search,setSearch]=useState('');
   useEffect(()=>{setKind(initialKind);setSearch('');},[projectId,initialKind]);
   const {draft,expectedDate,cloudError,saveError,pendingCount,conflicts,setValue,updateExpectedDate}=sync;
-  const filtered=useMemo(()=>items.filter(x=>x.kind===kind && (!search.trim()||`${x.name} ${x.category} ${x.unit}`.toLocaleLowerCase('vi-VN').includes(search.trim().toLocaleLowerCase('vi-VN')))).sort(compareWarehouseOrderDisplayItems),[items,kind,search]);
+  const filtered=useMemo(()=>{const tokens=displaySearchTokens(search);return items.filter(x=>x.kind===kind && matchesDisplaySearch(tokens,x.name,x.category,x.unit)).sort(compareWarehouseOrderDisplayItems);},[items,kind,search]);
   const retainedDrafts=useMemo(()=>retainedMaterialOrderDrafts(items,draft),[items,draft]);
   const selected=useMemo(()=>items.filter(x=>(draft[x.key]?.quantity||0)>0).sort(compareWarehouseOrderDisplayItems),[items,draft]);
   const summary=useMemo(()=>orderWeightSummary(selected.map(row=>({quantity:draft[row.key]?.quantity||0,kgPerUnit:effectiveOrderMass(row,draft[row.key])}))),[selected,draft]);

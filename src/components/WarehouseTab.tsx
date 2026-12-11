@@ -1,3 +1,4 @@
+import { displaySearchTokens, matchesDisplaySearch, matchesDisplaySearchWithinField } from '../utils/displaySearch';
 import { isActiveWarehouseLedgerItem } from '../utils/warehouseLedgerMath';
 import { collectMaterialNormUpserts } from '../utils/materialNormImportDelta';
 import { ExpressionDisplayInput } from './ExpressionDisplayInput';
@@ -637,10 +638,9 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
   }, [isMaterialNeedExpanded, roomProgressList, materialNorms, inventory, workVolumes, teams, materialNeedGroupFloorIdSet, effectiveMaterialNeedFloorIds, materialNeedRoomIds, materialNeedTeamIds, materialNeedWorkCategoryIds]);
 
   const materialNeedLines = useMemo(() => {
-    const query = materialNeedSearchTerm.trim().toLocaleLowerCase('vi-VN');
-    const lines = query
-      ? materialNeedResult.lines.filter((line) => [line.materialName, line.category, line.unit, line.materialKey]
-          .some((value) => String(value || '').toLocaleLowerCase('vi-VN').includes(query)))
+    const query = displaySearchTokens(materialNeedSearchTerm);
+    const lines = query.length
+      ? materialNeedResult.lines.filter((line) => matchesDisplaySearch(query, line.materialName, line.category, line.unit, line.materialKey))
       : materialNeedResult.lines;
     return [...lines].sort((a, b) => {
       let comparison = 0;
@@ -1253,15 +1253,10 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
     .toLocaleLowerCase('vi-VN')
     .trim();
 
-  const normalizedMaterialPickerSearch = normalizeMaterialSearch(materialPickerSearch);
+  const normalizedMaterialPickerSearch = useMemo(() => displaySearchTokens(materialPickerSearch), [materialPickerSearch]);
   const filteredMaterialNorms = useMemo(() => {
-    if (!normalizedMaterialPickerSearch) return materialNorms;
-    return materialNorms.filter((item) => {
-      const haystack = [item.materialName, item.category, item.unit]
-        .map(normalizeMaterialSearch)
-        .join(' ');
-      return haystack.includes(normalizedMaterialPickerSearch);
-    });
+    if (!normalizedMaterialPickerSearch.length) return materialNorms;
+    return materialNorms.filter(item => matchesDisplaySearch(normalizedMaterialPickerSearch, item.materialName, item.category, item.unit));
   }, [materialNorms, normalizedMaterialPickerSearch]);
 
   const existingMaterialCategories = useMemo(() => listWarehouseMaterialCategories(materialNorms), [materialNorms]);
@@ -1299,17 +1294,15 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
   }, [inventory, equipmentMaster]);
 
   const filteredEquipmentCatalog = useMemo(() => {
-    if (!normalizedMaterialPickerSearch) return equipmentCatalog;
-    return equipmentCatalog.filter((item) =>
-      normalizeMaterialSearch(`${item.name} ${item.displayName} ${item.unit}`).includes(normalizedMaterialPickerSearch),
-    );
+    if (!normalizedMaterialPickerSearch.length) return equipmentCatalog;
+    return equipmentCatalog.filter(item => matchesDisplaySearch(normalizedMaterialPickerSearch, item.name, item.displayName, item.unit));
   }, [equipmentCatalog, normalizedMaterialPickerSearch]);
 
   const warehouseCatalogRows = useMemo(() => {
-    const q = normalizeMaterialSearch(warehouseCatalogSearch);
+    const q = displaySearchTokens(warehouseCatalogSearch);
     if (warehouseCatalogTab === 'equipment') {
       return equipmentCatalog
-        .filter((item) => !q || normalizeMaterialSearch(`${item.name} ${item.displayName} ${item.unit}`).includes(q))
+        .filter((item) => matchesDisplaySearch(q, item.name, item.displayName, item.unit))
         .map((item) => ({
           key: `equipment:${item.name}:${item.unit}`, name: item.displayName || item.name, sourceName: item.name, unit: item.unit,
           category: equipmentMaster.find(master => equipmentIdentityKey(master.name) === equipmentIdentityKey(item.name))?.category || 'Thiết bị',
@@ -1322,7 +1315,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
       if (!byKey.has(key)) byKey.set(key, { key: `material:${key}`, name: norm.materialName, unit: normalizeUnit(norm.unit) || norm.unit, category: norm.category || 'Vật tư', hasNorm: true });
     });
     return Array.from(byKey.values())
-      .filter((item) => !q || normalizeMaterialSearch(`${item.name} ${item.category} ${item.unit}`).includes(q))
+      .filter((item) => matchesDisplaySearch(q, item.name, item.category, item.unit))
       .sort((a, b) => compareMaterialGroupPriority(a.category, b.category)
         || naturalCompare(a.category, b.category) || naturalCompare(a.name, b.name));
   }, [warehouseCatalogTab, warehouseCatalogSearch, equipmentCatalog, equipmentMaster, materialNorms]);
@@ -1791,18 +1784,15 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
 
   const filteredInventory = useMemo(() => {
     const q = searchTerm.trim().toLocaleLowerCase('vi-VN');
+    const searchTokens = displaySearchTokens(searchTerm);
     return sortedInventory.filter((item) => {
       const matchesType = filterType === 'all' || item.type === filterType;
       const matchesKind = inventoryKindFilter === 'all'
         || (item.itemKind === 'equipment' ? 'equipment' : 'material') === inventoryKindFilter;
-      const matchesSearch = !q ||
-        (item.itemKind === 'equipment' ? 'thiết bị' : 'vật tư').includes(q) ||
-        item.materialName.toLocaleLowerCase('vi-VN').includes(q) ||
-        displayNames.forItem(item).toLocaleLowerCase('vi-VN').includes(q) ||
-        item.location.toLocaleLowerCase('vi-VN').includes(q) ||
-        item.handler.toLocaleLowerCase('vi-VN').includes(q) ||
-        item.id.toLocaleLowerCase('vi-VN').includes(q) ||
-        matchesWarehouseVoucherDate(item.date, q);
+      const matchesSearch = matchesDisplaySearchWithinField(searchTokens,
+        item.itemKind === 'equipment' ? 'thiết bị' : 'vật tư',
+        item.materialName, displayNames.forItem(item), item.location, item.handler, item.id)
+        || matchesWarehouseVoucherDate(item.date, q);
       const matchesDateRange = isWarehouseVoucherDateInRange(item.date, warehouseFromDate, warehouseToDate);
       return matchesType && matchesKind && matchesSearch && matchesDateRange;
     });

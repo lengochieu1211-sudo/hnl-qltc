@@ -1,3 +1,4 @@
+import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Shield,
@@ -1337,21 +1338,21 @@ PIN cũ sẽ bị vô hiệu khi thiết bị trực tuyến. Người dùng s�
     })
     .filter(Boolean) as Array<[string, string]>).entries())
     .sort((a, b) => a[1].localeCompare(b[1], 'vi', { sensitivity: 'base' }));
+  const auditSearchTokens = displaySearchTokens(auditQuery);
   const filteredAuditLogs = auditLogs.filter((log) => {
-    const q = auditQuery.trim().toLocaleLowerCase('vi');
     const logEmail = String(log.actorEmail || log.userEmail || '').trim().toLowerCase();
     if (auditUserFilter !== 'all' && logEmail !== auditUserFilter) return false;
     if (auditModuleFilter !== 'all' && String(log.module || '') !== auditModuleFilter) return false;
     if (auditClientFilter !== 'all' && String(log.clientType || '') !== auditClientFilter) return false;
-    if (!q) return true;
+    if (!auditSearchTokens.length) return true;
     const translatedFields = Object.keys(log.changedFields || {}).map((field) => auditFieldLabel(field));
     const haystack = [
       log.actorName, log.actorEmail, log.action, auditActionLabel(log.action),
       log.details, auditFriendlyDetails(log), log.module, auditModuleLabel(log.module), log.recordId,
       log.deviceName, log.platform, log.browser, log.clientType, auditRoleLabel(log.actorRole), auditContextSummary(log),
       ...translatedFields,
-    ].map((value) => String(value || '')).join(' ').toLocaleLowerCase('vi');
-    return haystack.includes(q);
+    ];
+    return matchesDisplaySearch(auditSearchTokens, ...haystack);
   });
   const sortedAuditLogs = [...filteredAuditLogs].sort((a, b) => {
     let comparison = 0;

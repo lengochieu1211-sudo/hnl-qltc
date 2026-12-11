@@ -1,3 +1,4 @@
+import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import { DesktopWorkspaceMetrics } from './DesktopWorkspaceMetrics';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useLanguage } from '../context/LanguageContext';
@@ -3187,7 +3188,8 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                             ? getWorkVolumeOptionsForFloor(fw.floorId, fw.floorName).map(item => item.title)
                             : getSubItemSuggestions(fw.floorId, fw.floorName, selected.categoryName);
                           const uniqueOptions = Array.from(new Set(options.filter(Boolean)));
-                          const matches = uniqueOptions.filter(name => normalizeLinkText(name).includes(normalizeLinkText(crewPickerQuery)));
+                          const searchTokens = displaySearchTokens(crewPickerQuery);
+                          const matches = uniqueOptions.filter(name => matchesDisplaySearch(searchTokens, name));
                           const selectName = (name: string) => {
                             const normalizedName = name.trim();
                             if (!normalizedName) return;

@@ -1,3 +1,4 @@
+import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { confirmAsync } from '../utils/confirmAsync';
 import { evaluateMathExpression } from '../utils/numberUtils';
@@ -266,12 +267,10 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
   }, [draftRows, columns]);
 
   const filteredRows = useMemo(() => {
-    const q = search.trim().toLocaleLowerCase('vi-VN');
+    const q = displaySearchTokens(search);
     const indexed = draftRows.map((row, index) => ({ row, index }));
-    const filtered = q
-      ? indexed.filter(({ row }) => columns.some((column) =>
-          normalizeCell(row[column.key]).toLocaleLowerCase('vi-VN').includes(q)
-        ))
+    const filtered = q.length
+      ? indexed.filter(({ row }) => matchesDisplaySearch(q, ...columns.map(column => normalizeCell(row[column.key]))))
       : indexed;
 
     if (!sortState) return filtered.map(({ row }) => row);
