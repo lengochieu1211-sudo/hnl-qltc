@@ -224,7 +224,7 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
   const canSeeEquipmentTrash = Boolean(userRole === 'ADMIN' && roleResolved && activeProjectId && FIREBASE_ONLY_RUNTIME);
   const equipmentTrashCount = canSeeEquipmentTrash && equipmentTrash.projectId === activeProjectId ? equipmentTrash.count : 0;
   const purgeableTrashCount = trashOperations.length + warehouseTrashCount;
-  const totalTrashCount = purgeableTrashCount + equipmentTrashCount;
+  const totalTrashCount = trashOperations.length + warehouseTrashCount + equipmentTrashCount;
   const formatTrashBytes = (bytes: number) => {
     if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
     if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
