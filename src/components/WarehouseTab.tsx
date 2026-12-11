@@ -60,7 +60,7 @@ import { ContextBackButton } from './ContextBackButton';
 import { WarehouseReportActions } from './WarehouseReportActions';
 import { WarehouseOrderSheet } from './WarehouseOrderSheet';
 import type {WarehouseOrderSync} from '../hooks/useWarehouseOrderSync';
-import { warehouseOrderKey, evaluateWarehouseOrderInput, isWarehouseOrderExpression, type WarehouseOrderItem } from '../utils/warehouseCatalogOrder';
+import { warehouseOrderKey, evaluateWarehouseOrderInput, formatWarehouseOrderEditableNumber, isWarehouseOrderExpression, type WarehouseOrderItem } from '../utils/warehouseCatalogOrder';
 import { consistentCatalogMass, effectiveOrderMass } from '../utils/warehouseOrderCatalogMass';
 import { assertConsistentMaterialCatalogMass, readCatalogMassFromExcel } from '../utils/catalogMassRoundTrip';
 import type { WarehouseReport } from '../utils/warehouseCatalogReport';
@@ -2428,7 +2428,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         materialName: norm.materialName,
         category: norm.category,
         unit: norm.unit,
-        kgPerUnit: norm.kgPerUnit ?? '',
+        kgPerUnit: formatWarehouseOrderEditableNumber(norm.kgPerUnit, 'kgPerUnit'),
         workCategory: work?.title || legacyName,
         normSource: hasSpecific ? 'Riêng theo hạng mục' : 'Dùng định mức chung',
         specificNorm: hasSpecific
@@ -2450,7 +2450,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
       materialName: norm.materialName,
       category: norm.category,
       unit: norm.unit,
-      kgPerUnit: norm.kgPerUnit ?? '',
+      kgPerUnit: formatWarehouseOrderEditableNumber(norm.kgPerUnit, 'kgPerUnit'),
       workCategory: '',
       normSource: 'Định mức chung',
       specificNorm: '',
@@ -2513,7 +2513,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         // one actual voucher unit, never a fabricated 1:1 conversion.
         unit: master?.unit || item.unit,
         category: master?.category || 'Thiết bị',
-        kgPerUnit: master?.kgPerUnit ?? '',
+        kgPerUnit: formatWarehouseOrderEditableNumber(master?.kgPerUnit, 'kgPerUnit'),
         brand: master?.brand || '', model: master?.model || '',
         specifications: master?.specifications || '', notes: master?.notes || '',
       }];
@@ -2568,8 +2568,8 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         materialName: item.name,
         category: item.category,
         unit: item.unit,
-        quantity: current.quantityExpression || (current.quantity ? String(current.quantity) : ''),
-        kgPerUnit: current.kgPerUnitExpression || (effectiveOrderMass(item, current) === null ? '' : String(effectiveOrderMass(item, current))),
+        quantity: current.quantityExpression || (current.quantity ? formatWarehouseOrderEditableNumber(current.quantity, 'quantity') : ''),
+        kgPerUnit: current.kgPerUnitExpression || formatWarehouseOrderEditableNumber(effectiveOrderMass(item, current), 'kgPerUnit'),
         totalKg: effectiveOrderMass(item, current) !== null ? current.quantity * effectiveOrderMass(item, current)! : '',
       };
     });

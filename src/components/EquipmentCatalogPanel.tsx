@@ -13,7 +13,7 @@ import { isEquipmentVoucherDeletionProtected } from '../utils/equipmentCatalogDe
 import { isActiveWarehouseLedgerItem } from '../utils/warehouseLedgerMath';
 import { confirmAsync } from '../utils/confirmAsync';
 import { normalizeUnit, areSameUnit } from '../utils/unitUtils';
-import { evaluateWarehouseOrderInput } from '../utils/warehouseCatalogOrder';
+import { evaluateWarehouseOrderInput, formatWarehouseOrderEditableNumber } from '../utils/warehouseCatalogOrder';
 import { buildEquipmentTemplateSourceItems } from '../utils/equipmentTemplateSource';
 import {
   equipmentIdentityKey, EquipmentUnitMigrationRequiredError, saveEquipmentCatalogBatch, softDeleteEquipmentCatalogBatch,
@@ -65,7 +65,7 @@ export const EquipmentCatalogPanel: React.FC<Props> = ({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   useEffect(() => {
-    onDraftDirtyChange?.(edit !== null && (JSON.stringify(edit) !== editBaseline || kgPerUnitText !== (edit.kgPerUnit == null ? '' : String(edit.kgPerUnit))));
+    onDraftDirtyChange?.(edit !== null && (JSON.stringify(edit) !== editBaseline || kgPerUnitText !== formatWarehouseOrderEditableNumber(edit.kgPerUnit, 'kgPerUnit')));
   }, [edit, editBaseline, kgPerUnitText, onDraftDirtyChange]);
   useEffect(() => { onBusyChange?.(busy); }, [busy, onBusyChange]);
 
@@ -210,7 +210,7 @@ export const EquipmentCatalogPanel: React.FC<Props> = ({
     const next = { ...item, displayName: item.displayName || item.name };
     setEdit(next);
     setEditBaseline(JSON.stringify(next));
-    setKgPerUnitText(item.kgPerUnit == null ? '' : String(item.kgPerUnit));
+    setKgPerUnitText(formatWarehouseOrderEditableNumber(item.kgPerUnit, 'kgPerUnit'));
     setCustomGroup(false);
     setOriginalEditUnit(normalizeUnit(item.unit) || item.unit);
     setNotice('');

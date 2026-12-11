@@ -5,7 +5,7 @@ import {SettingsFeatureSheet} from './SettingsFeatureSheet';
 import {WarehouseReportActions} from './WarehouseReportActions';
 import type {WarehouseReport} from '../utils/warehouseCatalogReport';
 import {
-  evaluateWarehouseOrderInput, isWarehouseOrderExpression, orderWeightSummary, parseOrderQuantity, parseOrderWeight, retainedMaterialOrderDrafts,
+  evaluateWarehouseOrderInput, formatWarehouseOrderEditableNumber, isWarehouseOrderExpression, orderWeightSummary, parseOrderQuantity, parseOrderWeight, retainedMaterialOrderDrafts,
   type WarehouseOrderItem, type WarehouseOrderKind, type WarehouseOrderValues,
 } from '../utils/warehouseCatalogOrder';
 import { compareWarehouseOrderDisplayItems } from '../utils/catalogDisplayOrder';
@@ -51,7 +51,7 @@ const NumberField:React.FC<{
     <input ref={inputRef} type="text" inputMode="text" autoComplete="off" aria-label={label}
       value={text} disabled={!editable} aria-invalid={error}
       title={expression ? `Công thức đã lưu: ${expression}` : 'Có thể nhập 12*5, (20+10)/2 hoặc =12*5'}
-      onFocus={()=>{focused.current=true;setError(false);setText(expression||format(value));}}
+      onFocus={()=>{focused.current=true;setError(false);setText(expression||(emptyAsBlank&&value===0?'':formatWarehouseOrderEditableNumber(value,field)));}}
       onChange={e=>{edited.current=true;setText(e.target.value);setError(false);}}
       onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();inputRef.current?.blur();}}}
       onBlur={()=>{

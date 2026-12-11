@@ -2,7 +2,7 @@
  * Dependency-free source regression; not a physical keyboard or DOM test. */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { evaluateWarehouseOrderInput, parseOrderWeight, parseOrderQuantity, isWarehouseOrderExpression, loadWarehouseOrderDraft, saveWarehouseOrderDraft, warehouseOrderKey } from '../src/utils/warehouseCatalogOrder.ts';
+import { evaluateWarehouseOrderInput, formatWarehouseOrderEditableNumber, parseOrderWeight, parseOrderQuantity, isWarehouseOrderExpression, loadWarehouseOrderDraft, saveWarehouseOrderDraft, warehouseOrderKey } from '../src/utils/warehouseCatalogOrder.ts';
 const read = file => readFileSync(new URL('../'+file, import.meta.url), 'utf8');
 const component = name => read('src/components/'+name+'.tsx');
 const shared = component('ExpressionDisplayInput');
@@ -17,7 +17,8 @@ assert.match(shared, /type="text"\s+inputMode=\{inputMode\}/);
 assert.match(shared, /!focused && calculated !== null/);
 assert.match(math, /type="text"\s+inputMode="text"/);
 assert.match(order, /type="text" inputMode="text"/);
-assert.match(order, /setText\(expression\|\|format\(value\)\)/);
+assert.match(order, /setText\(expression\|\|\(emptyAsBlank&&value===0\?'':formatWarehouseOrderEditableNumber\(value,field\)\)\)/);
+assert.match(math, /if \(editedRef\.current\) \{ editedRef\.current = false; commit\(\); \}/);
 assert.match(order, /onChange=\{e=>\{edited\.current=true;/);
 assert.match(order, /if\(!edited\.current\)\{setText\(format\(value\)\);return;\}\s+edited\.current=false;commit\(\);/);
 assert.match(order, /onCommit\(number,isWarehouseOrderExpression\(raw\)\?raw:undefined\)/);
@@ -52,6 +53,17 @@ for (const [raw, value] of [['0.030',0.03],['0,030',0.03],['0.030*2',0.06],['=0.
 for (const raw of ['', '1+', '1/0', 'abc', '2**2', '-1', '1e5', 'alert(1)']) {
   for (const field of ['quantity','kgPerUnit']) assert.equal(evaluateWarehouseOrderInput(raw,field),null,raw);
 }
+// Already-stored numeric data must round-trip without separator ambiguity or rounding.
+for (const field of ['quantity', 'kgPerUnit']) {
+  for (const value of [0, 0.03, 0.001, 1.234, 12.345, 123.456, 1234.567, 0.123456789, 1e-9, 1000, 999999999999.125]) {
+    assert.equal(evaluateWarehouseOrderInput(formatWarehouseOrderEditableNumber(value, field), field), value, `${field}: ${value}`);
+  }
+  assert.equal(formatWarehouseOrderEditableNumber(null, field), '');
+}
+assert.match(norm, /setKgPerUnitText\(formatWarehouseOrderEditableNumber\(norm\.kgPerUnit, 'kgPerUnit'\)\)/);
+assert.match(equipment, /setKgPerUnitText\(formatWarehouseOrderEditableNumber\(item\.kgPerUnit, 'kgPerUnit'\)\)/);
+assert.match(warehouse, /kgPerUnit: formatWarehouseOrderEditableNumber\(norm\.kgPerUnit, 'kgPerUnit'\)/);
+assert.match(warehouse, /quantity: current\.quantityExpression \|\| \(current\.quantity \? formatWarehouseOrderEditableNumber\(current\.quantity, 'quantity'\)/);
 assert.equal(parseOrderQuantity('20,000'),20000);
 assert.equal(parseOrderWeight('0.030'),0.03);
 assert.equal(isWarehouseOrderExpression('12*5+8'),true);

@@ -38,7 +38,7 @@ import { UserRole, canManageMaterialNorms, canImportData } from '../utils/securi
 import { QuickSortBar } from './QuickSortBar';
 import { compareMaterialGroupPriority, catalogOrderRank, reorderVisibleCatalogItems } from '../utils/catalogDisplayOrder';
 import { COMMON_CATEGORIES } from '../utils/warehouseMaterialCategory';
-import { evaluateWarehouseOrderInput } from '../utils/warehouseCatalogOrder';
+import { evaluateWarehouseOrderInput, formatWarehouseOrderEditableNumber } from '../utils/warehouseCatalogOrder';
 import { assertConsistentMaterialCatalogMass, readCatalogMassFromExcel } from '../utils/catalogMassRoundTrip';
 export { COMMON_CATEGORIES } from '../utils/warehouseMaterialCategory';
 import { MoveOrderControls } from './MoveOrderControls';
@@ -731,7 +731,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
       setWorkCategories([workCategoriesList[0] || WORK_CATEGORIES_LIST[0]]);
     }
     setMaterialName(norm.materialName);
-    setKgPerUnitText(norm.kgPerUnit == null ? '' : String(norm.kgPerUnit));
+    setKgPerUnitText(formatWarehouseOrderEditableNumber(norm.kgPerUnit, 'kgPerUnit'));
 
     if (COMMON_UNITS.includes(norm.unit)) {
       setUnit(norm.unit);
