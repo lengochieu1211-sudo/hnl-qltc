@@ -4,37 +4,42 @@ import { useProjectEquipmentLabels } from '../hooks/useProjectEquipmentLabels';
 import { createWarehouseDisplayNames } from '../utils/warehouseDisplayName';
 import { RotateCcw, Trash2 } from 'lucide-react';
 import { listDeletedWarehouseVouchers, restoreWarehouseTransactionAtomic, discardWarehouseVoucherTrashAtomic, type DeletedWarehouseVoucher } from '../lib/warehouseTransactions';
-import { getWarehouseTrashExpiry } from '../utils/warehouseTrashPolicy';
+import { getWarehouseTrashExpiry, snapshotWarehouseTrashTargets, type WarehouseTrashTarget } from '../utils/warehouseTrashPolicy';
 import { confirmAsync } from '../utils/confirmAsync';
 import { formatDecimal } from '../utils/numberUtils';
 import { formatDateDDMMYYYY } from '../utils/dateFormatter';
 
+export type WarehouseTrashPurgeRequest = { projectId: string; token: number; targets: readonly WarehouseTrashTarget[] };
 /** In the common Trash card; warehouse-only atomic ledger transaction stays separate. */
 export const WarehouseDeletedVoucherRecovery: React.FC<{
   projectId: string;
   materialNorms?: MaterialNorm[];
-  onCountChange?: (count: number) => void;
-  purgeAllToken?: number;
-}> = ({ projectId, materialNorms = [], onCountChange, purgeAllToken = 0 }) => {
+  onCountChange?: (projectId: string, targets: readonly WarehouseTrashTarget[], ready: boolean, mutating: boolean) => void;
+  purgeRequest?: WarehouseTrashPurgeRequest | null;
+  refreshToken?: number;
+  online?: boolean;
+  loadRows?: typeof listDeletedWarehouseVouchers;
+}> = ({ projectId, materialNorms = [], onCountChange, purgeRequest, refreshToken = 0, online = true, loadRows = listDeletedWarehouseVouchers }) => {
   const equipment = useProjectEquipmentLabels(projectId, Boolean(projectId));
   const names = useMemo(() => createWarehouseDisplayNames(materialNorms, equipment), [materialNorms, equipment]);
   const [rows, setRows] = useState<DeletedWarehouseVoucher[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(true);
+  const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   const requestRef = useRef(0);
   const projectEpochRef = useRef(0);
   const restorePendingRef = useRef(false);
-  const seenPurgeAllTokenRef = useRef(purgeAllToken);
+  const seenPurgeAllTokenRef = useRef(purgeRequest?.token ?? 0);
   const busyRef = useRef(false);
 
   const refresh = async () => {
-    if (!projectId || busyRef.current) return;
+    if (!projectId || !online || busyRef.current) return;
     const request = ++requestRef.current;
     busyRef.current = true;
-    setBusy(true); setError('');
+    setBusy(true); setReady(false); setError('');
     try {
-      const result = await listDeletedWarehouseVouchers(projectId);
-      if (request === requestRef.current) setRows(result);
+      const result = await loadRows(projectId);
+      if (request === requestRef.current) { setRows(Array.from(new Map(result.map(row => [row.id, row])).values())); setReady(true); }
     } catch (e) {
       if (request === requestRef.current) setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -47,7 +52,7 @@ export const WarehouseDeletedVoucherRecovery: React.FC<{
     requestRef.current += 1;
     restorePendingRef.current = false;
     busyRef.current = false;
-    setRows([]); setError(''); setBusy(false);
+    setRows([]); setError(''); setReady(false); setBusy(true);
     void refresh();
     return () => {
       projectEpochRef.current += 1;
@@ -55,12 +60,12 @@ export const WarehouseDeletedVoucherRecovery: React.FC<{
       restorePendingRef.current = false;
       busyRef.current = false;
     };
-  }, [projectId]);
+  }, [projectId, refreshToken, online, loadRows]);
 
-  useEffect(() => { onCountChange?.(rows.length); }, [rows, onCountChange]);
+  useEffect(() => { onCountChange?.(projectId, snapshotWarehouseTrashTargets(rows), online && ready && !busy && !error, restorePendingRef.current); }, [projectId, rows, ready, busy, error, online, onCountChange]);
 
   const restore = async (row: DeletedWarehouseVoucher) => {
-    if (!projectId || busyRef.current || restorePendingRef.current) return;
+    if (!projectId || !online || !ready || error || busyRef.current || restorePendingRef.current) return;
     const projectEpoch = projectEpochRef.current;
     restorePendingRef.current = true; busyRef.current = true;
     setBusy(true); setError('');
@@ -85,7 +90,7 @@ export const WarehouseDeletedVoucherRecovery: React.FC<{
   };
 
   const discard = async (row: DeletedWarehouseVoucher) => {
-    if (!projectId || busyRef.current || restorePendingRef.current) return;
+    if (!projectId || !online || !ready || error || busyRef.current || restorePendingRef.current) return;
     const projectEpoch = projectEpochRef.current;
     restorePendingRef.current = true; busyRef.current = true;
     setBusy(true); setError('');
@@ -93,7 +98,7 @@ export const WarehouseDeletedVoucherRecovery: React.FC<{
       if (!(await confirmAsync('Bỏ phiếu này khỏi Thùng rác? Sẽ không thể khôi phục. Lịch sử kho và ảnh hiện vẫn được giữ.'))) return;
       if (projectEpoch !== projectEpochRef.current) return;
       const request = ++requestRef.current;
-      await discardWarehouseVoucherTrashAtomic(projectId, row.id);
+      await discardWarehouseVoucherTrashAtomic(projectId, row.id, snapshotWarehouseTrashTargets([row])[0]);
       if (projectEpoch === projectEpochRef.current && request === requestRef.current) {
         setRows((prev) => prev.filter((item) => item.id !== row.id));
       }
@@ -106,26 +111,25 @@ export const WarehouseDeletedVoucherRecovery: React.FC<{
     }
   };
 
-  // Parent's common "Dọn sạch" includes this warehouse recovery section.
-  // Re-query the server instead of trusting a possibly stale/partial visible list.
+  // Parent confirms a frozen list, never re-query and expand the scope after confirmation.
   useEffect(() => {
-    if (purgeAllToken === seenPurgeAllTokenRef.current) return;
-    seenPurgeAllTokenRef.current = purgeAllToken;
+    if (!purgeRequest || purgeRequest.token === seenPurgeAllTokenRef.current) return;
+    seenPurgeAllTokenRef.current = purgeRequest.token;
+    if (purgeRequest.projectId !== projectId) return;
     const epoch = projectEpochRef.current;
     void (async () => {
-      if (busyRef.current || restorePendingRef.current || !projectId) {
-        setError('Đang có thao tác khác. Hãy bấm Dọn sạch lại sau khi hoàn tất.');
+      if (!online || !ready || error || busyRef.current || restorePendingRef.current || !projectId) {
+        setError('Chưa thể dọn phiếu kho. Hãy kiểm tra lại sau khi hoàn tất.');
         return;
       }
       busyRef.current = true; restorePendingRef.current = true;
       setBusy(true); setError('');
       try {
-        const currentRows = await listDeletedWarehouseVouchers(projectId);
-        for (const row of currentRows) {
+        for (const target of purgeRequest.targets) {
           if (epoch !== projectEpochRef.current) return;
-          await discardWarehouseVoucherTrashAtomic(projectId, row.id);
+          await discardWarehouseVoucherTrashAtomic(projectId, target.id, target);
+          if (epoch === projectEpochRef.current) setRows(prev => prev.filter(row => row.id !== target.id));
         }
-        if (epoch === projectEpochRef.current) setRows([]);
       } catch (e) {
         if (epoch === projectEpochRef.current) setError('Chưa dọn hết phiếu kho: ' + (e instanceof Error ? e.message : String(e)) + '. Bấm Kiểm tra lại để đối chiếu.');
       } finally {
@@ -134,36 +138,27 @@ export const WarehouseDeletedVoucherRecovery: React.FC<{
         }
       }
     })();
-  }, [purgeAllToken]);
+  }, [purgeRequest]);
 
-  // Compact empty state; retain refresh so a newly deleted voucher is discoverable.
-  // The Trash sheet unmounts on close to avoid stale hidden recovery instances.
-  if (rows.length === 0 && !busy && !error) return (
-    <div data-hnl-warehouse-empty-recovery="true" className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">
-      <span>Không có phiếu kho cần khôi phục.</span>
-      <button type="button" onClick={() => void refresh()} className="min-h-10 rounded-lg border border-slate-300 px-3 font-bold text-indigo-700">Kiểm tra lại</button>
-    </div>
-  );
-  return <div className="space-y-2 border-t border-slate-200 pt-3" data-hnl-warehouse-deleted-recovery="true">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <p className="text-[11px] font-bold text-indigo-800">Phiếu nhập/xuất kho · {rows.length} mục</p>
-      <button type="button" disabled={busy} onClick={() => void refresh()} className="min-h-10 rounded-lg border border-slate-300 px-3 text-[10px] font-bold text-indigo-700 disabled:opacity-50">Kiểm tra lại</button>
-    </div>
+  // One stable section and one mutually exclusive status. No empty-state branch
+  // before a server response; never announce a cached or failed read as empty.
+  return <section className="space-y-2 rounded-xl border border-slate-200 p-3" data-hnl-warehouse-deleted-recovery="true">
+    <h3 className="text-xs font-bold text-slate-800">Phiếu nhập/xuất kho ({online && ready && !busy && !error ? rows.length : '…'})</h3>
     <p className="text-[10px] leading-4 text-amber-800">Khôi phục phiếu xuất cần đủ tồn kho. Bỏ phiếu khỏi Thùng rác sẽ không thể khôi phục; lịch sử và ảnh hiện vẫn được giữ.</p>
-    {error && <p role="alert" className="rounded-lg bg-rose-50 p-2 text-[10px] text-rose-800">{error}</p>}
-    {busy && <p className="text-[10px] text-slate-500">Đang kiểm tra…</p>}
-    {!busy && rows.length === 0 && !error && <p className="text-[10px] text-slate-500">Không có phiếu kho cần khôi phục.</p>}
+    {!online ? <p role="status" className="text-[10px] text-slate-500">Ngoại tuyến – chưa xác minh phiếu kho.</p> : error ? <p role="alert" className="rounded-lg bg-rose-50 p-2 text-[10px] text-rose-800">{error}</p>
+      : busy || !ready ? <p role="status" className="text-[10px] text-slate-500">Đang kiểm tra phiếu kho…</p>
+      : rows.length === 0 ? <p data-hnl-warehouse-empty-recovery="true" className="text-[10px] text-slate-500">Không có phiếu kho cần khôi phục.</p> : null}
     <div className="max-h-64 space-y-2 overflow-y-auto" data-hnl-deleted-voucher-list="true">
-      {rows.map((row) => <div key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white p-2 text-[10px]">
+      {online && ready && !error && rows.map((row) => <div key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white p-2 text-[10px]">
         <div className="min-w-0 flex-1">
           <b>{row.type === 'in' ? 'Nhập' : 'Xuất'} · {names.forItem(row)}</b> · {formatDecimal(row.quantity)} {row.unit}
           <div className="text-[10px] leading-4 text-slate-500">{formatDateDDMMYYYY(row.date)} · Mã {row.id.slice(0, 8)} · còn {Math.max(0, Math.ceil((getWarehouseTrashExpiry(row) - Date.now()) / 86400000))} ngày</div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" disabled={busy} onClick={() => void restore(row)} className="min-h-10 rounded-lg bg-emerald-600 px-3 text-[10px] font-bold text-white disabled:opacity-50"><RotateCcw className="mr-1 inline h-3.5 w-3.5"/>Khôi phục</button>
-          <button type="button" disabled={busy} onClick={() => void discard(row)} className="min-h-10 rounded-lg border border-rose-200 px-3 text-[10px] font-bold text-rose-700 disabled:opacity-50"><Trash2 className="mr-1 inline h-3.5 w-3.5"/>Bỏ khỏi Thùng rác</button>
+          <button type="button" disabled={busy || !ready || Boolean(error)} onClick={() => void restore(row)} className="min-h-10 rounded-lg bg-emerald-600 px-3 text-[10px] font-bold text-white disabled:opacity-50"><RotateCcw className="mr-1 inline h-3.5 w-3.5"/>Khôi phục</button>
+          <button type="button" disabled={busy || !ready || Boolean(error)} onClick={() => void discard(row)} className="min-h-10 rounded-lg border border-rose-200 px-3 text-[10px] font-bold text-rose-700 disabled:opacity-50"><Trash2 className="mr-1 inline h-3.5 w-3.5"/>Bỏ khỏi Thùng rác</button>
         </div>
       </div>)}
     </div>
-  </div>;
+  </section>;
 };

@@ -15,6 +15,7 @@ interface SettingsAccordionCardProps {
   lazy?: boolean;
   unmountOnClose?: boolean;
   beforeClose?: () => boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
 /**
@@ -36,6 +37,7 @@ export const SettingsAccordionCard: React.FC<SettingsAccordionCardProps> = ({
   lazy = false,
   unmountOnClose = false,
   beforeClose,
+  onOpenChange,
 }) => {
   const reactId = useId();
   const sheetKey = id || `settings-sheet-${reactId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
@@ -47,12 +49,13 @@ export const SettingsAccordionCard: React.FC<SettingsAccordionCardProps> = ({
 
   const setSheetOpen = useCallback((nextOpen: boolean, skipGuard = false) => {
     if (!skipGuard && !nextOpen && openRef.current && beforeClose?.() === false) return;
+    if (openRef.current !== nextOpen) onOpenChange?.(nextOpen);
     openRef.current = nextOpen;
     if (nextOpen) setHasOpened(true);
     setOpen(nextOpen);
     const details = detailsRef.current;
     if (details && details.open !== nextOpen) details.open = nextOpen;
-  }, [beforeClose]);
+  }, [beforeClose, onOpenChange]);
 
   React.useEffect(() => {
     if (id !== 'system-sync-card') return;

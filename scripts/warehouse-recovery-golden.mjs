@@ -37,12 +37,12 @@ assert.doesNotMatch(warehouse, /data-hnl-warehouse-deleted-recovery/, 'warehouse
 assert.match(config, /userRole === 'ADMIN' && roleResolved && FIREBASE_ONLY_RUNTIME && activeProjectId/, 'only verified ADMIN sees cloud recovery');
 assert.match(config, /<WarehouseDeletedVoucherRecovery key=\{activeProjectId\} projectId=\{activeProjectId\}/, 'recovery belongs under global Trash');
 assert.match(config, /totalTrashCount = trashOperations.length \+ warehouseTrashCount/, 'common trash count includes warehouse');
-assert.match(config, /setWarehousePurgeAllToken/, 'common empty control must include warehouse');
+assert.match(config, /setWarehousePurgeRequest/, 'common empty control must include warehouse');
 assert.match(read('src/App.tsx'), /softDeleteWarehouseTransactionAtomic\(activeProjectIdRef.current, id, trashSettingsRef.current\)/, 'shared settings passed at delete time');
 assert.match(transaction, /createWarehouseTrashMetadata\(trashSettings, now\)/, 'atomic tombstone saves retention policy at deletion');
 assert.match(transaction, /if \(!isWarehouseVoucherRecoverable\(current\)\)/, 'atomic restore rechecks expiry');
 assert.match(transaction, /export async function discardWarehouseVoucherTrashAtomic\(/, 'permanent trash discard is separate from stock');
-assert.match(recovery, /purgeAllToken/, 'common empty token applies to warehouse');
+assert.match(recovery, /purgeRequest/, 'common empty token applies to warehouse');
 const anchor = 1800000000000;
 const settings = { enabled: true, retentionDays: 7 };
 const deleted = { deleted: true, deletedAt: anchor, ...createWarehouseTrashMetadata(settings, anchor) };

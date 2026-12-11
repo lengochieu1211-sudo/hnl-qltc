@@ -710,6 +710,8 @@ function AuthenticatedApp() {
   const [superAdminUiSettings, setSuperAdminUiSettings] = useState<SuperAdminUiSettings>(DEFAULT_SUPER_ADMIN_UI_SETTINGS);
   const trashSettingsRef = useRef<TrashSettings>(DEFAULT_TRASH_SETTINGS);
   const [trashOperations, setTrashOperations] = useState<TrashOperation[]>([]);
+  const [trashReloadToken, setTrashReloadToken] = useState(0);
+  const [trashReadScope, setTrashReadScope] = useState<{projectId: string; userKey: string; ready: boolean}>({projectId: '', userKey: '', ready: false});
   const trashOperationsRef = useRef<TrashOperation[]>([]);
   const trashCaptureSuppressedRef = useRef(false);
   const googleServerBackendAvailable = hasApiBackend();
@@ -2304,6 +2306,9 @@ function AuthenticatedApp() {
   useEffect(() => {
     let disposed = false;
     let unsubscribeCloud: (() => void) | null = null;
+    let sawCloudSnapshot = false;
+    const expiring = new Set<string>();
+    setTrashReadScope({projectId: activeProjectId, userKey: cloudUserKey || '', ready: false});
 
     const persistTrashLocal = async (items: TrashOperation[]) => {
       trashOperationsRef.current = items;
@@ -2314,7 +2319,7 @@ function AuthenticatedApp() {
     };
 
     if (isProjectRoleResolved && currentUserRole === 'ADMIN' && projectRoleAllowed) getAsyncItem<TrashOperation[]>(getKey('construction_trash', activeProjectId), []).then((localItems) => {
-      if (disposed) return;
+      if (disposed || sawCloudSnapshot) return;
       const now = Date.now();
       const valid = (Array.isArray(localItems) ? localItems : [])
         .filter((item) => item?.id && Number(item.expiresAt || 0) > now)
@@ -2324,8 +2329,10 @@ function AuthenticatedApp() {
     }).catch(() => {});
 
     if (isProjectRoleResolved && currentUserRole === 'ADMIN' && projectRoleAllowed) {
-    unsubscribeCloud = subscribeProjectTrash(activeProjectId, (cloudItems) => {
+    unsubscribeCloud = subscribeProjectTrash(activeProjectId, (cloudItems, serverVerified) => {
       if (disposed) return;
+      sawCloudSnapshot = true;
+      setTrashReadScope({projectId: activeProjectId, userKey: cloudUserKey || '', ready: serverVerified});
       const now = Date.now();
       const valid = cloudItems.filter((item) => Number(item.expiresAt || 0) > now);
       const expired = cloudItems.filter((item) => Number(item.expiresAt || 0) > 0 && Number(item.expiresAt || 0) <= now);
@@ -2336,8 +2343,10 @@ function AuthenticatedApp() {
       // Provider/reference failures persist an account-scoped retry intent; the Trash row
       // remains until all relevant areas are safely purged or intentionally retained by a
       // different active/unexpired reference.
-      if (isProjectRoleResolved && currentUserRole === 'ADMIN' && isOnline && expired.length > 0) {
+      if (serverVerified && isProjectRoleResolved && currentUserRole === 'ADMIN' && isOnline && expired.length > 0) {
         expired.forEach((operation) => {
+          if (expiring.has(operation.id)) return;
+          expiring.add(operation.id);
           void (async () => {
             try {
               const result = await purgeTrashOperationBinaries(operation.projectId, operation.id);
@@ -2348,11 +2357,11 @@ function AuthenticatedApp() {
               await deleteTrashOperationFromCloud(operation.projectId, operation.id);
             } catch (err) {
               console.warn('[Trash purge] server/provider verification deferred:', operation.id, err);
-            }
+            } finally { expiring.delete(operation.id); }
           })();
         });
       }
-    });
+    }, () => { if (!disposed) setTrashReadScope({projectId: activeProjectId, userKey: cloudUserKey || '', ready: false}); });
     } else {
       // Trash receipts may contain protected business snapshots. Show none to non-ADMIN.
       trashOperationsRef.current = [];
@@ -2363,7 +2372,7 @@ function AuthenticatedApp() {
       disposed = true;
       unsubscribeCloud?.();
     };
-  }, [activeProjectId, cloudUserKey, currentUserRole, isProjectRoleResolved, isOnline, projectRoleAllowed]);
+  }, [activeProjectId, cloudUserKey, currentUserRole, isProjectRoleResolved, isOnline, projectRoleAllowed, trashReloadToken]);
 
   useEffect(() => {
     if (!isProjectRoleResolved || currentUserRole !== 'ADMIN' || !isOnline) return;
@@ -3451,7 +3460,7 @@ function AuthenticatedApp() {
       return;
     }
     const operation = trashOperationsRef.current.find((item) => item.id === operationId);
-    if (!operation) return;
+    if (!operation || operation.projectId !== activeProjectIdRef.current) return;
     try {
       // `force` means the ADMIN explicitly chose permanent deletion before expiry; it
       // never bypasses server RBAC/reference verification.
@@ -3461,6 +3470,7 @@ function AuthenticatedApp() {
         return;
       }
       await deleteTrashOperationFromCloud(operation.projectId, operationId);
+      if (activeProjectIdRef.current !== operation.projectId) return;
       const remaining = trashOperationsRef.current.filter((item) => item.id !== operationId);
       persistTrashOperations(remaining, operation.projectId);
     } catch (err) {
@@ -3469,13 +3479,16 @@ function AuthenticatedApp() {
     }
   };
 
-  const emptyTrash = async () => {
+  const emptyTrash = async (projectId: string, targets: readonly Pick<TrashOperation, 'id' | 'deletedAt'>[]) => {
     if (!isProjectRoleResolved || currentUserRole !== 'ADMIN') {
       alert('Chỉ ADMIN được dọn sạch Thùng rác.');
       return;
     }
-    const ids = trashOperationsRef.current.map((item) => item.id);
-    for (const id of ids) await purgeTrashOperation(id);
+    for (const target of targets) {
+      if (activeProjectIdRef.current !== projectId) return;
+      const current = trashOperationsRef.current.find(item => item.id === target.id && item.projectId === projectId && item.deletedAt === target.deletedAt);
+      if (current) await purgeTrashOperation(current.id);
+    }
   };
 
   // Sync Lock Ref to avoid circular loops
@@ -9091,7 +9104,9 @@ function AuthenticatedApp() {
               userRole={currentUserRole}
               roleResolved={isProjectRoleResolved}
               trashSettings={trashSettings}
-              trashOperations={trashOperations}
+              trashOperations={trashOperations.filter(item => item.projectId === activeProjectId)}
+              onRefreshTrash={() => { setTrashReadScope(previous => ({...previous, ready: false})); setTrashReloadToken(value => value + 1); }}
+              trashReadReady={isProjectRoleResolved && projectRoleAllowed && currentUserRole === 'ADMIN' && isOnline && trashReadScope.projectId === activeProjectId && trashReadScope.userKey === (cloudUserKey || '') && trashReadScope.ready}
               onTrashSettingsChange={handleTrashSettingsChange}
               onRestoreTrashOperation={restoreTrashOperation}
               onPurgeTrashOperation={purgeTrashOperation}

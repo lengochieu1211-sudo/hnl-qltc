@@ -5,7 +5,7 @@ import { calculateRestoredWarehouseBalance, calculateWarehouseLedgerOnHand, getW
 import { areSameUnit } from '../utils/unitUtils';
 import type { TrashSettings } from './trash';
 import { DEFAULT_TRASH_SETTINGS } from './trash';
-import { createWarehouseTrashMetadata, isWarehouseVoucherRecoverable, type WarehouseTrashMetadata } from '../utils/warehouseTrashPolicy';
+import { createWarehouseTrashMetadata, isWarehouseVoucherRecoverable, matchesWarehouseTrashTarget, type WarehouseTrashTarget, type WarehouseTrashMetadata } from '../utils/warehouseTrashPolicy';
 import { TRUSTED_WAREHOUSE_DEMO_MODE, trustedVoucherDemo } from './warehouseTrustedDemoGateway';
 
 export { getWarehouseMaterialKey } from '../utils/warehouseLedgerMath';
@@ -418,6 +418,7 @@ export async function listDeletedWarehouseVouchers(projectId: string): Promise<D
   await requireWarehouseRecoveryAdmin(projectId);
   const deletedQuery = query(collection(db, 'projects', projectId, 'inventory'), where('deleted', '==', true));
   const snapshot = await getDocsFromServer(deletedQuery);
+  if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) throw new Error('Chưa xác minh phiếu kho từ máy chủ. Hãy kiểm tra lại.');
   const now = Date.now();
   return snapshot.docs
     .map((entry) => ({ ...entry.data(), id: entry.id }) as DeletedWarehouseVoucher)
@@ -481,7 +482,8 @@ export async function restoreWarehouseTransactionAtomic(projectId: string, trans
  * Historical inventory tombstone and R2 evidence are preserved; NO balance delta
  * and NO physical deletion takes place. Safe to retry across devices.
  */
-export async function discardWarehouseVoucherTrashAtomic(projectId: string, transactionId: string): Promise<void> {
+export async function discardWarehouseVoucherTrashAtomic(projectId: string, transactionId: string, target: WarehouseTrashTarget): Promise<void> {
+  if (target.id !== transactionId) throw new Error('WAREHOUSE_TRASH_TARGET_MISMATCH');
   if (TRUSTED_WAREHOUSE_DEMO_MODE) {
     await requireWarehouseRecoveryAdmin(projectId);
     await trustedVoucherDemo({projectId,transactionId,action:'discard'});
@@ -496,6 +498,7 @@ export async function discardWarehouseVoucherTrashAtomic(projectId: string, tran
     const current = snap.data();
     if (current?.id !== transactionId || current?.deleted !== true) throw new Error('WAREHOUSE_TRASH_NOT_DELETED');
     if (current.trashRecoverable === false || Number(current.trashDiscardedAt || 0) > 0) return;
+    if (!matchesWarehouseTrashTarget(current, target)) throw new Error('Phiếu đã thay đổi trên thiết bị khác. Hãy kiểm tra lại.');
     const now = Math.max(Date.now(), Number(current.updatedAt || 0) + 1);
     tx.set(transactionRef, sanitizeWarehouseWritePayload({
       trashRecoverable: false, trashDiscardedAt: now,

@@ -59,7 +59,7 @@ assert.match(config,/Bỏ phiếu kho khỏi Thùng rác hiện chưa xóa lịc
 assert.match(config,/confirmAsync\('Dọn các mục trong Thùng rác/);
 assert.match(config,/Riêng phiếu kho hiện vẫn giữ lịch sử và ảnh/);
 assert.match(config,/totalTrashCount/, 'shared settings count covers deleted warehouse vouchers');
-assert.match(config,/warehousePurgeAllToken/, 'empty trash applies to specialized warehouse recovery');
+assert.match(config,/warehousePurgeRequest/, 'empty trash applies to specialized warehouse recovery');
 assert.match(warehouse,/trashRecoverable: false, trashDiscardedAt: now/, 'warehouse discard preserves ledger history');
 assert.match(warehouse,/if \(!isWarehouseVoucherRecoverable\(current\)\)/, 'expired voucher cannot be restored');
 assert.match(read('src/components/WarehouseDeletedVoucherRecovery.tsx'),/restoreWarehouseTransactionAtomic\(/);
@@ -106,7 +106,7 @@ assert.doesNotMatch(eqDiscardBody,/deleteDoc\(|tx\.delete\(|'inventory'|'invento
 assert.match(read('src/components/EquipmentDeletedCatalogRecovery.tsx'),/discardEquipmentCatalogTrashBatch\(projectId, targets\)/);
 assert.match(config,/purgeableTrashCount = trashOperations\.length \+ warehouseTrashCount \+ equipmentTrashCount/);
 assert.match(rules,/resource\.data\.get\('trashDiscardedAt', null\) == null/);
-assert.match(read('src/components/WarehouseDeletedVoucherRecovery.tsx'),/if \(rows\.length === 0 && !busy && !error\) return \(/);
+assert.match(read('src/components/WarehouseDeletedVoucherRecovery.tsx'),/rows\.length === 0 \? <p data-hnl-warehouse-empty-recovery="true"/);
 assert.match(config,/id="trash-recovery-card"\s+unmountOnClose/);
 const confirmedRows = [{id:'EQ-A',name:'Máy A',revision:3,deletedAt:now}];
 const fixedTargets = snapshotEquipmentTrashTargets(confirmedRows);
@@ -116,3 +116,36 @@ assert.deepEqual(fixedTargets,[{id:'EQ-A',name:'Máy A',revision:3,deletedAt:now
 assert.match(config,/snapshotEquipmentTrashTargets\(equipmentTrash\.targets\)/);
 assert.match(read('src/components/EquipmentDeletedCatalogRecovery.tsx'),/discardRows\(purgeRequest\.targets, true\)/);
 console.log('EQUIPMENT TRASH DISCARD GOLDEN PASS: stable IDs, explicit retention cleanup, revision and project scope, no business writes, old-client rule guard');
+
+// PR581: confirmed generation, one stable recovery view, no stale empty state.
+import { snapshotWarehouseTrashTargets, matchesWarehouseTrashTarget } from '../src/utils/warehouseTrashPolicy.ts';
+const oldVoucher = {id:'V-A', deleted:true, deletedAt:now, revision:3, updatedAt:now};
+const confirmedVoucher = snapshotWarehouseTrashTargets([oldVoucher]);
+assert.equal(matchesWarehouseTrashTarget(oldVoucher, confirmedVoucher[0]),true);
+assert.equal(matchesWarehouseTrashTarget({...oldVoucher,revision:4},confirmedVoucher[0]),false);
+assert.equal(matchesWarehouseTrashTarget({...oldVoucher,deletedAt:now+1},confirmedVoucher[0]),false);
+assert.equal(matchesWarehouseTrashTarget({...oldVoucher,updatedAt:now+1},confirmedVoucher[0]),false);
+assert.equal(matchesWarehouseTrashTarget({...oldVoucher,deleted:false},confirmedVoucher[0]),false);
+assert.equal(matchesWarehouseTrashTarget({...oldVoucher,id:'V-B'},confirmedVoucher[0]),false);
+const legacyVoucher = {id:'V-OLD',deleted:true,deletedAt:now};
+assert.equal(matchesWarehouseTrashTarget(legacyVoucher,snapshotWarehouseTrashTargets([legacyVoucher])[0]),true);
+assert.equal(matchesWarehouseTrashTarget({...legacyVoucher,revision:1},snapshotWarehouseTrashTargets([legacyVoucher])[0]),false);
+oldVoucher.revision=9;
+assert.equal(confirmedVoucher[0].revision,3);
+const whRecovery=read('src/components/WarehouseDeletedVoucherRecovery.tsx');
+assert.equal((whRecovery.match(/Không có phiếu kho cần khôi phục\./g)||[]).length,1);
+assert.equal((whRecovery.match(/data-hnl-warehouse-deleted-recovery="true"/g)||[]).length,1);
+assert.match(whRecovery,/useState\(true\)/);
+assert.match(whRecovery,/busy \|\| !ready \? <p role="status"/);
+assert.match(whRecovery,/for \(const target of purgeRequest.targets\)/);
+assert.doesNotMatch(whRecovery,/const currentRows = await listDeletedWarehouseVouchers/);
+assert.match(warehouse,/matchesWarehouseTrashTarget\(current, target\)/);
+assert.match(config,/snapshotWarehouseTrashTargets\(warehouseTrash.targets\)/);
+assert.match(config,/onEmptyTrash\?\.\(confirmedProject, confirmedOperations\)/);
+assert.match(config,/allTrashReady && purgeableTrashCount > 0/);
+assert.equal((config.match(/data-hnl-trash-refresh="true"/g)||[]).length,1);
+assert.match(app,/if \(disposed \|\| sawCloudSnapshot\) return/);
+assert.match(app,/item.projectId === projectId && item.deletedAt === target.deletedAt/);
+assert.match(read('src/lib/trash.ts'),/!snap.metadata.fromCache && !snap.metadata.hasPendingWrites/);
+assert.match(read('src/lib/equipmentCatalog.ts'),/!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites/);
+console.log('PR581 TRASH UI AND CONFIRMED GENERATION GOLDEN PASS: 24 checks; no server mutations');

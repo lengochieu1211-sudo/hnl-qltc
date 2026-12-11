@@ -60,16 +60,16 @@ export function equipmentCatalogId(name: string): string {
 
 export function subscribeEquipmentCatalog(
   projectId: string,
-  onData: (items: EquipmentCatalogRecord[]) => void,
+  onData: (items: EquipmentCatalogRecord[], serverVerified?: boolean) => void,
   onError: (error: Error) => void,
-  options: { includeDeleted?: boolean } = {},
+  options: { includeDeleted?: boolean; verifyServer?: boolean } = {},
 ): Unsubscribe {
   if (!projectId) { onData([]); return () => {}; }
-  return onSnapshot(collection(db, 'projects', projectId, 'equipment_catalog'), (snapshot) => {
+  return onSnapshot(collection(db, 'projects', projectId, 'equipment_catalog'), { includeMetadataChanges: options.verifyServer === true }, (snapshot) => {
     const entries = snapshot.docs.map((snapshotDoc) =>
       ({ ...snapshotDoc.data(), id: snapshotDoc.id }) as EquipmentCatalogRecord
     ).filter(item => Boolean(item.name && item.unit) && (options.includeDeleted || item.deletedAt == null));
-    onData(entries.sort((a, b) => a.name.localeCompare(b.name, 'vi', { numeric: true })));
+    onData(entries.sort((a, b) => a.name.localeCompare(b.name, 'vi', { numeric: true })), !snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites);
   }, (error) => onError(error));
 }
 
