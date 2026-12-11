@@ -1,4 +1,4 @@
-import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
+import { displaySearchTokens, matchesDisplaySearch, matchesDisplaySearchWithinField } from '../utils/displaySearch';
 import { isActiveWarehouseLedgerItem } from '../utils/warehouseLedgerMath';
 import { collectMaterialNormUpserts } from '../utils/materialNormImportDelta';
 import { ExpressionDisplayInput } from './ExpressionDisplayInput';
@@ -1789,7 +1789,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
       const matchesType = filterType === 'all' || item.type === filterType;
       const matchesKind = inventoryKindFilter === 'all'
         || (item.itemKind === 'equipment' ? 'equipment' : 'material') === inventoryKindFilter;
-      const matchesSearch = matchesDisplaySearch(searchTokens,
+      const matchesSearch = matchesDisplaySearchWithinField(searchTokens,
         item.itemKind === 'equipment' ? 'thiết bị' : 'vật tư',
         item.materialName, displayNames.forItem(item), item.location, item.handler, item.id)
         || matchesWarehouseVoucherDate(item.date, q);
