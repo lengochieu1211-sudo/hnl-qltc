@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import './warehouse-report-format-golden.mjs';
+import './mobile-formula-input-golden.mjs';
 /** Runs on CI without Firebase/network. No mutation of inventory or cloud state. */
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -85,8 +86,8 @@ for(const file of ['src/components/WarehouseTab.tsx','src/components/WarehouseOr
 const orderUI=readFileSync(new URL('../src/components/WarehouseOrderSheet.tsx',import.meta.url),'utf8');
 const catalogUI=readFileSync(new URL('../src/components/WarehouseTab.tsx',import.meta.url),'utf8');
 assert.match(orderUI,/parseValue=\{parseOrderWeight\}/, 'Per-unit kg must use the weight-specific decimal parser');
-assert.match(orderUI,/onFocus=\{\(\)=>\{focused\.current=true;setError\(false\);setText\(expression\|\|format\(value\)\);\}\}/,
-  'Focusing an order input must reveal its saved formula');
+assert.match(orderUI,/onFocus=\{\(\)=>\{focused\.current=true;setError\(false\);setText\(expression\|\|\(emptyAsBlank&&value===0\?'':formatWarehouseOrderEditableNumber\(value,field\)\)\);\}\}/,
+  'Focusing an order input must reveal its saved formula or exact unrounded number');
 assert.match(orderUI,/setText\(format\(number\)\)/, 'Blurring a valid formula must show its calculated number');
 assert.match(orderUI,/quantityExpression/, 'Order UI must persist quantity formula separately from evaluated number');
 assert.match(orderUI,/kgPerUnitExpression/, 'Order UI must persist weight formula separately from evaluated number');

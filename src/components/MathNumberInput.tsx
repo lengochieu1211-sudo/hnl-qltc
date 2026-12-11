@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { evaluateMathExpression, formatAdaptiveDecimal, hasMathExpression } from '../utils/numberUtils';
+import { evaluateMathExpression, formatAdaptiveDecimal, getNumberFormatPreset, hasMathExpression } from '../utils/numberUtils';
 
 type Props = Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type' | 'value' | 'onChange'> & {
   value: number | '';
@@ -32,6 +32,7 @@ export const MathNumberInput: React.FC<Props> = ({
   const [text, setText] = useState(value === '' ? '' : formatAdaptiveDecimal(value));
   const [invalid, setInvalid] = useState(false);
   const focusedRef = useRef(false);
+  const editedRef = useRef(false);
   const formulaRef = useRef('');
   const lastValueRef = useRef(value);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -86,7 +87,7 @@ export const MathNumberInput: React.FC<Props> = ({
       {...rest}
       ref={inputRef}
       type="text"
-      inputMode="decimal"
+      inputMode="text"
       value={text}
       aria-invalid={invalid || undefined}
       title={invalid ? 'Công thức không hợp lệ. Ví dụ: 100*5, 1220/3, (50+20)*2' : title}
@@ -95,10 +96,14 @@ export const MathNumberInput: React.FC<Props> = ({
         focusedRef.current = true;
         // Render the preserved formula, not the numeric result, while editing.
         const preserved = expression || formulaRef.current;
-        if (preserved && evaluateMathExpression(preserved) === value) setText(preserved);
+        if (!invalid) {
+          if (preserved && evaluateMathExpression(preserved) === value) setText(preserved);
+          else if (value !== '') setText(value.toLocaleString(getNumberFormatPreset() === 'comma_dot' ? 'en-US' : 'vi-VN', { useGrouping: false, maximumSignificantDigits: 21 }));
+        }
         onFocus?.(e);
       }}
       onChange={(e) => {
+        editedRef.current = true;
         const nextText = e.target.value;
         setText(nextText);
         const { parsed, isInvalid } = updateValidity(nextText);
@@ -107,7 +112,9 @@ export const MathNumberInput: React.FC<Props> = ({
       }}
       onBlur={(e) => {
         focusedRef.current = false;
-        commit();
+        // Focus/blur without an edit must not round or republish an existing number.
+        if (editedRef.current) { editedRef.current = false; commit(); }
+        else if (!invalid) setText(value === '' ? '' : formatAdaptiveDecimal(value));
         onBlur?.(e);
       }}
     />

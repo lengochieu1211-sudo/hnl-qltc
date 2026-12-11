@@ -16,5 +16,5 @@ assert.match(warehouse, /inventory\.find\(item => item\.id === focusVoucher\.id 
 assert.match(warehouse, /setSearchTerm\(voucher\.id\)/, 'filter by immutable ID');
 assert.match(warehouse, /hasEditAccess && onUpdateInventory/, 'original Edit RBAC remains');
 assert.doesNotMatch(warehouse, /<th scope="col" className="px-2 py-0 text-right">KL\/đơn vị \(kg\)<\/th>/, 'no extra catalog kg/ĐVT column');
-assert.match(warehouse, /kgPerUnit: norm\.kgPerUnit \?\? ''/, 'quick edit still retains kg metadata');
+assert.match(warehouse, /kgPerUnit: formatWarehouseOrderEditableNumber\(norm\.kgPerUnit, 'kgPerUnit'\)/, 'quick edit still retains kg metadata');
 console.log('TEAM SOURCE VOUCHER LINK GOLDEN PASS: exact ID + role/project guard, catalog kg column omitted');

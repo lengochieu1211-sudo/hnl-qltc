@@ -60,7 +60,7 @@ import { ContextBackButton } from './ContextBackButton';
 import { WarehouseReportActions } from './WarehouseReportActions';
 import { WarehouseOrderSheet } from './WarehouseOrderSheet';
 import type {WarehouseOrderSync} from '../hooks/useWarehouseOrderSync';
-import { warehouseOrderKey, evaluateWarehouseOrderInput, isWarehouseOrderExpression, type WarehouseOrderItem } from '../utils/warehouseCatalogOrder';
+import { warehouseOrderKey, evaluateWarehouseOrderInput, formatWarehouseOrderEditableNumber, isWarehouseOrderExpression, type WarehouseOrderItem } from '../utils/warehouseCatalogOrder';
 import { consistentCatalogMass, effectiveOrderMass } from '../utils/warehouseOrderCatalogMass';
 import { assertConsistentMaterialCatalogMass, readCatalogMassFromExcel } from '../utils/catalogMassRoundTrip';
 import type { WarehouseReport } from '../utils/warehouseCatalogReport';
@@ -2428,7 +2428,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         materialName: norm.materialName,
         category: norm.category,
         unit: norm.unit,
-        kgPerUnit: norm.kgPerUnit ?? '',
+        kgPerUnit: formatWarehouseOrderEditableNumber(norm.kgPerUnit, 'kgPerUnit'),
         workCategory: work?.title || legacyName,
         normSource: hasSpecific ? 'Riêng theo hạng mục' : 'Dùng định mức chung',
         specificNorm: hasSpecific
@@ -2450,7 +2450,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
       materialName: norm.materialName,
       category: norm.category,
       unit: norm.unit,
-      kgPerUnit: norm.kgPerUnit ?? '',
+      kgPerUnit: formatWarehouseOrderEditableNumber(norm.kgPerUnit, 'kgPerUnit'),
       workCategory: '',
       normSource: 'Định mức chung',
       specificNorm: '',
@@ -2513,7 +2513,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         // one actual voucher unit, never a fabricated 1:1 conversion.
         unit: master?.unit || item.unit,
         category: master?.category || 'Thiết bị',
-        kgPerUnit: master?.kgPerUnit ?? '',
+        kgPerUnit: formatWarehouseOrderEditableNumber(master?.kgPerUnit, 'kgPerUnit'),
         brand: master?.brand || '', model: master?.model || '',
         specifications: master?.specifications || '', notes: master?.notes || '',
       }];
@@ -2568,8 +2568,8 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         materialName: item.name,
         category: item.category,
         unit: item.unit,
-        quantity: current.quantityExpression || (current.quantity ? String(current.quantity) : ''),
-        kgPerUnit: current.kgPerUnitExpression || (effectiveOrderMass(item, current) === null ? '' : String(effectiveOrderMass(item, current))),
+        quantity: current.quantityExpression || (current.quantity ? formatWarehouseOrderEditableNumber(current.quantity, 'quantity') : ''),
+        kgPerUnit: current.kgPerUnitExpression || formatWarehouseOrderEditableNumber(effectiveOrderMass(item, current), 'kgPerUnit'),
         totalKg: effectiveOrderMass(item, current) !== null ? current.quantity * effectiveOrderMass(item, current)! : '',
       };
     });
@@ -2581,12 +2581,12 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
       { key: 'materialName', label: 'Vật tư / Thiết bị 🔒', editable: false, width: 240 },
       { key: 'category', label: 'Chủng loại 🔒', editable: false, width: 180 },
       { key: 'unit', label: 'ĐVT 🔒', editable: false, width: 100 },
-      { key: 'quantity', label: 'Số lượng đặt', editable: hasEditAccess && orderSync.canEdit, width: 145,
+      { key: 'quantity', label: 'Số lượng đặt', editable: hasEditAccess && orderSync.canEdit, type: 'number', allowExpression: true, allowBlankExpression: true, resolveExpression: value => evaluateWarehouseOrderInput(String(value ?? ''), 'quantity'), width: 145,
         validate: (value) => {
           const raw = String(value ?? '').trim();
           return raw && evaluateWarehouseOrderInput(raw, 'quantity') === null ? 'Số lượng/công thức không hợp lệ' : null;
         } },
-      { key: 'kgPerUnit', label: 'KL/đơn vị (kg)', editable: hasEditAccess && orderSync.canEdit, width: 165,
+      { key: 'kgPerUnit', label: 'KL/đơn vị (kg)', editable: hasEditAccess && orderSync.canEdit, type: 'number', allowExpression: true, allowBlankExpression: true, resolveExpression: value => evaluateWarehouseOrderInput(String(value ?? ''), 'kgPerUnit'), width: 165,
         validate: (value) => {
           const raw = String(value ?? '').trim();
           if (!raw) return null;
@@ -2600,7 +2600,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
       { key: 'displayName', label: 'Tên hiển thị (sửa được)', editable: hasNormManageAccess, width: 220 },
       { key: 'unit', label: 'ĐVT (sửa 1:1 an toàn)', editable: hasNormManageAccess, required: true, width: 150 },
       { key: 'category', label: 'Nhóm thiết bị', editable: hasNormManageAccess, width: 165 },
-      { key: 'kgPerUnit', label: 'KL/đơn vị (kg)', editable: hasNormManageAccess, type: 'number', allowExpression: true, width: 165,
+      { key: 'kgPerUnit', label: 'KL/đơn vị (kg)', editable: hasNormManageAccess, type: 'number', allowExpression: true, allowBlankExpression: true, resolveExpression: value => evaluateWarehouseOrderInput(String(value ?? ''), 'kgPerUnit'), width: 165,
         validate: (value) => { const raw = String(value ?? '').trim(); if (!raw) return null;
           const n = evaluateWarehouseOrderInput(raw, 'kgPerUnit');
           return n === null || n <= 0 ? 'KL/đơn vị phải là số kg dương hợp lệ' : null;
@@ -2614,7 +2614,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
       { key: 'materialName', label: 'Tên vật tư', editable: (row) => hasNormManageAccess && Boolean(row.__groupPrimary), required: true, width: 220 },
       { key: 'category', label: 'Chủng loại vật tư', editable: (row) => hasNormManageAccess && Boolean(row.__groupPrimary), required: true, width: 170 },
       { key: 'unit', label: 'ĐVT (đổi tại Danh mục)', editable: false, required: true, width: 120 },
-      { key: 'kgPerUnit', label: 'KL/đơn vị (kg)', editable: hasNormManageAccess, type: 'number', allowExpression: true, width: 165,
+      { key: 'kgPerUnit', label: 'KL/đơn vị (kg)', editable: hasNormManageAccess, type: 'number', allowExpression: true, allowBlankExpression: true, resolveExpression: value => evaluateWarehouseOrderInput(String(value ?? ''), 'kgPerUnit'), width: 165,
         validate: (value) => { const raw = String(value ?? '').trim(); if (!raw) return null;
           const n = evaluateWarehouseOrderInput(raw, 'kgPerUnit');
           return n === null || n <= 0 ? 'KL/đơn vị phải là số kg dương hợp lệ' : null;
@@ -5029,7 +5029,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
 
               {isNewMaterialDefinition && <label className="block text-xs font-semibold text-slate-700 lg:col-span-2">
                 KL/đơn vị (kg) · Không bắt buộc
-                <input type="text" inputMode="decimal" className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5"
+                <ExpressionDisplayInput resolvedValue={evaluateWarehouseOrderInput(newMaterialKgText, 'kgPerUnit')} className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5"
                   value={newMaterialKgText} onChange={e => setNewMaterialKgText(e.target.value)}
                   placeholder="Ví dụ: 0,65" aria-label="Khối lượng mỗi đơn vị vật tư mới tính bằng kg" />
                 <span className="mt-1 block text-[10px] text-slate-500">Chỉ thêm vào Danh mục và Đặt hàng, không tác động số lượng nhập/xuất.</span>

@@ -20,7 +20,7 @@ export const ExpressionDisplayInput: React.FC<Props> = ({
   resolvedValue,
   onFocus,
   onBlur,
-  inputMode = 'decimal',
+  inputMode = 'text',
   ...inputProps
 }) => {
   const [focused, setFocused] = useState(false);
