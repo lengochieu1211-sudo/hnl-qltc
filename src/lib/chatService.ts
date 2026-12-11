@@ -1,3 +1,4 @@
+import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import {
   collection,
   doc,
@@ -392,6 +393,7 @@ export async function findMentionableMembers(projectId: string, searchText: stri
   const membersRef = collection(db, 'projects', projectId, 'members');
   const snap = await getDocs(membersRef);
   const q = searchText.trim().toLowerCase();
+  const tokens = displaySearchTokens(searchText);
   const dedup = new Map<string, { uid: string; email: string; name: string; role: string }>();
   snap.forEach((memberSnap) => {
     const data = memberSnap.data() as any;
@@ -400,7 +402,7 @@ export async function findMentionableMembers(projectId: string, searchText: stri
     const email = String(data.email || '').toLowerCase();
     const name = String(data.name || data.displayName || email || 'Thành viên');
     const role = String(data.role || 'VIEWER');
-    if (q && !name.toLowerCase().includes(q) && !email.includes(q)) return;
+    if (q && !matchesDisplaySearch(tokens, name) && !email.includes(q)) return;
     const key = uid || email;
     if (!dedup.has(key)) dedup.set(key, { uid, email, name, role });
   });
