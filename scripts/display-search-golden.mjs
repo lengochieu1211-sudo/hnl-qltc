@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { displaySearchTokens, matchesDisplaySearch, normalizeDisplaySearch } from '../src/utils/displaySearch.ts';
+import { displaySearchTokens, matchesDisplaySearch, normalizeDisplaySearch, matchesDisplaySearchWithinField } from '../src/utils/displaySearch.ts';
 
 const matches = (query, ...fields) => matchesDisplaySearch(displaySearchTokens(query), ...fields);
 const cases = [
@@ -14,6 +14,10 @@ const cases = [
   ['thach cao', ['Tấm thạch cao'], true],
   ['nguyen tang 2', ['Đội Nguyễn Văn', 'Tầng 2'], true],
   ['tang 3', ['Tầng 2'], false],
+  ['tang 2', ['Tầng 20'], false],
+  ['tam nhom a', ['Tấm nhóm B'], false],
+  ['a nhom tam', ['Tấm nhóm A'], true],
+  ['a', ['Tấm nhóm B'], true],
   ['m8', ['Ty ren M8'], true],
   ['m8', ['Ty ren M6'], false],
   ['25mm', ['Vít đen 25mm'], true],
@@ -48,10 +52,15 @@ const modules = [
 ];
 for(const path of modules) {
   const source = readFileSync(path,'utf8');
-  assert.match(source,/import \{ displaySearchTokens, matchesDisplaySearch \} from '..\/utils\/displaySearch'/,path);
+  assert.match(source,/import \{ displaySearchTokens, matchesDisplaySearch(?:, matchesDisplaySearchWithinField)? \} from '..\/utils\/displaySearch'/,path);
   assert.match(source,/matchesDisplaySearch\(/,path);
 }
+const scoped = displaySearchTokens('tam nhom a');
+assert.equal(matchesDisplaySearchWithinField(scoped,'Tấm nhóm B','Kho A','Fixture','PAGE-0059'),false);
+assert.equal(matchesDisplaySearchWithinField(scoped,'Tấm nhóm A','Kho A','Fixture','PAGE-0001'),true);
+assert.equal(matchesDisplaySearchWithinField(displaySearchTokens('chay binh'),'Bình chữa cháy','Tầng 2'),true);
 const warehouse=readFileSync(modules[0],'utf8');
+assert.match(warehouse,/const matchesSearch = matchesDisplaySearchWithinField\(searchTokens,/);
 assert.match(warehouse,/matchesWarehouseVoucherDate\(item.date, q\)/);
 assert.match(warehouse,/isWarehouseVoucherDateInRange\(item.date, warehouseFromDate, warehouseToDate\)/);
 assert.match(warehouse,/return matchesType && matchesKind && matchesSearch && matchesDateRange/);
