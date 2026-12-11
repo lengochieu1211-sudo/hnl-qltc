@@ -1,3 +1,4 @@
+import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Edit3, Plus, Search, Save, Trash2, RotateCcw, X } from 'lucide-react';
 import { AddSourceMenu } from './AddSourceMenu';
@@ -141,11 +142,10 @@ export const EquipmentCatalogPanel: React.FC<Props> = ({
       map.set(equipmentIdentityKey(item.name), {
         ...item, displayName: item.displayName || item.name, historical: map.has(equipmentIdentityKey(item.name)),
       }));
-    const q = search.trim().toLocaleLowerCase('vi-VN');
+    const q = displaySearchTokens(search);
     return Array.from(map.values())
-      .filter(item => !q || [
-        item.name, item.displayName, item.unit, item.category, item.brand, item.model, item.specifications,
-      ].join(' ').toLocaleLowerCase('vi-VN').includes(q))
+      .filter(item => matchesDisplaySearch(q,
+        item.name, item.displayName, item.unit, item.category, item.brand, item.model, item.specifications))
       .sort((a, b) => {
         if (equipmentSortBy === 'none') return sortManualEquipment(a, b); // Same canonical order as Cloud reorder base.
         const compared = String(equipmentSortBy === 'name' ? (a.displayName || a.name) : a[equipmentSortBy] || '').localeCompare(
