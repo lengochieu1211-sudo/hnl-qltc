@@ -1,3 +1,4 @@
+import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import React, { useMemo, useState } from 'react';
 import { Building2, Search, ShieldCheck, X } from 'lucide-react';
 import { UserRole } from '../utils/securityUtils';
@@ -33,12 +34,9 @@ export const MultiProjectOverview: React.FC<MultiProjectOverviewProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const filtered = useMemo(() => {
-    const keyword = query.trim().toLocaleLowerCase('vi-VN');
-    if (!keyword) return projects;
-    return projects.filter((project) =>
-      String(project.name || '').toLocaleLowerCase('vi-VN').includes(keyword)
-      || String(project.role || '').toLowerCase().includes(keyword)
-    );
+    const keyword = displaySearchTokens(query);
+    if (!keyword.length) return projects;
+    return projects.filter(project => matchesDisplaySearch(keyword, project.name, project.role));
   }, [projects, query]);
 
   if (!isOpen) return null;
