@@ -1,3 +1,4 @@
+import './display-search-golden.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { quickGridHistoryShortcut } from '../src/utils/quickGridKeyboard.mjs';
