@@ -136,6 +136,9 @@ export const WarehouseDeletedVoucherRecovery: React.FC<{
     })();
   }, [purgeAllToken]);
 
+  // A successfully checked empty recovery section adds no useful controls.
+  // Keep pending/error state visible; do not render repeated empty blocks.
+  if (rows.length === 0 && !busy && !error) return null;
   return <div className="space-y-2 border-t border-slate-200 pt-3" data-hnl-warehouse-deleted-recovery="true">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="text-[11px] font-bold text-indigo-800">Phiếu nhập/xuất kho · {rows.length} mục</p>

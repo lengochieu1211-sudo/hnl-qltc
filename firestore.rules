@@ -985,6 +985,7 @@ service cloud.firestore {
             'specifications','notes','kgPerUnit','revision','createdAt','updatedAt','order'
           ]);
         allow update: if canAdminOperate(projectId)
+          && resource.data.get('trashDiscardedAt', null) == null
           && request.resource.data.id == resource.data.id
           && request.resource.data.projectId == resource.data.projectId
           && request.resource.data.name == resource.data.name
@@ -996,22 +997,35 @@ service cloud.firestore {
             || (request.resource.data.kgPerUnit is number && request.resource.data.kgPerUnit > 0 && request.resource.data.kgPerUnit <= 1000000000000))
           && request.resource.data.updatedAt >= resource.data.updatedAt
           && (!('order' in request.resource.data) || (request.resource.data.order is int && request.resource.data.order > 0))
-          // Only ADMIN can soft-delete/restore; never hard-delete catalog identities.
-          // A trashed row is immutable except for a lifecycle restore.
-          && (!('deletedAt' in resource.data) || resource.data.deletedAt == null
-            || request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'deletedAt','deletedByUid','revision','updatedAt'
-            ]))
-          && (!('deletedAt' in request.resource.data)
-            || request.resource.data.deletedAt == null
-            || (request.resource.data.deletedAt is number && request.resource.data.deletedAt > 0))
-          && (!('deletedByUid' in request.resource.data)
-            || request.resource.data.deletedByUid == null
-            || request.resource.data.deletedByUid == request.auth.uid)
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'displayName','unit','category','brand','model','specifications','notes','kgPerUnit','revision','updatedAt',
-            'deletedAt','deletedByUid','order'
-          ]);
+          // Normal metadata/restore path cannot introduce a discard marker.
+          // Discard is a separate, one-way lifecycle transition, only for an already deleted row.
+          && (
+            (
+              (!('deletedAt' in resource.data) || resource.data.deletedAt == null
+                || request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'deletedAt','deletedByUid','revision','updatedAt'
+                ]))
+              && (!('deletedAt' in request.resource.data)
+                || request.resource.data.deletedAt == null
+                || (request.resource.data.deletedAt is number && request.resource.data.deletedAt > 0))
+              && (!('deletedByUid' in request.resource.data)
+                || request.resource.data.deletedByUid == null
+                || request.resource.data.deletedByUid == request.auth.uid)
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'displayName','unit','category','brand','model','specifications','notes','kgPerUnit','revision','updatedAt',
+                'deletedAt','deletedByUid','order'
+              ])
+            ) || (
+              resource.data.get('deletedAt', null) is number && resource.data.deletedAt > 0
+              && request.resource.data.trashDiscardedAt is int
+              && request.resource.data.trashDiscardedAt >= resource.data.deletedAt
+              && request.resource.data.trashDiscardedAt == request.resource.data.updatedAt
+              && request.resource.data.trashDiscardedByUid == request.auth.uid
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'trashDiscardedAt','trashDiscardedByUid','revision','updatedAt'
+              ])
+            )
+          );
         allow delete: if false;
       }
 

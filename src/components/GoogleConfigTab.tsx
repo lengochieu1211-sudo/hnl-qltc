@@ -216,6 +216,9 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
   const [imageQualitySettings, setImageQualitySettingsState] = useState(getImageQualitySettings());
   const [warehouseTrashCount, setWarehouseTrashCount] = useState(0);
   const [warehousePurgeAllToken, setWarehousePurgeAllToken] = useState(0);
+  const [equipmentPurgeAllToken, setEquipmentPurgeAllToken] = useState(0);
+  const trashProjectRef = React.useRef(activeProjectId);
+  trashProjectRef.current = activeProjectId;
   useEffect(() => { setWarehouseTrashCount(0); }, [activeProjectId]);
   const [equipmentTrash, setEquipmentTrash] = useState({ projectId: '', count: 0 });
   const onEquipmentTrashCount = React.useCallback((projectId: string, count: number) => {
@@ -223,7 +226,7 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
   }, []);
   const canSeeEquipmentTrash = Boolean(userRole === 'ADMIN' && roleResolved && activeProjectId && FIREBASE_ONLY_RUNTIME);
   const equipmentTrashCount = canSeeEquipmentTrash && equipmentTrash.projectId === activeProjectId ? equipmentTrash.count : 0;
-  const purgeableTrashCount = trashOperations.length + warehouseTrashCount;
+  const purgeableTrashCount = trashOperations.length + warehouseTrashCount + equipmentTrashCount;
   const totalTrashCount = trashOperations.length + warehouseTrashCount + equipmentTrashCount;
   const formatTrashBytes = (bytes: number) => {
     if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
@@ -1114,7 +1117,7 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
       >
         <div className="space-y-3.5">
           <div className="space-y-1.5 text-[10px] leading-4">
-            <p className="text-slate-600">Mục đã xóa được giữ để khôi phục theo thời hạn bạn chọn. Dự án có Thùng rác riêng. Thiết bị được khôi phục tại đây và không tự dọn.</p>
+            <p className="text-slate-600">Mục đã xóa được giữ để khôi phục theo thời hạn bạn chọn. Dự án có Thùng rác riêng. Thiết bị được khôi phục hoặc dọn tại đây; mục quá hạn cần xác nhận để bảo vệ lịch sử.</p>
             <p className="text-amber-800">Lưu ý: Bỏ phiếu kho khỏi Thùng rác hiện chưa xóa lịch sử và ảnh của phiếu.</p>
           </div>
 
@@ -1154,9 +1157,12 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
             <button
               type="button"
               onClick={async () => {
-                if (!(await confirmAsync('Dọn các mục trong Thùng rác? Mục đã dọn sẽ không thể khôi phục. Riêng phiếu kho hiện vẫn giữ lịch sử và ảnh. Thiết bị đã xóa được giữ nguyên.', { confirmLabel: 'Dọn sạch' }))) return;
-                void Promise.resolve(onEmptyTrash?.()).catch((err) => alert('Chưa dọn xong: ' + (err instanceof Error ? err.message : String(err))));
-                setWarehousePurgeAllToken((value) => value + 1);
+                const confirmedProject = activeProjectId;
+                if (!(await confirmAsync('Dọn các mục trong Thùng rác? Mục đã dọn sẽ không thể khôi phục. Riêng phiếu kho hiện vẫn giữ lịch sử và ảnh. Thiết bị giữ mã gốc và dữ liệu đặt hàng.', { confirmLabel: 'Dọn sạch' }))) return;
+                if (trashProjectRef.current !== confirmedProject) return;
+                if (trashOperations.length > 0) void Promise.resolve(onEmptyTrash?.()).catch((err) => alert('Chưa dọn xong: ' + (err instanceof Error ? err.message : String(err))));
+                if (warehouseTrashCount > 0) setWarehousePurgeAllToken((value) => value + 1);
+                if (equipmentTrashCount > 0) setEquipmentPurgeAllToken((value) => value + 1);
               }}
               className="min-h-10 px-3 py-2 text-[10px] rounded-lg border border-rose-200 bg-rose-50 text-rose-700 font-bold flex items-center gap-1 hover:bg-rose-100"
             >
@@ -1224,7 +1230,7 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
         )}
 
         {canSeeEquipmentTrash && activeProjectId && (
-          <EquipmentDeletedCatalogRecovery key={activeProjectId} projectId={activeProjectId} onCountChange={onEquipmentTrashCount} />
+          <EquipmentDeletedCatalogRecovery key={activeProjectId} projectId={activeProjectId} onCountChange={onEquipmentTrashCount} purgeAllToken={equipmentPurgeAllToken} retentionDays={trashSettings.retentionDays} />
         )}
 
         {userRole !== 'ADMIN' && (

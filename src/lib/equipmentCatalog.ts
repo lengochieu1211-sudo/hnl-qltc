@@ -1,5 +1,6 @@
 import { collection, doc, getDocsFromServer, onSnapshot, runTransaction, type Unsubscribe } from 'firebase/firestore';
-import { db, getCurrentRealFirebaseUser } from './firebase';
+import { db, getCurrentRealFirebaseUser, fetchProjectUserRoleFromCloud } from './firebase';
+import { isEquipmentTrashRecoverable } from '../utils/equipmentTrashPolicy';
 import { normalizeMaterialNameKey } from '../utils/inventoryUtils';
 import { normalizeUnit } from '../utils/unitUtils';
 import { getEquipmentDeletionBlockers } from '../utils/equipmentCatalogDeletion';
@@ -27,6 +28,9 @@ export interface EquipmentCatalogRecord {
   /** Soft deletion preserves the Firestore identity and prevents accidental data loss. */
   deletedAt?: number | null;
   deletedByUid?: string | null;
+  /** Permanent exclusion from recovery; preserve the identity and all business history. */
+  trashDiscardedAt?: number | null;
+  trashDiscardedByUid?: string | null;
 }
 
 export type EquipmentCatalogInput = Pick<EquipmentCatalogRecord,
@@ -301,6 +305,43 @@ export async function softDeleteEquipmentCatalogBatch(
   }, { maxAttempts: 3 });
 }
 
+/** ADMIN-only, server-acknowledged, all-or-none discard of confirmed tombstones.
+ * No deleteDoc, no stock or order writes. Never clear deletedAt or reuse the ID.
+ */
+export async function discardEquipmentCatalogTrashBatch(
+  projectId: string,
+  targets: readonly Pick<EquipmentCatalogRecord, 'id' | 'name' | 'revision' | 'deletedAt'>[],
+): Promise<void> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) throw new Error('Dọn Thùng rác thiết bị cần có mạng.');
+  const user = getCurrentRealFirebaseUser();
+  if (!user || !projectId) throw new Error('Chưa đăng nhập hoặc chưa chọn dự án.');
+  if (!targets.length) return;
+  if (targets.length > 200 || new Set(targets.map(row => row.id)).size !== targets.length) throw new Error('Danh sách dọn trùng mã hoặc quá 200 mục. Hãy dọn từng nhóm nhỏ.');
+  if (targets.some(row => equipmentCatalogId(row.name) !== row.id || !Number.isSafeInteger(row.revision) || !isEquipmentTrashRecoverable(row))) throw new Error('Dữ liệu thiết bị không hợp lệ. Hãy tải lại.');
+  const role = await fetchProjectUserRoleFromCloud(projectId, user);
+  if (!role.allowed || !role.isCloudSynced || role.verification !== 'verified' || role.role !== 'ADMIN') throw new Error('Chỉ ADMIN đã xác minh Cloud được dọn thiết bị.');
+  if (getCurrentRealFirebaseUser()?.uid !== user.uid) throw new Error('Tài khoản đã thay đổi. Hãy thử lại.');
+  const refs = targets.map(row => doc(db, 'projects', projectId, 'equipment_catalog', row.id));
+  await runTransaction(db, async tx => {
+    const snaps = [];
+    for (const ref of refs) snaps.push(await tx.get(ref));
+    const updates = snaps.map((snap, index) => {
+      const current = snap.data() as EquipmentCatalogRecord | undefined;
+      const target = targets[index];
+      if (!current || !isEquipmentTrashRecoverable(current) || current.id !== target.id ||
+          current.projectId !== projectId || current.name !== target.name ||
+          current.revision !== target.revision || current.deletedAt !== target.deletedAt ||
+          !Number.isSafeInteger(current.updatedAt) || !Number.isSafeInteger(current.revision + 1)) {
+        throw new Error('Thiết bị đã thay đổi hoặc không còn trong Thùng rác. Hãy kiểm tra lại.');
+      }
+      const now = Math.max(Date.now(), current.deletedAt!, current.updatedAt + 1);
+      return { trashDiscardedAt: now, trashDiscardedByUid: user.uid, revision: current.revision + 1, updatedAt: now };
+    });
+    if (getCurrentRealFirebaseUser()?.uid !== user.uid) throw new Error('Tài khoản đã thay đổi. Hủy dọn.');
+    updates.forEach((update, index) => tx.update(refs[index], update));
+  }, { maxAttempts: 3 });
+}
+
 /** Restore exactly the same catalog ID; no voucher/balance/quantity mutation. */
 export async function restoreEquipmentCatalog(
   projectId: string, item: Pick<EquipmentCatalogRecord, 'id' | 'name' | 'unit' | 'revision'>,
@@ -323,7 +364,8 @@ export async function restoreEquipmentCatalog(
     const snap = await tx.get(ref);
     if (!snap.exists()) throw new Error('Không tìm thấy thiết bị trong thùng rác Cloud.');
     const current = snap.data() as EquipmentCatalogRecord;
-    if (current.deletedAt == null || current.revision !== item.revision
+    if (!isEquipmentTrashRecoverable(current) || current.revision !== item.revision
+      || current.projectId !== projectId || current.id !== item.id
       || equipmentIdentityKey(current.name) !== equipmentIdentityKey(item.name)) {
       throw new Error('Thiết bị đã được thay đổi hoặc khôi phục ở thiết bị khác; hãy tải lại.');
     }
