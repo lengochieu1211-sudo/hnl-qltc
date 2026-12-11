@@ -5,17 +5,19 @@ import {SettingsFeatureSheet} from './SettingsFeatureSheet';
 import {WarehouseReportActions} from './WarehouseReportActions';
 import type {WarehouseReport} from '../utils/warehouseCatalogReport';
 import {
-  evaluateWarehouseOrderInput, formatWarehouseOrderEditableNumber, isWarehouseOrderExpression, orderWeightSummary, parseOrderQuantity, parseOrderWeight, retainedMaterialOrderDrafts,
+  evaluateWarehouseOrderInput, formatWarehouseOrderEditableNumber, isWarehouseOrderExpression, orderWeightSummary, parseOrderQuantity, parseOrderWeight, retainedMaterialOrderDrafts, retainedOrderDrafts,
   type WarehouseOrderItem, type WarehouseOrderKind, type WarehouseOrderValues,
 } from '../utils/warehouseCatalogOrder';
 import { compareWarehouseOrderDisplayItems } from '../utils/catalogDisplayOrder';
 import { formatAdaptiveDecimal, getNumberFormatPreset, useFormatSettings } from '../utils/numberUtils';
 import type {WarehouseOrderSync} from '../hooks/useWarehouseOrderSync';
 import { effectiveOrderMass } from '../utils/warehouseOrderCatalogMass';
+import { orderIdentityLabels, type OrderIdentityPreview } from '../utils/warehouseOrderIdentityPreview';
 
 type Props={
   open:boolean;onClose:()=>void;projectId:string;projectName:string;projectLocation:string;contractorName:string;
   items:WarehouseOrderItem[];canEdit:boolean;initialKind:WarehouseOrderKind;sync:WarehouseOrderSync;
+  identityPreview?: Readonly<Record<string, OrderIdentityPreview>>;
 };
 const vi=(n:number)=>formatAdaptiveDecimal(n);
 const empty:WarehouseOrderValues={quantity:0,kgPerUnit:null};
@@ -65,14 +67,16 @@ const NumberField:React.FC<{
     {error&&<p role="alert" className="text-[10px] text-rose-600">Số/công thức không hợp lệ</p>}
   </div>;
 };
-export const WarehouseOrderSheet:React.FC<Props>=({open,onClose,projectId,projectName,projectLocation,contractorName,items,canEdit,initialKind,sync})=>{
+export const WarehouseOrderSheet:React.FC<Props>=({open,onClose,projectId,projectName,projectLocation,contractorName,items,canEdit,initialKind,sync,identityPreview})=>{
   useFormatSettings();
   const [kind,setKind]=useState<WarehouseOrderKind>(initialKind);
   const [search,setSearch]=useState('');
   useEffect(()=>{setKind(initialKind);setSearch('');},[projectId,initialKind]);
   const {draft,expectedDate,cloudError,saveError,pendingCount,conflicts,setValue,updateExpectedDate}=sync;
   const filtered=useMemo(()=>{const tokens=displaySearchTokens(search);return items.filter(x=>x.kind===kind && matchesDisplaySearch(tokens,x.name,x.category,x.unit)).sort(compareWarehouseOrderDisplayItems);},[items,kind,search]);
-  const retainedDrafts=useMemo(()=>retainedMaterialOrderDrafts(items,draft),[items,draft]);
+  const retainedMaterialDrafts=useMemo(()=>retainedMaterialOrderDrafts(items,draft),[items,draft]);
+  const retainedEquipmentDrafts=useMemo(()=>retainedOrderDrafts(items,draft,'equipment'),[items,draft]);
+  const retainedDrafts=kind==='material'?retainedMaterialDrafts:retainedEquipmentDrafts;
   const selected=useMemo(()=>items.filter(x=>(draft[x.key]?.quantity||0)>0).sort(compareWarehouseOrderDisplayItems),[items,draft]);
   const summary=useMemo(()=>orderWeightSummary(selected.map(row=>({quantity:draft[row.key]?.quantity||0,kgPerUnit:effectiveOrderMass(row,draft[row.key])}))),[selected,draft]);
   // The visible table covers the active kind/search only; keep its total scoped
@@ -141,17 +145,23 @@ export const WarehouseOrderSheet:React.FC<Props>=({open,onClose,projectId,projec
           </tfoot>
         </table>
       </div>
-      {kind==='material'&&retainedDrafts.length>0&&<details data-hnl-retained-material-order-drafts="true" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs">
+      {retainedDrafts.length>0&&<details data-hnl-retained-material-order-drafts="true" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs">
         <summary className="cursor-pointer font-bold text-amber-900">Dữ liệu đặt hàng đã giữ lại ({retainedDrafts.length})</summary>
-        <p className="mt-2 text-slate-700">Các dòng không còn trong danh mục vẫn được lưu, chỉ xem và không tính vào tổng hoặc đơn xuất hiện tại. Khôi phục đúng tên và ĐVT để sử dụng lại.</p>
+        <p className="mt-2 text-slate-700">Các dòng chưa khớp danh mục vẫn được lưu, không tính vào tổng hoặc đơn xuất. Đối chiếu ID bên dưới chỉ là gợi ý kiểm tra; chưa tự chuyển dữ liệu, đổi ĐVT hoặc gộp bản nháp.</p>
         <div className="mt-2 max-h-60 overflow-auto rounded-lg border border-amber-200 bg-white">
           <table className="w-max min-w-full text-left text-xs">
-            <thead className="sticky top-0 bg-amber-100"><tr>{['Vật tư','ĐVT','SL đặt','KL/ĐVT (kg)','Công thức'].map(label=><th key={label} className="whitespace-nowrap px-2 py-2">{label}</th>)}</tr></thead>
+            <thead className="sticky top-0 bg-amber-100"><tr>{['Vật tư / thiết bị','ĐVT','SL đặt','KL/ĐVT (kg)','Công thức','Đối chiếu ID'].map(label=><th key={label} className="whitespace-nowrap px-2 py-2">{label}</th>)}</tr></thead>
             <tbody>{retainedDrafts.map(row=><tr key={row.key} className="border-t border-amber-100">
               <td className="max-w-[260px] break-words px-2 py-2">{row.name}</td><td className="px-2 py-2">{row.unit}</td>
               <td className="px-2 py-2 text-right tabular-nums">{vi(row.values.quantity)}</td>
               <td className="px-2 py-2 text-right tabular-nums">{row.values.kgPerUnit==null?'—':vi(row.values.kgPerUnit)}</td>
               <td className="max-w-[260px] break-words px-2 py-2">{[row.values.quantityExpression,row.values.kgPerUnitExpression].filter(Boolean).join(' · ')||'—'}</td>
+              <td className="min-w-[175px] max-w-[280px] break-words px-2 py-2" data-hnl-order-identity-preview="true">
+                {identityPreview?.[row.key] ? <>
+                  <span className="block font-medium">{orderIdentityLabels[identityPreview[row.key].status]}</span>
+                  {identityPreview[row.key].candidate && <span className="block text-slate-500" title={identityPreview[row.key].candidate?.id}>{identityPreview[row.key].candidate?.name} · {identityPreview[row.key].candidate?.unit}</span>}
+                </> : <span className="text-slate-500">Chờ danh mục và đồng bộ hoàn tất</span>}
+              </td>
             </tr>)}</tbody>
           </table>
         </div>

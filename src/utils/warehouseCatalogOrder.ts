@@ -183,16 +183,21 @@ export function saveWarehouseOrderDraft(projectId: string, rows: Record<string, 
 
 /** Keep order drafts discoverable even if their material catalog entry was
  * soft-deleted. Do not reinsert into active order totals or modify stored rows. */
-export function retainedMaterialOrderDrafts(items: readonly WarehouseOrderItem[], draft: Readonly<Record<string, WarehouseOrderValues>>) {
+export function retainedOrderDrafts(items: readonly WarehouseOrderItem[], draft: Readonly<Record<string, WarehouseOrderValues>>, kind: WarehouseOrderKind) {
   const active = new Set(items.map(item => item.key));
   return Object.entries(draft).flatMap(([key, values]) => {
     if (active.has(key) || !values || (values.quantity === 0 && values.kgPerUnit == null &&
         !values.quantityExpression && !values.kgPerUnitExpression)) return [];
     try {
       const tuple: unknown = JSON.parse(key);
-      if (!Array.isArray(tuple) || tuple.length !== 3 || tuple[0] !== 'material' ||
+      if (!Array.isArray(tuple) || tuple.length !== 3 || tuple[0] !== kind ||
           typeof tuple[1] !== 'string' || !tuple[1] || typeof tuple[2] !== 'string' || !tuple[2]) return [];
       return [{ key, name: tuple[1], unit: tuple[2], values }];
     } catch { return []; }
   }).sort((a,b) => a.name.localeCompare(b.name,'vi') || a.unit.localeCompare(b.unit,'vi'));
+}
+
+/** Backward-compatible material-only reader. */
+export function retainedMaterialOrderDrafts(items: readonly WarehouseOrderItem[], draft: Readonly<Record<string, WarehouseOrderValues>>) {
+  return retainedOrderDrafts(items, draft, 'material');
 }

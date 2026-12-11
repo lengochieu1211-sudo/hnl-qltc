@@ -62,6 +62,7 @@ import { WarehouseOrderSheet } from './WarehouseOrderSheet';
 import type {WarehouseOrderSync} from '../hooks/useWarehouseOrderSync';
 import { warehouseOrderKey, evaluateWarehouseOrderInput, formatWarehouseOrderEditableNumber, isWarehouseOrderExpression, type WarehouseOrderItem } from '../utils/warehouseCatalogOrder';
 import { consistentCatalogMass, effectiveOrderMass } from '../utils/warehouseOrderCatalogMass';
+import { inspectWarehouseOrderIdentity } from '../utils/warehouseOrderIdentityPreview';
 import { assertConsistentMaterialCatalogMass, readCatalogMassFromExcel } from '../utils/catalogMassRoundTrip';
 import type { WarehouseReport } from '../utils/warehouseCatalogReport';
 import { buildWarehouseIssueScope } from '../utils/warehouseIssueScope';
@@ -1520,6 +1521,12 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
     }
     return Array.from(unique.values());
   }, [materialNorms, equipmentCatalog, equipmentMaster]);
+
+  // Advisory only: never change legacy draft keys or queue Cloud writes from this preview.
+  const orderIdentityPreview = useMemo(() => showWarehouseOrder && roleResolved && equipmentMasterReady && orderSync.cloudState === 'ready' && orderSync.pendingCount === 0 && orderSync.conflicts.length === 0
+    ? inspectWarehouseOrderIdentity({ items: warehouseOrderItems, norms: materialNorms,
+      equipment: equipmentMaster.filter(row => row.projectId === currentProjectId), vouchers: inventory, draft: orderSync.draft })
+    : undefined, [showWarehouseOrder, roleResolved, equipmentMasterReady, warehouseOrderItems, materialNorms, equipmentMaster, currentProjectId, inventory, orderSync.draft, orderSync.cloudState, orderSync.pendingCount, orderSync.conflicts.length]);
 
   // Export exactly the rows currently visible in Catalog (search, tab, order).
   // All fields shown on screen are exported; no hidden prices or technical IDs.
@@ -3475,7 +3482,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         open={showWarehouseOrder}
         onClose={() => { setShowWarehouseOrder(false); setCatalogHistory(null); setShowWarehouseCatalog(true); }}
         projectId={currentProjectId} projectName={projectName} projectLocation={projectLocation}
-        contractorName={contractorName} items={warehouseOrderItems} canEdit={hasEditAccess} initialKind={warehouseCatalogTab} sync={orderSync}
+        contractorName={contractorName} items={warehouseOrderItems} canEdit={hasEditAccess} initialKind={warehouseCatalogTab} sync={orderSync} identityPreview={orderIdentityPreview}
       />}
 
       {quickEditEnabled && showQuickEdit && <React.Suspense fallback={null}>
