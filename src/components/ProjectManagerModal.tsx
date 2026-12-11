@@ -1,3 +1,4 @@
+import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import type {WarehouseOrderSync} from '../hooks/useWarehouseOrderSync';
 import { downloadOrShareFile } from '../utils/downloadUtils';
 import React, { useState, useEffect, useMemo } from 'react';
@@ -3335,11 +3336,11 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
 
   const activeProjectCount = projects.filter((project) => Number(project.archivedAt || 0) <= 0).length;
   const archivedProjectCount = projects.filter((project) => Number(project.archivedAt || 0) > 0).length;
+  const projectSearchTokens = displaySearchTokens(searchQuery);
   const filteredProjects = sortedProjectsAll.filter(p => {
     const archived = Number(p.archivedAt || 0) > 0;
     if ((projectViewMode === 'archived') !== archived) return false;
-    const q = searchQuery.trim().toLowerCase();
-    return !q || p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q) || shortProjectId(p.id).toLowerCase().includes(q);
+    return matchesDisplaySearch(projectSearchTokens, p.name, p.id, shortProjectId(p.id));
   });
 
   const sortedAutosaveVersions = [...autosaveVersions].sort((a, b) => {
