@@ -38,7 +38,7 @@ import { UserRole, canManageMaterialNorms, canImportData } from '../utils/securi
 import { QuickSortBar } from './QuickSortBar';
 import { compareMaterialGroupPriority, catalogOrderRank, reorderVisibleCatalogItems } from '../utils/catalogDisplayOrder';
 import { COMMON_CATEGORIES } from '../utils/warehouseMaterialCategory';
-import { parseOrderWeight } from '../utils/warehouseCatalogOrder';
+import { evaluateWarehouseOrderInput } from '../utils/warehouseCatalogOrder';
 import { assertConsistentMaterialCatalogMass, readCatalogMassFromExcel } from '../utils/catalogMassRoundTrip';
 export { COMMON_CATEGORIES } from '../utils/warehouseMaterialCategory';
 import { MoveOrderControls } from './MoveOrderControls';
@@ -867,7 +867,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
       return;
     }
 
-    const parsedKgPerUnit = kgPerUnitText.trim() ? parseOrderWeight(kgPerUnitText.trim()) : null;
+    const parsedKgPerUnit = kgPerUnitText.trim() ? evaluateWarehouseOrderInput(kgPerUnitText.trim(), 'kgPerUnit') : null;
     if (kgPerUnitText.trim() && (parsedKgPerUnit === null || parsedKgPerUnit <= 0)) {
       alert('Khối lượng/đơn vị phải là số kg dương. Ví dụ: 0,65 hoặc 12.5.');
       return;
@@ -1480,7 +1480,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
 
             <label className="block text-xs font-bold text-slate-700">
               Khối lượng/đơn vị (kg) · Không bắt buộc
-              <input type="text" inputMode="decimal" value={kgPerUnitText}
+              <ExpressionDisplayInput resolvedValue={evaluateWarehouseOrderInput(kgPerUnitText, 'kgPerUnit')} value={kgPerUnitText}
                 onChange={event => setKgPerUnitText(event.target.value)}
                 placeholder="Ví dụ: 0,65 kg/Thanh" aria-label="Khối lượng mỗi đơn vị vật tư tính bằng kg"
                 className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs font-semibold text-slate-800" />

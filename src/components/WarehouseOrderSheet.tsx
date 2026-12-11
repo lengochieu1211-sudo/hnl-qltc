@@ -31,6 +31,7 @@ const NumberField:React.FC<{
   const [text,setText]=useState(format(value));
   const [error,setError]=useState(false);
   const focused=useRef(false);
+  const edited=useRef(false);
   const inputRef=useRef<HTMLInputElement>(null);
   useEffect(()=>{if(!focused.current)setText(format(value));},[value,expression,emptyAsBlank,formatPreset]);
   const commit=()=>{
@@ -47,13 +48,18 @@ const NumberField:React.FC<{
     setError(false);
   };
   return <div className="min-w-[108px]">
-    <input ref={inputRef} type="text" inputMode="decimal" autoComplete="off" aria-label={label}
+    <input ref={inputRef} type="text" inputMode="text" autoComplete="off" aria-label={label}
       value={text} disabled={!editable} aria-invalid={error}
       title={expression ? `Công thức đã lưu: ${expression}` : 'Có thể nhập 12*5, (20+10)/2 hoặc =12*5'}
       onFocus={()=>{focused.current=true;setError(false);setText(expression||format(value));}}
-      onChange={e=>{setText(e.target.value);setError(false);}}
+      onChange={e=>{edited.current=true;setText(e.target.value);setError(false);}}
       onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();inputRef.current?.blur();}}}
-      onBlur={()=>{focused.current=false;commit();}}
+      onBlur={()=>{
+        focused.current=false;
+        // Merely opening a rounded display must not overwrite a precise Cloud value.
+        if(!edited.current){setText(format(value));return;}
+        edited.current=false;commit();
+      }}
       className={`h-10 w-full rounded-lg border bg-white px-2 text-right text-xs tabular-nums disabled:bg-slate-50 ${error?'border-rose-600 ring-1 ring-rose-300':'border-slate-300'}`}
       placeholder="—"/>
     {error&&<p role="alert" className="text-[10px] text-rose-600">Số/công thức không hợp lệ</p>}

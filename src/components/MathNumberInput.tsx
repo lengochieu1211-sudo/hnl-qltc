@@ -86,7 +86,7 @@ export const MathNumberInput: React.FC<Props> = ({
       {...rest}
       ref={inputRef}
       type="text"
-      inputMode="decimal"
+      inputMode="text"
       value={text}
       aria-invalid={invalid || undefined}
       title={invalid ? 'Công thức không hợp lệ. Ví dụ: 100*5, 1220/3, (50+20)*2' : title}

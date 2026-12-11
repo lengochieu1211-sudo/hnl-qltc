@@ -30,6 +30,8 @@ export interface QuickGridColumn {
   allowExpression?: boolean;
   /** Optional quantity-domain evaluator, with live row context. */
   resolveExpression?: (value: QuickGridCellValue, row: QuickGridRow) => number | null;
+  /** Domain-specific optional inputs may clear to blank; other resolved cells retain their existing paste guard. */
+  allowBlankExpression?: boolean;
   syncGroupKey?: (row: QuickGridRow) => string;
   suggestions?: string[];
   validate?: (value: QuickGridCellValue, row: QuickGridRow) => string | null;
@@ -623,7 +625,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
     for(const {rowKey,column} of changes){
       const row=nextRows.find(r=>r.__rowKey===rowKey)!;
       const value=row[column.key] as QuickGridCellValue;
-      if(column.resolveExpression && (String(value??'').trim()==='' || column.resolveExpression(value,row)===null) || (column.suggestions?.length && column.validate?.(value,row))){
+      if(column.resolveExpression && (String(value??'').trim()==='' ? !column.allowBlankExpression : column.resolveExpression(value,row)===null) || (column.suggestions?.length && column.validate?.(value,row))){
         setClipboardNotice('Vùng dán có công thức hoặc dữ liệu không hợp lệ. Chưa thay đổi dữ liệu.');return;
       }
     }

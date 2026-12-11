@@ -1,3 +1,4 @@
+import { ExpressionDisplayInput } from './ExpressionDisplayInput';
 import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Edit3, Plus, Search, Save, Trash2, X } from 'lucide-react';
@@ -12,7 +13,7 @@ import { isEquipmentVoucherDeletionProtected } from '../utils/equipmentCatalogDe
 import { isActiveWarehouseLedgerItem } from '../utils/warehouseLedgerMath';
 import { confirmAsync } from '../utils/confirmAsync';
 import { normalizeUnit, areSameUnit } from '../utils/unitUtils';
-import { parseOrderWeight } from '../utils/warehouseCatalogOrder';
+import { evaluateWarehouseOrderInput } from '../utils/warehouseCatalogOrder';
 import { buildEquipmentTemplateSourceItems } from '../utils/equipmentTemplateSource';
 import {
   equipmentIdentityKey, EquipmentUnitMigrationRequiredError, saveEquipmentCatalogBatch, softDeleteEquipmentCatalogBatch,
@@ -232,7 +233,7 @@ export const EquipmentCatalogPanel: React.FC<Props> = ({
 
   const save = async (addAnother: boolean) => {
     if (!edit || !canManage || status !== 'ready' || busy) return;
-    const parsedKgPerUnit = kgPerUnitText.trim() ? parseOrderWeight(kgPerUnitText.trim()) : null;
+    const parsedKgPerUnit = kgPerUnitText.trim() ? evaluateWarehouseOrderInput(kgPerUnitText.trim(), 'kgPerUnit') : null;
     if (kgPerUnitText.trim() && (parsedKgPerUnit === null || parsedKgPerUnit <= 0)) {
       setNotice('Khối lượng/đơn vị phải là số kg dương hợp lệ, ví dụ 0,65.');
       return;
@@ -442,7 +443,7 @@ export const EquipmentCatalogPanel: React.FC<Props> = ({
         </label>
         <label className="block text-xs font-bold text-slate-700">
           Khối lượng/đơn vị (kg) · Không bắt buộc
-          <input type="text" inputMode="decimal" disabled={busy} value={kgPerUnitText}
+          <ExpressionDisplayInput resolvedValue={evaluateWarehouseOrderInput(kgPerUnitText, 'kgPerUnit')} disabled={busy} value={kgPerUnitText}
             onChange={event => setKgPerUnitText(event.target.value)}
             placeholder="Ví dụ: 2,5 kg/Cái" className={FIELD_CLASS}
             aria-label="Khối lượng mỗi đơn vị thiết bị tính bằng kg" />

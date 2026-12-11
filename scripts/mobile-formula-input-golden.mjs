@@ -1,0 +1,65 @@
+/** Formula input keyboard / one-line contract + warehouse domain arithmetic.
+ * Dependency-free source regression; not a physical keyboard or DOM test. */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { evaluateWarehouseOrderInput, parseOrderWeight, parseOrderQuantity, isWarehouseOrderExpression, loadWarehouseOrderDraft, saveWarehouseOrderDraft, warehouseOrderKey } from '../src/utils/warehouseCatalogOrder.ts';
+const read = file => readFileSync(new URL('../'+file, import.meta.url), 'utf8');
+const component = name => read('src/components/'+name+'.tsx');
+const shared = component('ExpressionDisplayInput');
+const math = component('MathNumberInput');
+const order = component('WarehouseOrderSheet');
+const warehouse = component('WarehouseTab');
+const quick = component('QuickEditGridModal');
+const norm = component('MaterialNormModal');
+const equipment = component('EquipmentCatalogPanel');
+assert.match(shared, /inputMode = 'text'/);
+assert.match(shared, /type="text"\s+inputMode=\{inputMode\}/);
+assert.match(shared, /!focused && calculated !== null/);
+assert.match(math, /type="text"\s+inputMode="text"/);
+assert.match(order, /type="text" inputMode="text"/);
+assert.match(order, /setText\(expression\|\|format\(value\)\)/);
+assert.match(order, /onChange=\{e=>\{edited\.current=true;/);
+assert.match(order, /if\(!edited\.current\)\{setText\(format\(value\)\);return;\}\s+edited\.current=false;commit\(\);/);
+assert.match(order, /onCommit\(number,isWarehouseOrderExpression\(raw\)\?raw:undefined\)/);
+assert.match(order, /value=\{text\} disabled=\{!editable\}/);
+assert.match(order, /h-10 w-full rounded-lg border bg-white px-2 text-right text-xs/);
+assert.match(order, /setError\(true\);[^\n]*\n\s+return;/);
+for (const form of [norm, equipment]) {
+  assert.match(form, /evaluateWarehouseOrderInput\(kgPerUnitText\.trim\(\), 'kgPerUnit'\)/);
+  assert.match(form, /<ExpressionDisplayInput resolvedValue=\{evaluateWarehouseOrderInput\(kgPerUnitText, 'kgPerUnit'\)\}/);
+  assert.match(form, /parsedKgPerUnit === null \|\| parsedKgPerUnit <= 0/);
+}
+assert.match(warehouse, /<ExpressionDisplayInput resolvedValue=\{evaluateWarehouseOrderInput\(newMaterialKgText, 'kgPerUnit'\)\}/);
+assert.equal((warehouse.match(/allowBlankExpression: true, resolveExpression:/g) || []).length, 4);
+assert.match(warehouse, /label: 'Số lượng đặt'.*allowExpression: true.*evaluateWarehouseOrderInput\(String\(value \?\? ''\), 'quantity'\)/);
+assert.match(quick, /allowBlankExpression\?: boolean/);
+assert.match(quick, /String\(value\?\?''\)\.trim\(\)==='' \? !column\.allowBlankExpression : column\.resolveExpression\(value,row\)===null/);
+assert.match(quick, /column\.type === 'number' && column\.allowExpression \? \(/);
+assert.match(quick, /resolvedValue=\{column\.resolveExpression \? column\.resolveExpression/);
+assert.match(quick, /readOnly=\{!editable \|\| \(spreadsheetSelection && editingCellKey !== key\)\}/);
+assert.match(warehouse, /orderSync\.setValue\(update\.key, 'quantity', update\.quantity\.value, update\.quantity\.expression\)/);
+assert.match(warehouse, /orderSync\.setValue\(update\.key, 'kgPerUnit', update\.weight\.value, update\.weight\.expression\)/);
+assert.match(warehouse, /input required inputMode="decimal" value=\{transferEditQuantity\}/);
+assert.match(component('FloorMetricCalibration'), /inputMode="decimal"/);
+assert.match(component('FloorHighlightDirectDraw'), /inputMode="numeric"/);
+assert.match(component('RoomQuantityCalculator'), /inputMode="text"/);
+for (const [raw, value] of [['12*5+8',68],['=12*5',60],['(20+10)/2',15],['2×(3+4)',14],['20,000/2',10000],['0',0],['1,5',1.5]]) {
+  assert.equal(evaluateWarehouseOrderInput(raw,'quantity'),value,raw);
+}
+for (const [raw, value] of [['0.030',0.03],['0,030',0.03],['0.030*2',0.06],['=0.001*3',0.003],['2.5*1.2',3],['1.000',1000],['5÷2',2.5]]) {
+  assert.equal(evaluateWarehouseOrderInput(raw,'kgPerUnit'),value,raw);
+}
+for (const raw of ['', '1+', '1/0', 'abc', '2**2', '-1', '1e5', 'alert(1)']) {
+  for (const field of ['quantity','kgPerUnit']) assert.equal(evaluateWarehouseOrderInput(raw,field),null,raw);
+}
+assert.equal(parseOrderQuantity('20,000'),20000);
+assert.equal(parseOrderWeight('0.030'),0.03);
+assert.equal(isWarehouseOrderExpression('12*5+8'),true);
+const storage = new Map();
+globalThis.localStorage = {getItem: key=>storage.get(key)??null, setItem:(key,value)=>storage.set(key,value)};
+const key = warehouseOrderKey('material','Tấm','tấm');
+const draft = {[key]:{quantity:68,kgPerUnit:0.06,quantityExpression:'12*5+8',kgPerUnitExpression:'0.030*2'}};
+assert.equal(saveWarehouseOrderDraft('formula-project-A',draft),true);
+assert.deepEqual(loadWarehouseOrderDraft('formula-project-A'),draft);
+assert.deepEqual(loadWarehouseOrderDraft('formula-project-B'),{});
+console.log('MOBILE FORMULA INPUT GOLDEN PASS: one-line text input, domain-specific arithmetic, blank/invalid, role guard, saved formula and project-isolated draft (source/model only)');
