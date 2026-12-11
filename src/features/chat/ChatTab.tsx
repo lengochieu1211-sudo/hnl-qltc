@@ -131,6 +131,14 @@ export const ChatTab: React.FC<ChatTabProps> = ({ activeProjectId, projectName, 
   const [viewingImageSet, setViewingImageSet] = useState<{ images: string[]; initialIndex: number } | null>(null);
   const [isPreparingAttachment, setIsPreparingAttachment] = useState(false);
   const [mentionOptions, setMentionOptions] = useState<Array<{ uid: string; email: string; name: string; role: string }>>([]);
+  const mentionRequestRef = useRef(0);
+  const mentionScopeRef = useRef(activeProjectId);
+  mentionScopeRef.current = activeProjectId;
+  useEffect(() => {
+    mentionRequestRef.current += 1;
+    setMentionOptions([]);
+    return () => { mentionRequestRef.current += 1; };
+  }, [activeProjectId, view]);
   const [selectedMentions, setSelectedMentions] = useState<string[]>([]);
   const [visualViewportHeight, setVisualViewportHeight] = useState(() =>
     typeof window !== 'undefined' ? (window.visualViewport?.height || window.innerHeight) : 720
@@ -260,10 +268,13 @@ export const ChatTab: React.FC<ChatTabProps> = ({ activeProjectId, projectName, 
 
   const handleTextChange = (value: string) => {
     setText(value);
+    const mentionRequest = ++mentionRequestRef.current;
+    setMentionOptions([]);
     const atIndex = value.lastIndexOf('@');
     const mentionQuery = atIndex >= 0 ? value.slice(atIndex + 1).trim() : '';
     if (atIndex >= 0 && !value.slice(atIndex + 1).includes('\n') && mentionQuery.length <= 40) {
-      findMentionableMembers(activeProjectId, mentionQuery).then((members) => setMentionOptions(members)).catch(() => setMentionOptions([]));
+      const isCurrentMention = () => mentionRequest === mentionRequestRef.current && mentionScopeRef.current === activeProjectId;
+      findMentionableMembers(activeProjectId, mentionQuery).then((members) => { if (isCurrentMention()) setMentionOptions(members); }).catch(() => { if (isCurrentMention()) setMentionOptions([]); });
     } else {
       setMentionOptions([]);
     }
@@ -275,6 +286,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({ activeProjectId, projectName, 
   };
 
   const chooseMention = (member: { uid: string; name: string }) => {
+    mentionRequestRef.current += 1;
     const atIndex = text.lastIndexOf('@');
     const prefix = atIndex >= 0 ? text.slice(0, atIndex) : `${text} `;
     setText(`${prefix}@${member.name} `);
@@ -574,7 +586,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({ activeProjectId, projectName, 
         <div className="relative flex-1 flex items-end gap-2">
           {mentionOptions.length > 0 && (
             <div className="absolute bottom-12 left-0 right-0 max-h-48 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl z-20 p-1">
-              {userRole === 'ADMIN' && <button type="button" onClick={() => { setText((v) => `${v.slice(0, Math.max(0, v.lastIndexOf('@')))}@mọi người `); setSelectedMentions((prev) => Array.from(new Set([...prev, 'everyone']))); setMentionOptions([]); }} className="w-full text-left px-3 py-2 rounded-lg text-xs font-bold hover:bg-slate-50">@mọi người <span className="text-[10px] text-slate-400">Quản trị</span></button>}
+              {userRole === 'ADMIN' && <button type="button" onClick={() => { setText((v) => `${v.slice(0, Math.max(0, v.lastIndexOf('@')))}@mọi người `); setSelectedMentions((prev) => Array.from(new Set([...prev, 'everyone']))); mentionRequestRef.current += 1; setMentionOptions([]); }} className="w-full text-left px-3 py-2 rounded-lg text-xs font-bold hover:bg-slate-50">@mọi người <span className="text-[10px] text-slate-400">Quản trị</span></button>}
               {mentionOptions.map((member) => <button key={member.uid || member.email} type="button" onClick={() => chooseMention(member)} className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-50"><div className="text-xs font-bold text-slate-800">@{member.name}</div><div className="text-[10px] text-slate-400">{member.email} · {member.role}</div></button>)}
             </div>
           )}
