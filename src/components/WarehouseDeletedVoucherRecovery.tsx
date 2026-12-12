@@ -148,15 +148,15 @@ export const WarehouseDeletedVoucherRecovery: React.FC<{
     {!online ? <p role="status" className="text-[10px] text-slate-500">Ngoại tuyến – chưa xác minh phiếu kho.</p> : error ? <p role="alert" className="rounded-lg bg-rose-50 p-2 text-[10px] text-rose-800">{error}</p>
       : busy || !ready ? <p role="status" className="text-[10px] text-slate-500">Đang kiểm tra phiếu kho…</p>
       : rows.length === 0 ? <p data-hnl-warehouse-empty-recovery="true" className="text-[10px] text-slate-500">Không có phiếu kho cần khôi phục.</p> : null}
-    <div className="max-h-64 space-y-2 overflow-y-auto" data-hnl-deleted-voucher-list="true">
-      {online && ready && !error && rows.map((row) => <div key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white p-2 text-[10px]">
-        <div className="min-w-0 flex-1">
+    <div className="space-y-2" data-hnl-deleted-voucher-list="true">
+      {online && ready && !error && rows.map((row) => <div key={row.id} data-hnl-trash-row="warehouse" className="grid min-w-0 grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-white p-2 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center text-xs">
+        <div data-hnl-trash-info="true" className="min-w-0 break-words leading-4">
           <b>{row.type === 'in' ? 'Nhập' : 'Xuất'} · {names.forItem(row)}</b> · {formatDecimal(row.quantity)} {row.unit}
           <div className="text-[10px] leading-4 text-slate-500">{formatDateDDMMYYYY(row.date)} · Mã {row.id.slice(0, 8)} · còn {Math.max(0, Math.ceil((getWarehouseTrashExpiry(row) - Date.now()) / 86400000))} ngày</div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" disabled={busy || !ready || Boolean(error)} onClick={() => void restore(row)} className="min-h-10 rounded-lg bg-emerald-600 px-3 text-[10px] font-bold text-white disabled:opacity-50"><RotateCcw className="mr-1 inline h-3.5 w-3.5"/>Khôi phục</button>
-          <button type="button" disabled={busy || !ready || Boolean(error)} onClick={() => void discard(row)} className="min-h-10 rounded-lg border border-rose-200 px-3 text-[10px] font-bold text-rose-700 disabled:opacity-50"><Trash2 className="mr-1 inline h-3.5 w-3.5"/>Bỏ khỏi Thùng rác</button>
+        <div data-hnl-trash-actions="true" className="grid min-w-0 grid-cols-2 gap-2 lg:w-auto">
+          <button type="button" disabled={busy || !ready || Boolean(error)} onClick={() => void restore(row)} className="inline-flex min-h-10 min-w-0 items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2 py-2 text-center text-xs font-bold leading-4 text-white disabled:opacity-40"><RotateCcw className="h-3.5 w-3.5 shrink-0"/><span className="min-w-0 break-words">Khôi phục</span></button>
+          <button type="button" disabled={busy || !ready || Boolean(error)} onClick={() => void discard(row)} className="inline-flex min-h-10 min-w-0 items-center justify-center gap-1 rounded-lg border border-rose-200 px-2 py-2 text-center text-xs font-bold leading-4 text-rose-700 disabled:opacity-40"><Trash2 className="h-3.5 w-3.5 shrink-0"/><span className="min-w-0 break-words">Bỏ khỏi Thùng rác</span></button>
         </div>
       </div>)}
     </div>

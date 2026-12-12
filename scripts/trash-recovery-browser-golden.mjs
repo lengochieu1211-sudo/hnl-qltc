@@ -7,7 +7,7 @@ let log='';for(const stream of [server.stdout,server.stderr])stream.on('data',d=
 try {
  let running=false;for(let i=0;i<120;i++){try{if((await fetch(url)).ok){running=true;break;}}catch{}if(server.exitCode!==null)break;await new Promise(r=>setTimeout(r,250));}assert(running,log.slice(-2000));
  browser=await chromium.launch({headless:true});
- for(const size of [{width:1280,height:800},{width:393,height:852},{width:360,height:640}]) {
+ for(const size of [{width:1280,height:800},{width:393,height:852},{width:360,height:640},{width:320,height:640}]) {
   const label=`${size.width}x${size.height}`;const ctx=await browser.newContext({viewport:size,isMobile:size.width<500,hasTouch:size.width<500,locale:'vi-VN'});const page=await ctx.newPage();const errors=[];const keyWarnings=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(/same key|duplicate key|unique.*key/i.test(m.text()))keyWarnings.push(m.text());});
   // Only fixture Vite server is reachable. No Cloud writes or production connection.
   await page.route('**/*',route=>route.request().url().startsWith(`http://127.0.0.1:${port}/`)?route.continue():route.abort());
@@ -26,6 +26,19 @@ try {
   await sheet.locator('[data-switch]').click();await empty.waitFor();await page.waitForTimeout(1300);assert.equal(await empty.count(),1);assert.equal(await section.getByRole('button',{name:'Khôi phục'}).count(),0);checks++;
   // Return to a fresh A fixture; inject duplicate rows and verify one render.
   await page.reload({waitUntil:'domcontentloaded'});await open();await empty.waitFor();await sheet.locator('[data-rows]').click();await section.getByRole('button',{name:'Khôi phục'}).waitFor();assert.equal(await section.getByRole('button',{name:'Khôi phục'}).count(),1);assert.equal(await empty.count(),0);assert.equal(await sheet.locator('[data-count]').innerText(),'1');checks++;
+  // Populated real components: text must retain full row width on narrow screens.
+  await equipment.locator('[data-hnl-trash-row="equipment"]').last().waitFor();
+  assert.equal(await equipment.locator('[data-hnl-trash-row="equipment"]').count(),3);
+  const layouts = await sheet.locator('[data-hnl-trash-row]').evaluateAll(nodes => nodes.map(row=>{
+    const info=row.querySelector('[data-hnl-trash-info]');const actions=row.querySelector('[data-hnl-trash-actions]');
+    const a=info.getBoundingClientRect(),b=actions.getBoundingClientRect(),r=row.getBoundingClientRect();
+    return {infoWidth:a.width,rowWidth:r.width,below:b.top>=a.bottom-1,side:b.left>=a.right-1,overflow:row.scrollWidth-row.clientWidth,infoOverflow:info.scrollWidth-info.clientWidth,buttons:[...actions.querySelectorAll('button')].map(el=>({height:el.getBoundingClientRect().height,width:el.getBoundingClientRect().width,overflow:el.scrollWidth-el.clientWidth}))};
+  }));
+  assert.equal(layouts.length,4,label+' populated groups');
+  for(const x of layouts){assert(x.overflow<=1 && x.infoOverflow<=1,label+' no text overflow');assert(x.buttons.every(b=>b.height>=39 && b.width>=44 && b.overflow<=1),label+' usable actions');if(size.width<640){assert(x.below && x.infoWidth>=x.rowWidth-24,label+' full-width mobile text');}else{assert(x.side,label+' desktop horizontal');}}
+  checks++;
+  await equipment.locator('[data-hnl-trash-row="equipment"]').first().scrollIntoViewIfNeeded();
+  await page.screenshot({path:`runtime-evidence/trash-recovery-populated-${label}.png`});
   await sheet.locator('[data-empty]').click();await empty.waitFor();assert.equal(await section.getByRole('status').count(),0);assert.equal(await sheet.locator('[data-count]').innerText(),'0');checks++;
   // A real sibling pair and frequent independent parent/state updates. Check
   // global DOM counts (including stale portal nodes), not only visible rows.
@@ -54,5 +67,5 @@ try {
  await negative.goto(url+'?legacyKeys=1',{waitUntil:'domcontentloaded'});await negative.locator('#trash-recovery-card summary').click();
  for(let i=0;i<30 && warnings.length===0;i++) await new Promise(resolve=>setTimeout(resolve,100));
  assert(warnings.length>0,'old duplicate sibling keys must emit React warning');await negative.close();
- console.log(`PR582 TRASH SIBLING PC/MOBILE BROWSER GOLDEN PASS ${checks}/${checks}; 3 viewports, 6 open/close cycles each, 100 parent updates each, sibling keys, role and network, error/loading/stale/duplicate rows; synthetic only`);
+ console.log(`PR583 TRASH RESPONSIVE PC/MOBILE BROWSER GOLDEN PASS ${checks}/${checks}; 4 viewports, 6 open/close cycles each, 100 parent updates each, populated equipment/voucher geometry, sibling keys, role and network, error/loading/stale/duplicate rows; synthetic only`);
 }finally{await browser?.close();server.kill();}

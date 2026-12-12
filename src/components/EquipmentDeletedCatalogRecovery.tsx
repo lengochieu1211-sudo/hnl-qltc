@@ -104,20 +104,23 @@ export const EquipmentDeletedCatalogRecovery: React.FC<{
     {!online ? <p role="status" className="text-[10px] text-slate-500">Ngoại tuyến – chưa xác minh thiết bị đã xóa.</p> : status === 'loading' && <p role="status" className="text-[10px] text-slate-500">Đang tải thiết bị đã xóa…</p>}
     {error && <p role="alert" className="text-xs text-rose-700">{error}</p>}
     {online && status === 'ready' && !busy && !error && rows.length === 0 && <p className="text-[10px] text-slate-500">Không có thiết bị đã xóa.</p>}
-    <div className="space-y-2 max-h-80 overflow-y-auto">
-      {online && status === 'ready' && !error && rows.map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-100 bg-white p-2">
-        <div className="min-w-0 flex-1 break-words text-xs text-slate-700">
+    <div className="space-y-2">
+      {online && status === 'ready' && !error && rows.map(item => <div key={item.id} data-hnl-trash-row="equipment" className="grid min-w-0 grid-cols-1 gap-2 rounded-lg border border-slate-100 bg-white p-2 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
+        <div data-hnl-trash-info="true" className="min-w-0 break-words text-xs leading-4 text-slate-700">
           <div className="font-bold">{item.displayName || item.name} · {item.unit}</div>
-          <div className="text-[10px] text-slate-500">{formatDateTime(Number(item.deletedAt))} · {isEquipmentTrashPastRetention(item, retentionDays, Date.now()) ? 'Quá hạn – cần xác nhận' : `Còn ${Math.max(0, Math.ceil((Number(item.deletedAt) + retentionDays * 86400000 - Date.now()) / 86400000))} ngày theo cài đặt hiện tại`}</div>
+          <div className="mt-1 text-[10px] leading-4 text-slate-500">{formatDateTime(Number(item.deletedAt))}</div>
+          <div className="text-[10px] leading-4 text-slate-500">{isEquipmentTrashPastRetention(item, retentionDays, Date.now()) ? 'Quá hạn – cần xác nhận' : `Còn ${Math.max(0, Math.ceil((Number(item.deletedAt) + retentionDays * 86400000 - Date.now()) / 86400000))} ngày theo cài đặt hiện tại`}</div>
         </div>
+        <div data-hnl-trash-actions="true" className="grid min-w-0 grid-cols-2 gap-2 lg:w-auto">
         <button type="button" disabled={busy || status !== 'ready' || Boolean(error)} onClick={() => { void restoreCatalogItem(item); }}
-          className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-40">
-          <RotateCcw className="h-3.5 w-3.5" /> Khôi phục
+          className="inline-flex min-h-10 min-w-0 items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2 py-2 text-center text-xs font-bold leading-4 text-white disabled:opacity-40">
+          <RotateCcw className="h-3.5 w-3.5 shrink-0" /> <span className="min-w-0 break-words">Khôi phục</span>
         </button>
         <button type="button" disabled={busy || status !== 'ready' || Boolean(error)} onClick={() => void discardRows([item])}
-          className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-lg border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700 disabled:opacity-40">
-          <Trash2 className="h-3.5 w-3.5" /> Bỏ khỏi Thùng rác
+          className="inline-flex min-h-10 min-w-0 items-center justify-center gap-1 rounded-lg border border-rose-200 px-2 py-2 text-center text-xs font-bold leading-4 text-rose-700 disabled:opacity-40">
+          <Trash2 className="h-3.5 w-3.5 shrink-0" /> <span className="min-w-0 break-words">Bỏ khỏi Thùng rác</span>
         </button>
+        </div>
       </div>)}
     </div>
   </section>;

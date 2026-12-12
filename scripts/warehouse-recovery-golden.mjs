@@ -43,6 +43,15 @@ assert.match(transaction, /createWarehouseTrashMetadata\(trashSettings, now\)/, 
 assert.match(transaction, /if \(!isWarehouseVoucherRecoverable\(current\)\)/, 'atomic restore rechecks expiry');
 assert.match(transaction, /export async function discardWarehouseVoucherTrashAtomic\(/, 'permanent trash discard is separate from stock');
 assert.match(recovery, /purgeRequest/, 'common empty token applies to warehouse');
+assert.match(config, /data-hnl-trash-row="project"/);
+assert.match(config, /data-hnl-trash-actions="true" className="grid min-w-0 grid-cols-2 gap-2"/);
+assert.doesNotMatch(config.slice(config.indexOf('Dữ liệu dự án ({trashReadReady'), config.indexOf('<WarehouseDeletedVoucherRecovery key=')), /\btruncate\b|overflow-y-auto/);
+for (const ui of [recovery, read('src/components/EquipmentDeletedCatalogRecovery.tsx')]) {
+  assert.match(ui, /grid-cols-1.*lg:grid-cols-\[minmax\(0,1fr\)_auto\]/);
+  assert.match(ui, /data-hnl-trash-info="true"/);
+  assert.match(ui, /data-hnl-trash-actions="true"/);
+  assert.doesNotMatch(ui.slice(ui.lastIndexOf('return <section')), /overflow-y-auto/);
+}
 const anchor = 1800000000000;
 const settings = { enabled: true, retentionDays: 7 };
 const deleted = { deleted: true, deletedAt: anchor, ...createWarehouseTrashMetadata(settings, anchor) };
