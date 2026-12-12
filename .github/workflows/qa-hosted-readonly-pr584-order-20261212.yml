@@ -1,0 +1,151 @@
+name: HNL QLTC PR584 Hosted Readonly Order QA
+on:
+  push:
+    branches: ['qa/hosted-readonly-pr584-order-20261212']
+    paths: ['.github/workflows/qa-hosted-readonly-pr584-order-20261212.yml']
+permissions:
+  contents: read
+jobs:
+  readonly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      DEV_HOSTING_URL: https://hnl-qltc-dev.web.app
+      PROD_FIREBASE_PROJECT_ID: com-example-qlct-61329
+      PROD_R2_URL: https://hnl-qltc-r2-gateway.lengochieu1211.workers.dev
+      VITE_GIT_COMMIT: 3b013ca949cbe4492f3af9b93af16a8a184b6809
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 3b013ca949cbe4492f3af9b93af16a8a184b6809
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify exact released test script
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$VITE_GIT_COMMIT"
+          echo '9754b63541d091b28e5d2a14771e908ee340c1e95a0288c0e5c4cb8fb101bd84  scripts/dev-hosted-browser-golden.mjs' | sha256sum -c -
+      - name: Install isolated browser only
+        run: |
+          mkdir -p /tmp/hnl-hosted-qa
+          cd /tmp/hnl-hosted-qa
+          npm install --ignore-scripts --no-save --package-lock=false playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Run hosted UI using existing offline fixture and read-only network gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          s=Path('scripts/dev-hosted-browser-golden.mjs').read_text()
+          marker='\nlet browser;\ntry {'
+          assert s.count(marker)==1
+          Path('/tmp/hnl-hosted-qa/hosted-readonly.mjs').write_text(s.split(marker)[0]+'\n')
+          PY
+          cat >> /tmp/hnl-hosted-qa/hosted-readonly.mjs <<'JS'
+          const contexts = [];
+          const blocked = {external: 0, nonRead: 0, socket: 0};
+          let real;
+          try {
+            const manifest = await fetch(hostingUrl + '/hnl-dev-release.json', {cache:'no-store'}).then(r=>{assert(r.ok,'manifest HTTP');return r.json()});
+            assert(manifest.gitCommit === expectedCommit && manifest.firebaseProjectId === 'hnl-qltc-dev','unexpected hosted version');
+            pass('DEV live exact HEAD', manifest.gitCommit);
+            real = await chromium.launch({headless:true,args:['--disable-background-networking']});
+            const guardedBrowser = {newContext:async options=>{
+              const context=await real.newContext({...options,serviceWorkers:'block'});
+              contexts.push(context);
+              await context.route('**/*',async route=>{
+                const req=route.request(),url=new URL(req.url());
+                if(url.origin!==hostingUrl){blocked.external++;return route.abort();}
+                if(!['GET','HEAD'].includes(req.method())){blocked.nonRead++;return route.abort();}
+                return route.continue();
+              });
+              await context.routeWebSocket('**/*', ws=>{blocked.socket++;ws.close();});
+              return context;
+            }};
+            await verifySignedOutGate(guardedBrowser,'login-mobile',{width:393,height:852},'runtime-evidence/login-mobile.png');
+            await verifySignedOutGate(guardedBrowser,'login-desktop',{width:1280,height:800},'runtime-evidence/login-desktop.png');
+            for(const [width,height] of [[393,852],[1280,800]]){
+              for(const seeded of [false,true]){
+                const label='order-'+width+'-'+(seeded?'local-fixture':'empty-local');
+                const context=await guardedBrowser.newContext({viewport:{width,height},locale:'vi-VN',hasTouch:width<1024});
+                await seedRememberedOfflineAdmin(context,'classic');
+                if(seeded) await context.addInitScript(()=>{
+                  localStorage.setItem('hnl-qltc-order-draft-v1:default',JSON.stringify({
+                    '["material","qa vật tư cũ pr584","tấm"]':{quantity:12,kgPerUnit:2.5,quantityExpression:'3*4',kgPerUnitExpression:'5/2'},
+                    '["equipment","qa thiết bị cũ pr584","cái"]':{quantity:6,kgPerUnit:4,quantityExpression:'2*3',kgPerUnitExpression:'8/2'}
+                  }));
+                  localStorage.setItem('hnl-qltc-order-date-v1:default','2026-12-25');
+                });
+                const page=await context.newPage();
+                page.on('pageerror',e=>report.pageErrors.push({label,message:String(e.message)}));
+                page.on('console',m=>{if(m.type()==='error' && /same key|duplicate key|uncaught|chunkloaderror|failed to fetch dynamically imported module/i.test(m.text()))report.consoleErrors.push({label,text:m.text()});});
+                const response=await page.goto(hostingUrl+'/?qaHostedReadonly='+label,{waitUntil:'domcontentloaded',timeout:45000});
+                assert(response?.status()===200,label+' HTTP');
+                await page.locator('[data-hnl-global-header]').first().waitFor({state:'visible',timeout:20000});
+                const nav=page.getByRole('button',{name:'Kho vật tư',exact:true}).filter({visible:true}).first();
+                await nav.click({timeout:15000});
+                await page.getByRole('button',{name:/^Danh mục( kho)?$/}).filter({visible:true}).first().click({timeout:15000});
+                const open=page.locator('[data-hnl-warehouse-open-order="true"]');
+                await open.waitFor({state:'visible',timeout:15000});
+                await page.screenshot({path:'runtime-evidence/'+label+'-catalog.png'});
+                if(await open.isDisabled()){
+                  throw Error(label+' order entry disabled under verified offline fixture; cannot certify order sheet');
+                }
+                await open.click();
+                const order=page.locator('[data-hnl-warehouse-order="cloud-synced-with-local-backup"]');
+                await order.waitFor({state:'visible',timeout:15000});
+                const date=order.getByLabel('Ngày dự kiến hàng về');
+                assert(await date.inputValue()===(seeded?'2026-12-25':''),label+' date parity');
+                for(const [kind,name,expr] of [['Vật tư','qa vật tư cũ pr584','3*4'],['Thiết bị','qa thiết bị cũ pr584','2*3']]){
+                  await order.getByRole('button',{name:kind,exact:true}).click();
+                  const tab=order.getByRole('button',{name:kind,exact:true});
+                  assert(await tab.getAttribute('aria-pressed')==='true',label+' tab selection');
+                  const retained=order.locator('[data-hnl-retained-material-order-drafts]');
+                  if(seeded){
+                    await retained.locator('summary').click();
+                    const row=retained.getByRole('row').filter({hasText:name});
+                    await row.waitFor({state:'visible',timeout:10000});
+                    assert((await row.innerText()).includes(expr),label+' retained formula mismatch');
+                  }else assert(await retained.count()===0,label+' fabricated retained rows without local draft');
+                  await order.locator('[data-hnl-warehouse-order-table]').waitFor({state:'visible'});
+                  const overflow=await page.evaluate(()=>Math.max(document.documentElement.scrollWidth,document.body.scrollWidth)-innerWidth);
+                  assert(overflow<=12,label+' page horizontal overflow '+overflow);
+                  await page.screenshot({path:'runtime-evidence/'+label+'-'+(kind==='Vật tư'?'material':'equipment')+'.png'});
+                }
+                await context.setOffline(true);
+                await order.locator('[data-hnl-warehouse-order-table]').waitFor({state:'visible'});
+                assert(await date.inputValue()===(seeded?'2026-12-25':''),label+' offline date parity');
+                await context.setOffline(false);
+                const recovered=await page.evaluate(async()=>{try{return (await fetch('/hnl-dev-release.json',{cache:'no-store'})).ok;}catch{return false;}});
+                assert(recovered,label+' static network reconnect');
+                assert(await date.inputValue()===(seeded?'2026-12-25':''),label+' reconnect date parity');
+                pass(label+' local/offline order UI and static reconnect', 'no backend; synthetic local rows only');
+                await context.close();
+              }
+            }
+            assert(report.pageErrors.length===0,'page errors '+JSON.stringify(report.pageErrors));
+            assert(report.consoleErrors.length===0,'fatal console errors '+JSON.stringify(report.consoleErrors));
+            assert(blocked.nonRead===0,'unexpected non-read same-origin attempts '+blocked.nonRead);
+            const after=await fetch(hostingUrl+'/hnl-dev-release.json',{cache:'no-store'}).then(r=>r.json());
+            assert(after.gitCommit===expectedCommit,'DEV release changed while testing');
+            pass('DEV still exact HEAD after read-only test');
+            report.status='PASS';
+          }catch(error){report.status='FAIL';report.error=String(error.stack||error);console.error(report.error);process.exitCode=1;}
+          finally{
+            await real?.close();
+            report.blocked=blocked;report.finishedAt=new Date().toISOString();
+            report.scope='actual DEV Hosting; browser-local fake offline identity; no backend access, no real Brotex data; no populated cloud rows; synthetic local order rows; static reconnect only';
+            fs.writeFileSync('runtime-evidence/hosted-browser-report.json',JSON.stringify(report,null,2));
+            console.log('HOSTED READONLY ORDER '+report.status+' '+report.checks.length+' checks; blocked '+JSON.stringify(blocked));
+          }
+          JS
+          node /tmp/hnl-hosted-qa/hosted-readonly.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: PR584-Hosted-Readonly-Order-Evidence
+          path: runtime-evidence/
+          if-no-files-found: warn
