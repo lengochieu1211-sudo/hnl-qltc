@@ -105,3 +105,6 @@ assert.deepEqual(planWarehouseOrderIdentityCutover({...cutover,sourceRows:[sourc
 const secondPreview=inspectWarehouseOrderIdentity({...base,items:[item('Thanh mới lần 2')],norms:[norm('Thanh mới lần 2')]})[old];
 assert.equal(secondPreview.candidate.identityKey,match.candidate.identityKey);planCount++;
 console.log(`WAREHOUSE ORDER ID CUTOVER MODEL PASS: ${planCount}/${planCount} cases; no Cloud writer`);
+
+// Phase 1 raw inventory preflight is deliberately read-only.
+await import('./warehouse-order-raw-inventory-golden.mjs');

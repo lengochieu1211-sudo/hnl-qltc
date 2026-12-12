@@ -51,10 +51,12 @@ export function useWarehouseOrderSync(projectId:string,actorUid:string,canEdit:b
     setExpectedDate(loadOrderExpectedDate(projectId));setCloudError('');
     setCloudState('loading');
     if(!accessAllowed || !projectId || !actorUid || actorUid==='unauthenticated')return;
-    const unsubscribe=subscribeWarehouseOrderCloud(projectId,(remote,fromCache)=>{
+    const unsubscribe=subscribeWarehouseOrderCloud(projectId,(remote,fromCache,hasPendingWrites)=>{
       if(syncEpochRef.current!==epoch)return;
+      // Only a settled server snapshot may authorize queue writes or legacy import.
+      readyRef.current=!fromCache&&!hasPendingWrites;
+      if(!readyRef.current){setCloudState(fromCache?'offline':'loading');return;}
       remoteRef.current=remote;
-      if(!fromCache)readyRef.current=true;
       const updated={...rowsRef.current};
       for(const [key,record] of Object.entries(remote)){
         if(pendingRef.current[key])continue;
@@ -64,8 +66,8 @@ export function useWarehouseOrderSync(projectId:string,actorUid:string,canEdit:b
         }else updated[key]=orderRowToDraft(record);
       }
       updateLocal(updated);
-      setCloudState(fromCache?'offline':'ready');setCloudError('');
-    },err=>{if(syncEpochRef.current!==epoch)return;setCloudState('error');setCloudError(err.message||'Không kết nối được Firestore.');});
+      setCloudState('ready');setCloudError('');
+    },err=>{if(syncEpochRef.current!==epoch)return;readyRef.current=false;setCloudState('error');setCloudError(err.message||'Không kết nối được Firestore.');});
     return ()=>{syncEpochRef.current++;unsubscribe();};
   },[projectId,updateLocal,actorUid,accessAllowed]);
 
