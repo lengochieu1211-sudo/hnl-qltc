@@ -1,0 +1,163 @@
+name: HNL QLTC PR584 DEV Order Server Readonly Inventory
+on:
+  push:
+    branches: ['qa/hosted-readonly-pr584-order-20261212']
+    paths: ['.github/workflows/qa-pr584-order-server-inventory-20261212.yml']
+permissions:
+  contents: read
+jobs:
+  readonly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      EXPECTED_HEAD: 3b013ca949cbe4492f3af9b93af16a8a184b6809
+      DEV_FIREBASE_PROJECT: hnl-qltc-dev
+      DEV_HOSTING_URL: https://hnl-qltc-dev.web.app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 3b013ca949cbe4492f3af9b93af16a8a184b6809
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Readonly DEV server inventory (no migration, no writes)
+        env:
+          DEV_CREDENTIAL: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_HNL_QLTC_DEV }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          mkdir -p runtime-evidence
+          cat > qa-pr584-readonly.mjs <<'JS'
+          import fs from 'node:fs';
+          import {createSign,createHash} from 'node:crypto';
+          import {warehouseOrderKey,evaluateWarehouseOrderInput,isWarehouseOrderExpression} from './src/utils/warehouseCatalogOrder.ts';
+          import {normalizeUnit} from './src/utils/unitUtils.ts';
+          import {compareDateValues} from './src/utils/sortUtils.ts';
+          import {isActiveWarehouseLedgerItem} from './src/utils/warehouseLedgerMath.ts';
+          import {inspectWarehouseOrderRawInventory} from './src/utils/warehouseOrderInventoryPreflight.ts';
+          const pid='hnl-qltc-dev', head=process.env.EXPECTED_HEAD, hosting=process.env.DEV_HOSTING_URL;
+          const assert=(ok,msg)=>{if(!ok)throw Error(msg)};
+          const sha=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
+          const report={project:pid,head,scope:'DEV-only REST GET inventory; no user device access; no migration approval',startedAt:new Date().toISOString(),migrationAuthorized:false};
+          async function manifest(){
+            const res=await fetch(hosting+'/hnl-dev-release.json',{cache:'no-store',redirect:'error'});
+            assert(res.ok,'DEV manifest HTTP '+res.status);const m=await res.json();
+            assert(m.gitCommit===head&&m.environment==='DEV'&&m.firebaseProjectId===pid,'DEV release mismatch');
+          }
+          try{
+            assert(process.env.DEV_FIREBASE_PROJECT===pid&&hosting==='https://hnl-qltc-dev.web.app','DEV isolation guard');
+            await manifest();
+            const sa=JSON.parse(process.env.DEV_CREDENTIAL||'{}');
+            assert(sa.project_id===pid&&sa.type==='service_account'&&sa.client_email&&sa.private_key,'DEV credential mismatch/missing');
+            const b64=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+            const now=Math.floor(Date.now()/1000);
+            const body=b64({alg:'RS256',typ:'JWT'})+'.'+b64({iss:sa.client_email,scope:'https://www.googleapis.com/auth/datastore',aud:'https://oauth2.googleapis.com/token',iat:now,exp:now+600});
+            const assertion=body+'.'+createSign('RSA-SHA256').update(body).sign(sa.private_key).toString('base64url');
+            const tokenResponse=await fetch('https://oauth2.googleapis.com/token',{method:'POST',redirect:'error',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:jwt-bearer',assertion})});
+            assert(tokenResponse.ok,'DEV OAuth HTTP '+tokenResponse.status);
+            const {access_token:token}=await tokenResponse.json();
+            assert(typeof token==='string'&&token.length>0,'No OAuth token');
+            // All Firestore requests below are GET. Fixed DEV endpoint and scoped collections.
+            const base='https://firestore.googleapis.com/v1/projects/'+pid+'/databases/(default)/documents/';
+            const readTime=new Date(Date.now()-10000).toISOString();
+            report.readTime=readTime;
+            const reads=[];
+            async function list(parts,mask=[]){
+              assert(parts[0]==='projects'&&(parts.length===1||(parts.length===3&&['warehouse_order_drafts','material_norms','equipment_catalog','inventory'].includes(parts[2]))),'Disallowed collection');
+              const docs=[],seen=new Set();let pageToken='';
+              for(let p=0;p<80;p++){
+                const u=new URL(base+parts.map(encodeURIComponent).join('/'));
+                u.searchParams.set('pageSize','300');u.searchParams.set('readTime',readTime);
+                for(const field of mask)u.searchParams.append('mask.fieldPaths',field);
+                if(pageToken)u.searchParams.set('pageToken',pageToken);
+                const res=await fetch(u,{method:'GET',headers:{Authorization:'Bearer '+token},redirect:'error'});
+                assert(res.ok,'Firestore GET '+parts.at(-1)+' HTTP '+res.status);
+                const json=await res.json();
+                for(const d of json.documents||[]){
+                  assert(typeof d.name==='string'&&!seen.has(d.name),'Duplicate/malformed document');
+                  seen.add(d.name);docs.push(d);
+                }
+                pageToken=json.nextPageToken||'';
+                if(!pageToken){reads.push({collection:parts.at(-1),count:docs.length,pages:p+1});return docs;}
+              }
+              throw Error('Pagination safety limit; no completeness claim');
+            }
+            function value(v){
+              if('nullValue'in v)return null;
+              if('stringValue'in v)return v.stringValue;
+              if('integerValue'in v){const x=Number(v.integerValue);assert(Number.isSafeInteger(x),'Unsafe integer');return x;}
+              if('doubleValue'in v){const x=Number(v.doubleValue);assert(Number.isFinite(x),'Nonfinite double');return x;}
+              if('booleanValue'in v)return v.booleanValue;
+              if('timestampValue'in v)return v.timestampValue;
+              if('arrayValue'in v)return (v.arrayValue.values||[]).map(value);
+              if('mapValue'in v)return decode(v.mapValue.fields||{});
+              throw Error('Unsupported Firestore value');
+            }
+            function decode(fields){return Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,value(v)]));}
+            const id=d=>d.name.split('/').at(-1);
+            const projects=(await list(['projects'],['name','deletedAt'])).map(d=>({id:id(d),...decode(d.fields||{})}));
+            const targets=projects.filter(d=>d.deletedAt==null&&typeof d.name==='string'&&d.name.normalize('NFC').toLowerCase().includes('brotex'));
+            report.projectMatches=targets.length;
+            assert(targets.length===1,'Brotex scope not unique; stopping without order read');
+            const target=targets[0];assert(target.id&&target.id!=='..'&&target.id!=='.','Invalid target');
+            report.target={id:target.id,name:target.name};
+            const path=c=>['projects',target.id,c];
+            const order=await list(path('warehouse_order_drafts'));
+            const norms=await list(path('material_norms'),['materialName','unit','deletedAt','deleted']);
+            const equipment=await list(path('equipment_catalog'),['name','unit','deletedAt']);
+            const inventory=await list(path('inventory'),['itemKind','materialName','unit','date','deleted','deletedAt']);
+            report.reads=reads;
+            const active=new Set();
+            const add=(kind,name,unit)=>{const n=String(name||'').trim(),u=normalizeUnit(unit)||String(unit||'').trim();if(n&&u)active.add(warehouseOrderKey(kind,n,u));};
+            for(const d of norms){const x=decode(d.fields||{});if(x.deletedAt==null&&x.deleted!==true)add('material',x.materialName,x.unit);}
+            // Mirror WarehouseTab equipmentCatalog grouping and latest-voucher precedence.
+            const normal=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D').toLocaleLowerCase('vi-VN').trim();
+            const key=(n,u)=>normal(n)+'|'+normal(u);
+            const eq=new Map();
+            const masters=equipment.map(d=>decode(d.fields||{})).filter(x=>x.name&&x.unit&&x.deletedAt==null).sort((a,b)=>a.name.localeCompare(b.name,'vi',{numeric:true}));
+            for(const x of masters)eq.set(key(x.name,x.unit),{name:x.name,unit:x.unit,lastDate:''});
+            for(const d of inventory){const x=decode(d.fields||{});if(x.itemKind!=='equipment'||!isActiveWarehouseLedgerItem(x))continue;
+              const n=String(x.materialName||'').trim(),u=normalizeUnit(x.unit)||String(x.unit||'').trim();if(!n||!u)continue;
+              const k=key(n,u),prev=eq.get(k);
+              if(!prev||compareDateValues(prev.lastDate,x.date)<0)eq.set(k,{name:n,unit:u,lastDate:x.date||''});
+            }
+            for(const x of eq.values())add('equipment',x.name,x.unit);
+            const docs=order.map(d=>({id:id(d),data:decode(d.fields||{})}));
+            const inventoryResult=inspectWarehouseOrderRawInventory({
+              projectId:target.id,snapshot:{fromCache:false,hasPendingWrites:false,complete:true,docs},
+              local:{complete:false,rows:{},expectedDate:null,pendingCount:-1,conflictCount:-1,unimportedLegacyCount:-1},
+              activeKeys:[...active],reviewedRetainedKeys:[],expectedRetainedCount:5
+            });
+            // Do not invent local parity or independently reviewed keys. Those gates intentionally remain blocked.
+            const sourceIssueCodes=new Set(['SERVER_SNAPSHOT_REQUIRED','DUPLICATE_DOCUMENT','RAW_FIELDS_INVALID','SOURCE_ID_OR_REVISION_INVALID','RAW_VALUE_OR_FORMULA_INVALID','DATE_INVALID','DATE_ROW_HAS_ORDER_VALUES','UNEXPECTED_ROW_DATE','CATALOG_OR_REVIEW_KEYS_INVALID']);
+            report.serverIssues=inventoryResult.issues.filter(x=>sourceIssueCodes.has(x.code));
+            report.localParity='NOT_TESTED';report.independentRetainedKeyReview='NOT_TESTED';
+            report.activeKeyCount=active.size;report.catalogMirror='WarehouseTab rules; server projection only, not client local state';
+            report.orderDocumentCount=docs.length;report.validOrderRowCount=inventoryResult.validOrderRowCount;
+            report.dateDocumentPresent=inventoryResult.dateDocumentPresent;
+            report.retainedCount=inventoryResult.retainedKeys.length;report.expectedHistoricalCount=5;
+            const retained=new Set(inventoryResult.retainedKeys);
+            // Redact actor UID; retain document/key/values, raw formula strings, revision and date.
+            report.retained=docs.filter(d=>retained.has(d.data.itemKey)).map(d=>{
+              const {updatedByUid,...values}=d.data;
+              return {id:d.id,values,actorHash:sha(updatedByUid),totalKg:typeof values.quantity==='number'&&typeof values.kgPerUnit==='number'?values.quantity*values.kgPerUnit:null};
+            });
+            const dates=docs.filter(d=>d.data.itemKey==='hnl-warehouse-order-expected-date');
+            report.expectedDeliveryDate=dates.map(d=>d.data.expectedDeliveryDate);
+            report.rawOrderSnapshotSHA256=sha(order.map(d=>({name:d.name,fields:d.fields,updateTime:d.updateTime})));
+            await manifest();
+            report.status=report.serverIssues.length?'SERVER_DATA_ISSUES':report.retainedCount!==5?'HISTORICAL_COUNT_DIFFERS':'SERVER_INVENTORY_READ_COMPLETE';
+            console.log('DEV ORDER SERVER READ '+report.status+'; docs='+report.orderDocumentCount+'; retained='+report.retainedCount+'; issues='+report.serverIssues.length+'; local parity NOT_TESTED; migration false');
+            if(report.status!=='SERVER_INVENTORY_READ_COMPLETE')process.exitCode=1;
+          }catch(e){report.status='BLOCKED';report.error=String(e.message);console.error('DEV ORDER READ BLOCKED: '+report.error);process.exitCode=1;}
+          finally{report.finishedAt=new Date().toISOString();fs.writeFileSync('runtime-evidence/server-order-inventory.json',JSON.stringify(report,null,2));}
+          JS
+          node --experimental-strip-types qa-pr584-readonly.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: PR584-DEV-Order-Server-Readonly-Evidence
+          path: runtime-evidence/
+          if-no-files-found: error
