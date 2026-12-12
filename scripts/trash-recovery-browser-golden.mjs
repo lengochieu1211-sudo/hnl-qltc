@@ -8,15 +8,16 @@ try {
  let running=false;for(let i=0;i<120;i++){try{if((await fetch(url)).ok){running=true;break;}}catch{}if(server.exitCode!==null)break;await new Promise(r=>setTimeout(r,250));}assert(running,log.slice(-2000));
  browser=await chromium.launch({headless:true});
  for(const size of [{width:1280,height:800},{width:393,height:852},{width:360,height:640}]) {
-  const label=`${size.width}x${size.height}`;const ctx=await browser.newContext({viewport:size,isMobile:size.width<500,hasTouch:size.width<500,locale:'vi-VN'});const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const label=`${size.width}x${size.height}`;const ctx=await browser.newContext({viewport:size,isMobile:size.width<500,hasTouch:size.width<500,locale:'vi-VN'});const page=await ctx.newPage();const errors=[];const keyWarnings=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(/same key|duplicate key|unique.*key/i.test(m.text()))keyWarnings.push(m.text());});
   // Only fixture Vite server is reachable. No Cloud writes or production connection.
   await page.route('**/*',route=>route.request().url().startsWith(`http://127.0.0.1:${port}/`)?route.continue():route.abort());
   await page.goto(url,{waitUntil:'domcontentloaded'});
   const sheet=page.locator('[data-hnl-settings-sheet="trash-recovery-card"]');const section=sheet.locator('[data-hnl-warehouse-deleted-recovery="true"]');const empty=section.locator('[data-hnl-warehouse-empty-recovery="true"]');
+  const equipment=sheet.locator('[data-hnl-equipment-trash-common="true"]');
   const open=()=>page.locator('#trash-recovery-card summary').click();
   const close=()=>sheet.getByRole('button',{name:'Đóng Thùng rác'}).click();
   for(let i=0;i<6;i++){
-   await open();await sheet.waitFor({state:'visible'});await empty.waitFor({state:'visible'});assert.equal(await sheet.count(),1,label+' sheet');assert.equal(await section.count(),1,label+' warehouse group');assert.equal(await empty.count(),1,label+' empty');assert.equal(await sheet.getByRole('button',{name:'Kiểm tra lại toàn bộ',exact:true}).count(),1);checks++;
+   await open();await sheet.waitFor({state:'visible'});await empty.waitFor({state:'visible'});assert.equal(await sheet.count(),1,label+' sheet');assert.equal(await section.count(),1,label+' warehouse group');assert.equal(await equipment.count(),1,label+' equipment sibling');assert.equal(await empty.count(),1,label+' empty');assert.equal(await sheet.getByRole('button',{name:'Kiểm tra lại toàn bộ',exact:true}).count(),1);checks++;
    await close();await sheet.waitFor({state:'detached'});assert.equal(await page.locator('[data-hnl-warehouse-deleted-recovery="true"]').count(),0);checks++;
   }
   await open();await empty.waitFor({state:'visible'});
@@ -26,8 +27,32 @@ try {
   // Return to a fresh A fixture; inject duplicate rows and verify one render.
   await page.reload({waitUntil:'domcontentloaded'});await open();await empty.waitFor();await sheet.locator('[data-rows]').click();await section.getByRole('button',{name:'Khôi phục'}).waitFor();assert.equal(await section.getByRole('button',{name:'Khôi phục'}).count(),1);assert.equal(await empty.count(),0);assert.equal(await sheet.locator('[data-count]').innerText(),'1');checks++;
   await sheet.locator('[data-empty]').click();await empty.waitFor();assert.equal(await section.getByRole('status').count(),0);assert.equal(await sheet.locator('[data-count]').innerText(),'0');checks++;
+  // A real sibling pair and frequent independent parent/state updates. Check
+  // global DOM counts (including stale portal nodes), not only visible rows.
+  await equipment.waitFor();
+  await page.evaluate(()=>{
+    const counts={warehouse:0,equipment:0};
+    const sample=()=>{counts.warehouse=Math.max(counts.warehouse,document.querySelectorAll('[data-hnl-warehouse-deleted-recovery="true"]').length);counts.equipment=Math.max(counts.equipment,document.querySelectorAll('[data-hnl-equipment-trash-common="true"]').length);};
+    sample();new MutationObserver(sample).observe(document.body,{childList:true,subtree:true});
+    Object.assign(window,{__trashStressCounts:counts});
+  });
+  await sheet.locator('[data-stress]').click();
+  await page.waitForFunction(()=>document.querySelector('[data-stress-done]')?.textContent==='done:100');
+  assert.deepEqual(await page.evaluate(()=>window.__trashStressCounts),{warehouse:1,equipment:1},label+' no accumulated DOM');checks++;
+  for(let i=0;i<3;i++){
+    await sheet.locator('[data-admin]').click();await section.waitFor({state:'detached'});await equipment.waitFor({state:'detached'});
+    await sheet.locator('[data-admin]').click();await empty.waitFor();await equipment.waitFor();assert.equal(await section.count(),1);assert.equal(await equipment.count(),1);checks++;
+  }
+  await sheet.locator('[data-online]').click();await section.getByRole('status').waitFor();assert.equal(await empty.count(),0);assert.equal(await equipment.count(),1);checks++;
+  await sheet.locator('[data-online]').click();await empty.waitFor();assert.equal(await section.count(),1);assert.equal(await equipment.count(),1);assert.deepEqual(keyWarnings,[],label+' duplicate React keys');checks++;
   const overflow=await sheet.evaluate(el=>el.scrollWidth-el.clientWidth);assert(overflow<=1,label+' sheet horizontal overflow');assert.deepEqual(errors,[],label+' browser errors');checks++;
   await page.screenshot({path:`runtime-evidence/trash-recovery-${label}.png`});await ctx.close();
  }
- console.log(`PR581 TRASH PC/MOBILE BROWSER GOLDEN PASS ${checks}/${checks}; 3 viewports, 6 open/close cycles each, error/loading/stale/duplicate rows; synthetic only`);
+ // Negative control: old sibling keys must be detected by React itself.
+ const negative=await browser.newPage();const warnings=[];negative.on('console',m=>{if(/same key|duplicate key/i.test(m.text()))warnings.push(m.text());});
+ await negative.route('**/*',route=>route.request().url().startsWith(`http://127.0.0.1:${port}/`)?route.continue():route.abort());
+ await negative.goto(url+'?legacyKeys=1',{waitUntil:'domcontentloaded'});await negative.locator('#trash-recovery-card summary').click();
+ for(let i=0;i<30 && warnings.length===0;i++) await new Promise(resolve=>setTimeout(resolve,100));
+ assert(warnings.length>0,'old duplicate sibling keys must emit React warning');await negative.close();
+ console.log(`PR582 TRASH SIBLING PC/MOBILE BROWSER GOLDEN PASS ${checks}/${checks}; 3 viewports, 6 open/close cycles each, 100 parent updates each, sibling keys, role and network, error/loading/stale/duplicate rows; synthetic only`);
 }finally{await browser?.close();server.kill();}

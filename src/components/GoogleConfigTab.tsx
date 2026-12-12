@@ -230,10 +230,14 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
   trashProjectRef.current = activeProjectId;
   const [equipmentTrash, setEquipmentTrash] = useState<{ projectId: string; ready: boolean; mutating: boolean; count: number; targets: EquipmentTrashTarget[] }>({ projectId: '', ready: false, mutating: false, count: 0, targets: [] });
   const onWarehouseTrashCount = React.useCallback((projectId: string, targets: readonly WarehouseTrashTarget[], ready: boolean, mutating: boolean) => {
-    setWarehouseTrash({projectId, ready, mutating, targets: snapshotWarehouseTrashTargets(targets)});
+    if (projectId !== trashProjectRef.current) return;
+    const next = {projectId, ready, mutating, targets: snapshotWarehouseTrashTargets(targets)};
+    setWarehouseTrash(previous => previous.projectId === projectId && previous.ready === ready && previous.mutating === mutating && JSON.stringify(previous.targets) === JSON.stringify(next.targets) ? previous : next);
   }, []);
   const onEquipmentTrashCount = React.useCallback((projectId: string, count: number, targets: readonly EquipmentTrashTarget[], ready: boolean, mutating: boolean) => {
-    setEquipmentTrash({ projectId, ready, mutating, count, targets: snapshotEquipmentTrashTargets(targets) });
+    if (projectId !== trashProjectRef.current) return;
+    const next = {projectId, ready, mutating, count, targets: snapshotEquipmentTrashTargets(targets)};
+    setEquipmentTrash(previous => previous.projectId === projectId && previous.ready === ready && previous.mutating === mutating && previous.count === count && JSON.stringify(previous.targets) === JSON.stringify(next.targets) ? previous : next);
   }, []);
   const trashSheetEpochRef = React.useRef(0);
   const resetTrashReads = React.useCallback(() => {
@@ -1269,11 +1273,11 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
 
         </section>
         {userRole === 'ADMIN' && roleResolved && FIREBASE_ONLY_RUNTIME && activeProjectId && (
-          <WarehouseDeletedVoucherRecovery key={activeProjectId} projectId={activeProjectId} materialNorms={Array.isArray(fullAppData?.materialNorms) ? fullAppData.materialNorms : []} onCountChange={onWarehouseTrashCount} purgeRequest={warehousePurgeRequest} refreshToken={trashRefreshToken} online={syncDiagnostics?.online !== false} />
+          <WarehouseDeletedVoucherRecovery key={`warehouse-trash:${activeProjectId}`} projectId={activeProjectId} materialNorms={Array.isArray(fullAppData?.materialNorms) ? fullAppData.materialNorms : []} onCountChange={onWarehouseTrashCount} purgeRequest={warehousePurgeRequest} refreshToken={trashRefreshToken} online={syncDiagnostics?.online !== false} />
         )}
 
         {canSeeEquipmentTrash && activeProjectId && (
-          <EquipmentDeletedCatalogRecovery key={activeProjectId} projectId={activeProjectId} onCountChange={onEquipmentTrashCount} purgeRequest={equipmentPurgeRequest} retentionDays={trashSettings.retentionDays} refreshToken={trashRefreshToken} online={syncDiagnostics?.online !== false} />
+          <EquipmentDeletedCatalogRecovery key={`equipment-trash:${activeProjectId}`} projectId={activeProjectId} onCountChange={onEquipmentTrashCount} purgeRequest={equipmentPurgeRequest} retentionDays={trashSettings.retentionDays} refreshToken={trashRefreshToken} online={syncDiagnostics?.online !== false} />
         )}
 
         {userRole !== 'ADMIN' && (
