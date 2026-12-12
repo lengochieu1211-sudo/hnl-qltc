@@ -98,9 +98,18 @@ jobs:
             function decode(fields){return Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,value(v)]));}
             const id=d=>d.name.split('/').at(-1);
             const projects=(await list(['projects'],['name','deletedAt'])).map(d=>({id:id(d),...decode(d.fields||{})}));
-            const targets=projects.filter(d=>d.deletedAt==null&&typeof d.name==='string'&&d.name.normalize('NFC').trim()==='Brotex GĐ5 Khu D(Sửa)');
+            const normalized=s=>s.normalize('NFC').toLocaleLowerCase('vi-VN').replace(/\s+/g,'');
+            const candidates=projects.filter(d=>typeof d.name==='string'&&normalized(d.name).includes('brotex'));
+            report.candidates=candidates.map(d=>({id:d.id,name:d.name,deleted:d.deletedAt!=null,knownHealthCenterId:d.id==='proj_f308c737-1ee9-4cd0-b6a6-6a316a6fcd25'}));
+            // Private repository artifact only: relevant names/IDs; no order documents unless exact requested scope is unique.
+            const targets=candidates.filter(d=>d.deletedAt==null&&normalized(d.name)===normalized('Brotex GĐ5 Khu D(Sửa)'));
             report.projectMatches=targets.length;report.requestedProjectName='Brotex GĐ5 Khu D(Sửa)';
-            assert(targets.length===1,'Exact named project scope not unique; stopping without order read');
+            if(targets.length!==1){
+              report.status='SCOPE_REVIEW_REQUIRED';
+              console.log('DEV scope review required; Brotex candidates='+candidates.length+'; exact normalized matches='+targets.length+'; no order read');
+              await manifest();
+              throw Error('Exact project scope unresolved; inspect private candidate artifact');
+            }
             const target=targets[0];assert(target.id&&target.id!=='..'&&target.id!=='.','Invalid target');
             report.target={id:target.id,name:target.name};
             const path=c=>['projects',target.id,c];
