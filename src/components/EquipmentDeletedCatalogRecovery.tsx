@@ -16,7 +16,8 @@ export const EquipmentDeletedCatalogRecovery: React.FC<{
   retentionDays: number;
   refreshToken?: number;
   online?: boolean;
-}> = ({ projectId, onCountChange, purgeRequest, retentionDays, refreshToken = 0, online = true }) => {
+  subscribeRows?: typeof subscribeEquipmentCatalog;
+}> = ({ projectId, onCountChange, purgeRequest, retentionDays, refreshToken = 0, online = true, subscribeRows = subscribeEquipmentCatalog }) => {
   const [rows, setRows] = useState<EquipmentCatalogRecord[]>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState('');
@@ -31,7 +32,7 @@ export const EquipmentDeletedCatalogRecovery: React.FC<{
     setRows([]); setStatus('loading'); setError(''); setBusy(false);
     onCountChange(projectId, 0, [], false, false);
     if (!online) return () => { ++epoch.current; };
-    const unsubscribe = subscribeEquipmentCatalog(projectId, (records, serverVerified) => {
+    const unsubscribe = subscribeRows(projectId, (records, serverVerified) => {
       if (epoch.current !== scope) return;
       if (!serverVerified) { setRows([]); setStatus('loading'); return; }
       const deleted = records.filter(isEquipmentTrashRecoverable)
@@ -44,7 +45,7 @@ export const EquipmentDeletedCatalogRecovery: React.FC<{
 
     }, { includeDeleted: true, verifyServer: true });
     return () => { ++epoch.current; unsubscribe(); };
-  }, [projectId, onCountChange, refreshToken, online]);
+  }, [projectId, onCountChange, refreshToken, online, subscribeRows]);
   useEffect(() => { onCountChange(projectId, rows.length, rows, online && status === 'ready' && !busy && !error, busy); }, [projectId, rows, status, busy, error, online, onCountChange]);
 
   const restoreCatalogItem = async (item: EquipmentCatalogRecord) => {
