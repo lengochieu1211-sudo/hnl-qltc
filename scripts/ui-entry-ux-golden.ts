@@ -238,12 +238,17 @@ assert(config.includes('title="Thùng rác"'), 'Trash Settings entry missing');
 assert(config.includes('Khôi phục hoặc dọn mục đã xóa.'), 'Trash notes must be short and clear');
 assert(config.includes('confirmAsync(\'Dọn các mục trong Thùng rác?'), 'Trash bulk confirm must use the shared dialog');
 assert(!config.includes('metadata chung ước tính') && !config.includes('tombstone dữ liệu'), 'Trash notes must not show technical terms');
-assert(config.includes('className="text-[11px] font-bold text-slate-800 truncate"'), 'Trash item titles must match the 11px image-quality group labels');
+assert(config.includes('className="text-[11px] font-bold leading-4 text-slate-800 break-words"'), 'Trash item titles must preserve 11px typography and wrap without truncation');
 const deletedVoucher = read('src/components/WarehouseDeletedVoucherRecovery.tsx');
-assert(deletedVoucher.includes('Lịch sử kho và ảnh hiện vẫn được giữ.') && !deletedVoucher.includes('ảnh R2'), 'Warehouse trash must state actual deletion behavior in plain Vietnamese');
+assert(/lịch sử (?:kho )?và ảnh hiện vẫn được giữ\./i.test(deletedVoucher) && !deletedVoucher.includes('ảnh R2'), 'Warehouse trash must state actual deletion behavior in plain Vietnamese');
 assert(deletedVoucher.includes('text-[10px] leading-4 text-amber-800'), 'Warehouse trash hints must match 10px image-quality descriptions');
-assert(config.includes('text-[10px] leading-4 text-slate-500') && config.includes('text-[11px] font-bold text-slate-800'), 'Trash body labels/notes must match the image quality 10px/11px typography');
-assert(config.includes('min-h-10 px-2.5 py-2 rounded-lg bg-emerald-600 text-white text-[10px]') && deletedVoucher.includes('min-h-10 rounded-lg bg-emerald-600 px-3 text-[10px]'), 'Trash buttons should use 10px captions but retain 40px minimum tap targets');
+assert(config.includes('text-[10px] leading-4 text-slate-500') && config.includes('text-[11px] font-bold leading-4 text-slate-800'), 'Trash body labels/notes must match the image quality 10px/11px typography');
+const deletedEquipment = read('src/components/EquipmentDeletedCatalogRecovery.tsx');
+for (const ui of [config, deletedVoucher, deletedEquipment]) {
+  assert(/className="[^"]*min-h-10[^"]*bg-emerald-600[^"]*text-xs[^"]*"/.test(ui), 'Trash restore buttons retain 40px minimum tap targets and readable 12px captions');
+  assert(/className="[^"]*min-h-10[^"]*border-rose-200[^"]*text-xs[^"]*"/.test(ui), 'Trash discard buttons retain 40px minimum tap targets and readable 12px captions');
+  assert(/data-hnl-trash-actions="true" className="grid min-w-0 grid-cols-2 gap-2/.test(ui), 'Trash actions keep two equal-width columns');
+}
 assert(config.includes("title={t('formatting_settings')}"), 'Number/date formatting Settings entry missing');
 assert(config.includes('id="catalog-template-manager-card"') && config.includes('title="Quản lý mẫu"') && config.includes('<CatalogTemplateManager onDirtyChange={setCatalogDraftDirty} />'), 'Settings must expose the personal catalog template manager');
 const templateManagerUi = read('src/components/CatalogTemplateManager.tsx');
