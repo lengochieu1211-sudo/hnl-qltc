@@ -114,7 +114,9 @@ assert.match(sync,/const oldRows=\{\.\.\.loadOrderLegacyBackup\(projectId\),\.\.
 assert.match(sync,/const syncEpochRef=useRef\(0\)/);
 assert.match(sync,/const epoch=\+\+syncEpochRef\.current/);
 assert.match(sync,/return \(\)=>\{syncEpochRef\.current\+\+;unsubscribe\(\);\}/);
-assert.match(sync,/if\(syncEpochRef\.current!==epoch\)return;\s+remoteRef\.current=remote/);
+assert.match(sync,/if\(syncEpochRef\.current!==epoch\)return;[\s\S]*?readyRef\.current=!fromCache&&!hasPendingWrites;[\s\S]*?if\(!readyRef\.current\)\{setCloudState\(fromCache\?'offline':'loading'\);return;\}\s+remoteRef\.current=remote/);
+assert.match(sync,/readyRef\.current=false;setCloudState\('error'\)/);
+assert.match(cloud,/onRows\(rows,snapshot\.metadata\.fromCache,snapshot\.metadata\.hasPendingWrites\)/);
 assert.match(sync,/if\(syncEpochRef\.current!==epoch\)return;\s+committed=true;\s+if\(pendingRef\.current\[key\]===pending\)/);
 assert.match(sync,/if\(syncEpochRef\.current!==epoch\)return;\s+inFlightRef\.current\.delete\(key\)/);
 assert.match(sync,/queueMicrotask\(\(\)=>\{if\(syncEpochRef\.current===epoch\)flushPending\(\);\}\)/);
