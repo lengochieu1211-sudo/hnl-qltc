@@ -4,7 +4,7 @@ import { Trash2 } from 'lucide-react';
 import { SettingsAccordionCard } from '../../../src/components/SettingsAccordionCard';
 import { WarehouseDeletedVoucherRecovery } from '../../../src/components/WarehouseDeletedVoucherRecovery';
 import { EquipmentDeletedCatalogRecovery } from '../../../src/components/EquipmentDeletedCatalogRecovery';
-import type { subscribeEquipmentCatalog } from '../../../src/lib/equipmentCatalog';
+import type { subscribeEquipmentCatalog, EquipmentCatalogRecord } from '../../../src/lib/equipmentCatalog';
 import type { DeletedWarehouseVoucher } from '../../../src/lib/warehouseTransactions';
 import '../../../src/index.css';
 
@@ -15,14 +15,15 @@ const loadRows = async (projectId: string): Promise<DeletedWarehouseVoucher[]> =
   await new Promise(resolve => setTimeout(resolve, selected === 'slow' ? 1100 : 180));
   if (selected === 'error') throw Error('Mạng kiểm thử mất kết nối');
   if (selected === 'empty' || projectId === 'TEST-PROJECT-B') return [];
-  const row: DeletedWarehouseVoucher = {id: 'TEST-VOUCHER-A', type:'in', materialName:'Tấm thử nghiệm', unit:'Tấm',quantity:1, date:'2026-12-11',location:'Kho giả',handler:'Test',deleted:true,deletedAt:Date.now(),revision:2};
+  const row: DeletedWarehouseVoucher = {id: 'TEST-VOUCHER-A', type:'in', materialName:'Tấm thạch cao chống ẩm tên dài kiểm thử bố cục', unit:'Tấm',quantity:1, date:'2026-12-11',location:'Kho giả',handler:'Test',deleted:true,deletedAt:Date.now(),revision:2};
   return [row, {...row}]; // duplicate read evidence must produce only one visible row.
 };
 // Authoritative synthetic equipment listener: repeatedly emits equal empty snapshots
 // like metadata/reconnect updates. Never connects to a real project.
 const equipmentListeners = new Set<() => void>();
-const subscribeRows: typeof subscribeEquipmentCatalog = (_projectId, onData) => {
-  const emit = () => onData([], true);
+const subscribeRows: typeof subscribeEquipmentCatalog = (projectId, onData) => {
+  const make = (id: string, name: string, days: number): EquipmentCatalogRecord => ({id, projectId, name, unit:'Cái', category:'', brand:'', model:'', specifications:'', notes:'', revision:2, createdAt:1, updatedAt:2, deletedAt:Date.now()-days*86400000});
+  const emit = () => onData(mode === 'rows' && projectId === 'TEST-PROJECT-A' ? [make('TEST-EQ-1','Máy in canon',1),make('TEST-EQ-2','Xe nâng tay thủy lực kiểm thử tên dài',40),make('TEST-EQ-3','ThiếtBịKhôngCóKhoảngTrắng'.repeat(5),45)] : [], true);
   equipmentListeners.add(emit);
   const timer = setTimeout(emit, 30);
   return () => { clearTimeout(timer); equipmentListeners.delete(emit); };
