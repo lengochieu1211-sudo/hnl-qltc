@@ -98,9 +98,9 @@ jobs:
             function decode(fields){return Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,value(v)]));}
             const id=d=>d.name.split('/').at(-1);
             const projects=(await list(['projects'],['name','deletedAt'])).map(d=>({id:id(d),...decode(d.fields||{})}));
-            const targets=projects.filter(d=>d.deletedAt==null&&typeof d.name==='string'&&d.name.normalize('NFC').toLowerCase().includes('brotex'));
-            report.projectMatches=targets.length;
-            assert(targets.length===1,'Brotex scope not unique; stopping without order read');
+            const targets=projects.filter(d=>d.deletedAt==null&&typeof d.name==='string'&&d.name.normalize('NFC').trim()==='Brotex GĐ5 Khu D(Sửa)');
+            report.projectMatches=targets.length;report.requestedProjectName='Brotex GĐ5 Khu D(Sửa)';
+            assert(targets.length===1,'Exact named project scope not unique; stopping without order read');
             const target=targets[0];assert(target.id&&target.id!=='..'&&target.id!=='.','Invalid target');
             report.target={id:target.id,name:target.name};
             const path=c=>['projects',target.id,c];
