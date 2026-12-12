@@ -51,7 +51,7 @@ export function evaluateBasicMeasuredFormula(raw:string,unit:string,measure:(sou
  const expression=normalizeBasicFormula(raw),names=basicFormulaNames(raw),upper=expression.toUpperCase();
  const vars:QuantityVariables={};const u=normalizeUnit(unit);
  if(upper==='S'&&!areSameUnit(u,'m²'))return bad('S là diện tích m²; cần công thức quy đổi nếu dùng ĐVT khác.');
- if((upper==='P'||upper==='L')&&!['m','md'].includes(u.toLowerCase()))return bad('P/L là chiều dài m hoặc md; cần công thức quy đổi nếu dùng ĐVT khác.');
+ if((upper==='P'||upper==='L')&&!['m','md'].includes(u.toLowerCase()))return bad('Chiều dài dùng m hoặc md; cần công thức quy đổi nếu dùng ĐVT khác.');
  for(const [name,source] of [['S','area'],['P','perimeter'],['L','linear']] as const){
   if(!names.includes(name))continue;
   const result=measure(source);if(result.valid===false)return result;vars[name]=result.value;

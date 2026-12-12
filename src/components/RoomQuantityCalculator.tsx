@@ -22,7 +22,7 @@ export function RoomQuantityCalculator({label,raw,result,auto,error,disabled,all
   const recalculate = useRef(onRecalculate);
   recalculate.current = onRecalculate;
   const [showHelp,setShowHelp] = useState(false);
-  const help = `S: Diện tích · L: Chu vi/chiều dài · P: Chu vi${allowParent?' · KL: Khối lượng hạng mục chính':''}`;
+  const help = `S: Diện tích · L: Chu vi/chiều dài${allowParent?' · KL: Khối lượng hạng mục chính':''}`;
   const isLinked = hasLinkedQuantityVariables(raw);
   useEffect(() => {
     if (!auto || disabled || !isLinked) return;

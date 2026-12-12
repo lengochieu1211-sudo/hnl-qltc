@@ -27,6 +27,10 @@ export interface QuickGridColumn {
   placeholder?: string;
   /** Allow a numeric cell to keep a safe arithmetic expression while validating/calculating its numeric result. */
   allowExpression?: boolean;
+  /** Optional quantity-domain evaluator, with live row context. */
+  resolveExpression?: (value: QuickGridCellValue, row: QuickGridRow) => number | null;
+  syncGroupKey?: (row: QuickGridRow) => string;
+  suggestions?: string[];
   validate?: (value: QuickGridCellValue, row: QuickGridRow) => string | null;
 }
 
@@ -76,11 +80,11 @@ function isColumnEditable(column: QuickGridColumn, row: QuickGridRow, canEdit: b
   return column.editable !== false;
 }
 
-function parseSortValue(value: unknown, column: QuickGridColumn): string | number {
+function parseSortValue(value: unknown, column: QuickGridColumn, row: QuickGridRow): string | number {
   if (value === null || value === undefined || value === '') return '';
   if (column.type === 'number') {
     if (column.allowExpression) {
-      const parsed = evaluateMathExpression(String(value));
+      const parsed = column.resolveExpression ? column.resolveExpression(value as QuickGridCellValue,row) : evaluateMathExpression(String(value));
       return parsed !== null ? parsed : Number.POSITIVE_INFINITY;
     }
     const numeric = Number(value);
@@ -93,9 +97,9 @@ function parseSortValue(value: unknown, column: QuickGridColumn): string | numbe
   return String(value).trim();
 }
 
-function compareSortValues(a: unknown, b: unknown, column: QuickGridColumn): number {
-  const av = parseSortValue(a, column);
-  const bv = parseSortValue(b, column);
+function compareSortValues(a: unknown, b: unknown, column: QuickGridColumn, aRow: QuickGridRow,bRow: QuickGridRow): number {
+  const av = parseSortValue(a, column,aRow);
+  const bv = parseSortValue(b, column,bRow);
   if (av === '' && bv === '') return 0;
   if (av === '') return 1;
   if (bv === '') return -1;
@@ -213,11 +217,12 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
 
     const nextRows = cloneRows(sourceRows);
     const nextDirty = new Set(sourceDirty);
-    const groupKey = String(target.__groupKey || '').trim();
+    const groupFor = (row:QuickGridRow) => column.syncGroupKey ? column.syncGroupKey(row) : String(row.__groupKey || '').trim();
+    const groupKey = groupFor(target);
     const syncGroup = Boolean(groupKey && syncGroupColumns.includes(column.key));
 
     nextRows.forEach((row) => {
-      if (row.__rowKey !== rowKey && (!syncGroup || String(row.__groupKey || '').trim() !== groupKey)) return;
+      if (row.__rowKey !== rowKey && (!syncGroup || groupFor(row) !== groupKey)) return;
       row[column.key] = value;
       nextDirty.add(cellKey(row.__rowKey, column.key));
     });
@@ -246,7 +251,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
         }
         if (column.type === 'number' && normalized) {
           const numericValid = column.allowExpression
-            ? evaluateMathExpression(normalized) !== null
+            ? (column.resolveExpression ? column.resolveExpression(value,row) : evaluateMathExpression(normalized)) !== null
             : Number.isFinite(Number(value));
           if (!numericValid) {
             errors.set(cellKey(row.__rowKey, column.key), column.allowExpression ? 'Số/công thức không hợp lệ' : 'Phải là số hợp lệ');
@@ -275,7 +280,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
     const factor = sortState.direction === 'asc' ? 1 : -1;
     return [...filtered]
       .sort((a, b) => {
-        const compared = compareSortValues(a.row[column.key], b.row[column.key], column) * factor;
+        const compared = compareSortValues(a.row[column.key], b.row[column.key], column,a.row,b.row) * factor;
         return compared || a.index - b.index;
       })
       .map(({ row }) => row);
@@ -600,7 +605,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
         setClipboardNotice('Vùng có ô bắt buộc không được để trống. Chưa thay đổi dữ liệu.');
         return;
       }
-      if (column.type === 'number' && selectValue.trim() !== '') {
+      if (column.type === 'number' && selectValue.trim() !== '' && !column.resolveExpression) {
         const value = column.allowExpression ? evaluateMathExpression(selectValue) : Number(selectValue.trim().replace(',', '.'));
         if (value === null || !Number.isFinite(value)) {
           setClipboardNotice('Có số hoặc phép tính không hợp lệ. Chưa thay đổi dữ liệu.');
@@ -608,7 +613,6 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
         }
       }
     }
-    pushUndo();
     let nextRows = cloneRows(draftRows);
     let nextDirty: Set<string> = new Set<string>(dirtyCellKeys);
     for (const { rowKey, column, raw } of changes) {
@@ -617,6 +621,14 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
       nextRows = result.rows;
       nextDirty = result.dirty;
     }
+    for(const {rowKey,column} of changes){
+      const row=nextRows.find(r=>r.__rowKey===rowKey)!;
+      const value=row[column.key] as QuickGridCellValue;
+      if(column.resolveExpression && (String(value??'').trim()==='' || column.resolveExpression(value,row)===null) || (column.suggestions?.length && column.validate?.(value,row))){
+        setClipboardNotice('Vùng dán có công thức hoặc dữ liệu không hợp lệ. Chưa thay đổi dữ liệu.');return;
+      }
+    }
+    pushUndo();
     setDraftRows(nextRows);
     setDirtyCellKeys(nextDirty);
     setClipboardNotice(`Đã thay đổi tạm ${changes.length} ô. Bấm Lưu để ghi dữ liệu.`);
@@ -982,6 +994,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
                           ) : column.type === 'number' && column.allowExpression ? (
                             <ExpressionDisplayInput
                               value={normalizeCell(value)}
+                              resolvedValue={column.resolveExpression ? column.resolveExpression(value as QuickGridCellValue,row) : undefined}
                               readOnly={!editable || (spreadsheetSelection && editingCellKey !== key)}
                               onBlur={() => setEditingCellKey((current) => current === key ? null : current)}
                               placeholder={column.placeholder}
@@ -989,7 +1002,8 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
                               className={baseClass}
                             />
                           ) : (
-                            <input
+                            <><input
+                              list={column.suggestions?.length ? 'hnl-quick-options-'+column.key+'-'+row.__rowKey : undefined}
                               type={column.type === 'date' ? 'date' : column.type === 'number' ? 'number' : 'text'}
                               value={normalizeCell(value)}
                               readOnly={!editable || (spreadsheetSelection && editingCellKey !== key)}
@@ -997,7 +1011,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
                               placeholder={column.placeholder}
                               onChange={(event) => setCell(row.__rowKey, column, event.target.value)}
                               className={baseClass}
-                            />
+                            />{column.suggestions?.length ? <datalist id={'hnl-quick-options-'+column.key+'-'+row.__rowKey}>{column.suggestions.map(option=><option key={option} value={option}/>)}</datalist> : null}</>
                           )}
                         </td>
                       );
