@@ -105,10 +105,15 @@ jobs:
                   assert(await tab.getAttribute('aria-pressed')==='true',label+' tab selection');
                   const retained=order.locator('[data-hnl-retained-material-order-drafts]');
                   if(seeded){
-                    await retained.locator('summary').click();
+                    await retained.waitFor({state:'visible',timeout:10000});
+                    // React reuses the details element across kind changes: do not toggle an already-open panel.
+                    if(!(await retained.evaluate(el=>el.open))) await retained.locator('summary').click();
                     const row=retained.getByRole('row').filter({hasText:name});
                     await row.waitFor({state:'visible',timeout:10000});
-                    assert((await row.innerText()).includes(expr),label+' retained formula mismatch');
+                    const cells=await row.getByRole('cell').allTextContents();
+                    const expected=kind==='Vật tư'?{unit:'tấm',qty:'12',mass:2.5,massExpr:'5/2'}:{unit:'cái',qty:'6',mass:4,massExpr:'8/2'};
+                    assert(cells[0]===name && cells[1]===expected.unit && cells[2].trim()===expected.qty && Number(cells[3].trim().replace(',','.'))===expected.mass,label+' retained values mismatch '+JSON.stringify(cells));
+                    assert(cells[4].includes(expr)&&cells[4].includes(expected.massExpr),label+' retained formulas mismatch');
                   }else assert(await retained.count()===0,label+' fabricated retained rows without local draft');
                   await order.locator('[data-hnl-warehouse-order-table]').waitFor({state:'visible'});
                   const overflow=await page.evaluate(()=>Math.max(document.documentElement.scrollWidth,document.body.scrollWidth)-innerWidth);
