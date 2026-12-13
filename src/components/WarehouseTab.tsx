@@ -1,3 +1,4 @@
+import { displaySearchTokens, matchesDisplaySearch, matchesDisplaySearchWithinField } from '../utils/displaySearch';
 import { isActiveWarehouseLedgerItem } from '../utils/warehouseLedgerMath';
 import { collectMaterialNormUpserts } from '../utils/materialNormImportDelta';
 import { ExpressionDisplayInput } from './ExpressionDisplayInput';
@@ -488,10 +489,9 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
   }, [roomProgressList, materialNorms, inventory, workVolumes, teams, materialNeedGroupFloorIdSet, effectiveMaterialNeedFloorIds, materialNeedRoomIds, materialNeedTeamIds, materialNeedWorkCategoryIds]);
 
   const materialNeedLines = useMemo(() => {
-    const query = materialNeedSearchTerm.trim().toLocaleLowerCase('vi-VN');
-    const lines = query
-      ? materialNeedResult.lines.filter((line) => [line.materialName, line.category, line.unit, line.materialKey]
-          .some((value) => String(value || '').toLocaleLowerCase('vi-VN').includes(query)))
+    const query = displaySearchTokens(materialNeedSearchTerm);
+    const lines = query.length
+      ? materialNeedResult.lines.filter((line) => matchesDisplaySearch(query, line.materialName, line.category, line.unit, line.materialKey))
       : materialNeedResult.lines;
     return [...lines].sort((a, b) => {
       let comparison = 0;
@@ -1037,15 +1037,10 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
     .toLocaleLowerCase('vi-VN')
     .trim();
 
-  const normalizedMaterialPickerSearch = normalizeMaterialSearch(materialPickerSearch);
+  const normalizedMaterialPickerSearch = useMemo(() => displaySearchTokens(materialPickerSearch), [materialPickerSearch]);
   const filteredMaterialNorms = useMemo(() => {
-    if (!normalizedMaterialPickerSearch) return materialNorms;
-    return materialNorms.filter((item) => {
-      const haystack = [item.materialName, item.category, item.unit]
-        .map(normalizeMaterialSearch)
-        .join(' ');
-      return haystack.includes(normalizedMaterialPickerSearch);
-    });
+    if (!normalizedMaterialPickerSearch.length) return materialNorms;
+    return materialNorms.filter(item => matchesDisplaySearch(normalizedMaterialPickerSearch, item.materialName, item.category, item.unit));
   }, [materialNorms, normalizedMaterialPickerSearch]);
 
   const existingMaterialCategories = useMemo(() => listWarehouseMaterialCategories(materialNorms), [materialNorms]);
@@ -1083,17 +1078,15 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
   }, [inventory, equipmentMaster]);
 
   const filteredEquipmentCatalog = useMemo(() => {
-    if (!normalizedMaterialPickerSearch) return equipmentCatalog;
-    return equipmentCatalog.filter((item) =>
-      normalizeMaterialSearch(`${item.name} ${item.displayName} ${item.unit}`).includes(normalizedMaterialPickerSearch),
-    );
+    if (!normalizedMaterialPickerSearch.length) return equipmentCatalog;
+    return equipmentCatalog.filter(item => matchesDisplaySearch(normalizedMaterialPickerSearch, item.name, item.displayName, item.unit));
   }, [equipmentCatalog, normalizedMaterialPickerSearch]);
 
   const warehouseCatalogRows = useMemo(() => {
-    const q = normalizeMaterialSearch(warehouseCatalogSearch);
+    const q = displaySearchTokens(warehouseCatalogSearch);
     if (warehouseCatalogTab === 'equipment') {
       return equipmentCatalog
-        .filter((item) => !q || normalizeMaterialSearch(`${item.name} ${item.displayName} ${item.unit}`).includes(q))
+        .filter((item) => matchesDisplaySearch(q, item.name, item.displayName, item.unit))
         .map((item) => ({
           key: `equipment:${item.name}:${item.unit}`, name: item.displayName || item.name, sourceName: item.name, unit: item.unit,
           category: equipmentMaster.find(master => equipmentIdentityKey(master.name) === equipmentIdentityKey(item.name))?.category || 'Thiết bị',
@@ -1106,7 +1099,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
       if (!byKey.has(key)) byKey.set(key, { key: `material:${key}`, name: norm.materialName, unit: normalizeUnit(norm.unit) || norm.unit, category: norm.category || 'Vật tư', hasNorm: true });
     });
     return Array.from(byKey.values())
-      .filter((item) => !q || normalizeMaterialSearch(`${item.name} ${item.category} ${item.unit}`).includes(q))
+      .filter((item) => matchesDisplaySearch(q, item.name, item.category, item.unit))
       .sort((a, b) => compareMaterialGroupPriority(a.category, b.category)
         || naturalCompare(a.category, b.category) || naturalCompare(a.name, b.name));
   }, [warehouseCatalogTab, warehouseCatalogSearch, equipmentCatalog, equipmentMaster, materialNorms]);
@@ -1527,17 +1520,14 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
   const filteredInventory = useMemo(() => {
     const list = inventory.filter((item) => {
       const q = searchTerm.trim().toLocaleLowerCase('vi-VN');
+      const searchTokens = displaySearchTokens(searchTerm);
       const matchesType = filterType === 'all' || item.type === filterType;
       const matchesKind = inventoryKindFilter === 'all'
         || (item.itemKind === 'equipment' ? 'equipment' : 'material') === inventoryKindFilter;
-      const matchesSearch = !q ||
-        (item.itemKind === 'equipment' ? 'thiết bị' : 'vật tư').includes(q) ||
-        item.materialName.toLocaleLowerCase('vi-VN').includes(q) ||
-        displayNames.forItem(item).toLocaleLowerCase('vi-VN').includes(q) ||
-        item.location.toLocaleLowerCase('vi-VN').includes(q) ||
-        item.handler.toLocaleLowerCase('vi-VN').includes(q) ||
-        item.id.toLocaleLowerCase('vi-VN').includes(q) ||
-        matchesWarehouseVoucherDate(item.date, q);
+      const matchesSearch = matchesDisplaySearchWithinField(searchTokens,
+        item.itemKind === 'equipment' ? 'thiết bị' : 'vật tư',
+        item.materialName, displayNames.forItem(item), item.location, item.handler, item.id)
+        || matchesWarehouseVoucherDate(item.date, q);
       const matchesDateRange = isWarehouseVoucherDateInRange(item.date, warehouseFromDate, warehouseToDate);
       return matchesType && matchesKind && matchesSearch && matchesDateRange;
     });
@@ -3946,7 +3936,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
                         className="w-full bg-white border border-slate-200 rounded-xl py-2.5 pl-9 pr-3 text-slate-800"
                         autoComplete="off"
                       />
-                      {normalizedMaterialPickerSearch && filteredMaterialNorms.length > 0 && (
+                      {normalizedMaterialPickerSearch.length > 0 && filteredMaterialNorms.length > 0 && (
                         <div className="absolute left-0 right-0 top-full mt-1 z-30 max-h-52 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
                           {filteredMaterialNorms.slice(0, 20).map((m) => (
                             <button
@@ -3974,7 +3964,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
                       <option value="">— Chọn vật tư —</option>
                       {filteredMaterialNorms.map((m) => <option key={m.id} value={m.id}>[{m.category}] {m.materialName} ({m.unit})</option>)}
                     </select>
-                    {normalizedMaterialPickerSearch && filteredMaterialNorms.length === 0 && (
+                    {normalizedMaterialPickerSearch.length > 0 && filteredMaterialNorms.length === 0 && (
                       <p className="text-[10px] text-amber-700 lg:col-span-2">Không tìm thấy vật tư phù hợp. {hasNormManageAccess ? 'Bấm “Thêm vật tư mới” phía trên để tạo danh mục.' : 'Nhờ ADMIN thêm vật tư vào danh mục trước.'}</p>
                     )}
                   </div>
@@ -4013,7 +4003,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
                         autoComplete="off"
                         aria-label="Tìm thiết bị trong danh mục kho"
                       />
-                      {normalizedMaterialPickerSearch && filteredEquipmentCatalog.length > 0 && (
+                      {normalizedMaterialPickerSearch.length > 0 && filteredEquipmentCatalog.length > 0 && (
                         <div data-hnl-equipment-voucher-search-results="true" aria-label="Gợi ý thiết bị" className="absolute left-0 right-0 top-full mt-1 z-30 max-h-52 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
                           {filteredEquipmentCatalog.slice(0, 20).map((item) => (
                             <button
@@ -4041,7 +4031,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
                       <option value="|||">— Chọn thiết bị —</option>
                       {filteredEquipmentCatalog.map((item) => <option key={`${item.name}|${item.unit}`} value={`${item.name}|||${item.unit}`}>{item.displayName || item.name} ({item.unit}){item.displayName !== item.name ? ' · ' + item.name : ''}</option>)}
                     </select>
-                    {normalizedMaterialPickerSearch && filteredEquipmentCatalog.length === 0 && (
+                    {normalizedMaterialPickerSearch.length > 0 && filteredEquipmentCatalog.length === 0 && (
                       <button type="button" onClick={() => { setIsNewEquipment(true); setCustomMaterial(materialPickerSearch.trim()); setMaterialPickerSearch(''); }} className="text-left text-[10px] font-bold text-blue-700 lg:col-span-2">
                         Không có thiết bị này · + Thêm thiết bị mới
                       </button>
