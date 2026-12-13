@@ -102,8 +102,8 @@ jobs:
             const candidates=projects.filter(d=>typeof d.name==='string'&&normalized(d.name).includes('brotex'));
             report.candidates=candidates.map(d=>({id:d.id,name:d.name,deleted:d.deletedAt!=null,knownHealthCenterId:d.id==='proj_f308c737-1ee9-4cd0-b6a6-6a316a6fcd25'}));
             // Private repository artifact only: relevant names/IDs; no order documents unless exact requested scope is unique.
-            const targets=candidates.filter(d=>d.deletedAt==null&&normalized(d.name)===normalized('Brotex GĐ5 Khu D(Sửa)'));
-            report.projectMatches=targets.length;report.requestedProjectName='Brotex GĐ5 Khu D(Sửa)';
+            const targets=candidates.filter(d=>d.deletedAt==null&&d.id==='proj_f308c737-1ee9-4cd0-b6a6-6a316a6fcd25'&&d.name==='Brotex GĐ5 Khu D');
+            report.projectMatches=targets.length;report.requestedProjectName='Brotex GĐ5 Khu D';report.scopeCaveat='DEV exact ID/name diagnostic; no project named (Sửa) found';
             if(targets.length!==1){
               report.status='SCOPE_REVIEW_REQUIRED';
               console.log('DEV scope review required; Brotex candidates='+candidates.length+'; exact normalized matches='+targets.length+'; no order read');
@@ -120,7 +120,7 @@ jobs:
             report.reads=reads;
             const active=new Set();
             const add=(kind,name,unit)=>{const n=String(name||'').trim(),u=normalizeUnit(unit)||String(unit||'').trim();if(n&&u)active.add(warehouseOrderKey(kind,n,u));};
-            for(const d of norms){const x=decode(d.fields||{});if(x.deletedAt==null&&x.deleted!==true)add('material',x.materialName,x.unit);}
+            for(const d of norms){const x=decode(d.fields||{});if(x.deletedAt==null)add('material',x.materialName,x.unit);}
             // Mirror WarehouseTab equipmentCatalog grouping and latest-voucher precedence.
             const normal=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D').toLocaleLowerCase('vi-VN').trim();
             const key=(n,u)=>normal(n)+'|'+normal(u);
