@@ -21,6 +21,7 @@ import {
   getDocFromServer,
   disableNetwork,
   enableNetwork,
+  terminate,
   collection,
 } from 'firebase/firestore';
 import {
@@ -414,12 +415,14 @@ try {
   // A second ADMIN starts a floor write AFTER the delete lock commits.
   // The server must reject that stale-floor write while the first ADMIN
   // reads the complete floor index and deletes the empty Khu/Khối.
+  let layerSecondDb;
   const secondApp = initializeApp({
     apiKey: 'demo-key', authDomain: `${projectId}.firebaseapp.com`, projectId,
   }, `rules-second-admin-${nonce}`);
   try {
     const secondAuth = getAuth(secondApp);
     const secondDb = getFirestore(secondApp);
+    layerSecondDb = secondDb;
     connectAuthEmulator(secondAuth, 'http://127.0.0.1:9099', { disableWarnings: true });
     connectFirestoreEmulator(secondDb, '127.0.0.1', 8080);
     const secondEmail = `admin2-${nonce}@example.test`;
@@ -524,6 +527,7 @@ try {
     await expectAllowed('second ADMIN may create floor once original group is restored', () =>
       setDoc(secondFloor, floorRacePayload('FP-TWO-ADMIN-LATE', activeGroup)));
   } finally {
+    if (layerSecondDb) await terminate(layerSecondDb);
     await deleteApp(secondApp);
   }
 
@@ -1055,5 +1059,6 @@ try {
 
   console.log('FIREBASE RULES BEHAVIOR PASS');
 } finally {
-  await deleteApp(app).catch(() => {});
+  await terminate(db);
+  await deleteApp(app);
 }
