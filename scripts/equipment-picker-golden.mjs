@@ -55,7 +55,7 @@ assert.equal(buildEquipmentTemplateSourceItems([], []).length, 0, 'empty inputs 
 
 const warehouse = fs.readFileSync('src/components/WarehouseTab.tsx', 'utf8');
 const { displaySearchTokens, matchesDisplaySearch } = compile('src/utils/displaySearch.ts');
-for (const query of ['', '   ', '\\t']) assert.equal(displaySearchTokens(query).length, 0, 'blank search has no tokens');
+for (const query of ['', '   ', String.fromCharCode(9)]) assert.equal(displaySearchTokens(query).length, 0, 'blank search has no tokens');
 const typedTokens = displaySearchTokens('may han');
 assert.ok(typedTokens.length > 0 && matchesDisplaySearch(typedTokens, 'Máy hàn', 'Cái'), 'accentless equipment search still works');
 for (const catalog of ['MaterialNorms', 'EquipmentCatalog']) {
