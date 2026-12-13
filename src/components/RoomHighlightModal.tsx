@@ -1997,8 +1997,8 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                               if(!prev[oldId])return prev;
                               const next={...prev,[newId]:prev[oldId]};delete next[oldId];return next;
                             });
-                            const measurements={...formulaMeasuredRef.current};
-                            for(const [key,measurement] of Object.entries(measurements)){
+                            const measurements: Record<string,DraftMeasurement>={...formulaMeasuredRef.current};
+                            for(const [key,measurement] of Object.entries<DraftMeasurement>(measurements)){
                               if(measurement.cat!==catName)continue;
                               delete measurements[key];
                               measurements[measurement.stageId?key:'main:'+newCat]={...measurement,cat:newCat,key:newCat};
