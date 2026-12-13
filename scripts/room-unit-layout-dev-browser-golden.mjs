@@ -210,8 +210,11 @@ try {
   await expression(main('Trần mới kiểm thử'),'5*5');await expression(sub,'KL*2');
   await select.selectOption('Trần kiểm thử');await expression(main('Trần kiểm thử'),'5*5');
   // Unsaved drafts must move with the category, too.
-  await main('Trần kiểm thử').fill('10*5');await main('Trần kiểm thử').blur();
-  await sub.fill('KL*3');await sub.blur();
+  await main('Trần kiểm thử').focus();assert.equal(await main('Trần kiểm thử').inputValue(),'5*5');
+  await main('Trần kiểm thử').fill('10*5');assert.equal(await main('Trần kiểm thử').inputValue(),'10*5');await main('Trần kiểm thử').blur();
+  assert.equal(await main('Trần kiểm thử').inputValue(),'50');
+  await sub.focus();assert.equal(await sub.inputValue(),'KL*2');
+  await sub.fill('KL*3');assert.equal(await sub.inputValue(),'KL*3');await sub.blur();
   assert.equal(await sub.inputValue(),'150');
   await select.selectOption('Trần mới kiểm thử');
   await expression(main('Trần mới kiểm thử'),'10*5');await expression(sub,'KL*3');
