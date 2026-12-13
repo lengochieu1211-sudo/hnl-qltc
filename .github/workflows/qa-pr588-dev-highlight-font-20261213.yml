@@ -79,7 +79,8 @@ jobs:
               await page.goto(url,{waitUntil:'domcontentloaded'});
               await measure('before');
               const card=page.locator('[data-hnl-room-subitem-card="QA-S1"]');
-              await card.getByRole('button',{name:/Hoàn thành/}).first().click();
+              await card.getByRole('button',{name:'✅ Xong',exact:true}).click();
+              await measure('completed');
               await card.getByRole('button',{name:'🏆 Đạt NT',exact:true}).click();
               await measure('clicked');
               await page.goto(url+'?accepted=1',{waitUntil:'domcontentloaded'});
