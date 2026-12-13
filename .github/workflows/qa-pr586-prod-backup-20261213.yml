@@ -1,0 +1,102 @@
+name: PR586 pre-release encrypted PROD read-only backup and scoped source evidence (NO DEPLOY)
+on:
+  push:
+    branches: ['qa/pr586-prod-backup-20261213']
+    paths:
+      - '.github/workflows/qa-pr586-prod-backup-20261213.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: hnl-pr586-prod-readonly-backup
+  cancel-in-progress: false
+jobs:
+  backup:
+    if: ${{ github.repository == 'lengochieu1211-sudo/hnl-qltc' && github.ref == 'refs/heads/qa/pr586-prod-backup-20261213' }}
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'ef0a09daf819175dbffb36b2c21e31229a5a03af'
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Pin exact original PROD source and unchanged audited read-only snapshot scripts
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 'ef0a09daf819175dbffb36b2c21e31229a5a03af'
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = 'ef0a09daf819175dbffb36b2c21e31229a5a03af'
+          test "$(git rev-parse HEAD:scripts/p2115-firestore-encrypted-snapshot.mjs)" = 'f71918188f26f328cab96f888589323ea9037336'
+          test "$(git rev-parse HEAD:scripts/p2115-firestore-traversal.mjs)" = 'a1d7b939a445847580f23d2965fedd677eea088b'
+          test "$(git rev-parse HEAD:scripts/p2115-firestore-backup-public.pem)" = 'b27d18fda5d05bbfc257725cc463772389af236d'
+      - name: Read-only PROD Firestore snapshot encrypted with existing pinned public key
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_COM_EXAMPLE_QLCT_61329 }}
+          P2115_FIRESTORE_PROJECT: com-example-qlct-61329
+          P2115_EXPECTED_PROJECT: com-example-qlct-61329
+          P2115_MAX_DOCS: '30000'
+          P2115_MAX_BYTES: '500000000'
+        run: |
+          set -euo pipefail
+          GITHUB_SHA=ef0a09daf819175dbffb36b2c21e31229a5a03af node scripts/p2115-firestore-encrypted-snapshot.mjs
+      - name: Verify encrypted payload, manifest identity, count and checksum (never decrypt or upload plaintext)
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'; import {createHash} from 'node:crypto';
+          const expected='P2115-FIRESTORE-com-example-qlct-61329-ef0a09daf819.jsonl.gz.aes256';
+          const m=JSON.parse(fs.readFileSync(expected+'.manifest.json','utf8'));
+          if(m.project!=='com-example-qlct-61329'||m.sourceHead!=='ef0a09daf819175dbffb36b2c21e31229a5a03af'||m.encryptedFile!==expected||m.documents<1||m.algorithm!=='AES-256-GCM'||m.publicKeySha256!=='5b5c1d1b9f689fecc4be21d7a01400748e49a4a90834fe5fa29f7e9418520e28') throw Error('Snapshot manifest mismatch');
+          if(Object.values(m.collectionCounts).reduce((a,b)=>a+b,0)!==m.documents)throw Error('Document count mismatch');
+          const data=fs.readFileSync(expected); if(data.length!==m.encryptedBytes||createHash('sha256').update(data).digest('hex')!==m.encryptedSha256)throw Error('Encrypted snapshot digest mismatch');
+          console.log('PR586 encrypted snapshot metadata/hash PASS; docs='+m.documents+' encrypted SHA256='+m.encryptedSha256+'; non-atomic read-only snapshot, restore rehearsal not performed');
+          NODE
+      - name: Upload encrypted snapshot and manifest only
+        uses: actions/upload-artifact@v4
+        with:
+          name: HNL-QLTC-PR586-PROD-FIRESTORE-ENCRYPTED-ef0a09da
+          path: |
+            P2115-FIRESTORE-com-example-qlct-61329-ef0a09daf819.jsonl.gz.aes256
+            P2115-FIRESTORE-com-example-qlct-61329-ef0a09daf819.jsonl.gz.aes256.manifest.json
+          if-no-files-found: error
+          retention-days: 30
+  source-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'd56ba84931b3c3554a9562acd2bccd0c7fec54d6'
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate isolated candidate, immutable configs, and package exact scoped FULL/PATCH
+        run: |
+          set -euo pipefail
+          BASE='ef0a09daf819175dbffb36b2c21e31229a5a03af'
+          CANDIDATE='d56ba84931b3c3554a9562acd2bccd0c7fec54d6'
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          git merge-base --is-ancestor "$BASE" "$CANDIDATE"
+          git diff --exit-code "$BASE" "$CANDIDATE" -- .github/workflows .firebaserc firebase.json firebase.prod.json storage.rules package.json package-lock.json cloudflare/
+          mkdir -p "$RUNNER_TEMP/pr586-source"
+          OUT="$RUNNER_TEMP/pr586-source"
+          git diff --name-only --diff-filter=ACMR "$BASE" "$CANDIDATE" > "$OUT/changed-files.txt"
+          git diff --name-only --diff-filter=D "$BASE" "$CANDIDATE" > "$OUT/deleted-files.txt"
+          test "$(wc -l < "$OUT/changed-files.txt")" = 10
+          test ! -s "$OUT/deleted-files.txt"
+          mapfile -t FILES < "$OUT/changed-files.txt"
+          git archive --format=zip --output="$OUT/FULL_SOURCE.zip" "$CANDIDATE"
+          git archive --format=zip --output="$OUT/PATCH.zip" "$CANDIDATE" "${FILES[@]}"
+          git archive --format=zip --output="$OUT/BASELINE_PROD_FULL_SOURCE.zip" "$BASE"
+          unzip -tq "$OUT/FULL_SOURCE.zip" && unzip -tq "$OUT/PATCH.zip" && unzip -tq "$OUT/BASELINE_PROD_FULL_SOURCE.zip"
+          printf '%s\n' "BASE=$BASE" "CANDIDATE=$CANDIDATE" 'Scope: equipment common Trash only; equipment_catalog lifecycle Rules only; no config, dependency or R2 change. Candidate not yet deployed.' 'Known limits: cross-collection read preflight non-atomic, authenticated runtime pending.' > "$OUT/REPORT.txt"
+          (cd "$OUT" && sha256sum FULL_SOURCE.zip PATCH.zip BASELINE_PROD_FULL_SOURCE.zip changed-files.txt deleted-files.txt REPORT.txt > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HNL-QLTC-PR586-CANDIDATE-SOURCE-d56ba849
+          path: ${{ runner.temp }}/pr586-source/*
+          if-no-files-found: error
+          retention-days: 30
