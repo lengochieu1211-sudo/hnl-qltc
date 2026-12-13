@@ -65,6 +65,24 @@ function LayerFixture(){
   localStorage.setItem('fixture-layers',JSON.stringify(updates.highlightLayerOrder));setFloor({...floor,highlightLayerOrder:updates.highlightLayerOrder,revision:(floor.revision||0)+1});
  }}/>
 }
+function EditorCategoryFixture(){
+ const target:WorkVolume={...work,id:'FIXTURE-C3',workCategoryId:'FIXTURE-C3',title:'Trần mới kiểm thử'};
+ const categoryCatalog=React.useMemo(()=>[work,work2,target],[]);
+ const key='fixture-editor-category-formula';
+ const initial:RoomProgressItem={...room,revision:1,subItems:[{...room.subItems![0],volumeUnit:'m²',workVolume:50}],
+   quantityFormulaSettings:{
+     'main:id:FIXTURE-C1':{expression:'5*5',auto:false,categoryKey:'id:FIXTURE-C1',unit:'m²',value:25},
+     'sub:FIXTURE-S1':{expression:'KL*2',auto:true,categoryKey:'id:FIXTURE-C1',unit:'m²',value:50}
+   }};
+ const [saved,setSaved]=React.useState<RoomProgressItem>(()=>JSON.parse(localStorage.getItem(key)||'null')||initial);
+ const [open,setOpen]=React.useState(true);
+ return <><button type="button" onClick={()=>setOpen(true)}>Mở lại phòng fixture</button>
+  <RoomHighlightModal isOpen={open} onClose={()=>setOpen(false)} roomItem={saved} floorId={saved.floorId} floorName={saved.floorName}
+    workVolumes={categoryCatalog} onDeleteRoom={forbidden} onSaveRoom={next=>{
+      const merged={...saved,...next,id:saved.id,revision:(saved.revision||0)+1,updatedAt:saved.updatedAt+1} as RoomProgressItem;
+      localStorage.setItem(key,JSON.stringify(merged));document.body.dataset.fixtureEditorCategorySaved='true';setSaved(merged);
+    }}/></>;
+}
 function FormulaFixture(){
  const conflict=params.get('conflict')==='1';
  const key='fixture-formula-retention-'+(conflict?'conflict':'normal');
@@ -84,4 +102,4 @@ function FormulaFixture(){
    localStorage.setItem(key,JSON.stringify(merged));document.body.dataset.fixtureFormulaSaved='true';setSaved(merged);
   }}/></>;
 }
-createRoot(document.getElementById('root')!).render(params.get('mode')==='category'?<CategoryFixture/>:params.get('mode')==='layers'?<LayerFixture/>:params.get('mode')==='formula'?<FormulaFixture/>:['grid','detach'].includes(params.get('mode')||'')?<GridFixture/>:<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={room.floorId} floorName={room.floorName} workVolumes={[work]} onSaveRoom={forbidden} onDeleteRoom={forbidden}/>);
+createRoot(document.getElementById('root')!).render(params.get('mode')==='editor-category'?<EditorCategoryFixture/>:params.get('mode')==='category'?<CategoryFixture/>:params.get('mode')==='layers'?<LayerFixture/>:params.get('mode')==='formula'?<FormulaFixture/>:['grid','detach'].includes(params.get('mode')||'')?<GridFixture/>:<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={room.floorId} floorName={room.floorName} workVolumes={[work]} onSaveRoom={forbidden} onDeleteRoom={forbidden}/>);
