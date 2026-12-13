@@ -1,0 +1,90 @@
+name: PROD exact source Highlight accepted quantity typography audit (NO DEPLOY)
+on:
+  push:
+    branches: ['qa/pr587-prod-highlight-font-20261213']
+    paths: ['.github/workflows/qa-pr587-prod-highlight-font-20261213.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d8eed7e01d3241b206ceb28cc7e90e4a3977c92e
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - name: Measure actual modal before and after inspection status change, isolated fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 'd8eed7e01d3241b206ceb28cc7e90e4a3977c92e'
+          mkdir -p scripts/fixtures/qa-highlight-font runtime-evidence
+          cat > scripts/fixtures/qa-highlight-font/index.html <<'HTML'
+          <!doctype html><html lang="vi"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="./main.tsx"></script></body></html>
+          HTML
+          cat > scripts/fixtures/qa-highlight-font/main.tsx <<'TSX'
+          import React from 'react';
+          import {createRoot} from 'react-dom/client';
+          import {RoomHighlightModal} from '../../../src/components/RoomHighlightModal';
+          import type {RoomProgressItem,WorkVolume} from '../../../src/types';
+          import '../../../src/index.css';
+          import '../../../src/styles/desktopWorkspace.css';
+          import '../../../src/styles/desktopWorkspaceDeep.css';
+          import '../../../src/styles/desktopWorkspaceCompact.css';
+          const accepted=new URLSearchParams(location.search).get('accepted')==='1';
+          const work:WorkVolume={id:'QA-C1',workCategoryId:'QA-C1',title:'Trần kiểm thử',floor:'Tầng kiểm thử',floorId:'F1',floorIds:['F1'],category:'Trần',unit:'m²',planned:100,actual:0,unitPrice:0,status:'Chưa thi công'};
+          const room:RoomProgressItem={id:'QA-R1',floorId:'F1',floorName:'Tầng kiểm thử',roomName:'Phòng kiểm thử',workCategory:work.title,workCategoryId:work.id,categoryVolumes:{[work.title]:25},categoryVolumeUnits:{[work.title]:'m²'},workVolume:25,volumeUnit:'m²',x:10,y:10,width:20,height:20,updatedAt:1,frameStatus:'Đã hoàn thành',boardStatus:'Đã hoàn thành',inspectionStatus:accepted?'Đạt nghiệm thu':'Chưa nghiệm thu',subItems:[{id:'QA-S1',name:'Khung',category:work.title,workCategoryId:work.id,status:'Đã hoàn thành',inspectionStatus:accepted?'Đạt nghiệm thu':'Chưa nghiệm thu',workVolume:20,volumeUnit:'m²'}]};
+          const forbidden=()=>{document.body.dataset.fixtureUnexpectedWrite='true';throw new Error('Business write forbidden')};
+          createRoot(document.getElementById('root')!).render(<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={room.floorId} floorName={room.floorName} workVolumes={[work]} onSaveRoom={forbidden} onDeleteRoom={forbidden}/>);
+          TSX
+          cat > qa-highlight-font.mjs <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import {spawn} from 'node:child_process';
+          import {chromium} from 'playwright';
+          const base='http://127.0.0.1:4182',url=base+'/scripts/fixtures/qa-highlight-font/index.html';
+          const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','4182','--strictPort'],{env:{...process.env,VITE_APP_ENV:'DEV',VITE_RUNTIME_BACKEND:'firebase-only',VITE_USE_FIREBASE_EMULATORS:'true',VITE_FIREBASE_EMULATOR_PROJECT_ID:'demo-hnl-qltc-dev'},stdio:'inherit'});
+          let browser;const results=[];
+          try{
+            let ok=false;for(let i=0;i<120;i++){try{if((await fetch(url)).ok){ok=true;break}}catch{}await new Promise(r=>setTimeout(r,250))}assert(ok);
+            browser=await chromium.launch();
+            for(const width of [360,393,1280]){
+              const ctx=await browser.newContext({viewport:{width,height:850},locale:'vi-VN',hasTouch:width<500,isMobile:width<500,serviceWorkers:'block'});
+              await ctx.route('**/*',r=>new URL(r.request().url()).origin===base&&['GET','HEAD'].includes(r.request().method())?r.continue():r.abort());
+              await ctx.routeWebSocket('**/*',w=>w.close());
+              const page=await ctx.newPage();
+              async function measure(stage){
+                const main=page.locator('[data-hnl-main-quantity-row] input').first();
+                const child=page.locator('[data-hnl-subitem-readonly-quantity="QA-S1"] :is(input,output)').first();
+                await main.waitFor();await child.waitFor();
+                const info=el=>({tag:el.tagName,font:getComputedStyle(el).fontSize,weight:getComputedStyle(el).fontWeight,opacity:getComputedStyle(el).opacity,height:el.getBoundingClientRect().height,disabled:el.disabled??null,value:el.value??el.textContent});
+                const result={width,stage,main:await main.evaluate(info),child:await child.evaluate(info)};
+                assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);
+                results.push(result);console.log('HIGHLIGHT FONT AUDIT '+JSON.stringify(result));
+                await page.locator('[data-hnl-main-quantity-row]').first().scrollIntoViewIfNeeded();
+                await page.screenshot({path:'runtime-evidence/'+width+'-'+stage+'.png'});
+              }
+              await page.goto(url,{waitUntil:'domcontentloaded'});
+              await measure('before');
+              const card=page.locator('[data-hnl-room-subitem-card="QA-S1"]');
+              await card.getByRole('button',{name:'🏆 Đạt NT',exact:true}).click();
+              await measure('clicked');
+              await page.goto(url+'?accepted=1',{waitUntil:'domcontentloaded'});
+              await measure('reopened-accepted');
+              await ctx.close();
+            }
+          }finally{fs.writeFileSync('runtime-evidence/highlight-font.json',JSON.stringify(results,null,2));await browser?.close();server.kill();}
+          JS
+          node qa-highlight-font.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: PR587-prod-highlight-font-audit
+          path: runtime-evidence/
