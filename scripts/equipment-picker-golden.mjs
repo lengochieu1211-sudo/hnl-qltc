@@ -54,6 +54,16 @@ assert.equal(buildEquipmentTemplateSourceItems(master, []).length, 1, 'soft-dele
 assert.equal(buildEquipmentTemplateSourceItems([], []).length, 0, 'empty inputs are safe');
 
 const warehouse = fs.readFileSync('src/components/WarehouseTab.tsx', 'utf8');
+const { displaySearchTokens, matchesDisplaySearch } = compile('src/utils/displaySearch.ts');
+for (const query of ['', '   ', '\\t']) assert.equal(displaySearchTokens(query).length, 0, 'blank search has no tokens');
+const typedTokens = displaySearchTokens('may han');
+assert.ok(typedTokens.length > 0 && matchesDisplaySearch(typedTokens, 'Máy hàn', 'Cái'), 'accentless equipment search still works');
+for (const catalog of ['MaterialNorms', 'EquipmentCatalog']) {
+  for (const condition of ['> 0', '=== 0']) {
+    assert.ok(warehouse.includes('{normalizedMaterialPickerSearch.length > 0 && filtered' + catalog + '.length ' + condition + ' && ('), 'suggestions/no-results require nonempty tokens: ' + catalog + ' ' + condition);
+  }
+  assert.ok(!warehouse.includes('{normalizedMaterialPickerSearch && filtered' + catalog), 'empty array truthiness regression');
+}
 const picker = fs.readFileSync('src/components/CatalogTemplatePickerModal.tsx', 'utf8');
 const panel = fs.readFileSync('src/components/EquipmentCatalogPanel.tsx', 'utf8');
 assert.ok(warehouse.includes('data-hnl-equipment-voucher-search-results="true"'), 'equipment has a live suggestion dropdown');
