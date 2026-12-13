@@ -10,6 +10,7 @@ import { getHnlPrimaryThemeColors } from './utils/hnlPrimaryTheme';
 import { GlobalConfirmModal } from './components/GlobalConfirmModal';
 import { ContextBackButton } from './components/ContextBackButton';
 import { captureScopedUndoStep, applyScopedUndoStep, type ScopedUndoStep } from './utils/undoRedoScoped';
+import { validateHighlightLayerOrder, remapDuplicatedHighlightOrder } from './utils/highlightLayerOrder';
 import { assertP21DemoFullProjectSaveBoundary, p21DemoLocalMutationError, p21DemoHistoryMutationError } from './utils/p21DemoWriterBoundary';
 import { ROOM_SIDECAR_DEMO_MODE } from './lib/roomSidecarDemoMode';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
@@ -6889,12 +6890,24 @@ function AuthenticatedApp() {
     });
   };
 
-  const handleUpdateFloorPlan = (id: string, updates: Partial<FloorPlan>) => {
+  const handleUpdateFloorPlan = (id: string, updates: Partial<FloorPlan>, expectedPreviewToken?: string) => {
     if (!isProjectRoleResolved || !canManageFloorPlanStructure(currentUserRole)) return;
-    updateAppData((prev) => ({
-      ...prev,
-      floorPlans: prev.floorPlans.map((fp) => (fp.id === id ? { ...fp, ...updates } : fp)),
-    }));
+    updateAppData((prev) => {
+      if (Object.prototype.hasOwnProperty.call(updates, 'highlightLayerOrder')) {
+        const currentFloor = prev.floorPlans.find(fp => fp.id === id);
+        const rooms = prev.roomProgressList.filter(room => room.floorId === id && room.deletedAt == null);
+        if (!currentFloor || Object.keys(updates).length !== 1 ||
+            !validateHighlightLayerOrder(currentFloor, rooms, updates.highlightLayerOrder, expectedPreviewToken)) {
+          window.setTimeout(() => alert('Thứ tự lớp hoặc danh sách Highlight đã thay đổi. Chưa lưu, hãy chọn lại.'), 0);
+          return prev;
+        }
+        return { ...prev, floorPlans: prev.floorPlans.map(fp => fp.id === id ? { ...fp, highlightLayerOrder: [...updates.highlightLayerOrder!] } : fp) };
+      }
+      return {
+        ...prev,
+        floorPlans: prev.floorPlans.map((fp) => (fp.id === id ? { ...fp, ...updates } : fp)),
+      };
+    });
   };
 
   // Online transaction writes only source-bound floor calibration; realtime owns local state.
@@ -7342,6 +7355,10 @@ function AuthenticatedApp() {
           updatedAt: now,
         };
       });
+
+      const copiedLayerOrder = remapDuplicatedHighlightOrder(sourceRooms, sourcePlan.highlightLayerOrder, roomIdMap);
+      if (copiedLayerOrder !== undefined) newPlan.highlightLayerOrder = copiedLayerOrder;
+      else delete newPlan.highlightLayerOrder;
 
       // Checklist criteria are useful as a template, but all result/history fields
       // are reset for the new floor. Defects are intentionally NOT duplicated.
