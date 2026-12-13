@@ -4696,7 +4696,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
                         className="w-full bg-white border border-slate-200 rounded-xl py-2.5 pl-9 pr-3 text-slate-800"
                         autoComplete="off"
                       />
-                      {normalizedMaterialPickerSearch && filteredMaterialNorms.length > 0 && (
+                      {normalizedMaterialPickerSearch.length > 0 && filteredMaterialNorms.length > 0 && (
                         <div className="absolute left-0 right-0 top-full mt-1 z-30 max-h-52 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
                           {filteredMaterialNorms.slice(0, 20).map((m) => (
                             <button
@@ -4724,7 +4724,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
                       <option value="">— Chọn vật tư —</option>
                       {filteredMaterialNorms.map((m) => <option key={m.id} value={m.id}>[{m.category}] {m.materialName} ({m.unit})</option>)}
                     </select>
-                    {normalizedMaterialPickerSearch && filteredMaterialNorms.length === 0 && (
+                    {normalizedMaterialPickerSearch.length > 0 && filteredMaterialNorms.length === 0 && (
                       <p className="text-[10px] text-amber-700 lg:col-span-2">Không tìm thấy vật tư phù hợp. {hasNormManageAccess ? 'Bấm “Thêm vật tư mới” phía trên để tạo danh mục.' : 'Nhờ ADMIN thêm vật tư vào danh mục trước.'}</p>
                     )}
                   </div>
@@ -4763,7 +4763,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
                         autoComplete="off"
                         aria-label="Tìm thiết bị trong danh mục kho"
                       />
-                      {normalizedMaterialPickerSearch && filteredEquipmentCatalog.length > 0 && (
+                      {normalizedMaterialPickerSearch.length > 0 && filteredEquipmentCatalog.length > 0 && (
                         <div data-hnl-equipment-voucher-search-results="true" aria-label="Gợi ý thiết bị" className="absolute left-0 right-0 top-full mt-1 z-30 max-h-52 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
                           {filteredEquipmentCatalog.slice(0, 20).map((item) => (
                             <button
@@ -4791,7 +4791,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
                       <option value="|||">— Chọn thiết bị —</option>
                       {filteredEquipmentCatalog.map((item) => <option key={`${item.name}|${item.unit}`} value={`${item.name}|||${item.unit}`}>{item.displayName || item.name} ({item.unit}){item.displayName !== item.name ? ' · ' + item.name : ''}</option>)}
                     </select>
-                    {normalizedMaterialPickerSearch && filteredEquipmentCatalog.length === 0 && (
+                    {normalizedMaterialPickerSearch.length > 0 && filteredEquipmentCatalog.length === 0 && (
                       <button type="button" onClick={() => { setIsNewEquipment(true); setCustomMaterial(materialPickerSearch.trim()); setMaterialPickerSearch(''); }} className="text-left text-[10px] font-bold text-blue-700 lg:col-span-2">
                         Không có thiết bị này · + Thêm thiết bị mới
                       </button>
