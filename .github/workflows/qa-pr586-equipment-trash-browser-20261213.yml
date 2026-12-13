@@ -83,7 +83,7 @@ jobs:
               assert.equal(await sheet.locator('[data-count]').innerText(),'2');await group.getByRole('button',{name:'Dọn thiết bị đã xóa (2)'}).waitFor();
               for(const geom of await rows.evaluateAll(nodes=>nodes.map(row=>{const info=row.querySelector('[data-hnl-trash-info]'),actions=row.querySelector('[data-hnl-trash-actions]'),a=info.getBoundingClientRect(),b=actions.getBoundingClientRect();return {overflow:row.scrollWidth-row.clientWidth,below:b.top>=a.bottom-1,side:b.left>=a.right-1,heights:[...actions.querySelectorAll('button')].map(x=>x.getBoundingClientRect().height)}}))){assert(geom.overflow<=1);assert(width<1024?geom.below:geom.side);assert(geom.heights.every(x=>x>=39))}
               await page.screenshot({path:'runtime-evidence/equipment-'+width+'.png'});
-              await sheet.locator('[data-verify]').click();await rows.first().waitFor({state:'detached'});assert.equal(await sheet.locator('[data-count]').innerText(),'unknown');
+              await sheet.locator('[data-verify]').click();await rows.first().waitFor({state:'detached'});await page.waitForFunction(()=>document.querySelector('[data-count]')?.textContent==='unknown');assert.equal(await sheet.locator('[data-count]').innerText(),'unknown');
               await sheet.locator('[data-verify]').click();await rows.nth(1).waitFor();
               await sheet.locator('[data-network]').click();await rows.first().waitFor({state:'detached'});assert.equal(await group.getByRole('button',{name:/Khôi phục|Bỏ khỏi Thùng rác/}).count(),0);
               await sheet.locator('[data-network]').click();await rows.nth(1).waitFor();
