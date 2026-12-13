@@ -20,6 +20,7 @@ import {
   updateDoc,
   deleteDoc,
   deleteField,
+  FieldPath,
   runTransaction,
   writeBatch,
   getDocsFromServer,
@@ -668,6 +669,30 @@ try {
     }));
     assert.equal((await getDocFromServer(categoryRemoteRef)).data().workCategoryId,'CAT-NEW');
     console.log('PASS category correction: whole-map replacement and stale revision denied');
+    // Room editor uses set(..., mergeFields) rather than the Quick Grid transaction.
+    const editorCategoryRef=doc(db,'projects',pid,'rooms','ROOM-EDITOR-CATEGORY-FORMULA');
+    const editorRemoteRef=doc(fd,'projects',pid,'rooms','ROOM-EDITOR-CATEGORY-FORMULA');
+    await expectAllowed('ADMIN creates room editor category formula fixture',()=>setDoc(editorCategoryRef,{...formulaSeed,id:'ROOM-EDITOR-CATEGORY-FORMULA'}));
+    const movedPayload={
+      workCategory:'Vách',workCategoryId:'CAT-NEW',
+      categoryVolumes:{'CAT-NEW':50},categoryVolumeUnits:{'CAT-NEW':'m²'},
+      quantityFormulaSettings:{'main:id:CAT-NEW':{...formulaMain,categoryKey:'id:CAT-NEW'},'sub:S1':{...formulaChild,categoryKey:'id:CAT-NEW'}},
+      subItems:formulaSeed.subItems.map(s=>({...s,category:'Vách',workCategoryId:'CAT-NEW'})),
+      revision:2,updatedAt:ft+1
+    };
+    const writeCategory=(ref,payload)=>setDoc(ref,payload,{mergeFields:Object.keys(payload).map(k=>new FieldPath(k))});
+    await disableNetwork(db);
+    try{
+      const queued=writeCategory(editorCategoryRef,movedPayload);
+      await enableNetwork(db);await queued;
+      const remote=(await getDocFromServer(editorRemoteRef)).data();
+      assert.deepEqual(remote.categoryVolumes,{'CAT-NEW':50});
+      assert.deepEqual(Object.keys(remote.quantityFormulaSettings).sort(),['main:id:CAT-NEW','sub:S1']);
+      assert.equal(remote.subItems[0].id,'S1');assert.equal(remote.workVolume,50);assert.equal(remote.x,formulaSeed.x);
+      await expectDenied('stale room editor category field-mask write denied',()=>writeCategory(editorCategoryRef,{...movedPayload,updatedAt:ft+2}));
+      assert.deepEqual((await getDocFromServer(editorRemoteRef)).data().quantityFormulaSettings,remote.quantityFormulaSettings);
+    }finally{await enableNetwork(db);}
+    console.log('PASS room editor category field mask: offline/reconnect, second ADMIN readback, stale write denied');
 
 
     assert.equal((await getDocFromServer(fr)).data().quantityFormulaSettings['sub:S1'].expression,'KL*2');

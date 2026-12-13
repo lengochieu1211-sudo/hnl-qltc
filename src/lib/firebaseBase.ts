@@ -56,6 +56,7 @@ import { commitCrewAutoTeamPair } from './crewAutoTeamCloud';
 import type { DirectHighlightCommitRequest } from '../utils/floorHighlightDirectShapes';
 import { canApplyDirectHighlightShapes, canApplyDirectHighlightQuantity, withDirectHighlightShapes, withDirectHighlightQuantity, verifyDirectHighlightMeasurement, isDirectPrimaryCategory } from '../utils/floorHighlightDirectShapes';
 import { floorMetricSourceKey } from '../utils/highlightMetricGeometry';
+import { roomCategoryMergePaths } from '../utils/roomFormulaRetention';
 const env = (import.meta as any).env || {};
 const p21DemoWriterGates = {
   roomSidecarDemo: String(env.VITE_P21_ROOM_SIDECAR_DEMO || '') === 'P21_LOCAL_EMULATOR_ONLY',
@@ -2080,6 +2081,9 @@ export function sanitizePayloadForCloud(obj: any): any {
 // at the top level. Firestore merge:true recursively merges nonempty maps and
 // would keep removed keys. Missing maps here mean the editor cleared all keys.
 function businessRecordMergeOptions(subcollection: string, payload: Record<string, any>): SetOptions {
+  if (subcollection === 'rooms' && Object.prototype.hasOwnProperty.call(payload,'quantityFormulaSettings')) {
+    return { mergeFields: roomCategoryMergePaths(payload).map(path=>new FieldPath(...path)) };
+  }
   if (subcollection !== 'material_norms') return { merge: true };
   return { mergeFields: Object.keys(payload).map(key => new FieldPath(key)) };
 }

@@ -192,6 +192,51 @@ try {
    results.push({width,formulaRetention:conflict?'conflict preserved on save/reload':'main+sub save/reload, explicit numeric override',synthetic:true});await ctx.close();
   }
  }
+ for(const [width,height] of [[1280,800],[393,852]]){
+  const ctx=await browser.newContext({viewport:{width,height},locale:'vi-VN',isMobile:width<1024,hasTouch:width<1024});
+  await ctx.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
+  const page=await ctx.newPage(),errors=[],dialogs=[];
+  page.on('pageerror',e=>errors.push(e.message));page.on('dialog',async d=>{dialogs.push(d.message());await d.dismiss();});
+  await page.goto(url+'?mode=editor-category',{waitUntil:'domcontentloaded'});
+  const main=title=>page.getByRole('textbox',{name:'Khối lượng hạng mục chính '+title,exact:true});
+  const sub=page.getByRole('textbox',{name:'Khối lượng hạng mục con Khung',exact:true});
+  const select=page.locator('[data-hnl-room-category-title-row="true"] select');
+  const expression=async(input,raw)=>{await input.focus();assert.equal(await input.inputValue(),raw);await input.blur();};
+  await main('Trần kiểm thử').waitFor({state:'visible',timeout:20000});
+  await expression(main('Trần kiểm thử'),'5*5');await expression(sub,'KL*2');
+  await select.selectOption('Vách kiểm thử');
+  assert.equal(await select.inputValue(),'Trần kiểm thử');assert.equal(dialogs.length,1);assert.match(dialogs[0],/khác đơn vị/i);
+  await select.selectOption('Trần mới kiểm thử');
+  await expression(main('Trần mới kiểm thử'),'5*5');await expression(sub,'KL*2');
+  await select.selectOption('Trần kiểm thử');await expression(main('Trần kiểm thử'),'5*5');
+  // Unsaved drafts must move with the category, too.
+  await main('Trần kiểm thử').focus();assert.equal(await main('Trần kiểm thử').inputValue(),'5*5');
+  await main('Trần kiểm thử').fill('10*5');assert.equal(await main('Trần kiểm thử').inputValue(),'10*5');await main('Trần kiểm thử').blur();
+  assert.equal(await main('Trần kiểm thử').inputValue(),'50');
+  await sub.focus();assert.equal(await sub.inputValue(),'KL*2');
+  await sub.fill('KL*3');assert.equal(await sub.inputValue(),'KL*3');await sub.blur();
+  assert.equal(await sub.inputValue(),'150');
+  await select.selectOption('Trần mới kiểm thử');
+  await expression(main('Trần mới kiểm thử'),'10*5');await expression(sub,'KL*3');
+  await page.getByRole('button',{name:'Lưu thay đổi nghiệm thu',exact:true}).click();
+  await page.waitForFunction(()=>document.body.dataset.fixtureEditorCategorySaved==='true');
+  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('fixture-editor-category-formula')));
+  assert.equal(saved.id,'R1');assert.equal(saved.workCategoryId,'FIXTURE-C3');assert.equal(saved.workVolume,50);
+  assert.deepEqual(saved.categoryVolumes,{'Trần mới kiểm thử':50});
+  assert.deepEqual(saved.categoryVolumeUnits,{'Trần mới kiểm thử':'m²'});
+  assert.equal(saved.subItems[0].id,'FIXTURE-S1');assert.equal(saved.subItems[0].workCategoryId,'FIXTURE-C3');
+  assert.equal(saved.subItems[0].workVolume,150);
+  assert.equal(saved.quantityFormulaSettings['main:id:FIXTURE-C1'],undefined);
+  assert.equal(saved.quantityFormulaSettings['main:id:FIXTURE-C3'].expression,'10*5');
+  assert.equal(saved.quantityFormulaSettings['sub:FIXTURE-S1'].expression,'KL*3');
+  assert.equal(saved.quantityFormulaSettings['sub:FIXTURE-S1'].categoryKey,'id:FIXTURE-C3');
+  await page.reload({waitUntil:'domcontentloaded'});await main('Trần mới kiểm thử').waitFor({state:'visible',timeout:20000});
+  assert.equal(await main('Trần mới kiểm thử').inputValue(),'50');assert.equal(await sub.inputValue(),'150');
+  await expression(main('Trần mới kiểm thử'),'10*5');await expression(sub,'KL*3');
+  await page.screenshot({path:folder+'/editor-category-formulas-'+width+'.png'});
+  assert.deepEqual(errors,[]);assert.equal(dialogs.length,1);
+  results.push({width,editorCategoryFormulaRetention:'PASS',synthetic:true});await ctx.close();
+ }
  for(const [width,height,role] of [[1280,800,'ADMIN'],[393,852,'ADMIN'],[1280,800,'VIEWER']]){
    const touch=width<1024,ctx=await browser.newContext({viewport:{width,height},locale:'vi-VN',isMobile:touch,hasTouch:touch});
    await ctx.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
