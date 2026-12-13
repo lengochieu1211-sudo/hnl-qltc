@@ -47,6 +47,13 @@ try{
   await size.selectOption('100');assert.equal(await cards.count(),59);assert.equal(await bottom.count(),0);
   await size.selectOption('30');const search=page.locator('[data-hnl-warehouse-voucher-search] input');await search.fill('Tấm nhóm A');
   await page.waitForFunction(()=>document.querySelectorAll('[data-hnl-warehouse-voucher-id]').length===19);assert.match(await top.innerText(),/1–19 \/ 19 phiếu/);assert.equal(await bottom.count(),0);assert.equal(await all.count(),0);
+  const accentedIds=await cards.evaluateAll(rows=>rows.map(row=>row.getAttribute('data-hnl-warehouse-voucher-id')));
+  for(const query of ['tam nhom A','TAM NHOM A','A nhom tam','  tam   nhom A  ']){
+   await search.fill(query);
+   assert.deepEqual(await cards.evaluateAll(rows=>rows.map(row=>row.getAttribute('data-hnl-warehouse-voucher-id'))),accentedIds,'Accent/token search differs at '+width+' query='+query);
+   assert.match(await top.innerText(),/1–19 \/ 19 phiếu/);
+  }
+  await search.fill('khong-co-vat-tu-zzzz');assert.equal(await cards.count(),0);
   await search.fill('PAGE-0059');await page.waitForFunction(()=>document.querySelectorAll('[data-hnl-warehouse-voucher-id]').length===1);
   assert.equal(await cards.first().getAttribute('data-hnl-warehouse-voucher-id'),'PAGE-0059');
   await search.fill('');await page.locator('[data-page-viewer]').click();assert.equal(await all.count(),0);assert.equal(await page.getByRole('button',{name:/^Xóa phiếu/}).count(),0);

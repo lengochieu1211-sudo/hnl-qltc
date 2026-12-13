@@ -1,3 +1,4 @@
+import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import React, { useEffect, useState, useMemo } from 'react';
 import { 
   Bell, 
@@ -65,6 +66,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
   const activeAlerts = allAlerts;
 
   const filteredAlerts = useMemo(() => {
+    const searchTokens = displaySearchTokens(searchQuery);
     return activeAlerts.filter(alert => {
       // Deadline filter
       if (filterType === 'overdue' && !alert.isOverdue) return false;
@@ -75,11 +77,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
 
       // Search query filter
       if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchTitle = alert.title.toLowerCase().includes(q);
-        const matchFloor = alert.floor.toLowerCase().includes(q);
-        const matchCat = (alert.category || '').toLowerCase().includes(q);
-        return matchTitle || matchFloor || matchCat;
+        return matchesDisplaySearch(searchTokens, alert.title, alert.floor, alert.category);
       }
       return true;
     });

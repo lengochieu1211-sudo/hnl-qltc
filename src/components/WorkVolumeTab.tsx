@@ -1,3 +1,4 @@
+import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import { ExpressionDisplayInput } from './ExpressionDisplayInput';
 import { DesktopWorkspaceMetrics } from './DesktopWorkspaceMetrics';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
@@ -547,7 +548,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
 
   const detailRows = useMemo(() => {
     if (!detailBreakdown) return [];
-    const query = detailSearch.trim().toLocaleLowerCase('vi-VN');
+    const query = displaySearchTokens(detailSearch);
     return detailBreakdown.rows.filter((row) => {
       const floor = floorPlans.find((item) => item.id === row.floorId);
       const groupId = floor ? resolveFloorStructureGroupId(floor, normalizedStructureConfig) : normalizedStructureConfig.defaultGroupId;
@@ -555,7 +556,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
       if (detailFloorIds.length > 0 && !detailFloorIds.includes(row.floorId)) return false;
       if (detailRoomIds.length > 0 && !detailRoomIds.includes(row.roomId)) return false;
       if (detailTeamNames.length > 0 && !row.teamNames.some((name) => detailTeamNames.includes(name))) return false;
-      return !query || [row.roomName, row.floorName, ...row.teamNames].join(' ').toLocaleLowerCase('vi-VN').includes(query);
+      return matchesDisplaySearch(query, row.roomName, row.floorName, ...row.teamNames);
     }).sort((a, b) => {
       let comparison = 0;
       if (detailSortBy === 'room') comparison = a.roomName.localeCompare(b.roomName, 'vi-VN', { numeric: true, sensitivity: 'base' });

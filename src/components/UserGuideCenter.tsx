@@ -1,14 +1,9 @@
+import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import React, { useMemo, useState } from 'react';
 import { BookOpen, ChevronRight, Image as ImageIcon, Info, Monitor, Search, ShieldAlert, Smartphone } from 'lucide-react';
 import { getGuideTopicCount, guideGroups, type GuideTopic } from './UserGuideContent';
 
 type GuideDevice = 'pc' | 'mobile';
-
-const normalizeSearch = (value: string): string => value
-  .normalize('NFD')
-  .replace(/[\u0300-\u036f]/g, '')
-  .replace(/đ/g, 'd').replace(/Đ/g, 'D')
-  .toLocaleLowerCase('vi-VN');
 
 const GuideIllustration: React.FC<{ topic: GuideTopic; entry: string; device: GuideDevice }> = ({ topic, entry, device }) => {
   const actualImage = device === 'pc' ? topic.desktopImage : topic.mobileImage;
@@ -67,13 +62,11 @@ export const UserGuideCenter: React.FC = () => {
   const [selectedId, setSelectedId] = useState('login');
   const [allGroupsOpen, setAllGroupsOpen] = useState(false);
   const filteredGroups = useMemo(() => {
-    const search = normalizeSearch(query.trim());
-    if (!search) return guideGroups;
+    const search = displaySearchTokens(query);
+    if (!search.length) return guideGroups;
     return guideGroups.map((group) => ({
       ...group,
-      topics: group.topics.filter((topic) => normalizeSearch([
-        group.title, group.summary, topic.title, topic.summary, topic.steps.join(' '),
-      ].join(' ')).includes(search)),
+      topics: group.topics.filter((topic) => matchesDisplaySearch(search, group.title, group.summary, topic.title, topic.summary, ...topic.steps)),
     })).filter((group) => group.topics.length > 0);
   }, [query]);
   const displayedTopics = filteredGroups.flatMap((group) => group.topics);
