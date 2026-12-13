@@ -1,0 +1,104 @@
+name: PR586 scoped equipment Trash browser gate (NO DEPLOY)
+on:
+  push:
+    branches: ['qa/pr586-equipment-trash-browser-20261213']
+    paths: ['.github/workflows/qa-pr586-equipment-trash-browser-20261213.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d56ba84931b3c3554a9562acd2bccd0c7fec54d6
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - name: Real candidate component with isolated synthetic rows
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 'd56ba84931b3c3554a9562acd2bccd0c7fec54d6'
+          mkdir -p scripts/fixtures/qa-equipment runtime-evidence
+          cat > scripts/fixtures/qa-equipment/index.html <<'HTML'
+          <!doctype html><html lang="vi"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="./main.tsx"></script></body></html>
+          HTML
+          cat > scripts/fixtures/qa-equipment/main.tsx <<'TSX'
+          import React,{useState,useCallback} from 'react';
+          import {createRoot} from 'react-dom/client';
+          import {Trash2} from 'lucide-react';
+          import {SettingsAccordionCard} from '../../../src/components/SettingsAccordionCard';
+          import {EquipmentDeletedCatalogRecovery} from '../../../src/components/EquipmentDeletedCatalogRecovery';
+          import type {EquipmentCatalogRecord,subscribeEquipmentCatalog} from '../../../src/lib/equipmentCatalog';
+          import '../../../src/index.css';
+          let verified=true;
+          const listeners=new Set<()=>void>();
+          const subscribe:typeof subscribeEquipmentCatalog=(project,onData)=>{
+            const make=(id:string,name:string,age:number):EquipmentCatalogRecord=>({id,projectId:project,name,unit:'Cái',category:'',brand:'',model:'',specifications:'',notes:'',revision:2,createdAt:1,updatedAt:2,deletedAt:Date.now()-age*86400000});
+            const emit=()=>onData(project==='TEST-A'?[make('EQ-A','Máy in Canon',1),make('EQ-B','Xe nâng tay tên rất dài để kiểm tra giao diện trên điện thoại',40),{...make('EQ-C','Thiết bị đã dọn',45),trashDiscardedAt:Date.now()}]:[],verified);
+            listeners.add(emit);const timer=setTimeout(emit,40);return()=>{clearTimeout(timer);listeners.delete(emit)};
+          };
+          function Fixture(){
+            const [project,setProject]=useState('TEST-A'),[online,setOnline]=useState(true),[admin,setAdmin]=useState(true),[tick,setTick]=useState(0),[count,setCount]=useState('unknown');
+            const onCount=useCallback((_p:string,n:number,_t:readonly unknown[],ready:boolean)=>setCount(ready?String(n):'unknown'),[]);
+            return <div className="p-3"><SettingsAccordionCard id="trash-recovery-card" icon={Trash2} title="Thùng rác" description="Kiểm thử cô lập" unmountOnClose>
+              <button data-network onClick={()=>setOnline(v=>!v)}>Đổi mạng</button>
+              <button data-role onClick={()=>setAdmin(v=>!v)}>Đổi quyền</button>
+              <button data-switch onClick={()=>setProject(v=>v==='TEST-A'?'TEST-B':'TEST-A')}>Đổi dự án</button>
+              <button data-verify onClick={()=>{verified=!verified;listeners.forEach(f=>f());}}>Đổi xác minh</button>
+              <button data-stress onClick={async()=>{for(let i=0;i<100;i++){listeners.forEach(f=>f());setTick(i+1);await new Promise(requestAnimationFrame)}}}>Stress</button>
+              <p data-count>{count}</p><p data-tick>{tick}</p>
+              {admin&&<section key={`warehouse-trash:${project}`}>Phiếu kho giả lập</section>}
+              {admin&&<EquipmentDeletedCatalogRecovery key={`equipment-trash:${project}`} projectId={project} retentionDays={30} online={online} onCountChange={onCount} subscribeRows={subscribe}/>}
+            </SettingsAccordionCard></div>;
+          }
+          createRoot(document.getElementById('root')!).render(<React.StrictMode><Fixture/></React.StrictMode>);
+          TSX
+          cat > qa-equipment.mjs <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import {spawn} from 'node:child_process';
+          import {chromium} from 'playwright';
+          const base='http://127.0.0.1:4180',url=base+'/scripts/fixtures/qa-equipment/index.html';
+          const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','4180','--strictPort'],{env:{...process.env,VITE_APP_ENV:'DEV',VITE_RUNTIME_BACKEND:'firebase-only',VITE_USE_FIREBASE_EMULATORS:'true',VITE_FIREBASE_EMULATOR_PROJECT_ID:'demo-hnl-qltc-dev'},stdio:'inherit'});
+          let browser;const results=[];
+          try{
+            let ok=false;for(let i=0;i<120;i++){try{if((await fetch(url)).ok){ok=true;break}}catch{}await new Promise(r=>setTimeout(r,250))}assert(ok);
+            browser=await chromium.launch();
+            for(const width of [320,360,393,1280]){
+              const ctx=await browser.newContext({viewport:{width,height:850},locale:'vi-VN',hasTouch:width<500,serviceWorkers:'block'});
+              await ctx.route('**/*',r=>new URL(r.request().url()).origin===base&&['GET','HEAD'].includes(r.request().method())?r.continue():r.abort());
+              await ctx.routeWebSocket('**/*',w=>w.close());
+              const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(/same key|duplicate key/i.test(m.text()))errors.push(m.text())});
+              await page.goto(url,{waitUntil:'domcontentloaded'});await page.locator('#trash-recovery-card summary').click();
+              const sheet=page.locator('[data-hnl-settings-sheet="trash-recovery-card"]'),group=sheet.locator('[data-hnl-equipment-trash-common]');
+              const rows=group.locator('[data-hnl-trash-row="equipment"]');
+              await rows.nth(1).waitFor();assert.equal(await rows.count(),2);assert.equal(await group.getByText('Thiết bị đã dọn',{exact:true}).count(),0);
+              assert.equal(await sheet.locator('[data-count]').innerText(),'2');await group.getByRole('button',{name:'Dọn thiết bị đã xóa (2)'}).waitFor();
+              for(const geom of await rows.evaluateAll(nodes=>nodes.map(row=>{const info=row.querySelector('[data-hnl-trash-info]'),actions=row.querySelector('[data-hnl-trash-actions]'),a=info.getBoundingClientRect(),b=actions.getBoundingClientRect();return {overflow:row.scrollWidth-row.clientWidth,below:b.top>=a.bottom-1,side:b.left>=a.right-1,heights:[...actions.querySelectorAll('button')].map(x=>x.getBoundingClientRect().height)}}))){assert(geom.overflow<=1);assert(width<1024?geom.below:geom.side);assert(geom.heights.every(x=>x>=39))}
+              await page.screenshot({path:'runtime-evidence/equipment-'+width+'.png'});
+              await sheet.locator('[data-verify]').click();await rows.first().waitFor({state:'detached'});assert.equal(await sheet.locator('[data-count]').innerText(),'unknown');
+              await sheet.locator('[data-verify]').click();await rows.nth(1).waitFor();
+              await sheet.locator('[data-network]').click();await rows.first().waitFor({state:'detached'});assert.equal(await group.getByRole('button',{name:/Khôi phục|Bỏ khỏi Thùng rác/}).count(),0);
+              await sheet.locator('[data-network]').click();await rows.nth(1).waitFor();
+              await sheet.locator('[data-switch]').click();await group.getByText('Không có thiết bị đã xóa.',{exact:true}).waitFor();assert.equal(await rows.count(),0);
+              await sheet.locator('[data-switch]').click();await rows.nth(1).waitFor();
+              await sheet.locator('[data-stress]').click();await page.waitForFunction(()=>document.querySelector('[data-tick]')?.textContent==='100');assert.equal(await group.count(),1);assert.equal(await rows.count(),2);
+              await sheet.locator('[data-role]').click();await group.waitFor({state:'detached'});await sheet.locator('[data-role]').click();await rows.nth(1).waitFor();
+              assert.deepEqual(errors,[]);results.push({width,status:'PASS'});await ctx.close();
+            }
+            console.log('PR586 EQUIPMENT TRASH BROWSER PASS '+results.length+'/4');
+          }finally{fs.writeFileSync('runtime-evidence/equipment-browser.json',JSON.stringify(results,null,2));await browser?.close();server.kill();}
+          JS
+          node qa-equipment.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: PR586-equipment-trash-browser
+          path: runtime-evidence/
