@@ -7,6 +7,8 @@ import { subscribeConfirm } from '../../../src/utils/confirmAsync';
 import { validateEmptyRoomCategoryDetach } from '../../../src/utils/emptyRoomCategoryDetach';
 import { validateHighlightLayerOrder } from '../../../src/utils/highlightLayerOrder';
 import {validateRoomMainCategoryChange} from '../../../src/utils/roomMainCategoryChange';
+import {createFloorMetricCalibration} from '../../../src/utils/highlightMetricGeometry';
+import {recalculateLinkedRoomQuantities} from '../../../src/utils/roomQuantityAutoUpdate';
 import type { FloorPlan, RoomProgressItem, WorkVolume, InventoryItem, MaterialNorm } from '../../../src/types';
 import '../../../src/index.css';
 import '../../../src/styles/desktopWorkspace.css';
@@ -100,6 +102,35 @@ function EditorCategoryFixture(){
       localStorage.setItem(key,JSON.stringify(merged));document.body.dataset.fixtureEditorCategorySaved='true';setSaved(merged);
     }}/></>;
 }
+// Real floor-plan pointer resize after saving a category switch in the room editor.
+// Production App uses the same recalculateLinkedRoomQuantities at its save boundary.
+function EditorResizeFixture(){
+ const target:WorkVolume={...work,id:'FIXTURE-C3',workCategoryId:'FIXTURE-C3',title:'Trần mới kiểm thử'};
+ const categoryCatalog=React.useMemo(()=>[
+  {...target,id:'OTHER-C3',workCategoryId:'OTHER-C3',floorId:'F2',floorIds:['F2']},work,target],[]);
+ const calibratedFloor=React.useMemo<FloorPlan>(()=>{
+   const result=createFloorMetricCalibration(plan,{width:1000,height:500},{x:0,y:0},{x:10,y:0},1);
+   if(!result)throw Error('Fixture calibration failed');
+   return {...plan,highlightMetricCalibration:result};
+ },[]);
+ const initial:RoomProgressItem={...room,revision:1,x:10,y:20,width:40,height:40,workVolume:8,categoryVolumes:{[work.title]:8},
+   subItems:[{...room.subItems![0],volumeUnit:'m²',workVolume:16}],
+   quantityFormulaSettings:{
+     'main:id:FIXTURE-C1':{expression:'S',auto:true,categoryKey:'id:FIXTURE-C1',unit:'m²',value:8},
+     'sub:FIXTURE-S1':{expression:'KL*2',auto:true,categoryKey:'id:FIXTURE-C1',unit:'m²',value:16}
+   }};
+ const [saved,setSaved]=React.useState(initial);
+ const [open,setOpen]=React.useState(true);
+ const save=(next:RoomProgressItem)=>{
+   const updated=recalculateLinkedRoomQuantities({...next,revision:(saved.revision||0)+1,updatedAt:saved.updatedAt+1},calibratedFloor,categoryCatalog);
+   document.body.dataset.fixtureResizeSaved=JSON.stringify(updated);setSaved(updated);
+ };
+ return open?<RoomHighlightModal isOpen onClose={()=>setOpen(false)} roomItem={saved} floorId={saved.floorId} floorName={saved.floorName}
+   workVolumes={categoryCatalog} onDeleteRoom={forbidden} onSaveRoom={next=>save({...saved,...next,id:saved.id})}/>:
+   <FloorPlanDefectTab projectId="fixture-resize-no-cloud" isActive roleResolved userRole="ADMIN" quickEditEnabled floorPlans={[calibratedFloor]} structureConfig={DEFAULT_STRUCTURE_CONFIG}
+    roomProgressList={[saved]} defects={[]} workVolumes={categoryCatalog} onAddFloorPlan={forbidden} onUpdateFloorPlan={forbidden} onAddDefect={forbidden} onUpdateDefectStatus={forbidden} onDeleteDefect={forbidden}
+    onSaveRoomProgress={next=>save({...saved,...next,id:saved.id})} onDeleteRoomProgress={forbidden}/>;
+}
 function FormulaFixture(){
  const conflict=params.get('conflict')==='1';
  const key='fixture-formula-retention-'+(conflict?'conflict':'normal');
@@ -119,4 +150,4 @@ function FormulaFixture(){
    localStorage.setItem(key,JSON.stringify(merged));document.body.dataset.fixtureFormulaSaved='true';setSaved(merged);
   }}/></>;
 }
-createRoot(document.getElementById('root')!).render(params.get('mode')==='editor-category'?<EditorCategoryFixture/>:params.get('mode')==='category'?<CategoryFixture/>:params.get('mode')==='layers'?<LayerFixture/>:params.get('mode')==='formula'?<FormulaFixture/>:['grid','detach'].includes(params.get('mode')||'')?<GridFixture/>:<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={room.floorId} floorName={room.floorName} workVolumes={[work]} onSaveRoom={forbidden} onDeleteRoom={forbidden}/>);
+createRoot(document.getElementById('root')!).render(params.get('mode')==='editor-resize'?<EditorResizeFixture/>:params.get('mode')==='editor-category'?<EditorCategoryFixture/>:params.get('mode')==='category'?<CategoryFixture/>:params.get('mode')==='layers'?<LayerFixture/>:params.get('mode')==='formula'?<FormulaFixture/>:['grid','detach'].includes(params.get('mode')||'')?<GridFixture/>:<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={room.floorId} floorName={room.floorName} workVolumes={[work]} onSaveRoom={forbidden} onDeleteRoom={forbidden}/>);
