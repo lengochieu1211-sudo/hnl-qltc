@@ -1,3 +1,4 @@
+import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import React, { useState } from 'react';
 import { 
   GitMerge, 
@@ -350,10 +351,10 @@ export const ConflictMergeModal: React.FC<ConflictMergeModalProps> = ({
   };
 
   // Filter list by Tab and Search Query
+  const conflictSearchTokens = displaySearchTokens(searchQuery);
   const filteredConflicts = allConflicts.filter(c => {
     const matchesTab = activeTab === 'all' || c.type === activeTab;
-    const matchesSearch = c.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-                          c.typeName.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesSearch = matchesDisplaySearch(conflictSearchTokens, c.name, c.typeName);
     return matchesTab && matchesSearch;
   });
 
