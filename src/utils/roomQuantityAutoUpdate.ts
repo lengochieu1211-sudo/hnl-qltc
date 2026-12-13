@@ -11,9 +11,20 @@ function catalogMatches(cat:string, catalog:WorkVolume[], floorId:string) {
   const scoped=all.filter(v=>v.floorId===floorId||v.floorIds?.includes(floorId));
   return scoped.length?scoped:all;
 }
-export function roomFormulaCategoryKey(cat:string,catalog:WorkVolume[],floorId:string,fallback:string):string {
+/** Use the same floor-scoped identity for formula bindings and saved room/stage IDs. */
+export function resolveRoomFormulaCategoryId(cat:string,catalog:WorkVolume[],floorId:string):string|undefined {
   const ids=[...new Set(catalogMatches(cat,catalog,floorId).map(v=>v.workCategoryId||v.id).filter(Boolean))];
-  return ids.length===1?'id:'+ids[0]:'legacy:'+fallback;
+  return ids.length===1?ids[0]:undefined;
+}
+export function roomFormulaCategoryKey(cat:string,catalog:WorkVolume[],floorId:string,fallback:string):string {
+  const id=resolveRoomFormulaCategoryId(cat,catalog,floorId);
+  return id?'id:'+id:'legacy:'+fallback;
+}
+/** Explicit room save: never choose an arbitrary same-name row, or rewrite a frozen identity. */
+export function roomCategoryIdForSave(cat:string,catalog:WorkVolume[],floorId:string,prior?:{category?:string;id?:string;frozen?:boolean}):string|undefined {
+  if(prior?.frozen)return prior.id;
+  return resolveRoomFormulaCategoryId(cat,catalog,floorId) ??
+    (prior?.category && norm(prior.category)===norm(cat)?prior.id:undefined);
 }
 
 /**

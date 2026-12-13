@@ -7,7 +7,7 @@ import { subscribeConfirm } from '../../../src/utils/confirmAsync';
 import { validateEmptyRoomCategoryDetach } from '../../../src/utils/emptyRoomCategoryDetach';
 import { validateHighlightLayerOrder } from '../../../src/utils/highlightLayerOrder';
 import {validateRoomMainCategoryChange} from '../../../src/utils/roomMainCategoryChange';
-import type { FloorPlan, RoomProgressItem, WorkVolume } from '../../../src/types';
+import type { FloorPlan, RoomProgressItem, WorkVolume, InventoryItem, MaterialNorm } from '../../../src/types';
 import '../../../src/index.css';
 import '../../../src/styles/desktopWorkspace.css';
 import '../../../src/styles/desktopWorkspaceDeep.css';
@@ -67,7 +67,24 @@ function LayerFixture(){
 }
 function EditorCategoryFixture(){
  const target:WorkVolume={...work,id:'FIXTURE-C3',workCategoryId:'FIXTURE-C3',title:'Trần mới kiểm thử'};
- const categoryCatalog=React.useMemo(()=>[work,work2,target],[]);
+ // Same-name rows from another floor precede the authoritative current-floor rows.
+ const categoryCatalog=React.useMemo(()=>[
+   {...work,id:'OTHER-C1',workCategoryId:'OTHER-C1',floorId:'F2',floorIds:['F2']},
+   {...target,id:'OTHER-C3',workCategoryId:'OTHER-C3',floorId:'F2',floorIds:['F2']},
+   work,work2,target],[]);
+ const norms=React.useMemo<MaterialNorm[]>(()=>Array.from({length:500},(_,i)=>({
+   id:'N'+i,materialId:'M'+i,materialName:'Vật tư thử '+i,category:'Tấm',unit:'tấm',quotaQuantity:100,
+   workCategoryIds:[work.id,target.id],unitNormPerM2:0.5,normBasisUnit:'m²'
+ })),[]);
+ // Proxy counts actual row reads; no hidden preview may traverse these 10,000 rows.
+ const warehouse=React.useMemo<InventoryItem[]>(()=>{
+   const rows=Array.from({length:10000},(_,i):InventoryItem=>({id:'TX'+i,type:'in',materialId:'M'+(i%500),
+      materialName:'Vật tư thử '+(i%500),unit:'tấm',quantity:100,location:'Kho thử',handler:'Fixture',date:'2026-12-13'}));
+   return new Proxy(rows,{get(target,prop,receiver){
+      if(typeof prop==='string'&&/^\d+$/.test(prop))document.body.dataset.fixtureWarehouseReads=String(Number(document.body.dataset.fixtureWarehouseReads||0)+1);
+      return Reflect.get(target,prop,receiver);
+   }});
+ },[]);
  const key='fixture-editor-category-formula';
  const initial:RoomProgressItem={...room,revision:1,subItems:[{...room.subItems![0],volumeUnit:'m²',workVolume:50}],
    quantityFormulaSettings:{
@@ -78,7 +95,7 @@ function EditorCategoryFixture(){
  const [open,setOpen]=React.useState(true);
  return <><button type="button" onClick={()=>setOpen(true)}>Mở lại phòng fixture</button>
   <RoomHighlightModal isOpen={open} onClose={()=>setOpen(false)} roomItem={saved} floorId={saved.floorId} floorName={saved.floorName}
-    workVolumes={categoryCatalog} onDeleteRoom={forbidden} onSaveRoom={next=>{
+    workVolumes={categoryCatalog} materialNorms={norms} inventory={warehouse} onDeleteRoom={forbidden} onSaveRoom={next=>{
       const merged={...saved,...next,id:saved.id,revision:(saved.revision||0)+1,updatedAt:saved.updatedAt+1} as RoomProgressItem;
       localStorage.setItem(key,JSON.stringify(merged));document.body.dataset.fixtureEditorCategorySaved='true';setSaved(merged);
     }}/></>;

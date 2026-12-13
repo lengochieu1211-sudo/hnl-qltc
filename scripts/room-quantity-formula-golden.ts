@@ -415,3 +415,6 @@ assert.match(modal,/setRemappedFormulaSettings\(remapRoomCategoryFormulas/);
 assert.match(modal,/remappedFormulaSettings \?\? roomItem\?\.quantityFormulaSettings/);
 assert.match(categoryCloud,/roomCategoryMergePaths\(payload\)\.map/);
 console.log('Room editor category formula rebind and whole category map merge Golden PASS');
+
+// PR591 follow-up: geometry and preview regression.
+import './room-editor-category-resize-golden';

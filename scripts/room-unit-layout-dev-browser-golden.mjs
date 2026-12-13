@@ -209,6 +209,24 @@ try {
   await select.selectOption('Trần mới kiểm thử');
   await expression(main('Trần mới kiểm thử'),'5*5');await expression(sub,'KL*2');
   await select.selectOption('Trần kiểm thử');await expression(main('Trần kiểm thử'),'5*5');
+  const readCount=()=>page.evaluate(()=>Number(document.body.dataset.fixtureWarehouseReads||0));
+  assert.equal(await readCount(),0,'collapsed preview must not traverse warehouse');
+  const switches=[];
+  for(let i=0;i<12;i++){
+    const title=i%2===0?'Trần mới kiểm thử':'Trần kiểm thử';
+    const start=Date.now();await select.selectOption(title);await main(title).waitFor();
+    switches.push(Date.now()-start);await expression(sub,'KL*2');
+    assert.equal(await readCount(),0,'category change must not scan hidden preview');
+  }
+  const preview=page.getByRole('button',{name:/Vật tư dự toán liên kết từ kho/i});
+  await preview.click();assert.equal(await preview.getAttribute('aria-expanded'),'true');
+  assert.ok(await readCount()>0,'opening preview must calculate from current warehouse');
+  await preview.click();assert.equal(await preview.getAttribute('aria-expanded'),'false');
+  const reads=await readCount();
+  await select.selectOption('Trần mới kiểm thử');await main('Trần mới kiểm thử').waitFor();
+  await select.selectOption('Trần kiểm thử');await main('Trần kiểm thử').waitFor();
+  assert.equal(await readCount(),reads,'closing preview must stop warehouse traversal');
+  console.log('ROOM SWITCH PERF synthetic rows=10000 norms=500 viewport='+width+' max interaction ms='+Math.max(...switches)+' hidden warehouse reads=0');
   // Unsaved drafts must move with the category, too.
   await main('Trần kiểm thử').focus();assert.equal(await main('Trần kiểm thử').inputValue(),'5*5');
   await main('Trần kiểm thử').fill('10*5');assert.equal(await main('Trần kiểm thử').inputValue(),'10*5');await main('Trần kiểm thử').blur();
