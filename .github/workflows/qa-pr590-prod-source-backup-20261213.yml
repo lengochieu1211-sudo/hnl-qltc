@@ -8,7 +8,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: hnl-pr590-prod-readonly-backup
+  group: hnl-pr590-source-archive-only
   cancel-in-progress: false
 jobs:
   source-evidence:
