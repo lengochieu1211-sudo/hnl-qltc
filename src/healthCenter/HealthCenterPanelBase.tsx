@@ -1,3 +1,4 @@
+import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Copy, Download, Eraser, ExternalLink, FileJson, FileSpreadsheet, RefreshCw, ShieldCheck, Wrench } from 'lucide-react';
 import type { UserRole } from '../utils/securityUtils';
@@ -135,14 +136,12 @@ export const HealthCenterPanel: React.FC<HealthCenterPanelProps> = ({
 
   const filtered = useMemo(() => {
     if (!report) return [];
-    const needle = query.trim().toLocaleLowerCase('vi');
+    const needle = displaySearchTokens(query);
     return report.issues.filter((issue) => {
       if (severity !== 'ALL' && issue.severity !== severity) return false;
       if (module === 'ORPHAN' && !isOrphanRelatedIssue(issue)) return false;
       if (module !== 'ALL' && module !== 'ORPHAN' && issue.module !== module) return false;
-      if (!needle) return true;
-      return [issue.ruleId, issue.message, issue.location.date, issue.location.teamName, issue.location.floorName, issue.location.roomName, issue.location.workItem, issue.entityId]
-        .some((value) => String(value || '').toLocaleLowerCase('vi').includes(needle));
+      return matchesDisplaySearch(needle, issue.ruleId, issue.message, issue.location.date, issue.location.teamName, issue.location.floorName, issue.location.roomName, issue.location.workItem, issue.entityId);
     });
   }, [module, query, report, severity]);
 
