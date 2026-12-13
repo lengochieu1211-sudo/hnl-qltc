@@ -1,3 +1,4 @@
+import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import React from 'react';
 import { collection, getDocsFromServer } from 'firebase/firestore';
 import { db } from '../lib/firebase';
@@ -139,10 +140,9 @@ export const CatalogTemplatePickerModal: React.FC<CatalogTemplatePickerModalProp
 
   const activeTemplate = sourceProjectId.startsWith('template:') ? templates.find((template) => `template:${template.id}` === sourceProjectId) : undefined;
   const sourceName = activeTemplate?.name || projects.find((project) => project.id === sourceProjectId)?.name || sourceProjectId;
-  const query = search.trim().toLocaleLowerCase('vi-VN');
+  const query = displaySearchTokens(search);
   const filteredItems = sourceItems.filter((item) => {
-    if (!query) return true;
-    return `${itemLabel(kind, item)} ${itemMeta(kind, item)}`.toLocaleLowerCase('vi-VN').includes(query);
+    return matchesDisplaySearch(query, itemLabel(kind, item), itemMeta(kind, item));
   });
   const selectedSet = new Set(selectedIds);
   const allVisibleSelected = filteredItems.length > 0 && filteredItems.every((item) => selectedSet.has(String(item.id)));
