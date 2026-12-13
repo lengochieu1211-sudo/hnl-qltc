@@ -1115,3 +1115,41 @@ details[open] > summary.hnl-native-disclosure::after { transform: rotate(180deg)
 @media (prefers-reduced-motion: reduce) {
   [data-hnl-highlight-context-mode="layers"] [data-hnl-highlight-context-panel] { animation: none; }
 }
+
+/* Highlight quantity typography: match nearby controls in every inspection
+   state. Scope to the room editor only; no change to locks or layout tracks. */
+html [data-hnl-pc-v32-window="room-editor"] [data-hnl-pc-v32-region="room-form"] {
+  --hnl-room-quantity-font-size: .75rem;
+  --hnl-room-quantity-label-size: 10.5px;
+}
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  html [data-hnl-pc-v32-window="room-editor"] [data-hnl-pc-v32-region="room-form"] {
+    --hnl-room-quantity-font-size: 11px;
+    --hnl-room-quantity-label-size: 11px;
+  }
+}
+html [data-hnl-pc-v32-window="room-editor"] [data-hnl-pc-v32-region="room-form"] :is(
+  [data-hnl-main-quantity-row] > span:first-child,
+  [data-hnl-subitem-editable-quantity] > span:first-child,
+  [data-hnl-subitem-readonly-quantity] > span:first-child,
+  [data-hnl-sub-quantity-group] > div:first-child > span:first-child:not([data-hnl-subitem-quantity]),
+  [data-hnl-sub-unit-spacing] > span:first-child,
+  [data-hnl-sub-unit-spacing] > label > span:first-child
+) {
+  font-size: var(--hnl-room-quantity-label-size);
+}
+html [data-hnl-pc-v32-window="room-editor"] [data-hnl-pc-v32-region="room-form"] :is(
+  [data-hnl-quantity-calculator] input,
+  [data-hnl-subitem-readonly-quantity] > output,
+  [data-hnl-subitem-quantity]
+) {
+  font-size: var(--hnl-room-quantity-font-size);
+  font-weight: 900;
+}
+html [data-hnl-pc-v32-window="room-editor"] [data-hnl-pc-v32-region="room-form"] :is(
+  [data-hnl-main-quantity-row] [data-hnl-quantity-calculator] > span:not([role]):not([data-hnl-quantity-input-wrap]),
+  [data-hnl-sub-unit-spacing] > output,
+  [data-hnl-sub-unit-spacing] select[data-hnl-sub-count-unit]
+) {
+  font-size: var(--hnl-room-quantity-label-size);
+}
