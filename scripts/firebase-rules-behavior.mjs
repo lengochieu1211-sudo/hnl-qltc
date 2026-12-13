@@ -1057,8 +1057,13 @@ try {
   await signIn(viewerEmail);
   await expectDenied('VIEWER cannot read business records from deleted project', () => getDoc(recordRef));
 
-  console.log('FIREBASE RULES BEHAVIOR PASS');
 } finally {
   await terminate(db);
   await deleteApp(app);
 }
+// All assertions and awaited cleanup completed. The emulator gRPC transport can
+// retain idle handles after disableNetwork/enableNetwork; terminate this test-only
+// subprocess explicitly. Any assertion or cleanup rejection above still exits nonzero.
+console.log('FIREBASE RULES BEHAVIOR PASS');
+await new Promise(resolve => process.stdout.write('Emulator test cleanup complete; exiting test subprocess.\n', resolve));
+process.exit(0);
