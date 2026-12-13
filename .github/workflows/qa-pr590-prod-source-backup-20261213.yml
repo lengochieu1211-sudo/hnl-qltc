@@ -17,14 +17,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: '5562b43ff59c5df21f7f01d9a65e839ec9a0ea08'
+          ref: '77a0c7a47ab626c65de27ede6f59ef84f20eaf08'
           fetch-depth: 0
           persist-credentials: false
       - name: Validate isolated candidate, immutable configs, and package exact scoped FULL/PATCH
         run: |
           set -euo pipefail
           BASE='82b943243d69e303bcb2b79879b02bee7bfb4e40'
-          CANDIDATE='5562b43ff59c5df21f7f01d9a65e839ec9a0ea08'
+          CANDIDATE='77a0c7a47ab626c65de27ede6f59ef84f20eaf08'
           test "$(git rev-parse HEAD)" = "$CANDIDATE"
           git merge-base --is-ancestor "$BASE" "$CANDIDATE"
           git diff --exit-code "$BASE" "$CANDIDATE" -- .github/workflows .firebaserc firebase.json firebase.prod.json firestore.rules storage.rules package.json package-lock.json cloudflare/
@@ -43,7 +43,7 @@ jobs:
           (cd "$OUT" && sha256sum FULL_SOURCE.zip PATCH.zip BASELINE_PROD_FULL_SOURCE.zip changed-files.txt deleted-files.txt REPORT.txt > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: HNL-QLTC-PR590-CANDIDATE-SOURCE-5562b43f
+          name: HNL-QLTC-PR590-CANDIDATE-SOURCE-77a0c7a4
           path: ${{ runner.temp }}/pr590-source/*
           if-no-files-found: error
           retention-days: 30
