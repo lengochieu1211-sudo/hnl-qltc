@@ -1,0 +1,66 @@
+name: PR590 pre-release encrypted PROD read-only backup (NO DEPLOY)
+on:
+  push:
+    branches: ['qa/pr590-prod-encrypted-backup-20261213']
+    paths:
+      - '.github/workflows/qa-pr590-prod-encrypted-backup-20261213.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: hnl-pr590-prod-readonly-backup
+  cancel-in-progress: false
+jobs:
+  backup:
+    if: ${{ github.repository == 'lengochieu1211-sudo/hnl-qltc' && github.ref == 'refs/heads/qa/pr590-prod-encrypted-backup-20261213' }}
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '82b943243d69e303bcb2b79879b02bee7bfb4e40'
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Pin exact original PROD source and unchanged audited read-only snapshot scripts
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '82b943243d69e303bcb2b79879b02bee7bfb4e40'
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = '82b943243d69e303bcb2b79879b02bee7bfb4e40'
+          test "$(git rev-parse HEAD:scripts/p2115-firestore-encrypted-snapshot.mjs)" = 'f71918188f26f328cab96f888589323ea9037336'
+          test "$(git rev-parse HEAD:scripts/p2115-firestore-traversal.mjs)" = 'a1d7b939a445847580f23d2965fedd677eea088b'
+          test "$(git rev-parse HEAD:scripts/p2115-firestore-backup-public.pem)" = 'b27d18fda5d05bbfc257725cc463772389af236d'
+      - name: Read-only PROD Firestore snapshot encrypted with existing pinned public key
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_COM_EXAMPLE_QLCT_61329 }}
+          P2115_FIRESTORE_PROJECT: com-example-qlct-61329
+          P2115_EXPECTED_PROJECT: com-example-qlct-61329
+          P2115_MAX_DOCS: '30000'
+          P2115_MAX_BYTES: '500000000'
+        run: |
+          set -euo pipefail
+          GITHUB_SHA=82b943243d69e303bcb2b79879b02bee7bfb4e40 node scripts/p2115-firestore-encrypted-snapshot.mjs
+      - name: Verify encrypted payload, manifest identity, count and checksum (never decrypt or upload plaintext)
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'; import {createHash} from 'node:crypto';
+          const expected='P2115-FIRESTORE-com-example-qlct-61329-82b943243d69.jsonl.gz.aes256';
+          const m=JSON.parse(fs.readFileSync(expected+'.manifest.json','utf8'));
+          if(m.project!=='com-example-qlct-61329'||m.sourceHead!=='82b943243d69e303bcb2b79879b02bee7bfb4e40'||m.encryptedFile!==expected||m.documents<1||m.algorithm!=='AES-256-GCM'||m.publicKeySha256!=='5b5c1d1b9f689fecc4be21d7a01400748e49a4a90834fe5fa29f7e9418520e28') throw Error('Snapshot manifest mismatch');
+          if(Object.values(m.collectionCounts).reduce((a,b)=>a+b,0)!==m.documents)throw Error('Document count mismatch');
+          const data=fs.readFileSync(expected); if(data.length!==m.encryptedBytes||createHash('sha256').update(data).digest('hex')!==m.encryptedSha256)throw Error('Encrypted snapshot digest mismatch');
+          console.log('PR590 encrypted snapshot metadata/hash PASS; docs='+m.documents+' encrypted SHA256='+m.encryptedSha256+'; non-atomic read-only snapshot, restore rehearsal not performed');
+          NODE
+      - name: Upload encrypted snapshot and manifest only
+        uses: actions/upload-artifact@v4
+        with:
+          name: HNL-QLTC-PR590-PROD-FIRESTORE-ENCRYPTED-82b94324
+          path: |
+            P2115-FIRESTORE-com-example-qlct-61329-82b943243d69.jsonl.gz.aes256
+            P2115-FIRESTORE-com-example-qlct-61329-82b943243d69.jsonl.gz.aes256.manifest.json
+          if-no-files-found: error
+          retention-days: 30
