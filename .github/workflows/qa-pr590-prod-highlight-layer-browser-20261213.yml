@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 5562b43ff59c5df21f7f01d9a65e839ec9a0ea08
+          ref: 77a0c7a47ab626c65de27ede6f59ef84f20eaf08
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -24,7 +24,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = '5562b43ff59c5df21f7f01d9a65e839ec9a0ea08'
+          test "$(git rev-parse HEAD)" = '77a0c7a47ab626c65de27ede6f59ef84f20eaf08'
           npx tsx scripts/room-highlight-transform-golden.ts
           mkdir -p scripts/fixtures/pr590-highlight-layer runtime-evidence
           cat > scripts/fixtures/pr590-highlight-layer/index.html <<'HTML'
