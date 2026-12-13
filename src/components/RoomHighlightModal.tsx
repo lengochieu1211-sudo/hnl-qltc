@@ -39,7 +39,7 @@ import { getRoomWorkCategoryUnit } from '../utils/roomCategoryUnit';
 import { ADVANCED_HIGHLIGHT_ENABLED, getBasicRoomMetricUnit, type BasicRoomQuantitySource } from '../utils/roomHighlightBasicMetric';
 import { evaluateRoomQuantityFormula, hasLinkedQuantityVariables, type QuantityVariables } from '../utils/roomQuantityFormula';
 import { RoomQuantityCalculator } from './RoomQuantityCalculator';
-import { roomFormulaCategoryKey } from '../utils/roomQuantityAutoUpdate';
+import { roomFormulaCategoryKey, roomCategoryIdForSave } from '../utils/roomQuantityAutoUpdate';
 import { inspectRoomFormula, storeRoomFormulaDraft, remapRoomCategoryFormulas } from '../utils/roomFormulaRetention';
 import type { MetricMeasure } from '../utils/highlightMetricGeometry';
 import { buildMaterialAliasMap, getMaterialIdentityKey, resolveNormMaterialId, normalizeMaterialNameKey } from '../utils/inventoryUtils';
@@ -313,6 +313,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
   const [showColorPicker, setShowColorPicker] = useState<boolean>(false);
   const [showDimensionSettings, setShowDimensionSettings] = useState<boolean>(false);
   const [showMaterialEstimates, setShowMaterialEstimates] = useState<boolean>(false);
+  useEffect(() => { if (!isOpen) setShowMaterialEstimates(false); }, [isOpen]);
   const [isAutoIssuing, setIsAutoIssuing] = useState<boolean>(false);
   const [selectedSubItemIds, setSelectedSubItemIds] = useState<string[]>([]);
   const [orphanRepairTargets, setOrphanRepairTargets] = useState<Record<string, string>>({});
@@ -668,36 +669,15 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     }
   };
 
-  const materialAliasMap = React.useMemo(() => buildMaterialAliasMap(materialNorms), [materialNorms]);
+  // Material preview is optional. Do not scan the full project warehouse while
+  // editing room categories/formulas, or while this modal is closed.
+  const materialPreviewActive = isOpen && showMaterialEstimates;
+  const materialAliasMap = React.useMemo(() => materialPreviewActive ? buildMaterialAliasMap(materialNorms) : new Map<string, string>(), [materialPreviewActive, materialNorms]);
 
   const canonicalMaterialKey = React.useCallback((materialId?: string, materialName?: string, unit?: string) => {
     const resolvedId = materialId ? (materialAliasMap.get(String(materialId)) || String(materialId)) : undefined;
     return getMaterialIdentityKey(resolvedId, materialName, unit);
   }, [materialAliasMap]);
-
-  // Calculate stock balance map from inventory using one canonical material identity.
-  const stockMap = React.useMemo(() => {
-    const map: Record<string, number> = {};
-    inventory.forEach((item) => {
-      const key = canonicalMaterialKey(item.materialId, item.materialName, item.unit);
-      map[key] = (map[key] || 0) + (item.type === 'in' ? 1 : -1) * (Number(item.quantity) || 0);
-
-      // Legacy transactions without materialId can still match a norm by name + unit.
-      if (!item.materialId) {
-        const matchedNorm = materialNorms.find((norm) =>
-          normalizeMaterialNameKey(norm.materialName) === normalizeMaterialNameKey(item.materialName) &&
-          areSameUnit(norm.unit, item.unit)
-        );
-        if (matchedNorm) {
-          const normKey = canonicalMaterialKey(resolveNormMaterialId(matchedNorm), matchedNorm.materialName, matchedNorm.unit);
-          if (normKey !== key) {
-            map[normKey] = (map[normKey] || 0) + (item.type === 'in' ? 1 : -1) * (Number(item.quantity) || 0);
-          }
-        }
-      }
-    });
-    return map;
-  }, [inventory, materialNorms, canonicalMaterialKey]);
 
   // Calculate active work categories from every supported room representation.
   // Legacy/imported rooms may have categoryVolumes without subItems, or may store
@@ -983,7 +963,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
 
   const currentRoomAutoIssuedMap = React.useMemo(() => {
     const map: Record<string, { total: number; stableRecordQty: number }> = {};
-    if (!roomItem?.id) return map;
+    if (!materialPreviewActive || !roomItem?.id) return map;
     const legacyLocation = `${floorName} - ${roomItem.roomName}`.trim().toLowerCase();
     inventory.forEach((tx) => {
       if (tx.type !== 'out') return;
@@ -1008,11 +988,12 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
       }
     });
     return map;
-  }, [inventory, roomItem?.id, roomItem?.roomName, floorName, materialNorms, canonicalMaterialKey]);
+  }, [materialPreviewActive, inventory, roomItem?.id, roomItem?.roomName, floorName, materialNorms, canonicalMaterialKey]);
 
   // Single source of truth: the same deterministic Material Need Engine is used by
   // Room, Warehouse floor/team summaries and AI tools. Preserve legacy UI aliases.
   const roomMaterialNeedResult = React.useMemo(() => {
+    if (!materialPreviewActive) return null;
     const draftRoom: RoomProgressItem = {
       ...(roomItem || {} as RoomProgressItem),
       id: roomItem?.id || '__draft_room__',
@@ -1043,9 +1024,9 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
       workVolumes,
       scope: { roomId: draftRoom.id },
     });
-  }, [roomItem, floorId, floorName, roomName, workCategory, categoryVolumes, subItems, workVolume, volumeUnit, assignedTeam, materialNorms, inventory, workVolumes]);
+  }, [materialPreviewActive, roomItem, floorId, floorName, roomName, workCategory, categoryVolumes, subItems, workVolume, volumeUnit, assignedTeam, materialNorms, inventory, workVolumes]);
 
-  const roomMaterialEstimates = React.useMemo(() => roomMaterialNeedResult.lines.map((line) => {
+  const roomMaterialEstimates = React.useMemo(() => (roomMaterialNeedResult?.lines ?? []).map((line) => {
     const issued = currentRoomAutoIssuedMap[line.materialKey] || { total: line.rawAlreadyIssued, stableRecordQty: 0 };
     const rawAlreadyIssued = Math.max(line.rawAlreadyIssued, issued.total);
     const rawRemainingQty = Math.max(0, line.rawEstimatedQty - rawAlreadyIssued);
@@ -1062,10 +1043,11 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
       overIssuedQty: Math.round(rawOverIssuedQty * 100) / 100,
       rawOverIssuedQty,
     };
-  }), [roomMaterialNeedResult.lines, currentRoomAutoIssuedMap]);
+  }), [roomMaterialNeedResult, currentRoomAutoIssuedMap]);
 
   const handleAutoIssueForRoom = async () => {
-    if (isAutoIssuing) return;
+    // Never issue from a closed preview or a stale/cached material result.
+    if (isAutoIssuing || !materialPreviewActive || !roomMaterialNeedResult) return;
     if (!onAddInventory) {
       alert('Không có hàm tạo phiếu kho.');
       return;
@@ -1406,8 +1388,10 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
 
     const activeDefaultCategory = projectWorkCategoryTitles[0] || '';
     const effectiveWorkCategory = workCategory.trim() || activeDefaultCategory;
-    const matchingVolume = workVolumes.find(v => v.title.trim().toLowerCase() === effectiveWorkCategory.toLowerCase());
-    const finalWorkCategoryId = matchingVolume?.workCategoryId || matchingVolume?.id || undefined;
+    // Formula identity and the persisted room ID must use the same floor scope.
+    const finalWorkCategoryId = roomCategoryIdForSave(effectiveWorkCategory,workVolumes,floorId,roomItem?{
+      category:roomItem.workCategory,id:roomItem.workCategoryId,frozen:quantityLocked,
+    }:undefined);
 
     // No implicit recompute of old/manual quantities. Only opted-in area stages
     // derive their amounts, and accepted/completed stages are never auto-rewritten.
@@ -1442,8 +1426,11 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     });
     const finalSubItems = subItems.map(s => {
       const sCat = s.category || effectiveWorkCategory || '';
-      const matchingSubVol = workVolumes.find(v => v.title.trim().toLowerCase() === sCat.trim().toLowerCase());
-      const subWorkCategoryId = matchingSubVol?.workCategoryId || matchingSubVol?.id || undefined;
+      const previousStage=roomItem?.subItems?.find(item=>item.id===s.id);
+      const subWorkCategoryId = roomCategoryIdForSave(sCat,workVolumes,floorId,previousStage?{
+        category:previousStage.category||roomItem?.workCategory,id:previousStage.workCategoryId,
+        frozen:quantityLocked||previousStage.status==='Đã hoàn thành'||previousStage.inspectionStatus==='Đạt nghiệm thu',
+      }:undefined);
 
       const sTeam = s.assignedTeam || '';
       const matchingSubTeam = displayTeams.find(t => t.name.trim().toLowerCase() === sTeam.trim().toLowerCase());
@@ -2793,7 +2780,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                 </div>
               </div>
               <div className="flex items-center gap-1.5 text-emerald-900 text-xs font-bold shrink-0 ml-2">
-                {roomMaterialEstimates.length > 0 && (
+                {materialPreviewActive && roomMaterialEstimates.length > 0 && (
                   <span className="bg-emerald-200 text-emerald-900 text-[10px] font-extrabold px-2 py-0.5 rounded-full">
                     {roomMaterialEstimates.length} loại
                   </span>

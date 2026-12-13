@@ -209,6 +209,24 @@ try {
   await select.selectOption('Trần mới kiểm thử');
   await expression(main('Trần mới kiểm thử'),'5*5');await expression(sub,'KL*2');
   await select.selectOption('Trần kiểm thử');await expression(main('Trần kiểm thử'),'5*5');
+  const readCount=()=>page.evaluate(()=>Number(document.body.dataset.fixtureWarehouseReads||0));
+  assert.equal(await readCount(),0,'collapsed preview must not traverse warehouse');
+  const switches=[];
+  for(let i=0;i<12;i++){
+    const title=i%2===0?'Trần mới kiểm thử':'Trần kiểm thử';
+    const start=Date.now();await select.selectOption(title);await main(title).waitFor();
+    switches.push(Date.now()-start);await expression(sub,'KL*2');
+    assert.equal(await readCount(),0,'category change must not scan hidden preview');
+  }
+  const preview=page.getByRole('button',{name:/Vật tư dự toán liên kết từ kho/i});
+  await preview.click();assert.equal(await preview.getAttribute('aria-expanded'),'true');
+  assert.ok(await readCount()>0,'opening preview must calculate from current warehouse');
+  await preview.click();assert.equal(await preview.getAttribute('aria-expanded'),'false');
+  const reads=await readCount();
+  await select.selectOption('Trần mới kiểm thử');await main('Trần mới kiểm thử').waitFor();
+  await select.selectOption('Trần kiểm thử');await main('Trần kiểm thử').waitFor();
+  assert.equal(await readCount(),reads,'closing preview must stop warehouse traversal');
+  console.log('ROOM SWITCH PERF synthetic rows=10000 norms=500 viewport='+width+' max interaction ms='+Math.max(...switches)+' hidden warehouse reads=0');
   // Unsaved drafts must move with the category, too.
   await main('Trần kiểm thử').focus();assert.equal(await main('Trần kiểm thử').inputValue(),'5*5');
   await main('Trần kiểm thử').fill('10*5');assert.equal(await main('Trần kiểm thử').inputValue(),'10*5');await main('Trần kiểm thử').blur();
@@ -236,6 +254,47 @@ try {
   await page.screenshot({path:folder+'/editor-category-formulas-'+width+'.png'});
   assert.deepEqual(errors,[]);assert.equal(dialogs.length,1);
   results.push({width,editorCategoryFormulaRetention:'PASS',synthetic:true});await ctx.close();
+ }
+ // Real mouse resize commits through FloorPlanDefectTab after editor reassignment.
+ {
+   const ctx=await browser.newContext({viewport:{width:1280,height:800},locale:'vi-VN'});
+   await ctx.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
+   const page=await ctx.newPage(),errors=[],dialogs=[];
+   page.on('pageerror',e=>errors.push(e.message));page.on('dialog',async d=>{dialogs.push(d.message());await d.dismiss();});
+   await page.goto(url+'?mode=editor-resize',{waitUntil:'domcontentloaded'});
+   const select=page.locator('[data-hnl-room-category-title-row="true"] select');
+   await select.selectOption('Trần mới kiểm thử');
+   await page.getByRole('button',{name:'Lưu thay đổi nghiệm thu',exact:true}).click();
+   await page.waitForFunction(()=>!!document.body.dataset.fixtureResizeSaved);
+   const snapshot=()=>page.evaluate(()=>JSON.parse(document.body.dataset.fixtureResizeSaved));
+   const initial=await snapshot();assert.equal(initial.workCategoryId,'FIXTURE-C3');
+   assert.equal(initial.subItems[0].workCategoryId,'FIXTURE-C3');
+   assert.equal(initial.workVolume,8);assert.equal(initial.subItems[0].workVolume,16);
+   assert.equal(initial.quantityFormulaSettings['main:id:FIXTURE-C3'].expression,'S');
+   assert.equal(initial.quantityFormulaSettings['sub:FIXTURE-S1'].expression,'KL*2');
+   const layer=page.locator('[data-hnl-highlight-layer-room="R1"]');
+   await layer.waitFor({state:'visible',timeout:20000});
+   await page.getByTitle('Toàn màn hình',{exact:true}).click();
+   await page.waitForFunction(()=>getComputedStyle(document.querySelector('[data-hnl-pc-plan-viewport="true"]')).position==='fixed');
+   const center=await layer.evaluate(el=>{const p=new DOMPoint(30,40).matrixTransform(el.ownerSVGElement.getScreenCTM());return {x:p.x,y:p.y};});
+   await page.mouse.click(center.x,center.y);
+   const east=page.getByTitle('Kéo chỉnh viền Cạnh Phải',{exact:true});
+   await east.waitFor({state:'visible'});
+   const drag=async(delta)=>{
+     const target=await east.boundingBox();
+     const dx=await layer.evaluate((el,delta)=>{const m=el.ownerSVGElement.getScreenCTM();return new DOMPoint(delta,0).matrixTransform(m).x-new DOMPoint(0,0).matrixTransform(m).x;},delta);
+     assert.ok(target);const x=target.x+target.width/2,y=target.y+target.height/2;
+     await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x+dx,y,{steps:8});await page.mouse.up();
+   };
+   await drag(20);await page.waitForFunction(()=>JSON.parse(document.body.dataset.fixtureResizeSaved).width>=59.9);
+   const larger=await snapshot();assert.ok(Math.abs(larger.width-60)<=0.2);
+   assert.ok(Math.abs(larger.workVolume-12)<=0.05);assert.ok(Math.abs(larger.subItems[0].workVolume-24)<=0.1);
+   assert.equal(larger.quantityFormulaSettings['sub:FIXTURE-S1'].value,larger.subItems[0].workVolume);
+   await page.screenshot({path:folder+'/editor-category-resize-pc.png'});
+   await drag(-20);await page.waitForFunction(()=>JSON.parse(document.body.dataset.fixtureResizeSaved).width<=40.2);
+   const smaller=await snapshot();assert.ok(Math.abs(smaller.workVolume-8)<=0.05);assert.ok(Math.abs(smaller.subItems[0].workVolume-16)<=0.1);
+   assert.deepEqual(errors,[]);assert.deepEqual(dialogs,[]);
+   results.push({width:1280,editorCategoryPointerResize:'PASS',synthetic:true});await ctx.close();
  }
  for(const [width,height,role] of [[1280,800,'ADMIN'],[393,852,'ADMIN'],[1280,800,'VIEWER']]){
    const touch=width<1024,ctx=await browser.newContext({viewport:{width,height},locale:'vi-VN',isMobile:touch,hasTouch:touch});
