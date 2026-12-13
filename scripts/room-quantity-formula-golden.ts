@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { remapRoomCategoryFormulas, roomCategoryMergePaths } from '../src/utils/roomFormulaRetention';
 import { planRoomMainCategoryChange, validateRoomMainCategoryChange, canChangeRoomMainCategory } from '../src/utils/roomMainCategoryChange';
 import type { FloorPlan, RoomProgressItem, WorkVolume } from '../src/types';
 import { createFloorMetricCalibration } from '../src/utils/highlightMetricGeometry.ts';
@@ -391,3 +392,26 @@ const categoryCloud=fs.readFileSync('src/lib/firebaseBase.ts','utf8');
 assert.match(categoryCloud,/validateRoomMainCategoryChange\(room,latest,requests\[i\]\)/);
 assert.match(categoryCloud,/tx\.update\(roomRefs\[i\],sanitizePayloadForCloud/);
 console.log('QUICK MAIN CATEGORY SAME-UNIT CHANGE GOLDEN PASS');
+
+const editorBindings={...sourceCategoryRoom.quantityFormulaSettings!,
+  'main:id:independent':{expression:'2.5*8',auto:false,categoryKey:'id:independent',unit:'m²',value:20}};
+const editorMoved=remapRoomCategoryFormulas(editorBindings,'id:cat1','id:cat-wall',['sub1']);
+assert.equal(editorMoved['main:id:cat1'],undefined);
+assert.equal(editorMoved['main:id:cat-wall'].expression,'S');
+assert.equal(editorMoved['sub:sub1'].expression,'KL*2');
+assert.equal(editorMoved['sub:sub1'].categoryKey,'id:cat-wall');
+assert.equal(editorMoved['main:id:independent'],editorBindings['main:id:independent']);
+assert.deepEqual(remapRoomCategoryFormulas(editorMoved,'id:cat-wall','id:cat1',['sub1']),editorBindings);
+assert.equal(editorBindings['main:id:cat1'].expression,'S');
+assert.throws(()=>remapRoomCategoryFormulas(editorBindings,'id:cat1','id:independent',['sub1']));
+assert.throws(()=>remapRoomCategoryFormulas(editorBindings,'id:cat1','legacy:Vách',['sub1']));
+assert.throws(()=>remapRoomCategoryFormulas({...editorBindings,'sub:sub1':{...editorBindings['sub:sub1'],categoryKey:'id:wrong'}},'id:cat1','id:cat-wall',['sub1']));
+const numericExpression={...editorBindings,'main:id:cat1':{...editorBindings['main:id:cat1'],expression:'2*4',auto:false}};
+assert.equal(remapRoomCategoryFormulas(numericExpression,'id:cat1','id:cat-wall',['sub1'])['main:id:cat-wall'].expression,'2*4');
+assert.deepEqual(roomCategoryMergePaths({id:'room',categoryVolumes:{'Vách':8},quantityFormulaSettings:editorMoved,
+  categoryHighlightRegions:{},unrelated:{nested:{value:1}},subItems:[{id:'sub1'}]}),
+  [['id'],['categoryVolumes'],['quantityFormulaSettings'],['categoryHighlightRegions'],['unrelated','nested','value'],['subItems']]);
+assert.match(modal,/setRemappedFormulaSettings\(remapRoomCategoryFormulas/);
+assert.match(modal,/remappedFormulaSettings \?\? roomItem\?\.quantityFormulaSettings/);
+assert.match(categoryCloud,/roomCategoryMergePaths\(payload\)\.map/);
+console.log('Room editor category formula rebind and whole category map merge Golden PASS');

@@ -47,3 +47,42 @@ export function assertRoomFormulaSnapshotCurrent(opened: RoomProgressItem | null
   ]);
   if (!latest || latest.deletedAt || canonical(opened)!==canonical(latest)) throw Error('Phòng hoặc công thức đã thay đổi trên thiết bị khác. Đóng và mở lại phòng trước khi lưu.');
 }
+
+/** Move one group's persisted formula bindings without changing values or other groups. */
+export function remapRoomCategoryFormulas(settings: Record<string, RoomQuantityFormulaSetting>,
+  source: string, target: string, stageIds: string[]): Record<string, RoomQuantityFormulaSetting> {
+  if (source===target) return settings;
+  if (!source.startsWith('id:') || !target.startsWith('id:')) throw Error('Không xác định duy nhất ID hạng mục.');
+  const oldId='main:'+source, newId='main:'+target;
+  if (Object.prototype.hasOwnProperty.call(settings,newId)) throw Error('Hạng mục đích đã có công thức lưu. Đối chiếu trước khi đổi.');
+  const next={...settings};
+  for(const id of [oldId,...stageIds.map(id=>'sub:'+id)]) {
+    const saved=settings[id];
+    if(!saved) continue;
+    if(saved.categoryKey!==source) throw Error('Liên kết công thức cũ chưa khớp ID hạng mục. Cần đối chiếu trước khi đổi.');
+    const newSetting={...saved,categoryKey:target};
+    if(id===oldId){delete next[oldId];next[newId]=newSetting;}
+    else next[id]=newSetting;
+  }
+  return next;
+}
+
+/** Complete category snapshots must not resurrect removed keys on recursive merge.
+ * Non-category fields retain their previous recursive merge behavior. */
+export function roomCategoryMergePaths(payload: Record<string, unknown>): string[][] {
+  const completeMaps=new Set(['categoryVolumes','categoryVolumeUnits','quantityFormulaSettings',
+    'categoryHighlightRegions','categoryHighlightTotalVolumes','categoryHighlightTotalShapes',
+    'categoryHighlightShapes','categoryHighlightAutoMode']);
+  const paths:string[][]=[];
+  const visit=(value:unknown,path:string[])=>{
+    if(path.length===1 && completeMaps.has(path[0])){paths.push(path);return;}
+    if(value!==null && typeof value==='object' && !Array.isArray(value) &&
+       (Object.getPrototypeOf(value)===Object.prototype || Object.getPrototypeOf(value)===null)){
+      const entries=Object.entries(value);
+      if(entries.length){for(const [key,child] of entries)visit(child,[...path,key]);return;}
+    }
+    paths.push(path);
+  };
+  for(const [key,value] of Object.entries(payload))visit(value,[key]);
+  return paths;
+}

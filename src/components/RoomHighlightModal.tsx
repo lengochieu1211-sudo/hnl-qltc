@@ -40,7 +40,7 @@ import { ADVANCED_HIGHLIGHT_ENABLED, getBasicRoomMetricUnit, type BasicRoomQuant
 import { evaluateRoomQuantityFormula, hasLinkedQuantityVariables, type QuantityVariables } from '../utils/roomQuantityFormula';
 import { RoomQuantityCalculator } from './RoomQuantityCalculator';
 import { roomFormulaCategoryKey } from '../utils/roomQuantityAutoUpdate';
-import { inspectRoomFormula, storeRoomFormulaDraft } from '../utils/roomFormulaRetention';
+import { inspectRoomFormula, storeRoomFormulaDraft, remapRoomCategoryFormulas } from '../utils/roomFormulaRetention';
 import type { MetricMeasure } from '../utils/highlightMetricGeometry';
 import { buildMaterialAliasMap, getMaterialIdentityKey, resolveNormMaterialId, normalizeMaterialNameKey } from '../utils/inventoryUtils';
 import { computeMaterialNeeds } from '../utils/materialNeedEngine';
@@ -161,7 +161,8 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
   type QuantityDraft = { raw: string; auto: boolean; error?: string };
   const formulaMeasuredRef = React.useRef<Record<string, DraftMeasurement>>({});
   const [quantityDrafts,setQuantityDrafts] = useState<Record<string,QuantityDraft>>({});
-  useEffect(() => { roomDraftDirtyRef.current = false; formulaMeasuredRef.current = {}; setQuantityDrafts({}); }, [isOpen, roomItem?.id, floorId]);
+  const [remappedFormulaSettings,setRemappedFormulaSettings] = useState<Record<string,RoomQuantityFormulaSetting>|null>(null);
+  useEffect(() => { roomDraftDirtyRef.current = false; formulaMeasuredRef.current = {}; setQuantityDrafts({}); setRemappedFormulaSettings(null); }, [isOpen, roomItem?.id, floorId]);
   const closeRoomWithDraftGuard = (label: string) => {
     if (roomDraftDirtyRef.current && !window.confirm(`${label}? Các thay đổi chưa nhấn Lưu sẽ không được lưu. Tiếp tục?`)) return;
     roomDraftDirtyRef.current = false;
@@ -812,7 +813,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     const id=formulaId(cat,stage);
     const actual=stage?stage.workVolume:categoryVolumes[getCategoryInputKey(cat)] ?? (workCategory===cat&&workVolume!==''?Number(workVolume):undefined);
     const unit=normalizeUnit(stage?.volumeUnit||getCategorySourceUnit(cat));
-    const saved=roomItem?.quantityFormulaSettings?.[id];
+    const saved=(remappedFormulaSettings ?? roomItem?.quantityFormulaSettings)?.[id];
     const stored=inspectRoomFormula(saved,formulaCategoryKey(cat),unit,actual);
     const draft=quantityDrafts[id];
     return {id,raw:draft?.raw ?? stored?.expression ?? (actual===undefined||actual===null?'':formatDecimal(actual)),
@@ -1470,7 +1471,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
       return acc;
     }, {});
 
-    const quantityFormulaSettings: Record<string,RoomQuantityFormulaSetting> = {...(roomItem?.quantityFormulaSettings || {})};
+    const quantityFormulaSettings: Record<string,RoomQuantityFormulaSetting> = {...(remappedFormulaSettings ?? roomItem?.quantityFormulaSettings ?? {})};
     const saveFormulaSetting = (cat:string,stage?:RoomSubItem) => {
       const id=formulaId(cat,stage), draft=quantityDrafts[id];
       if(!draft)return;
@@ -1961,6 +1962,49 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                         onChange={(e) => {
                           const newCat = e.target.value;
                           if (newCat && newCat !== catName) {
+                            // Rebind the current draft and the saved settings together. Do not
+                            // treat a change of category identity as a numeric edit.
+                            const oldKey=getCategoryInputKey(catName);
+                            const oldCategoryKey=formulaCategoryKey(catName);
+                            const newCategoryKey=roomFormulaCategoryKey(newCat,workVolumes,floorId,newCat);
+                            const oldId='main:'+oldCategoryKey, newId='main:'+newCategoryKey;
+                            const affected=subItems.filter(item=>(item.category||workCategory||'Chưa phân nhóm')===catName);
+                            const settings=remappedFormulaSettings ?? roomItem?.quantityFormulaSettings ?? {};
+                            const hasBindings=[oldId,...affected.map(item=>'sub:'+item.id)].some(id=>settings[id] || quantityDrafts[id]);
+                            if(quantityLocked || affected.some(item=>item.status==='Đã hoàn thành'||item.inspectionStatus==='Đạt nghiệm thu')){
+                              alert('Hạng mục đã khóa hoặc đã chốt. Không đổi liên kết khối lượng.');return;
+                            }
+                            if(activeCategories.includes(newCat) || (oldCategoryKey!==newCategoryKey && quantityDrafts[newId])){
+                              alert('Hạng mục đích đã có dữ liệu. Không tự ghi đè.');return;
+                            }
+                            if(hasBindings && !areSameUnit(getCategorySourceUnit(catName),getCategorySourceUnit(newCat))){
+                              alert('Hạng mục mới khác đơn vị. Cần đối chiếu công thức và đơn vị trước khi chuyển.');return;
+                            }
+                            // Resolve the old storage alias; refuse duplicate aliases instead of
+                            // silently overwriting one of two different historical quantities.
+                            const oldAliases=workVolumes.filter(v=>!v.deletedAt && v.title.trim().toLocaleLowerCase('vi-VN')===catName.trim().toLocaleLowerCase('vi-VN')).flatMap(v=>[v.id,v.workCategoryId]);
+                            const newAliases=workVolumes.filter(v=>!v.deletedAt && v.title.trim().toLocaleLowerCase('vi-VN')===newCat.trim().toLocaleLowerCase('vi-VN')).flatMap(v=>[v.id,v.workCategoryId]);
+                            if(Object.keys(categoryVolumes).some(key=>(key===catName||oldAliases.includes(key)) && key!==oldKey) ||
+                              Object.keys(categoryVolumes).some(key=>key===newCat||newAliases.includes(key))){
+                              alert('Có khóa khối lượng trùng hoặc chưa rõ. Đối chiếu trước khi đổi.');return;
+                            }
+                            try {
+                              if(hasBindings || Object.keys(settings).length){
+                                setRemappedFormulaSettings(remapRoomCategoryFormulas(settings,oldCategoryKey,newCategoryKey,affected.map(item=>item.id)));
+                              }
+                            } catch(error) {alert(error instanceof Error?error.message:'Không thể chuyển công thức.');return;}
+                            if(oldId!==newId) setQuantityDrafts(prev=>{
+                              if(!prev[oldId])return prev;
+                              const next={...prev,[newId]:prev[oldId]};delete next[oldId];return next;
+                            });
+                            const measurements={...formulaMeasuredRef.current};
+                            for(const [key,measurement] of Object.entries(measurements)){
+                              if(measurement.cat!==catName)continue;
+                              delete measurements[key];
+                              measurements[measurement.stageId?key:'main:'+newCat]={...measurement,cat:newCat,key:newCat};
+                            }
+                            formulaMeasuredRef.current=measurements;
+                            roomDraftDirtyRef.current=true;
                             // Update sub-items categories
                             setSubItems(prev => prev.map(item => {
                               const itemCat = item.category || workCategory || 'Chưa phân nhóm';
@@ -1972,13 +2016,15 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                             // Update categoryVolumes
                             setCategoryVolumes(prev => {
                               const updated = { ...prev };
-                              updated[newCat] = updated[catName] || 0;
+                              updated[newCat] = updated[oldKey] ?? getCategoryVolume(catName);
+                              delete updated[oldKey];
                               delete updated[catName];
                               return updated;
                             });
                             setVolumeStrings(prev => {
                               const updated = { ...prev };
-                              updated[newCat] = updated[catName] || '';
+                              updated[newCat] = updated[oldKey] ?? updated[catName] ?? '';
+                              delete updated[oldKey];
                               delete updated[catName];
                               return updated;
                             });
@@ -1990,10 +2036,20 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                               delete next[catName];
                               return next;
                             });
+                            for (const setMap of [setCategoryHighlightTotalVolumes, setCategoryHighlightTotalShapes, setCategoryHighlightShapes, setCategoryHighlightAutoMode] as const) {
+                              setMap((prev: any) => {
+                                if (!Object.prototype.hasOwnProperty.call(prev, catName)) return prev;
+                                const next = { ...prev, [newCat]: prev[catName] };
+                                delete next[catName];
+                                return next;
+                              });
+                            }
                             setHighlightCategory(prev => prev === catName ? newCat : prev);
-                            // Update workCategory if matches
+                            // Update the primary numeric mirror, not the expression.
                             if (workCategory === catName) {
                               setWorkCategory(newCat);
+                              setWorkVolume(getCategoryVolume(catName));
+                              setVolumeUnit(getCategorySourceUnit(newCat));
                             }
                           }
                         }}
