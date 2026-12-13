@@ -1,0 +1,68 @@
+name: PR586 PROD live Rules read-only preflight (NO DEPLOY)
+on:
+  push:
+    branches: ['qa/pr586-prod-rules-preflight-20261213']
+    paths: ['.github/workflows/qa-pr586-prod-rules-preflight-20261213.yml']
+permissions:
+  contents: read
+jobs:
+  read-live:
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ef0a09daf819175dbffb36b2c21e31229a5a03af
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Compare live Rules with exact baseline without changing cloud state
+        env:
+          PROD_CREDENTIAL: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_COM_EXAMPLE_QLCT_61329 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 'ef0a09daf819175dbffb36b2c21e31229a5a03af'
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = 'ef0a09daf819175dbffb36b2c21e31229a5a03af'
+          git show 'd56ba84931b3c3554a9562acd2bccd0c7fec54d6:firestore.rules' > "$RUNNER_TEMP/pr586-candidate.rules"
+          mkdir -p runtime-evidence
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import {createHash,createSign} from 'node:crypto';
+          const pid='com-example-qlct-61329';
+          const sa=JSON.parse(process.env.PROD_CREDENTIAL||'{}');
+          if(sa.project_id!==pid||sa.type!=='service_account'||!sa.private_key)throw Error('Wrong/missing PROD credentials');
+          const b64=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+          const now=Math.floor(Date.now()/1000);
+          const jwt=b64({alg:'RS256',typ:'JWT'})+'.'+b64({iss:sa.client_email,scope:'https://www.googleapis.com/auth/cloud-platform',aud:'https://oauth2.googleapis.com/token',iat:now,exp:now+600});
+          const assertion=jwt+'.'+createSign('RSA-SHA256').update(jwt).sign(sa.private_key).toString('base64url');
+          const auth=await fetch('https://oauth2.googleapis.com/token',{method:'POST',redirect:'error',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:jwt-bearer',assertion})});
+          if(!auth.ok)throw Error('OAuth HTTP '+auth.status);
+          const {access_token:token}=await auth.json();
+          const api='https://firebaserules.googleapis.com/v1/';
+          async function get(path){if(!path.startsWith('projects/'+pid+'/'))throw Error('Wrong rules project');const res=await fetch(api+path,{method:'GET',redirect:'error',headers:{Authorization:'Bearer '+token}});if(!res.ok)throw Error('Rules read HTTP '+res.status);return res.json()}
+          const release=await get('projects/'+pid+'/releases/cloud.firestore');
+          if(!release.rulesetName?.startsWith('projects/'+pid+'/rulesets/'))throw Error('Invalid ruleset scope');
+          const ruleset=await get(release.rulesetName);
+          const files=ruleset.source?.files;
+          if(!Array.isArray(files)||files.length!==1||typeof files[0].content!=='string')throw Error('Unexpected live Rules file layout');
+          const normal=s=>s.replace(/\r\n/g,'\n').trimEnd()+'\n';
+          const hash=s=>createHash('sha256').update(normal(s)).digest('hex');
+          const live=files[0].content,base=fs.readFileSync('firestore.rules','utf8'),candidate=fs.readFileSync(process.env.RUNNER_TEMP+'/pr586-candidate.rules','utf8');
+          const anchor='      match /equipment_catalog/{equipmentId} {';
+          function split(s){s=normal(s);const start=s.indexOf(anchor),end=s.indexOf('        allow delete: if false;\n      }',start);if(start<0||end<0)throw Error('Missing equipment rule section');const finish=end+'        allow delete: if false;\n      }'.length;return {before:s.slice(0,start),block:s.slice(start,finish),after:s.slice(finish)}}
+          const a=split(base),b=split(candidate);
+          const report={project:pid,baseline:'ef0a09daf819175dbffb36b2c21e31229a5a03af',candidate:'d56ba84931b3c3554a9562acd2bccd0c7fec54d6',liveRuleset:release.rulesetName,liveSha256:hash(live),baseSha256:hash(base),candidateSha256:hash(candidate),baselineMatchesLive:hash(live)===hash(base),candidateOnlyEquipmentUpdate:a.before===b.before&&a.after===b.after&&a.block!==b.block};
+          fs.writeFileSync('runtime-evidence/rules-preflight.json',JSON.stringify(report,null,2));
+          console.log('PROD RULES READONLY baseline match='+report.baselineMatchesLive+' equipment only='+report.candidateOnlyEquipmentUpdate);
+          if(!report.baselineMatchesLive||!report.candidateOnlyEquipmentUpdate)throw Error('Rules preflight blocked: live source mismatch or unscoped candidate');
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: PR586-prod-rules-preflight
+          path: runtime-evidence/
+          if-no-files-found: warn
