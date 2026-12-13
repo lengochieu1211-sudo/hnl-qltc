@@ -1,0 +1,80 @@
+name: PR585 voucher search actual edit browser gate (NO DEPLOY)
+on:
+  push:
+    branches: ['qa/pr585-voucher-search-20261213']
+    paths: ['.github/workflows/qa-pr585-voucher-search-20261213.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dcc55071165c58ec9be0cea078acaa285d0c0fd6
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: node scripts/equipment-picker-golden.mjs
+      - run: npx playwright install --with-deps chromium
+      - name: Actual voucher edit, isolated browser
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('scripts/fixtures/warehouse-catalog/main.tsx')
+          s=p.read_text()
+          a='onAddInventory={()=>{throw new Error(\'Read-only fixture\');}}'
+          assert s.count(a)==1
+          p.write_text(s.replace(a,a+'\n      onUpdateInventory={()=>{throw new Error("Read-only fixture");}}'))
+          PY
+          cat > qa-voucher.mjs <<'JS'
+          import assert from 'node:assert/strict';
+          import {chromium} from 'playwright';
+          import {spawn} from 'node:child_process';
+          import fs from 'node:fs';
+          const base='http://127.0.0.1:4179';
+          const url=base+'/scripts/fixtures/warehouse-catalog/index.html';
+          const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','4179','--strictPort'],{env:{...process.env,VITE_APP_ENV:'DEV',VITE_RUNTIME_BACKEND:'firebase-only',VITE_USE_FIREBASE_EMULATORS:'true',VITE_FIREBASE_EMULATOR_PROJECT_ID:'demo-hnl-qltc-dev'},stdio:'inherit'});
+          fs.mkdirSync('runtime-evidence',{recursive:true});let browser;
+          const checks=[];
+          try{
+            let ready=false;for(let i=0;i<120;i++){try{if((await fetch(url)).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}assert(ready,'fixture server unavailable');
+            browser=await chromium.launch({headless:true});
+            for(const width of [360,393,1280]){
+              const context=await browser.newContext({viewport:{width,height:850},locale:'vi-VN',hasTouch:width<500,serviceWorkers:'block'});
+              await context.route('**/*',r=>new URL(r.request().url()).origin===base&&['GET','HEAD'].includes(r.request().method())?r.continue():r.abort());
+              await context.routeWebSocket('**/*',ws=>ws.close());
+              const page=await context.newPage();
+              for(const [kind,name,query] of [['equipment','Máy bắn vít Golden P0','may ban vit'],['material','Tấm thạch cao Golden P0','tam thach cao']]){
+                await page.goto(url,{waitUntil:'domcontentloaded'});
+                const edit=page.getByRole('button',{name:'Sửa phiếu nhập kho: '+name,exact:true}).first();
+                await edit.click({timeout:15000});
+                const form=page.locator('form[data-hnl-pc-v3-form="warehouse"]');await form.waitFor();
+                const search=form.getByPlaceholder(kind==='equipment'?'Tìm thiết bị...':'Tìm vật tư theo tên, chủng loại hoặc đơn vị...');
+                const results=kind==='equipment'?form.locator('[data-hnl-equipment-voucher-search-results]'):search.locator('..').locator('div.absolute');
+                assert.equal(await search.inputValue(),'');
+                assert.equal(await results.count(),0,'blank suggestions must not mount');
+                await search.fill('   ');assert.equal(await results.count(),0,'whitespace suggestions must not mount');
+                await search.fill(query);await results.first().waitFor({state:'visible'});
+                await search.fill('');assert.equal(await results.count(),0,'cleared suggestions must not mount');
+                await page.screenshot({path:'runtime-evidence/'+width+'-'+kind+'.png'});
+                await page.getByRole('button',{name:'✕',exact:true}).click();
+                await edit.click();assert.equal(await search.inputValue(),'');assert.equal(await results.count(),0,'reopened edit must stay closed');
+                checks.push({width,kind,result:'PASS'});
+              }
+              await context.close();
+            }
+            console.log('VOUCHER SEARCH BROWSER PASS '+checks.length+'/6');
+          }finally{fs.writeFileSync('runtime-evidence/voucher-search.json',JSON.stringify(checks,null,2));await browser?.close();server.kill();}
+          JS
+          node qa-voucher.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: PR585-voucher-search-browser
+          path: runtime-evidence/
