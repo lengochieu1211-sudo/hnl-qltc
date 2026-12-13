@@ -139,13 +139,13 @@ check(moveHighlightLayers(['A','B','C','D'],['B','D'],'front').join(',')==='A,C,
 check(moveHighlightLayers(['A','B','C','D'],['B','D'],'back').join(',')==='B,D,A,C','Send selected layers to back in relative order');
 check(moveHighlightLayers(['A','B','C','D'],['B','C'],'forward').join(',')==='A,D,B,C','Move adjacent selected block forward');
 check(moveHighlightLayers(['A','B','C','D'],['B','C'],'backward').join(',')==='B,C,A,D','Move adjacent selected block backward');
-const floor:FloorPlan={id:base.floorId,floorName:'Test',imageUrl:'',uploadedAt:'',revision:2,highlightLayerOrder:['A','B','C','D']};
-const token=highlightLayerToken(floor,layers);
-check(validateHighlightLayerOrder(floor,layers,['B','C','A','D'],token),'Valid order should be accepted');
-check(!validateHighlightLayerOrder(floor,layers,['B','C','A','A'],token),'Duplicate layer IDs must be rejected');
-check(!validateHighlightLayerOrder(floor,layers,['B','C','A','other'],token),'Foreign room IDs must be rejected');
-check(!validateHighlightLayerOrder({...floor,revision:3},layers,['B','C','A','D'],token),'Stale floor revision must be rejected');
-check(!validateHighlightLayerOrder(floor,layers.slice(1),['B','C','D'],token),'Changed room membership must be rejected');
+const layerFloor:FloorPlan={id:base.floorId,floorName:'Test',imageUrl:'',uploadedAt:'',revision:2,highlightLayerOrder:['A','B','C','D']};
+const token=highlightLayerToken(layerFloor,layers);
+check(validateHighlightLayerOrder(layerFloor,layers,['B','C','A','D'],token),'Valid order should be accepted');
+check(!validateHighlightLayerOrder(layerFloor,layers,['B','C','A','A'],token),'Duplicate layer IDs must be rejected');
+check(!validateHighlightLayerOrder(layerFloor,layers,['B','C','A','other'],token),'Foreign room IDs must be rejected');
+check(!validateHighlightLayerOrder({...layerFloor,revision:3},layers,['B','C','A','D'],token),'Stale layerFloor revision must be rejected');
+check(!validateHighlightLayerOrder(layerFloor,layers.slice(1),['B','C','D'],token),'Changed room membership must be rejected');
 check(JSON.stringify(layers)===layerSnapshot,'Layer operations must preserve all room data and original order');
 check(hitHighlightLayer(layerA,30,35,1000,1000)&&hitHighlightLayer(layerB,30,35,1000,1000),'Overlapping rectangles both selectable');
 const line={...layerA,isPolyline:true,points:[{x:20,y:30},{x:40,y:30}]};
@@ -157,8 +157,8 @@ check(floorPlanUi.includes('layerDisplayRooms.map')&&floorPlanUi.includes('roomC
 check(floorPlanUi.includes('data-hnl-highlight-overlap-picker')&&floorPlanUi.includes('data-hnl-highlight-layer-move'),'Overlap picker and four layer actions are wired');
 
 /** PR567 data safety regressions: first reorder Undo -> merge -> reload -> Redo. */
-const legacyFloor={...floor,highlightLayerOrder:undefined};
-const reorderedFloor={...floor,highlightLayerOrder:['D','B','A','C']};
+const legacyFloor={...layerFloor,highlightLayerOrder:undefined};
+const reorderedFloor={...layerFloor,highlightLayerOrder:['D','B','A','C']};
 const beforeHistory:{floorPlans:FloorPlan[];roomProgressList:RoomProgressItem[]}={floorPlans:[legacyFloor],roomProgressList:layers};
 const afterHistory:{floorPlans:FloorPlan[];roomProgressList:RoomProgressItem[]}={floorPlans:[reorderedFloor],roomProgressList:layers};
 const history=captureScopedUndoStep(beforeHistory,afterHistory,'fixture-project');
