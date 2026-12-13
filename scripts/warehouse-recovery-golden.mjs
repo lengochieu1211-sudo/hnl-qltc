@@ -35,7 +35,8 @@ assert.match(transaction, /deleted: false, deletedAt: null, deletedByUid: null, 
 assert.match(transaction, /if \(current\.deleted !== true\)\s*\{\s*return \{ transactionId, materialKey, onHand: currentOnHand, duplicate: true \}/, 'already restored voucher is idempotent');
 assert.doesNotMatch(warehouse, /data-hnl-warehouse-deleted-recovery/, 'warehouse main tab must not display recovery actions');
 assert.match(config, /userRole === 'ADMIN' && roleResolved && FIREBASE_ONLY_RUNTIME && activeProjectId/, 'only verified ADMIN sees cloud recovery');
-assert.match(config, /<WarehouseDeletedVoucherRecovery key=\{activeProjectId\} projectId=\{activeProjectId\}/, 'recovery belongs under global Trash');
+assert.match(config, /<WarehouseDeletedVoucherRecovery key=\{`warehouse-trash:\$\{activeProjectId\}`\} projectId=\{activeProjectId\}/, 'warehouse recovery belongs under global Trash with a unique project-scoped key');
+assert.match(config, /<EquipmentDeletedCatalogRecovery key=\{`equipment-trash:\$\{activeProjectId\}`\} projectId=\{activeProjectId\}/, 'equipment recovery uses a separate project-scoped key');
 assert.match(config, /totalTrashCount = trashOperations.length \+ warehouseTrashCount/, 'common trash count includes warehouse');
 assert.match(config, /setWarehousePurgeAllToken/, 'common empty control must include warehouse');
 assert.match(read('src/App.tsx'), /softDeleteWarehouseTransactionAtomic\(activeProjectIdRef.current, id, trashSettingsRef.current\)/, 'shared settings passed at delete time');
