@@ -18,6 +18,9 @@ import {
   deleteField,
   runTransaction,
   getDocsFromServer,
+  getDocFromServer,
+  disableNetwork,
+  enableNetwork,
   collection,
 } from 'firebase/firestore';
 import {
@@ -425,6 +428,41 @@ try {
       setDoc(doc(db, 'projects', pid, 'members', secondEmail), {
         email: secondEmail, role: 'ADMIN', active: true, assignedAt: Date.now(),
       }));
+    // Layer-order regressions on actual disposable two-client emulator.
+    assert.equal(projectId,'demo-hnl-qltc-rules');
+    const layerFloorRef=doc(db,'projects',pid,'floor_plans','FP-LAYER-ORDER-TEST');
+    const remoteLayerRef=doc(secondDb,'projects',pid,'floor_plans','FP-LAYER-ORDER-TEST');
+    const layerTime=Date.now();
+    await expectAllowed('ADMIN creates legacy floor without layer order',()=>setDoc(layerFloorRef,{
+      id:'FP-LAYER-ORDER-TEST',floorName:'Layer fixture',revision:1,updatedAt:layerTime,deleted:false,deletedAt:null
+    }));
+    await expectAllowed('ADMIN first layer reorder',()=>setDoc(layerFloorRef,{
+      highlightLayerOrder:['LAYER-A','LAYER-B','LAYER-C'],revision:2,updatedAt:layerTime+1
+    },{merge:true}));
+    assert.deepEqual((await getDocFromServer(remoteLayerRef)).data().highlightLayerOrder,['LAYER-A','LAYER-B','LAYER-C']);
+    await expectAllowed('ADMIN first undo explicit merge-safe reset',()=>setDoc(layerFloorRef,{
+      highlightLayerOrder:[],revision:3,updatedAt:layerTime+2
+    },{merge:true}));
+    assert.deepEqual((await getDocFromServer(remoteLayerRef)).data().highlightLayerOrder,[]);
+    await expectAllowed('second ADMIN redo',()=>setDoc(remoteLayerRef,{
+      highlightLayerOrder:['LAYER-A','LAYER-B','LAYER-C'],revision:4,updatedAt:layerTime+3
+    },{merge:true}));
+    assert.deepEqual((await getDocFromServer(layerFloorRef)).data().highlightLayerOrder,['LAYER-A','LAYER-B','LAYER-C']);
+    await disableNetwork(db);
+    try{
+      const stale=setDoc(layerFloorRef,{highlightLayerOrder:['LAYER-C','LAYER-A','LAYER-B'],revision:5,updatedAt:layerTime+4},{merge:true}).then(()=>({allowed:true}),error=>({allowed:false,error}));
+      await expectAllowed('second ADMIN saves newer layer order while first offline',()=>setDoc(remoteLayerRef,{
+        highlightLayerOrder:['LAYER-B','LAYER-C','LAYER-A'],revision:5,updatedAt:layerTime+5
+      },{merge:true}));
+      await enableNetwork(db);
+      const outcome=await stale;
+      assert.equal(outcome.allowed,false,'stale offline order must not overwrite newer layer order');
+      assert.match(String(outcome.error?.code||outcome.error?.message),/permission/i);
+      const latest=(await getDocFromServer(layerFloorRef)).data();
+      assert.deepEqual(latest.highlightLayerOrder,['LAYER-B','LAYER-C','LAYER-A']);
+      assert.equal(latest.floorName,'Layer fixture');
+      console.log('PASS PROD layer order: first Undo/Redo, two ADMIN reload and stale offline merge denied');
+    }finally{await enableNetwork(db);}
     const activeGroup = 'SG-TWO-ADMIN';
     const activeStructure = {
       enabled: true, label: 'Khu / Khối',
@@ -522,6 +560,9 @@ try {
 
   await signIn(editorEmail);
   await expectAllowed('EDITOR reads floor-plan and room structure', () => Promise.all([getDoc(floorPlanRef), getDoc(roomRef)]));
+  await expectDenied('EDITOR cannot reorder floor highlights',()=>updateDoc(doc(db,'projects',pid,'floor_plans','FP-LAYER-ORDER-TEST'),{
+    highlightLayerOrder:['LAYER-A','LAYER-B','LAYER-C'],revision:6,updatedAt:Date.now()+10000
+  }));
   await expectDenied('EDITOR cannot create floor-plan structure', () => setDoc(doc(db, 'projects', pid, 'floor_plans', 'FP-EDITOR'), {
     id: 'FP-EDITOR', floorName: 'Editor floor', revision: 1, updatedAt: Date.now(), deleted: false, deletedAt: null,
   }));
