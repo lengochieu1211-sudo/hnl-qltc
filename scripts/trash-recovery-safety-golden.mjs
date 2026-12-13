@@ -82,3 +82,16 @@ assert.match(read('src/components/SecurityModal.tsx'), /Lần cuối hoạt đ�
 assert.match(read('src/components/SecurityModal.tsx'), /Đăng nhập Firebase gần nhất/, 'last login and last activity timestamps are distinguished');
 assert.match(read('src/lib/firebaseBase.ts'), /serverSnapshotVerified: !snap\.metadata\.fromCache/, 'cached presence cannot impersonate live user');
 console.log('TRASH RECOVERY SAFETY GOLDEN PASS — 8 core classes, stock split, atomic and retained media');
+
+// Scoped PROD equipment common-trash regression: no generic purge or identity reuse.
+const equipmentRecovery = read('src/components/EquipmentDeletedCatalogRecovery.tsx');
+const equipmentCatalog = read('src/lib/equipmentCatalog.ts');
+assert.match(equipmentRecovery, /verifyServer: true/);
+assert.match(equipmentRecovery, /if \(!serverVerified\)/);
+assert.match(equipmentRecovery, /discardEquipmentCatalogTrashBatch\(projectId, targets\)/);
+assert.match(equipmentCatalog, /!isEquipmentTrashRecoverable\(current\)/);
+assert.match(config, /key=\{\x60equipment-trash:/);
+assert.match(config, /key=\{\x60warehouse-trash:/);
+assert.match(config, /Dọn mục khác/);
+assert.match(config, /không gồm thiết bị/);
+console.log('Scoped equipment common-trash source guards PASS');
