@@ -1156,7 +1156,7 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
             <button
               type="button"
               onClick={async () => {
-                if (!(await confirmAsync('Dọn các mục khác trong Thùng rác (không gồm thiết bị)? Mục đã dọn sẽ không thể khôi phục. Riêng phiếu kho hiện vẫn giữ lịch sử và ảnh.', { confirmLabel: 'Dọn sạch' }))) return;
+                if (!(await confirmAsync('Dọn các mục trong Thùng rác? Thao tác này không gồm thiết bị. Mục đã dọn sẽ không thể khôi phục. Riêng phiếu kho hiện vẫn giữ lịch sử và ảnh.', { confirmLabel: 'Dọn sạch' }))) return;
                 void Promise.resolve(onEmptyTrash?.()).catch((err) => alert('Chưa dọn xong: ' + (err instanceof Error ? err.message : String(err))));
                 setWarehousePurgeAllToken((value) => value + 1);
               }}
