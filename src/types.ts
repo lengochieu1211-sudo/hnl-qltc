@@ -114,6 +114,8 @@ export interface FloorPlan {
   imageRevision?: number;
   /** Optional source-bound two-point calibration, no room quantity changes. */
   highlightMetricCalibration?: FloorMetricCalibration;
+  /** Back-to-front visual order only; legacy floors may omit this field. */
+  highlightLayerOrder?: string[];
   imageCloudRevision?: number;
   imageCloudSyncedAt?: number;
   /** Durable shared binary identity. Multiple floors may reference the same immutable asset. */

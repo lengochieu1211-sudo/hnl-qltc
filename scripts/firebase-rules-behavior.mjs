@@ -18,6 +18,10 @@ import {
   deleteField,
   runTransaction,
   getDocsFromServer,
+  getDocFromServer,
+  disableNetwork,
+  enableNetwork,
+  terminate,
   collection,
 } from 'firebase/firestore';
 import {
@@ -411,12 +415,14 @@ try {
   // A second ADMIN starts a floor write AFTER the delete lock commits.
   // The server must reject that stale-floor write while the first ADMIN
   // reads the complete floor index and deletes the empty Khu/Khối.
+  let layerSecondDb;
   const secondApp = initializeApp({
     apiKey: 'demo-key', authDomain: `${projectId}.firebaseapp.com`, projectId,
   }, `rules-second-admin-${nonce}`);
   try {
     const secondAuth = getAuth(secondApp);
     const secondDb = getFirestore(secondApp);
+    layerSecondDb = secondDb;
     connectAuthEmulator(secondAuth, 'http://127.0.0.1:9099', { disableWarnings: true });
     connectFirestoreEmulator(secondDb, '127.0.0.1', 8080);
     const secondEmail = `admin2-${nonce}@example.test`;
@@ -425,6 +431,41 @@ try {
       setDoc(doc(db, 'projects', pid, 'members', secondEmail), {
         email: secondEmail, role: 'ADMIN', active: true, assignedAt: Date.now(),
       }));
+    // Layer-order regressions on actual disposable two-client emulator.
+    assert.equal(projectId,'demo-hnl-qltc-rules');
+    const layerFloorRef=doc(db,'projects',pid,'floor_plans','FP-LAYER-ORDER-TEST');
+    const remoteLayerRef=doc(secondDb,'projects',pid,'floor_plans','FP-LAYER-ORDER-TEST');
+    const layerTime=Date.now();
+    await expectAllowed('ADMIN creates legacy floor without layer order',()=>setDoc(layerFloorRef,{
+      id:'FP-LAYER-ORDER-TEST',floorName:'Layer fixture',revision:1,updatedAt:layerTime,deleted:false,deletedAt:null
+    }));
+    await expectAllowed('ADMIN first layer reorder',()=>setDoc(layerFloorRef,{
+      highlightLayerOrder:['LAYER-A','LAYER-B','LAYER-C'],revision:2,updatedAt:layerTime+1
+    },{merge:true}));
+    assert.deepEqual((await getDocFromServer(remoteLayerRef)).data().highlightLayerOrder,['LAYER-A','LAYER-B','LAYER-C']);
+    await expectAllowed('ADMIN first undo explicit merge-safe reset',()=>setDoc(layerFloorRef,{
+      highlightLayerOrder:[],revision:3,updatedAt:layerTime+2
+    },{merge:true}));
+    assert.deepEqual((await getDocFromServer(remoteLayerRef)).data().highlightLayerOrder,[]);
+    await expectAllowed('second ADMIN redo',()=>setDoc(remoteLayerRef,{
+      highlightLayerOrder:['LAYER-A','LAYER-B','LAYER-C'],revision:4,updatedAt:layerTime+3
+    },{merge:true}));
+    assert.deepEqual((await getDocFromServer(layerFloorRef)).data().highlightLayerOrder,['LAYER-A','LAYER-B','LAYER-C']);
+    await disableNetwork(db);
+    try{
+      const stale=setDoc(layerFloorRef,{highlightLayerOrder:['LAYER-C','LAYER-A','LAYER-B'],revision:5,updatedAt:layerTime+4},{merge:true}).then(()=>({allowed:true}),error=>({allowed:false,error}));
+      await expectAllowed('second ADMIN saves newer layer order while first offline',()=>setDoc(remoteLayerRef,{
+        highlightLayerOrder:['LAYER-B','LAYER-C','LAYER-A'],revision:5,updatedAt:layerTime+5
+      },{merge:true}));
+      await enableNetwork(db);
+      const outcome=await stale;
+      assert.equal(outcome.allowed,false,'stale offline order must not overwrite newer layer order');
+      assert.match(String(outcome.error?.code||outcome.error?.message),/permission/i);
+      const latest=(await getDocFromServer(layerFloorRef)).data();
+      assert.deepEqual(latest.highlightLayerOrder,['LAYER-B','LAYER-C','LAYER-A']);
+      assert.equal(latest.floorName,'Layer fixture');
+      console.log('PASS PROD layer order: first Undo/Redo, two ADMIN reload and stale offline merge denied');
+    }finally{await enableNetwork(db);}
     const activeGroup = 'SG-TWO-ADMIN';
     const activeStructure = {
       enabled: true, label: 'Khu / Khối',
@@ -486,6 +527,7 @@ try {
     await expectAllowed('second ADMIN may create floor once original group is restored', () =>
       setDoc(secondFloor, floorRacePayload('FP-TWO-ADMIN-LATE', activeGroup)));
   } finally {
+    if (layerSecondDb) await terminate(layerSecondDb);
     await deleteApp(secondApp);
   }
 
@@ -522,6 +564,9 @@ try {
 
   await signIn(editorEmail);
   await expectAllowed('EDITOR reads floor-plan and room structure', () => Promise.all([getDoc(floorPlanRef), getDoc(roomRef)]));
+  await expectDenied('EDITOR cannot reorder floor highlights',()=>updateDoc(doc(db,'projects',pid,'floor_plans','FP-LAYER-ORDER-TEST'),{
+    highlightLayerOrder:['LAYER-A','LAYER-B','LAYER-C'],revision:6,updatedAt:Date.now()+10000
+  }));
   await expectDenied('EDITOR cannot create floor-plan structure', () => setDoc(doc(db, 'projects', pid, 'floor_plans', 'FP-EDITOR'), {
     id: 'FP-EDITOR', floorName: 'Editor floor', revision: 1, updatedAt: Date.now(), deleted: false, deletedAt: null,
   }));
@@ -1012,7 +1057,13 @@ try {
   await signIn(viewerEmail);
   await expectDenied('VIEWER cannot read business records from deleted project', () => getDoc(recordRef));
 
-  console.log('FIREBASE RULES BEHAVIOR PASS');
 } finally {
-  await deleteApp(app).catch(() => {});
+  await terminate(db);
+  await deleteApp(app);
 }
+// All assertions and awaited cleanup completed. The emulator gRPC transport can
+// retain idle handles after disableNetwork/enableNetwork; terminate this test-only
+// subprocess explicitly. Any assertion or cleanup rejection above still exits nonzero.
+console.log('FIREBASE RULES BEHAVIOR PASS');
+await new Promise(resolve => process.stdout.write('Emulator test cleanup complete; exiting test subprocess.\n', resolve));
+process.exit(0);

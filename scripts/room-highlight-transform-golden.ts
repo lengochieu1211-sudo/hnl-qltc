@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import {captureScopedUndoStep,applyScopedUndoStep} from '../src/utils/undoRedoScoped';
+import {resolveHighlightLayerOrder, moveHighlightLayers, validateHighlightLayerOrder, highlightLayerToken, hitHighlightLayer,remapDuplicatedHighlightOrder} from '../src/utils/highlightLayerOrder';
 import type { FloorPlan, RoomProgressItem, WorkVolume } from '../src/types';
 import { createFloorMetricCalibration } from '../src/utils/floorMetricCalibration';
 import { recalculateRoomAfterHighlightChange } from '../src/utils/roomQuantityAutoUpdate';
@@ -126,3 +128,54 @@ console.log('ROOM HIGHLIGHT TRANSFORM GOLDEN PASS');
  check(app.includes('recalculateRoomAfterHighlightChange(existing, candidate, prev.floorPlans.find') &&
    app.includes('recalculateRoomAfterHighlightChange(r, candidate, prev.floorPlans.find'),'Single and batch saves must both connect the geometry recalculation');
  console.log('PROD HIGHLIGHT AUTO RECALC GOLDEN PASS');
+
+const layerA={...base,id:'A',roomName:'A'},layerB={...base,id:'B',roomName:'B'},layerC={...base,id:'C',roomName:'C'},layerD={...base,id:'D',roomName:'D'};
+const layers=[layerA,layerB,layerC,layerD];
+const layerSnapshot=JSON.stringify(layers);
+const ids=(rows:RoomProgressItem[])=>rows.map(r=>r.id).join(',');
+check(ids(resolveHighlightLayerOrder(layers,undefined))==='A,B,C,D','Legacy layer order remains unchanged');
+check(ids(resolveHighlightLayerOrder(layers,['C','missing','C','A']))==='C,A,B,D','Normalize missing/duplicate IDs and append new rooms');
+check(moveHighlightLayers(['A','B','C','D'],['B','D'],'front').join(',')==='A,C,B,D','Bring selected layers to front in relative order');
+check(moveHighlightLayers(['A','B','C','D'],['B','D'],'back').join(',')==='B,D,A,C','Send selected layers to back in relative order');
+check(moveHighlightLayers(['A','B','C','D'],['B','C'],'forward').join(',')==='A,D,B,C','Move adjacent selected block forward');
+check(moveHighlightLayers(['A','B','C','D'],['B','C'],'backward').join(',')==='B,C,A,D','Move adjacent selected block backward');
+const layerFloor:FloorPlan={id:base.floorId,floorName:'Test',imageUrl:'',uploadedAt:'',revision:2,highlightLayerOrder:['A','B','C','D']};
+const token=highlightLayerToken(layerFloor,layers);
+check(validateHighlightLayerOrder(layerFloor,layers,['B','C','A','D'],token),'Valid order should be accepted');
+check(!validateHighlightLayerOrder(layerFloor,layers,['B','C','A','A'],token),'Duplicate layer IDs must be rejected');
+check(!validateHighlightLayerOrder(layerFloor,layers,['B','C','A','other'],token),'Foreign room IDs must be rejected');
+check(!validateHighlightLayerOrder({...layerFloor,revision:3},layers,['B','C','A','D'],token),'Stale layerFloor revision must be rejected');
+check(!validateHighlightLayerOrder(layerFloor,layers.slice(1),['B','C','D'],token),'Changed room membership must be rejected');
+check(JSON.stringify(layers)===layerSnapshot,'Layer operations must preserve all room data and original order');
+check(hitHighlightLayer(layerA,30,35,1000,1000)&&hitHighlightLayer(layerB,30,35,1000,1000),'Overlapping rectangles both selectable');
+const line={...layerA,isPolyline:true,points:[{x:20,y:30},{x:40,y:30}]};
+check(hitHighlightLayer(line,30,30.5,1000,1000),'Near polyline is selectable');
+check(!hitHighlightLayer(line,30,35,1000,1000),'Polyline bounding box must not capture empty space');
+const appLayerSource=fs.readFileSync('src/App.tsx','utf8');
+check(appLayerSource.includes('validateHighlightLayerOrder(currentFloor, rooms, updates.highlightLayerOrder, expectedPreviewToken)'),'Layer persistence uses stale-token validation');
+check(floorPlanUi.includes('layerDisplayRooms.map')&&floorPlanUi.includes('roomColorIndices.get(room.id)'),'Visual layer order must preserve original color index');
+check(floorPlanUi.includes('data-hnl-highlight-overlap-picker')&&floorPlanUi.includes('data-hnl-highlight-layer-move'),'Overlap picker and four layer actions are wired');
+
+/** PR567 data safety regressions: first reorder Undo -> merge -> reload -> Redo. */
+const legacyFloor={...layerFloor,highlightLayerOrder:undefined};
+const reorderedFloor={...layerFloor,highlightLayerOrder:['D','B','A','C']};
+const beforeHistory:{floorPlans:FloorPlan[];roomProgressList:RoomProgressItem[]}={floorPlans:[legacyFloor],roomProgressList:layers};
+const afterHistory:{floorPlans:FloorPlan[];roomProgressList:RoomProgressItem[]}={floorPlans:[reorderedFloor],roomProgressList:layers};
+const history=captureScopedUndoStep(beforeHistory,afterHistory,'fixture-project');
+if(!history)throw Error('Expected scoped layer history');
+const undone=applyScopedUndoStep(afterHistory,history,'undo','fixture-project');
+if(!undone.ok)throw Error('First reorder Undo rejected');
+check(JSON.stringify(undone.state.floorPlans[0].highlightLayerOrder)==='[]','Undo must explicitly clear persisted order for merge writes');
+const serverAfterUndo={...reorderedFloor,...JSON.parse(JSON.stringify(undone.state.floorPlans[0])),revision:3,updatedAt:30};
+check(ids(resolveHighlightLayerOrder(layers,serverAfterUndo.highlightLayerOrder))==='A,B,C,D','Merged/reloaded undo restores legacy order');
+const redone=applyScopedUndoStep({floorPlans:[serverAfterUndo],roomProgressList:layers},history,'redo','fixture-project');
+check(redone.ok&&redone.state.floorPlans[0].highlightLayerOrder?.join(',')==='D,B,A,C','Redo must accept absent/empty order equivalence');
+const remoteFloor={...reorderedFloor,highlightLayerOrder:['C','A','D','B']};
+check(!applyScopedUndoStep({floorPlans:[remoteFloor],roomProgressList:layers},history,'undo','fixture-project').ok,'Remote reorder blocks stale Undo');
+check(!applyScopedUndoStep(afterHistory,history,'undo','different-project').ok,'Cross-project history must fail');
+check(undone.state.roomProgressList===layers&&JSON.stringify(layers)===layerSnapshot,'Undo must not alter room data');
+check(remapDuplicatedHighlightOrder(layers,['D','B','A','C','unknown'],{A:'A-new',B:'B-new',C:'C-new',D:'D-new'})?.join(',')==='D-new,B-new,A-new,C-new','Duplicate preserves visual order with new room IDs only');
+check(remapDuplicatedHighlightOrder(layers,undefined,{A:'A-new'})===undefined,'Legacy duplicate has no forced order');
+
+check(appLayerSource.includes('remapDuplicatedHighlightOrder(sourceRooms, sourcePlan.highlightLayerOrder, roomIdMap)'),'Duplicate must remap only layer order to clone IDs');
+console.log('PROD HIGHLIGHT LAYER + HISTORY GOLDEN PASS');
