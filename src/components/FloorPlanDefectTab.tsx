@@ -3633,7 +3633,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     const roomRow=drafts.find(r=>r.__recordId===row.__recordId&&r.__groupPrimary);
     const actions:QuickGridCellAction[]=[];
     const addEdit=(label:string,target:QuickGridRow|undefined,columnKey:string)=>{if(target)actions.push({label,editTarget:{rowKey:target.__rowKey,columnKey}});};
-    if(column.key==='structureGroup'||column.key==='floorName'){
+    if(column.key==='structureGroup'){
       if(normalizedStructureConfig.enabled){
         const group=normalizedStructureConfig.groups.find(g=>g.id===row.__structureGroupId);
         if(group&&onQuickRenameGroup)actions.push({label:'Đổi tên Khu/Khối (lưu riêng)',rename:{value:group.name,save:async(name)=>{
@@ -3645,10 +3645,10 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         }}});
         addEdit('Chuyển cả tầng sang Khu/Khối khác',floorRow,'structureGroup');
       }
-      addEdit('Đổi tên tầng',floorRow,'floorName');
     }
+    if(column.key==='floorName')addEdit('Đổi tên tầng',floorRow,'floorName');
     if(column.key==='roomName'||column.key==='floorName'){
-      addEdit('Đổi tên căn/phòng',roomRow,'roomName');
+      if(column.key==='roomName')addEdit('Đổi tên căn/phòng',roomRow,'roomName');
       actions.push({label:'Chuyển phòng sang tầng khác',disabledReason:'Chưa hỗ trợ chuyển hình học và lịch sử sang mặt bằng khác. Không thay đổi floorId.'});
     }
     if(column.key==='mainCategory'&&(row.__canAssignCategory||row.__canReassignCategory))addEdit('Đổi hạng mục chính',row,'mainCategory');

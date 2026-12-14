@@ -470,7 +470,10 @@ try {
   const c=(key)=>grid.locator('[data-quick-grid-cell="true"][data-row-key$="|FIXTURE-S1"][data-column-key="'+key+'"]').first();
   const menu=grid.locator('[data-hnl-quick-context-menu="true"]');
   const state=()=>page.evaluate(()=>JSON.parse(document.body.dataset.fixtureStructure));
+  await page.evaluate(()=>document.documentElement.dataset.hnlPcWorkspace='modern');
   await c('structureGroup').click({button:'right'});await menu.waitFor();
+  const bounds=await menu.boundingBox();
+  assert.ok(bounds&&bounds.width<=222&&bounds.height<=302&&bounds.x>=0&&bounds.y>=0&&bounds.x+bounds.width<=1281&&bounds.y+bounds.height<=801,'modern PC context menu must stay compact and in viewport');
   if(role==='VIEWER'){
    assert.equal(await menu.getByRole('menuitem',{name:'Đổi tên Khu/Khối (lưu riêng)',exact:true}).count(),0);
    await page.keyboard.press('Escape');assert.equal((await state()).config.groups[0].name,'Khối A');
@@ -479,7 +482,10 @@ try {
    await menu.getByRole('textbox',{name:'Tên Khu/Khối mới'}).fill('Khối A mới');await menu.getByRole('button',{name:'Lưu tên',exact:true}).click();
    await page.waitForFunction(()=>JSON.parse(document.body.dataset.fixtureStructure).config.groups[0].name==='Khối A mới');
    assert.equal((await state()).config.groups[0].id,'A');
-   await c('floorName').click({button:'right'});await menu.getByRole('menuitem',{name:'Đổi tên tầng',exact:true}).click();
+   await grid.getByPlaceholder('Tìm trong bảng...').fill('Tấm');
+   await grid.locator('[data-quick-grid-cell="true"][data-row-key$="|FIXTURE-S2"][data-column-key="floorName"]').first().click({button:'right'});
+   await menu.getByRole('menuitem',{name:'Đổi tên tầng',exact:true}).click();
+   assert.equal(await grid.getByPlaceholder('Tìm trong bảng...').inputValue(),'');
    await c('floorName').locator('input').fill('Tầng 1');await c('floorName').locator('input').blur();
    assert.equal(await grid.locator('[data-quick-grid-cell="true"][data-row-key$="|FIXTURE-S2"][data-column-key="floorName"] input').first().inputValue(),'Tầng 1');
    await grid.getByRole('button',{name:'Hoàn tác',exact:true}).click();

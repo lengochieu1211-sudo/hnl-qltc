@@ -507,7 +507,7 @@ html[data-hnl-theme="dark"] .hnl-pc-classic-return{background:#0f172a;color:#e2e
   }
 
   /* Quick-edit (Excel-like): do not change cell events, sticky column coordinates or row sizing. */
-  html[data-hnl-pc-workspace="modern"] [data-hnl-pc-v32-window="quick-grid"] > div {
+  html[data-hnl-pc-workspace="modern"] [data-hnl-pc-v32-window="quick-grid"] > div:not([data-hnl-quick-context-menu]) {
     width: min(100%, 1780px); max-height: calc(100dvh - 24px); margin: auto;
     border-radius: 18px; border: 1px solid var(--hnl-v32-line);
     box-shadow: var(--hnl-v32-shadow);
@@ -632,7 +632,7 @@ html[data-hnl-theme="dark"] .hnl-pc-classic-return{background:#0f172a;color:#e2e
   html[data-hnl-pc-workspace="modern"] [data-hnl-pc-v32-region="source-selection"] {
     grid-template-columns: minmax(0,1fr) minmax(190px,235px); padding: 12px; gap: 10px;
   }
-  html[data-hnl-pc-workspace="modern"] [data-hnl-pc-v32-window="quick-grid"] > div {
+  html[data-hnl-pc-workspace="modern"] [data-hnl-pc-v32-window="quick-grid"] > div:not([data-hnl-quick-context-menu]) {
     max-height: calc(100dvh - 12px);
   }
 }
