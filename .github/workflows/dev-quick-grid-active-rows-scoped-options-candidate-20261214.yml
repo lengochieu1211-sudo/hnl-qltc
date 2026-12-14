@@ -1,0 +1,53 @@
+name: DEV Quick Grid Active Rows Scoped Options Candidate (NO DEPLOY)
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'src/components/QuickEditGridModal.tsx'
+      - 'src/components/FloorPlanDefectTab.tsx'
+      - 'src/utils/roomMainCategoryChange.ts'
+      - 'scripts/room-editor-category-resize-golden.ts'
+      - 'scripts/room-unit-layout-dev-browser-golden.mjs'
+      - '.github/workflows/dev-quick-grid-active-rows-scoped-options-candidate-20261214.yml'
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.head_ref == 'fix/dev-quick-grid-active-rows-scoped-options-20261214'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VITE_APP_ENV: DEV
+      VITE_RUNTIME_BACKEND: firebase-only
+      VITE_USE_FIREBASE_EMULATORS: 'true'
+      VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Formula, Quick Grid and Excel regression
+        run: |
+          npx --no-install tsx scripts/room-quantity-formula-golden.ts
+          npx --no-install tsx scripts/room-formula-retention-golden.ts
+          npx --no-install tsx scripts/room-quick-quantity-golden.ts
+          npx --no-install tsx scripts/room-quantity-xlsx-golden.ts
+          npx --no-install tsx scripts/room-excel-roundtrip-golden.ts
+      - name: PC and mobile browser fixture
+        run: |
+          npm install --prefix "$RUNNER_TEMP/hnl-playwright" --no-save --package-lock=false playwright@1.55.0
+          if [ ! -e node_modules/playwright ]; then ln -s "$RUNNER_TEMP/hnl-playwright/node_modules/playwright" node_modules/playwright; fi
+          "$RUNNER_TEMP/hnl-playwright/node_modules/.bin/playwright" install --with-deps chromium
+          node scripts/room-unit-layout-dev-browser-golden.mjs
+          git diff --exit-code -- package.json package-lock.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quick-grid-active-rows-scoped-options-runtime
+          path: runtime-evidence/room-unit-layout-dev/
+          if-no-files-found: warn

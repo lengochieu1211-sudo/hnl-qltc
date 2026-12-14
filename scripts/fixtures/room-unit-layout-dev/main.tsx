@@ -56,9 +56,21 @@ function LargeQuickGridFixture(){
  onAddFloorPlan={forbidden} onUpdateFloorPlan={forbidden} onAddDefect={forbidden} onUpdateDefectStatus={forbidden} onDeleteDefect={forbidden}
  onSaveRoomProgress={forbidden} onDeleteRoomProgress={forbidden} onBatchSaveRooms={forbidden} onChangeRoomMainCategories={async()=>forbidden()}/>;
 }
+function DeletedQuickGridFixture(){
+ const first={...plan,structureGroupId:'group-A'};
+ const other={...plan,id:'F2',floorName:'Tầng khác',structureGroupId:'group-B'};
+ const config={enabled:true,label:'Khu/Khối',defaultGroupId:'group-A',groups:[{id:'group-A',name:'Khối A'},{id:'group-B',name:'Khối B'}]};
+ const archived={...plan,id:'F3',floorName:'Tầng đã xóa',deletedAt:2};
+ const foreign={...work,id:'OTHER-ONLY',workCategoryId:'OTHER-ONLY',title:'Chỉ tầng khác',floorId:'F2',floorIds:['F2']};
+ const [rooms,setRooms]=React.useState<RoomProgressItem[]>([{...room,revision:1},{...room,id:'deleted-R',roomName:'Phòng đã xóa',deletedAt:2},{...room,id:'deleted-legacy',roomName:'Phòng xóa cũ',deleted:true} as RoomProgressItem,{...room,id:'archived-R',floorId:'F3',roomName:'Phòng tầng xóa'}]);
+ const [activeFloors]=React.useState([first,other,archived]);
+ React.useEffect(()=>{const fn=()=>setRooms(prev=>prev.map(r=>r.id==='R1'?{...r,deletedAt:5}:r));window.addEventListener('fixture-delete-room',fn);return()=>window.removeEventListener('fixture-delete-room',fn);},[]);
+ return <FloorPlanDefectTab projectId="fixture-deleted-grid-no-cloud" isActive roleResolved userRole="ADMIN" quickEditEnabled floorPlans={activeFloors} structureConfig={config} roomProgressList={rooms} defects={[]} workVolumes={[work,foreign]} onAddFloorPlan={forbidden} onUpdateFloorPlan={forbidden} onAddDefect={forbidden} onUpdateDefectStatus={forbidden} onDeleteDefect={forbidden} onSaveRoomProgress={forbidden} onDeleteRoomProgress={forbidden} onBatchSaveRooms={forbidden}/>;
+}
 function CategoryFixture(){
  const target:WorkVolume={...work,id:'FIXTURE-C3',workCategoryId:'FIXTURE-C3',title:'Trần mới kiểm thử'};
  const categoryCatalog=React.useMemo(()=>[
+  {...work,id:'OTHER-ONLY',workCategoryId:'OTHER-ONLY',title:'Chỉ tầng khác',floorId:'F2',floorIds:['F2']},
   {...work,id:'OTHER-C1',workCategoryId:'OTHER-C1',floorId:'F2',floorIds:['F2']},
   {...target,id:'OTHER-C3',workCategoryId:'OTHER-C3',floorId:'F2',floorIds:['F2']},
   work,work2,target],[]);
@@ -175,4 +187,4 @@ function FormulaFixture(){
    localStorage.setItem(key,JSON.stringify(merged));document.body.dataset.fixtureFormulaSaved='true';setSaved(merged);
   }}/></>;
 }
-createRoot(document.getElementById('root')!).render(params.get('mode')==='large-grid'?<LargeQuickGridFixture/>:params.get('mode')==='editor-resize'?<EditorResizeFixture/>:params.get('mode')==='editor-category'?<EditorCategoryFixture/>:params.get('mode')==='category'?<CategoryFixture/>:params.get('mode')==='layers'?<LayerFixture/>:params.get('mode')==='formula'?<FormulaFixture/>:['grid','detach'].includes(params.get('mode')||'')?<GridFixture/>:<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={room.floorId} floorName={room.floorName} workVolumes={[work]} onSaveRoom={forbidden} onDeleteRoom={forbidden}/>);
+createRoot(document.getElementById('root')!).render(params.get('mode')==='deleted-grid'?<DeletedQuickGridFixture/>:params.get('mode')==='large-grid'?<LargeQuickGridFixture/>:params.get('mode')==='editor-resize'?<EditorResizeFixture/>:params.get('mode')==='editor-category'?<EditorCategoryFixture/>:params.get('mode')==='category'?<CategoryFixture/>:params.get('mode')==='layers'?<LayerFixture/>:params.get('mode')==='formula'?<FormulaFixture/>:['grid','detach'].includes(params.get('mode')||'')?<GridFixture/>:<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={room.floorId} floorName={room.floorName} workVolumes={[work]} onSaveRoom={forbidden} onDeleteRoom={forbidden}/>);
