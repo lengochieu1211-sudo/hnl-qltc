@@ -2221,7 +2221,9 @@ export async function commitQuickStructureGroupRename(projectId:string,request:Q
   const next=await runTransaction(db,async tx=>{
     const snap=await tx.get(ref);
     if(!snap.exists()||!snap.data().structure)throw Error('Chưa tải được cấu trúc Cloud.');
-    const updated=planQuickGroupRename(normalizeStructureGroupConfig(snap.data().structure),request);
+    const shared=snap.data();
+    if(Object.keys(shared.structureGroupDeleteLocks||{}).length||shared.structureGroupDeletedIds?.includes(request.groupId))throw Error('Khu/Khối đang xử lý Thùng rác. Chưa đổi tên.');
+    const updated=planQuickGroupRename(normalizeStructureGroupConfig(shared.structure),request);
     tx.update(ref,sanitizePayloadForCloud({structure:updated,updatedAt:Date.now(),updatedByUid:user.uid,updatedByEmail:normalizeEmail(user.email),updatedByDeviceId:getDeviceId(),updatedByDeviceName:getDeviceName()}));
     return updated;
   },{maxAttempts:3});
