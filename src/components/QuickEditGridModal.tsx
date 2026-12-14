@@ -103,6 +103,10 @@ function parseSortValue(value: unknown, column: QuickGridColumn, row: QuickGridR
     const time = new Date(String(value)).getTime();
     return Number.isFinite(time) ? time : Number.POSITIVE_INFINITY;
   }
+  if(column.type==='select'){
+    const raw=String(value);const option=(column.optionsForRow?.(row)??column.options)?.find(o=>(typeof o==='string'?o:o.value)===raw);
+    return typeof option==='string'?option:option?.label||raw;
+  }
   return String(value).trim();
 }
 
@@ -179,6 +183,8 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
   const lastHydratedRowsRef = useRef<QuickGridRow[] | null>(null);
 
   const hasChanges = dirtyCellKeys.size > 0 || deletedRows.length > 0;
+  const asyncPasteRef=useRef({open,canEdit,saving,rows,draftRows,columns,selectedCellKeys});
+  asyncPasteRef.current={open,canEdit,saving,rows,draftRows,columns,selectedCellKeys};
   const canonicalKeys=useMemo(()=>new Set(rows.map(row=>row.__rowKey)),[rows]);
   const staleDirty= requireCanonicalRows && [...dirtyCellKeys].some(key=>!canonicalKeys.has(key.split('::')[0]));
   const optionsFor=(column:QuickGridColumn,row:QuickGridRow)=>column.optionsForRow?.(row)??column.options??[];
@@ -860,7 +866,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
           {menuActions.map(action=><button key={action.label} type="button" role="menuitem" disabled={!canEdit||saving||staleDirty||!!action.disabledReason||!!action.rename&&hasChanges} title={action.disabledReason||(action.rename&&hasChanges?'Lưu hoặc bỏ bản nháp trước khi thực hiện.':undefined)} onClick={()=>runMenuAction(action)} className="block w-full rounded px-2 py-1.5 text-left hover:bg-indigo-50 disabled:opacity-40">{action.label}{action.rename&&hasChanges?' (lưu bản nháp trước)':''}</button>)}
           {menuActions.length>0&&<div className="my-1 border-t"/>}
           <button role="menuitem" type="button" disabled={!navigator.clipboard?.writeText} onClick={async()=>{try{await navigator.clipboard.writeText(copySelected());setClipboardNotice('Đã sao chép vùng chọn.');}catch{setClipboardNotice('Không có quyền Clipboard. Dùng Ctrl+C.');}closeMenu();}} className="block w-full rounded px-2 py-1.5 text-left hover:bg-slate-100 disabled:opacity-40">Sao chép</button>
-          <button role="menuitem" type="button" disabled={!canEdit||saving||staleDirty||!navigator.clipboard?.readText} onClick={async()=>{const target=cellMenu;closeMenu();try{const value=await navigator.clipboard.readText();pasteGridText(value,target.rowKey,target.columnKey);}catch{setClipboardNotice('Không có quyền Clipboard. Dùng Ctrl+V.');}} className="block w-full rounded px-2 py-1.5 text-left hover:bg-slate-100 disabled:opacity-40">Dán</button>
+          <button role="menuitem" type="button" disabled={!canEdit||saving||staleDirty||!navigator.clipboard?.readText} onClick={async()=>{const target=cellMenu,expected=asyncPasteRef.current;closeMenu();try{const value=await navigator.clipboard.readText();const live=asyncPasteRef.current;if(!live.open||!live.canEdit||live.saving||live.rows!==expected.rows||live.draftRows!==expected.draftRows||live.columns!==expected.columns||live.selectedCellKeys!==expected.selectedCellKeys){setClipboardNotice('Bảng đã thay đổi. Dán lại để kiểm tra.');return;}pasteGridText(value,target.rowKey,target.columnKey);}catch{setClipboardNotice('Không có quyền Clipboard. Dùng Ctrl+V.');}} className="block w-full rounded px-2 py-1.5 text-left hover:bg-slate-100 disabled:opacity-40">Dán</button>
           <button role="menuitem" type="button" disabled={!canEdit||saving||!undoStack.length} onClick={()=>{closeMenu();undo();}} className="block w-full rounded px-2 py-1.5 text-left hover:bg-slate-100 disabled:opacity-40">Hoàn tác</button>
           <button role="menuitem" type="button" disabled={!canEdit||saving||!redoStack.length} onClick={()=>{closeMenu();redo();}} className="block w-full rounded px-2 py-1.5 text-left hover:bg-slate-100 disabled:opacity-40">Làm lại</button>
         </>}

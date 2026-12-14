@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildFloorDuplicateNames, moveFloorsToStructureGroup, normalizeStructureGroupConfig, resolveFloorStructureGroupId } from '../src/utils/structureGroupUtils';
 import { planEmptyStructureGroupDelete, planRestoreStructureGroup } from '../src/utils/structureGroupTrashPolicy';
+import { planQuickGroupRename,validateQuickFloorEdits } from '../src/utils/quickGridStructureEdits';
 
 const config = normalizeStructureGroupConfig({
   enabled: true,
@@ -162,3 +163,14 @@ assert.ok(normalizerSource.includes('obj.project.projectLocation') && normalizer
 const typeSource = readFileSync(new URL('../src/types.ts', import.meta.url), 'utf8');
 assert.ok(typeSource.includes('schemaVersion: 3 | 4') && typeSource.includes('sharedSettings?:'), 'backup type must remain backward-compatible with v3 while defining v4 settings');
 assert.equal(typeSource.includes('members?:') || typeSource.includes('pin?:') || typeSource.includes('secrets?:'), false, 'backup contract must not add security membership/PIN/secrets');
+
+const rename=planQuickGroupRename(config,{groupId:'tower-1',name:'Khối A',expected:config});
+assert.deepEqual(rename.groups.map(g=>g.id),config.groups.map(g=>g.id));assert.equal(rename.groups[0].name,'Khối A');assert.deepEqual(rename.groups[1],config.groups[1]);assert.equal(config.groups[0].name,'Tháp 1');
+assert.throws(()=>planQuickGroupRename(rename,{groupId:'tower-1',name:'Khối X',expected:config}),/đã thay đổi/);
+assert.throws(()=>planQuickGroupRename(config,{groupId:'tower-1',name:' tháp 2 ',expected:config}),/đã tồn tại/);
+const dupFloors=bulkSource.map(f=>({...f}));dupFloors[1].floorName='Tầng 1';
+validateQuickFloorEdits(dupFloors,config,new Map([['f-a',{floorName:'Tầng 1',structureGroupId:'tower-1'}]]));
+assert.throws(()=>validateQuickFloorEdits(dupFloors,config,new Map([['f-a',{floorName:'Tầng 1',structureGroupId:'tower-2'}]])),/đã tồn tại/);
+validateQuickFloorEdits([...dupFloors,{...dupFloors[1],id:'deleted-f',structureGroupId:'tower-1',deletedAt:1}],config,new Map([['f-a',{floorName:'Tầng 1',structureGroupId:'tower-1'}]]));
+assert.throws(()=>validateQuickFloorEdits(dupFloors,config,new Map([['f-a',{floorName:'Tên chung',structureGroupId:'tower-1'}],['f-c',{floorName:'Tên chung',structureGroupId:'tower-1'}]])),/Nhiều tầng/);
+console.log('QUICK GRID STRUCTURE NAMES AND DESTINATION NAMESPACE PASS');

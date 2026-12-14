@@ -3448,6 +3448,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
 
   const floorQuickRows = React.useMemo<QuickGridRow[]>(() => {
     if (!showQuickEdit || quickEditMode!=='rooms') return [];
+    const structureToken=quickStructureToken(normalizedStructureConfig);
     return Array.from<RoomProgressItem>(quickRoomById.values()).flatMap((room) => {
     const floor = quickFloorById.get(room.floorId);
     const groupId=resolveFloorStructureGroupId(floor,normalizedStructureConfig);
@@ -3474,7 +3475,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
           __floorPrimary:rows.length===0&&quickPrimaryRoomIdByFloor.get(room.floorId)===room.id,
           __floorId:floor?.id||room.floorId,__structureGroupId:floor?resolveFloorStructureGroupId(floor,normalizedStructureConfig):'',__subItemId:subItem?.id||'',
           __revision:room.revision??null,__updatedAt:room.updatedAt,
-          __floorOriginalName:floor?.floorName||'',__floorRevision:floor?.revision??null,__floorUpdatedAt:floor?.updatedAt??null,__structureToken:quickStructureToken(normalizedStructureConfig),
+          __floorOriginalName:floor?.floorName||'',__floorRevision:floor?.revision??null,__floorUpdatedAt:floor?.updatedAt??null,__structureToken:structureToken,
           __category:group.category,__mainWritable:group.writable&&!roomLocked,
           __subWritable:subGroup.writable&&!stageLocked,
           __canAssignCategory:!roomLocked&&byGroup.size===1&&!room.workCategory&&!Object.keys(room.categoryVolumes||{}).length&&!actualStages.length,
