@@ -364,6 +364,20 @@ try {
   }));
   await expectDenied('ADMIN cannot hard-delete order draft', () => deleteDoc(orderRef));
 
+  // Baseline reproduction ONLY: current Rules accept separate old/new keys.
+  // This is a release blocker, not proof of a safe cutover. No real business data.
+  const idRaceOldKey=JSON.stringify(['material','id-race-old-name','cây']);
+  const idRaceNewKey=JSON.stringify(['material-id','MAT-ID-RACE-FIXTURE']);
+  const idRaceOld=doc(db,'projects',pid,'warehouse_order_drafts',encodeURIComponent(idRaceOldKey));
+  const idRaceNew=doc(db,'projects',pid,'warehouse_order_drafts',encodeURIComponent(idRaceNewKey));
+  await expectAllowed('ID baseline: legacy row creation',()=>setDoc(idRaceOld,{...orderFixture,itemKey:idRaceOldKey}));
+  await expectAllowed('ID baseline: same material under proposed ID key',()=>setDoc(idRaceNew,{...orderFixture,itemKey:idRaceNewKey}));
+  await expectAllowed('ID baseline BLOCKER: old client can still update legacy key',()=>updateDoc(idRaceOld,{quantity:36,quantityExpression:'=12*3',revision:2,updatedAt:Date.now(),updatedByUid:ownerUid}));
+  assert.equal((await getDoc(idRaceOld)).data().quantity,36);
+  assert.equal((await getDoc(idRaceNew)).data().quantity,24);
+  console.log('ORDER ID CUTOVER BLOCKED: existing Rules permit split old/new draft rows; server-side fence required');
+
+
   await signIn(editorEmail);
   const editorUid = auth.currentUser.uid;
 
