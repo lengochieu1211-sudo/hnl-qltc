@@ -103,7 +103,8 @@ import { buildCadLayerComparison, supportedCadMetrics, exportCadLayerComparisonC
 import { QuickSortBar } from './QuickSortBar';
 import { MoveOrderControls } from './MoveOrderControls';
 import { DataManagementMenu } from './DataManagementMenu';
-import type { QuickGridColumn, QuickGridRow, QuickGridCellAction } from './QuickEditGridModal';
+import type { QuickGridColumn, QuickGridRow } from './QuickEditGridModal';
+import type { QuickGridCellAction } from './QuickEditGridModal';
 import { validateQuickFloorEdits, planQuickGroupRename, quickStructureToken, type QuickGroupRenameRequest } from '../utils/quickGridStructureEdits';
 import type { QuickGridCellValue } from './QuickEditGridModal';
 import { resolveRoomQuantityGroup, readRoomQuantityRaw, readRoomQuantityFormula, evaluateGridRoomQuantity, roomGridMetricVariables, childGridUnit, isRoomQuantityLocked, applyRoomGridQuantities, type GridQuantityEdit } from '../utils/roomQuickQuantity';
