@@ -466,6 +466,53 @@ try {
       assert.equal(latest.floorName,'Layer fixture');
       console.log('PASS PROD layer order: first Undo/Redo, two ADMIN reload and stale offline merge denied');
     }finally{await enableNetwork(db);}
+    // PR597: test an actual old-client full merge after a category transaction.
+    // An offline client can accumulate more than one revision before reconnect.
+    const categoryRoomRef=doc(db,'projects',pid,'rooms','ROOM-CATEGORY-RACE-PR597');
+    const remoteCategoryRoomRef=doc(secondDb,'projects',pid,'rooms','ROOM-CATEGORY-RACE-PR597');
+    const categoryTime=Date.now();
+    const originalFormula={'main:id:A':{expression:'S*2',auto:true,categoryKey:'id:A',unit:'m²',value:20},
+      'sub:S1':{expression:'KL*2',auto:true,categoryKey:'id:A',unit:'m²',value:40}};
+    const originalCategoryRoom={id:'ROOM-CATEGORY-RACE-PR597',floorId:'FP-CALIBRATION-GOLDEN',roomName:'Category race fixture',
+      workCategory:'Trần A',workCategoryId:'A',workVolume:20,volumeUnit:'m²',categoryVolumes:{'Trần A':20},
+      categoryVolumeUnits:{'Trần A':'m²'},quantityFormulaSettings:originalFormula,
+      subItems:[{id:'S1',name:'Khung',category:'Trần A',workCategoryId:'A',status:'Chưa làm',workVolume:40,volumeUnit:'m²'}],
+      x:10,y:10,width:20,height:20,frameStatus:'Chưa làm',boardStatus:'Chưa làm',inspectionStatus:'Chưa nghiệm thu',
+      revision:1,updatedAt:categoryTime,deleted:false,deletedAt:null};
+    await setDoc(categoryRoomRef,originalCategoryRoom);
+    assert.equal((await getDocFromServer(remoteCategoryRoomRef)).data().revision,1);
+    const nextFormula={'main:id:B':{...originalFormula['main:id:A'],categoryKey:'id:B'},
+      'sub:S1':{...originalFormula['sub:S1'],categoryKey:'id:B'}};
+    const correction={workCategory:'Trần B',workCategoryId:'B',categoryVolumes:{'Trần B':20},
+      categoryVolumeUnits:{'Trần B':'m²'},quantityFormulaSettings:nextFormula,
+      subItems:[{...originalCategoryRoom.subItems[0],category:'Trần B',workCategoryId:'B'}],
+      revision:2,updatedAt:categoryTime+1};
+    await disableNetwork(db);
+    try{
+      // Same snapshot as the released old client, with two local edits and a
+      // newer local timestamp. This is not a malicious role escalation.
+      const stale=setDoc(categoryRoomRef,{...originalCategoryRoom,notes:'Offline edit',
+        revision:3,updatedAt:categoryTime+2},{merge:true}).then(()=>({allowed:true}),error=>({allowed:false,error}));
+      await expectAllowed('PR597 second ADMIN category transaction',()=>runTransaction(secondDb,async tx=>{
+        const current=await tx.get(remoteCategoryRoomRef);assert.equal(current.data().revision,1);
+        tx.update(remoteCategoryRoomRef,correction);
+      }));
+      const changed=(await getDocFromServer(remoteCategoryRoomRef)).data();
+      assert.deepEqual(changed.quantityFormulaSettings,nextFormula);
+      assert.deepEqual(changed.categoryVolumes,{'Trần B':20});
+      assert.equal(changed.subItems[0].id,'S1');
+      assert.equal(changed.floorId,originalCategoryRoom.floorId);
+      assert.equal(changed.x,originalCategoryRoom.x);
+      console.log('PASS PR597 category transaction preserves formulas and geometry before reconnect');
+      await enableNetwork(db);
+      const outcome=await stale;
+      const latest=(await getDocFromServer(remoteCategoryRoomRef)).data();
+      console.log('PR597 OLD CLIENT RECONNECT',JSON.stringify({allowed:outcome.allowed,revision:latest.revision,category:latest.workCategory,formulaKeys:Object.keys(latest.quantityFormulaSettings||{})}));
+      assert.equal(outcome.allowed,false,'PR597 RELEASE BLOCKER: higher-revision stale offline full merge must not revert category or reintroduce formula keys');
+      assert.deepEqual(latest.quantityFormulaSettings,nextFormula);
+      assert.deepEqual(latest.categoryVolumes,{'Trần B':20});
+      assert.equal(latest.workCategoryId,'B');
+    }finally{await enableNetwork(db);}
     const activeGroup = 'SG-TWO-ADMIN';
     const activeStructure = {
       enabled: true, label: 'Khu / Khối',
