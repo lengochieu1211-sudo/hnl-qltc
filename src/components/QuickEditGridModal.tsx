@@ -1,5 +1,5 @@
 import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { confirmAsync } from '../utils/confirmAsync';
 import { evaluateMathExpression } from '../utils/numberUtils';
 import { ExpressionDisplayInput } from './ExpressionDisplayInput';
@@ -176,6 +176,20 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
     document.addEventListener('pointerdown',outside);document.addEventListener('keydown',escape,true);
     return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape,true);};
   },[cellMenu]);
+  useLayoutEffect(()=>{
+    const menu=menuRef.current;
+    if(!cellMenu||!menu)return;
+    const place=()=>{
+      const {width,height}=menu.getBoundingClientRect();
+      menu.style.left=Math.max(4,Math.min(cellMenu.x,window.innerWidth-width-4))+'px';
+      menu.style.top=Math.max(4,Math.min(cellMenu.y,window.innerHeight-height-4))+'px';
+    };
+    place();
+    const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(place);
+    observer?.observe(menu);
+    window.addEventListener('resize',place);
+    return()=>{observer?.disconnect();window.removeEventListener('resize',place);};
+  },[cellMenu,menuRename]);
   const [undoStack, setUndoStack] = useState<DraftSnapshot[]>([]);
   const [redoStack, setRedoStack] = useState<DraftSnapshot[]>([]);
   const activeCellRef = useRef<{ rowKey: string; columnKey: string } | null>(null);
@@ -759,7 +773,19 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
     if(action.rename){if(hasChanges)return;setMenuRename({action,value:action.rename.value});return;}
     if(action.editTarget){
       const target=action.editTarget;
-      if(!filteredRows.some(row=>row.__rowKey===target.rowKey)){setClipboardNotice('Bỏ bộ lọc tìm kiếm để chỉnh dòng đại diện.');closeMenu();return;}
+      const row=draftRows.find(r=>r.__rowKey===target.rowKey);
+      const column=columns.find(c=>c.key===target.columnKey);
+      if(!row||!column||!isColumnEditable(column,row,canEdit)||
+        (requireCanonicalRows&&!canonicalKeys.has(row.__rowKey))||
+        (scopeGroup&&row.__structureGroupId!==scopeGroup)||
+        (scopeFloor&&row.__floorId!==scopeFloor)){
+        setClipboardNotice('Dòng đại diện không còn khả dụng. Mở lại bảng để chỉnh.');closeMenu();return;
+      }
+      if(!filteredRows.some(r=>r.__rowKey===target.rowKey)){
+        setSearch('');
+        setClipboardNotice('Đã bỏ tìm kiếm để mở đúng ô đại diện.');
+      }
+      setSelectedCellKeys(new Set([cellKey(target.rowKey,target.columnKey)]));
       closeMenu();beginEdit(target.rowKey,target.columnKey);
     }
   };
@@ -856,7 +882,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
       paddingLeft: 'max(0.75rem, env(safe-area-inset-left))',
       paddingRight: 'max(0.75rem, env(safe-area-inset-right))',
     }}>
-      {cellMenu&&activeMenuRow&&activeMenuColumn&&<div ref={menuRef} role="menu" aria-label="Thao tác ô" data-hnl-quick-context-menu="true" onKeyDown={event=>event.stopPropagation()} style={{position:'fixed',left:cellMenu.x,top:cellMenu.y,maxHeight:'calc(100vh - 8px)',zIndex:250}} className="w-64 overflow-auto rounded-lg border border-slate-300 bg-white p-1.5 shadow-xl text-xs text-slate-800">
+      {cellMenu&&activeMenuRow&&activeMenuColumn&&<div ref={menuRef} role="menu" aria-label="Thao tác ô" data-hnl-quick-context-menu="true" onKeyDown={event=>event.stopPropagation()} style={{position:'fixed',left:cellMenu.x,top:cellMenu.y,width:220,maxWidth:'calc(100vw - 8px)',maxHeight:'min(300px, calc(100dvh - 8px))',height:'auto',margin:0,zIndex:250}} className="overflow-auto rounded-lg border border-slate-300 bg-white p-1 shadow-xl text-xs leading-tight text-slate-800">
         {menuRename?<div className="space-y-2 p-2">
           <div className="font-bold">Đổi tên Khu/Khối (lưu riêng)</div>
           <input autoFocus aria-label="Tên Khu/Khối mới" maxLength={80} value={menuRename.value} onChange={event=>setMenuRename({...menuRename,value:event.target.value})} className="w-full rounded border px-2 py-1.5"/>
@@ -1053,7 +1079,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
                             const next={rowKey:row.__rowKey,columnKey:column.key};
                             if(!selectedCellKeys.has(key))setSelectedCellKeys(new Set([key]));
                             activeCellRef.current=next;selectionAnchorRef.current=next;setEditingCellKey(null);setMenuRename(null);
-                            setCellMenu({...next,x:Math.max(4,Math.min(event.clientX,window.innerWidth-268)),y:Math.max(4,Math.min(event.clientY,window.innerHeight-310))});
+                            setCellMenu({...next,x:Math.max(4,event.clientX),y:Math.max(4,event.clientY)});
                           }:undefined}
                           onPaste={(event) => handlePaste(event, row.__rowKey, column.key)}
                           onFocus={() => { activeCellRef.current = { rowKey: row.__rowKey, columnKey: column.key }; }}
