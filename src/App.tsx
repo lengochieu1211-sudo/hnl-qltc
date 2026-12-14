@@ -143,7 +143,7 @@ function restoreLocalOmittedImages(cloudItem: any, localItem: any): any {
   }
   return merged;
 }
-import { subscribeToProjectRealtime, saveProjectDiffsToCloud, commitEmptyRoomCategoryDetach, commitRoomMainCategoryChanges, commitDirectHighlightCas, commitNewCrewTeamAndLog, queueProjectDiffsToFirestoreOffline, saveProjectToCloud, getCloudPayload, getCurrentRealFirebaseUser, onAuthUserChanged, fetchProjectUserRoleFromCloud, subscribeProjectUserRoleRealtime, subscribeCurrentUserPinResetRealtime, signOutGoogle, fetchCurrentUserProjectsFromCloud, subscribeCurrentUserProjectsRealtime, subscribeProjectSharedSettings, fetchProjectSharedSettingsSnapshot, saveProjectSharedSettings, saveProjectAuditLog, loadProjectFromFirestoreCache, fetchProjectFromCloud, updateProjectPresence } from './lib/firebase';
+import { subscribeToProjectRealtime, saveProjectDiffsToCloud, commitEmptyRoomCategoryDetach, commitRoomMainCategoryChanges, commitQuickStructureGroupRename, commitDirectHighlightCas, commitNewCrewTeamAndLog, queueProjectDiffsToFirestoreOffline, saveProjectToCloud, getCloudPayload, getCurrentRealFirebaseUser, onAuthUserChanged, fetchProjectUserRoleFromCloud, subscribeProjectUserRoleRealtime, subscribeCurrentUserPinResetRealtime, signOutGoogle, fetchCurrentUserProjectsFromCloud, subscribeCurrentUserProjectsRealtime, subscribeProjectSharedSettings, fetchProjectSharedSettingsSnapshot, saveProjectSharedSettings, saveProjectAuditLog, loadProjectFromFirestoreCache, fetchProjectFromCloud, updateProjectPresence } from './lib/firebase';
 import { REALTIME_STATE_KEYS, STATE_KEY_TO_CLOUD_NAME } from './config/realtimeCollections';
 import { hasPendingChatOutboxForCurrentUser } from './lib/chatService';
 import { FIREBASE_ONLY_RUNTIME, LEGACY_LOCAL_BUSINESS_CACHE_WRITE_ENABLED, LEGACY_LOCAL_IMPORT_ENABLED } from './config/runtimeArchitecture';
@@ -166,6 +166,7 @@ import { canApplyDirectHighlightShapes, canApplyDirectHighlightQuantity } from '
 import type { DirectHighlightCommitRequest } from './utils/floorHighlightDirectShapes';
 import { validateEmptyRoomCategoryDetach, type EmptyRoomCategoryDetachRequest } from './utils/emptyRoomCategoryDetach';
 import { validateRoomMainCategoryChange, type RoomMainCategoryChangeRequest } from './utils/roomMainCategoryChange';
+import { planQuickGroupRename,quickStructureToken,type QuickGroupRenameRequest } from './utils/quickGridStructureEdits';
 import { floorMetricSourceKey } from './utils/highlightMetricGeometry';
 import { recalculateLinkedRoomQuantities, previewFloorCalibrationQuantities } from './utils/roomQuantityAutoUpdate';
 import { validateHighlightLayerOrder } from './utils/highlightLayerOrder';
@@ -3341,6 +3342,18 @@ function AuthenticatedApp() {
     void saveProjectSharedSettings(activeProjectIdRef.current, { structure: next }).catch((err) =>
       console.warn('Structure shared settings save warning:', err)
     );
+  };
+
+  const handleQuickRenameGroup=async(request:QuickGroupRenameRequest):Promise<void>=>{
+    if(!isProjectRoleResolved||!canManageFloorPlanStructure(currentUserRole)||!FIREBASE_ONLY_RUNTIME||!isOnline||!cloudInitialReady||projectRoleSource!=='cloud'||!projectRoleAllowed||switchingProjectRef.current||activeProjectIdRef.current!==activeProjectId)throw Error('Cần ADMIN đã xác minh, online và tải xong Cloud.');
+    planQuickGroupRename(structureConfig,request);
+    const projectId=activeProjectId;
+    await queueCloudSave(async()=>{
+      if(activeProjectIdRef.current!==projectId||switchingProjectRef.current)throw Error('Dự án đã thay đổi. Chưa đổi tên.');
+      const next=await commitQuickStructureGroupRename(projectId,request);
+      if(activeProjectIdRef.current!==projectId||switchingProjectRef.current)return;
+      setStructureConfig(current=>quickStructureToken(current)===quickStructureToken(request.expected)?next:current);
+    });
   };
 
   const handleDeleteEmptyStructureGroup = async (groupId: string) => {
@@ -8739,6 +8752,7 @@ function AuthenticatedApp() {
               onUpdateFloorPlanImages={handleUpdateFloorPlanImages}
               onUseExistingFloorPlanAsset={handleUseExistingFloorPlanAsset}
               onInspectFloorPlanBulkTargets={handleInspectFloorPlanBulkTargets}
+              onQuickRenameGroup={handleQuickRenameGroup}
               onRenameFloorPlan={handleRenameFloorPlan}
               onDeleteFloorPlan={handleDeleteFloorPlan}
               onDeleteMultipleFloorPlans={handleDeleteMultipleFloorPlans}

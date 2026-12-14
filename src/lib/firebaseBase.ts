@@ -47,7 +47,8 @@ import { formatDateTime } from '../utils/dateFormatter';
 import { CURRENT_DATA_SCHEMA_VERSION, getPendingDataSchemaMigrations, readDataSchemaVersion } from '../config/dataSchema';
 import { clearRememberedVerifiedAuthIdentity } from '../utils/offlineAccess';
 import { assertP21DemoFullProjectSaveBoundary, assertP21DemoWriterBoundary } from '../utils/p21DemoWriterBoundary';
-import type { ProjectStructureConfig } from '../utils/structureGroupUtils';
+import { normalizeStructureGroupConfig, type ProjectStructureConfig } from '../utils/structureGroupUtils';
+import { planQuickGroupRename, type QuickGroupRenameRequest } from '../utils/quickGridStructureEdits';
 import type { RoomProgressItem, FloorPlan, CrewRecord, TeamInfo, WorkVolume } from '../types';
 import { validateEmptyRoomCategoryDetach, type EmptyRoomCategoryDetachRequest } from '../utils/emptyRoomCategoryDetach';
 import { validateRoomMainCategoryChange, type RoomMainCategoryChangeRequest } from '../utils/roomMainCategoryChange';
@@ -2208,6 +2209,26 @@ export async function saveProjectSharedSettings(projectId: string, patch: Partia
     updatedByDeviceId: getDeviceId(),
     updatedByDeviceName: getDeviceName(),
   }), { merge: true });
+}
+
+/** Rename only the named group, with server acknowledgement and exact settings CAS. */
+export async function commitQuickStructureGroupRename(projectId:string,request:QuickGroupRenameRequest):Promise<ProjectStructureConfig>{
+  const user=getCurrentRealFirebaseUser();
+  if(!projectId||projectId.includes('/')||!user||!user.email||(typeof navigator!=='undefined'&&!navigator.onLine))throw Error('Cần đăng nhập và online để đổi tên Khu/Khối.');
+  const role=await fetchProjectUserRoleFromCloud(projectId,user);
+  if(role.verification!=='verified'||!role.allowed||role.role!=='ADMIN')throw Error('Chỉ ADMIN đã xác minh được đổi tên Khu/Khối.');
+  const ref=doc(db,'projects',projectId,'settings','shared');
+  const next=await runTransaction(db,async tx=>{
+    const snap=await tx.get(ref);
+    if(!snap.exists()||!snap.data().structure)throw Error('Chưa tải được cấu trúc Cloud.');
+    const shared=snap.data();
+    if(Object.keys(shared.structureGroupDeleteLocks||{}).length||shared.structureGroupDeletedIds?.includes(request.groupId))throw Error('Khu/Khối đang xử lý Thùng rác. Chưa đổi tên.');
+    const updated=planQuickGroupRename(normalizeStructureGroupConfig(shared.structure),request);
+    tx.update(ref,sanitizePayloadForCloud({structure:updated,updatedAt:Date.now(),updatedByUid:user.uid,updatedByEmail:normalizeEmail(user.email),updatedByDeviceId:getDeviceId(),updatedByDeviceName:getDeviceName()}));
+    return updated;
+  },{maxAttempts:3});
+  void saveProjectAuditLog(projectId,{module:'structure',action:'UPDATE',recordId:request.groupId,description:'Đổi tên Khu/Khối: '+request.name.trim(),actorRole:'ADMIN'}).catch(err=>console.warn('Structure rename audit warning',err));
+  return next;
 }
 
 export function subscribeProjectSharedSettings(projectId: string, onUpdate: (settings: ProjectSharedSettings) => void): () => void {

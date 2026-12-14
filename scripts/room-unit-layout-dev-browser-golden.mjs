@@ -459,5 +459,48 @@ try {
   assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);assert.deepEqual(errors,[]);
   results.push({deletedQuickGrid:'PASS',synthetic:true,staleDraftBlocked:true});await ctx.close();
  }
+ for(const role of ['ADMIN','VIEWER']){
+  const ctx=await browser.newContext({viewport:{width:1280,height:800},locale:'vi-VN'});
+  await ctx.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
+  const page=await ctx.newPage(),errors=[],dialogs=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',async d=>{dialogs.push(d.message());await d.dismiss();});
+  await page.goto(url+'?mode=quick-structure&role='+role,{waitUntil:'domcontentloaded'});
+  await page.getByRole('button',{name:'Quản lý dữ liệu',exact:true}).first().click();
+  await page.getByText('Bảng chỉnh nhanh',{exact:true}).first().click();
+  const grid=page.locator('[data-hnl-pc-v32-window="quick-grid"]');
+  const c=(key)=>grid.locator('[data-quick-grid-cell="true"][data-row-key$="|FIXTURE-S1"][data-column-key="'+key+'"]').first();
+  const menu=grid.locator('[data-hnl-quick-context-menu="true"]');
+  const state=()=>page.evaluate(()=>JSON.parse(document.body.dataset.fixtureStructure));
+  await c('structureGroup').click({button:'right'});await menu.waitFor();
+  if(role==='VIEWER'){
+   assert.equal(await menu.getByRole('menuitem',{name:'Đổi tên Khu/Khối (lưu riêng)',exact:true}).count(),0);
+   await page.keyboard.press('Escape');assert.equal((await state()).config.groups[0].name,'Khối A');
+  }else{
+   await menu.getByRole('menuitem',{name:'Đổi tên Khu/Khối (lưu riêng)',exact:true}).click();
+   await menu.getByRole('textbox',{name:'Tên Khu/Khối mới'}).fill('Khối A mới');await menu.getByRole('button',{name:'Lưu tên',exact:true}).click();
+   await page.waitForFunction(()=>JSON.parse(document.body.dataset.fixtureStructure).config.groups[0].name==='Khối A mới');
+   assert.equal((await state()).config.groups[0].id,'A');
+   await c('floorName').click({button:'right'});await menu.getByRole('menuitem',{name:'Đổi tên tầng',exact:true}).click();
+   await c('floorName').locator('input').fill('Tầng 1');await c('floorName').locator('input').blur();
+   assert.equal(await grid.locator('[data-quick-grid-cell="true"][data-row-key$="|FIXTURE-S2"][data-column-key="floorName"] input').first().inputValue(),'Tầng 1');
+   await grid.getByRole('button',{name:'Hoàn tác',exact:true}).click();
+   assert.equal(await c('floorName').locator('input').inputValue(),'Tầng kiểm thử');
+   await grid.getByRole('button',{name:'Làm lại',exact:true}).click();
+   await grid.getByRole('button',{name:/^Lưu thay đổi/}).click();
+   await page.waitForFunction(()=>JSON.parse(document.body.dataset.fixtureStructure).plans[0].floorName==='Tầng 1');
+   assert.equal((await state()).plans[1].floorName,'Tầng 1');
+   await c('structureGroup').dblclick();await c('structureGroup').locator('select').selectOption('B');await c('structureGroup').locator('select').blur();
+   await grid.getByRole('button',{name:/^Lưu thay đổi/}).click();
+   assert.ok(dialogs.some(d=>d.includes('đã tồn tại trong Khu/Khối đích')));
+   assert.equal((await state()).plans[0].structureGroupId,'A');
+   await c('structureGroup').dblclick();await c('structureGroup').locator('select').selectOption('C');await c('structureGroup').locator('select').blur();
+   await grid.getByRole('button',{name:/^Lưu thay đổi/}).click();await page.waitForFunction(()=>JSON.parse(document.body.dataset.fixtureStructure).plans[0].structureGroupId==='C');
+   await c('roomName').click({button:'right'});assert.equal(await menu.getByRole('menuitem',{name:'Chuyển phòng sang tầng khác',exact:true}).isDisabled(),true);
+   await menu.getByRole('menuitem',{name:'Đổi tên căn/phòng',exact:true}).click();await c('roomName').locator('input').fill('P.101 mới');await c('roomName').locator('input').blur();
+   await grid.getByRole('button',{name:/^Lưu thay đổi/}).click();await page.waitForFunction(()=>JSON.parse(document.body.dataset.fixtureStructure).rooms[0].roomName==='P.101 mới');
+   const final=await state();assert.equal(final.rooms[0].id,'R1');assert.equal(final.rooms[0].floorId,'F1');assert.equal(final.rooms[0].workVolume,25);assert.equal(final.rooms[0].subItems[0].id,'FIXTURE-S1');assert.equal(final.plans[0].imageUrl,final.plans[1].imageUrl);
+   await c('roomName').click({button:'right'});await page.screenshot({path:folder+'/quick-structure-menu.png'});await page.keyboard.press('Escape');
+  }
+  assert.deepEqual(errors,[]);assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);results.push({quickStructureExcel:'PASS',role,synthetic:true});await ctx.close();
+ }
  fs.writeFileSync(folder+'/report.json',JSON.stringify(results,null,2));console.log('DEV ROOM UNIT LAYOUT PASS '+JSON.stringify(results));
 } finally {await browser?.close();server.kill();}
