@@ -1011,7 +1011,8 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
                           ) : column.type === 'select' && !editable ? (
                             <span className="block min-h-8 px-2 py-2 text-[11px] text-slate-600">
                               {(() => {
-                                const option = optionsFor(column,row).find((item) => (typeof item === 'string' ? item : item.value) === normalizeCell(value));
+                                const match=(item:string|{value:string;label:string})=>(typeof item==='string'?item:item.value)===normalizeCell(value);
+                                const option = column.optionsForRow ? column.optionsForRow(row).find(match) : column.options?.find(match);
                                 return typeof option === 'string' ? option : option?.label || normalizeCell(value);
                               })()}
                             </span>
