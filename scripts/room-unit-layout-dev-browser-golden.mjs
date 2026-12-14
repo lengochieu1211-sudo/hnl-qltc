@@ -110,6 +110,7 @@ try {
   if(role==='ADMIN'){
     await cell.dblclick();
     const select=cell.locator('select');await select.waitFor();
+    assert.equal(await select.locator('option').filter({hasText:'Chỉ tầng khác'}).count(),0);
     await select.selectOption({label:'Trần mới kiểm thử'});await select.blur();
     const save=grid.getByRole('button',{name:'Lưu thay đổi (1)',exact:true});
     await save.click();await page.waitForFunction(()=>!!document.body.dataset.fixtureCategorySaved);
@@ -442,7 +443,12 @@ try {
   assert.deepEqual(await names.evaluateAll(els=>els.map(e=>e.value)),['Phòng kiểm thử','Phòng kiểm thử']);
   const filter=grid.getByRole('combobox',{name:'Lọc tầng',exact:true});
   assert.deepEqual(await filter.locator('option').evaluateAll(els=>els.map(e=>e.value)),['','F1','F2']);
+  const group=grid.getByRole('combobox',{name:'Lọc Khu/Khối',exact:true});
+  await group.selectOption('group-B');
+  assert.deepEqual(await filter.locator('option').evaluateAll(els=>els.map(e=>e.value)),['','F2']);
   await filter.selectOption('F2');await names.first().waitFor({state:'detached'});
+  await group.selectOption('group-A');
+  assert.deepEqual(await filter.locator('option').evaluateAll(els=>els.map(e=>e.value)),['','F1']);
   await filter.selectOption('F1');await names.first().waitFor();
   const c=grid.locator('[data-quick-grid-cell="true"][data-column-key="roomName"]').first();
   await c.dblclick();await c.locator('input').fill('Bản nháp');await c.locator('input').blur();
