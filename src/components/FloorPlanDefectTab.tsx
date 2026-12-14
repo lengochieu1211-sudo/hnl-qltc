@@ -3411,11 +3411,11 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     : [], [pendingDxfImport, workVolumes, roomProgressList]);
 
   const quickActive = (item:{deletedAt?:unknown}) => item.deletedAt==null && (item as {deleted?:boolean}).deleted!==true;
-  const quickFloorById = React.useMemo(
+  const quickFloorById = React.useMemo<Map<string,FloorPlan>>(
     () => showQuickEdit ? new Map<string, FloorPlan>(floorPlans.filter(quickActive).map((floor) => [floor.id, floor] as const)) : new Map<string, FloorPlan>(),
     [showQuickEdit, floorPlans],
   );
-  const quickRoomById = React.useMemo(
+  const quickRoomById = React.useMemo<Map<string,RoomProgressItem>>(
     () => showQuickEdit ? new Map<string, RoomProgressItem>(roomProgressList.filter(room=>quickActive(room)&&quickFloorById.has(room.floorId)).map((room) => [room.id, room] as const)) : new Map<string, RoomProgressItem>(),
     [showQuickEdit, roomProgressList,quickFloorById],
   );
@@ -3445,7 +3445,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
 
   const floorQuickRows = React.useMemo<QuickGridRow[]>(() => {
     if (!showQuickEdit || quickEditMode!=='rooms') return [];
-    return Array.from(quickRoomById.values()).flatMap((room) => {
+    return Array.from<RoomProgressItem>(quickRoomById.values()).flatMap((room) => {
     const floor = quickFloorById.get(room.floorId);
     const groupName = floor
       ? getStructureGroupName(resolveFloorStructureGroupId(floor, normalizedStructureConfig), normalizedStructureConfig)
@@ -3554,7 +3554,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   },[showQuickEdit,quickEditMode,workVolumes,quickFloorById]);
   const quickScopeFilters=React.useMemo(()=>({
     groups: normalizedStructureConfig.enabled?normalizedStructureConfig.groups.map(group=>({value:group.id,label:group.name})):[],
-    floors: Array.from(quickFloorById.values()).map(floor=>({value:floor.id,label:floor.floorName,groupId:resolveFloorStructureGroupId(floor,normalizedStructureConfig)})),
+    floors: Array.from<FloorPlan>(quickFloorById.values()).map(floor=>({value:floor.id,label:floor.floorName,groupId:resolveFloorStructureGroupId(floor,normalizedStructureConfig)})),
   }),[normalizedStructureConfig,quickFloorById]);
   const quickTeamOptions = React.useMemo(() => showQuickEdit ? Array.from(new Set([
     ...teams.map((team) => team.name),
