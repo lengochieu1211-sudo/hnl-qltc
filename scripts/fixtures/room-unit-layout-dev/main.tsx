@@ -36,7 +36,10 @@ function GridFixture(){
 }
 function CategoryFixture(){
  const target:WorkVolume={...work,id:'FIXTURE-C3',workCategoryId:'FIXTURE-C3',title:'Trần mới kiểm thử'};
- const categoryCatalog=React.useMemo(()=>[work,work2,target],[]);
+ const categoryCatalog=React.useMemo(()=>[
+  {...work,id:'OTHER-C1',workCategoryId:'OTHER-C1',floorId:'F2',floorIds:['F2']},
+  {...target,id:'OTHER-C3',workCategoryId:'OTHER-C3',floorId:'F2',floorIds:['F2']},
+  work,work2,target],[]);
  const initial:RoomProgressItem={...room,revision:1,
   subItems:[{...room.subItems![0],volumeUnit:'m²',workVolume:50}],
   quantityFormulaSettings:{
