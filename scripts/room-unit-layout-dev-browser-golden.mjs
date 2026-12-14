@@ -429,5 +429,29 @@ try {
   console.log('LARGE QUICK GRID '+JSON.stringify(result));results.push(result);
   await page.screenshot({path:folder+'/large-grid-'+count+'.png'});await ctx.close();
  }
+ {
+  const ctx=await browser.newContext({viewport:{width:1280,height:800},locale:'vi-VN'});
+  await ctx.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
+  const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(url+'?mode=deleted-grid',{waitUntil:'domcontentloaded'});
+  await page.getByRole('button',{name:'Quản lý dữ liệu',exact:true}).first().click();
+  await page.getByText('Bảng chỉnh nhanh',{exact:true}).first().click();
+  const grid=page.locator('[data-hnl-pc-v32-window="quick-grid"]');
+  const names=grid.locator('[data-quick-grid-cell="true"][data-column-key="roomName"] input');
+  await names.first().waitFor();
+  assert.deepEqual(await names.evaluateAll(els=>els.map(e=>e.value)),['Phòng kiểm thử','Phòng kiểm thử']);
+  const filter=grid.getByRole('combobox',{name:'Lọc tầng',exact:true});
+  assert.deepEqual(await filter.locator('option').evaluateAll(els=>els.map(e=>e.value)),['','F1','F2']);
+  await filter.selectOption('F2');await names.first().waitFor({state:'detached'});
+  await filter.selectOption('F1');await names.first().waitFor();
+  const c=grid.locator('[data-quick-grid-cell="true"][data-column-key="roomName"]').first();
+  await c.dblclick();await c.locator('input').fill('Bản nháp');await c.locator('input').blur();
+  await page.evaluate(()=>window.dispatchEvent(new Event('fixture-delete-room')));
+  await names.first().waitFor({state:'detached'});
+  await grid.getByRole('alert').filter({hasText:'Có dòng đã xóa'}).waitFor();
+  assert.equal(await grid.getByRole('button',{name:/^Lưu thay đổi/}).isDisabled(),true);
+  assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);assert.deepEqual(errors,[]);
+  results.push({deletedQuickGrid:'PASS',synthetic:true,staleDraftBlocked:true});await ctx.close();
+ }
  fs.writeFileSync(folder+'/report.json',JSON.stringify(results,null,2));console.log('DEV ROOM UNIT LAYOUT PASS '+JSON.stringify(results));
 } finally {await browser?.close();server.kill();}
