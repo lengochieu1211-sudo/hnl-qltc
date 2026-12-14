@@ -216,7 +216,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
     changes: Array<{rowKey:string;column:QuickGridColumn;value:QuickGridCellValue}>,
   ): {rows:QuickGridRow[];dirty:Set<string>} => {
     const nextRows=sourceRows.slice(), nextDirty=new Set(sourceDirty);
-    const index=new Map(sourceRows.map((row,i)=>[row.__rowKey,i] as const));
+    const index=new Map<string,number>(sourceRows.map((row,i)=>[row.__rowKey,i] as const));
     const groups=new Map<string,Map<string,number[]>>();
     for(const {rowKey,column,value} of changes){
       const i=index.get(rowKey);
@@ -605,7 +605,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
   const commitCells = (changes: Array<{ rowKey: string; column: QuickGridColumn; raw: string }>) => {
     if (!canEdit || !changes.length) return;
     // Fail closed: never partially paste a range, or write a locked/unknown select value.
-    const originalByKey=new Map(draftRows.map(row=>[row.__rowKey,row] as const));
+    const originalByKey=new Map<string,QuickGridRow>(draftRows.map(row=>[row.__rowKey,row] as const));
     for (const { rowKey, column, raw } of changes) {
       const row = originalByKey.get(rowKey);
       const selectValue = resolveSelectValue(column, raw);
@@ -628,7 +628,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
     const {rows:nextRows,dirty:nextDirty}=applyCellChanges(draftRows,dirtyCellKeys,changes.map(({rowKey,column,raw})=>({
       rowKey,column,value:coerceValue(column,resolveSelectValue(column,raw)!),
     })));
-    const nextByKey=new Map(nextRows.map(row=>[row.__rowKey,row] as const));
+    const nextByKey=new Map<string,QuickGridRow>(nextRows.map(row=>[row.__rowKey,row] as const));
     for(const {rowKey,column} of changes){
       const row=nextByKey.get(rowKey)!;
       const value=row[column.key] as QuickGridCellValue;
