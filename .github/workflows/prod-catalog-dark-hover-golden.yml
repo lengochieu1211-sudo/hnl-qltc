@@ -1,0 +1,103 @@
+name: PROD catalog dark hover browser gate
+on:
+  pull_request:
+    branches: [main]
+    paths: ['src/index.css', '.github/workflows/prod-catalog-dark-hover-golden.yml']
+permissions:
+  contents: read
+jobs:
+  catalog_dark_hover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: |
+          npm install --no-save --package-lock=false playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Real catalog fixture navigation regression
+        run: node scripts/warehouse-catalog-browser-golden.mjs
+      - name: Dark material and equipment hover and keyboard focus
+        env:
+          VITE_APP_ENV: DEV
+          VITE_RUNTIME_BACKEND: firebase-only
+          VITE_USE_FIREBASE_EMULATORS: 'true'
+          VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {spawn} from 'node:child_process';
+          import {chromium} from 'playwright';
+          import {mkdirSync} from 'node:fs';
+          const url='http://127.0.0.1:4178/scripts/fixtures/warehouse-catalog/index.html';
+          const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','4178','--strictPort'],{stdio:'inherit'});
+          let browser;
+          try {
+            let ready=false;
+            for(let i=0;i<100;i++){try{if((await fetch(url)).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}
+            assert(ready,'fixture server not ready');
+            browser=await chromium.launch();
+            mkdirSync('runtime-evidence',{recursive:true});
+            const page=await browser.newPage({viewport:{width:1280,height:800},locale:'vi-VN'});
+            await page.goto(url);
+            await page.locator('[data-hnl-fixture-viewer]').click();
+            await page.getByRole('button',{name:/Danh mục kho|Danh mục/}).first().click();
+            const sheet=page.locator('[data-hnl-settings-sheet="warehouse-catalog"]');
+            const measure=async(button)=>button.evaluate(el=>{
+              const s=getComputedStyle(el), root=getComputedStyle(document.documentElement);
+              const probe=document.createElement('span');
+              document.body.append(probe);
+              probe.style.color='var(--hnl-primary-on-dark)';
+              probe.style.backgroundColor='var(--hnl-dark-surface-raised)';
+              const p=getComputedStyle(probe);
+              const result={fg:s.color,bg:s.backgroundColor,expectedFg:p.color,expectedBg:p.backgroundColor,theme:document.documentElement.dataset.hnlTheme,focus:el.matches(':focus-visible')};
+              probe.remove();return result;
+            });
+            const luminance=(rgb)=>{
+              const v=rgb.match(/[0-9.]+/g).slice(0,3).map(Number).map(x=>x/255).map(x=>x<=0.04045?x/12.92:((x+0.055)/1.055)**2.4);
+              return 0.2126*v[0]+0.7152*v[1]+0.0722*v[2];
+            };
+            const check=(m,label)=>{
+              assert.equal(m.theme,'dark',label);
+              assert.equal(m.bg,m.expectedBg,label+' background');
+              assert.equal(m.fg,m.expectedFg,label+' text');
+              const a=luminance(m.bg),b=luminance(m.fg);
+              assert((Math.max(a,b)+0.05)/(Math.min(a,b)+0.05)>=4.5,label+' contrast');
+            };
+            for(const [kind,tab] of [['material','Vật tư'],['equipment','Thiết bị']]){
+              await sheet.getByRole('button',{name:tab,exact:true}).click();
+              const btn=sheet.locator('[data-hnl-catalog-open-master^="'+kind+':"]').first();
+              await btn.waitFor({state:'visible'});
+              await page.evaluate(()=>document.documentElement.dataset.hnlTheme='dark');
+              await btn.hover();
+              await page.waitForTimeout(250);
+              check(await measure(btn),kind+' dark hover');
+              await page.screenshot({path:'runtime-evidence/catalog-dark-'+kind+'.png'});
+              await page.mouse.move(0,0);
+              await page.keyboard.press('Tab');
+              await btn.focus();
+              await page.waitForTimeout(250);
+              const focused=await measure(btn);
+              assert(focused.focus,kind+' keyboard focus visible');
+              check(focused,kind+' dark focus');
+              await page.evaluate(()=>document.documentElement.dataset.hnlTheme='light');
+              await btn.hover();
+              await page.waitForTimeout(250);
+              const light=await measure(btn);
+              assert.notEqual(light.bg,light.expectedBg,kind+' light mode must not inherit dark hover');
+              console.log('PASS '+kind+' dark hover, keyboard focus and light isolation');
+            }
+          } finally {if(browser)await browser.close();server.kill();}
+          JS
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PROD-CATALOG-DARK-HOVER-EVIDENCE
+          path: runtime-evidence/catalog-*.png
+          if-no-files-found: warn
