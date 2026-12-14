@@ -34,10 +34,12 @@ export interface QuickGridColumn {
   /** Domain-specific optional inputs may clear to blank; other resolved cells retain their existing paste guard. */
   allowBlankExpression?: boolean;
   syncGroupKey?: (row: QuickGridRow) => string;
+  syncGroupDisplayOnly?: boolean;
   suggestions?: string[];
   validate?: (value: QuickGridCellValue, row: QuickGridRow) => string | null;
 }
 
+export type QuickGridCellAction={label:string;editTarget?:{rowKey:string;columnKey:string};rename?:{value:string;save:(name:string)=>Promise<void>};disabledReason?:string};
 interface QuickEditGridModalProps {
   open: boolean;
   title: string;
@@ -54,6 +56,7 @@ interface QuickEditGridModalProps {
   /** Spreadsheet-like Ctrl/Shift selection shared by all Quick Edit modules; can opt out for special embeds. */
   spreadsheetSelection?: boolean;
   requireCanonicalRows?: boolean;
+  getCellActions?: (row:QuickGridRow,column:QuickGridColumn,rows:QuickGridRow[])=>QuickGridCellAction[];
   scopeFilters?: {groups:Array<{value:string;label:string}>;floors:Array<{value:string;label:string;groupId:string}>};
   onClose: () => void;
   onSave: (
@@ -128,6 +131,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
   syncGroupColumns = [],
   spreadsheetSelection = true,
   requireCanonicalRows = false,
+  getCellActions,
   scopeFilters,
   onClose,
   onSave,
@@ -157,6 +161,17 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
   const [scopeGroup,setScopeGroup]=useState('');
   const [scopeFloor,setScopeFloor]=useState('');
   const [saving, setSaving] = useState(false);
+  const [cellMenu,setCellMenu]=useState<{x:number;y:number;rowKey:string;columnKey:string}|null>(null);
+  const [menuRename,setMenuRename]=useState<{action:QuickGridCellAction;value:string}|null>(null);
+  const menuRef=useRef<HTMLDivElement>(null);
+  const closeMenu=()=>{setCellMenu(null);setMenuRename(null);};
+  useEffect(()=>{
+    if(!cellMenu)return;
+    const outside=(event:PointerEvent)=>{if(!menuRef.current?.contains(event.target as Node)){closeMenu();}};
+    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeMenu();}};
+    document.addEventListener('pointerdown',outside);document.addEventListener('keydown',escape,true);
+    return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape,true);};
+  },[cellMenu]);
   const [undoStack, setUndoStack] = useState<DraftSnapshot[]>([]);
   const [redoStack, setRedoStack] = useState<DraftSnapshot[]>([]);
   const activeCellRef = useRef<{ rowKey: string; columnKey: string } | null>(null);
@@ -192,6 +207,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
     setEditingCellKey(null);
     selectionAnchorRef.current = null;
     setClipboardNotice('');
+    closeMenu();
     setUndoStack([]);
     setRedoStack([]);
     setSearch('');
@@ -247,7 +263,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
       for(const j of targets){
         const row=nextRows[j];
         nextRows[j]={...row,[column.key]:value};
-        nextDirty.add(cellKey(row.__rowKey,column.key));
+        if(!column.syncGroupDisplayOnly||i===j)nextDirty.add(cellKey(row.__rowKey,column.key));
       }
     }
     return {rows:nextRows,dirty:nextDirty};
@@ -294,7 +310,10 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
     const indexed = draftRows.map((row, index) => ({ row, index })).filter(({row})=>
       (!requireCanonicalRows||canonicalKeys.has(row.__rowKey)) && (!scopeGroup||row.__structureGroupId===scopeGroup) && (!scopeFloor||row.__floorId===scopeFloor));
     const filtered = q.length
-      ? indexed.filter(({ row }) => matchesDisplaySearch(q, ...columns.map(column => normalizeCell(row[column.key]))))
+      ? indexed.filter(({ row }) => matchesDisplaySearch(q, ...columns.map(column => {
+        const raw=normalizeCell(row[column.key]);const option=(column.optionsForRow?.(row)??column.options)?.find(o=>(typeof o==='string'?o:o.value)===raw);
+        return typeof option==='string'?option:option?.label||raw;
+      })))
       : indexed;
 
     if (!sortState) return filtered.map(({ row }) => row);
@@ -605,11 +624,10 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
 
   const resolveSelectValue = (column: QuickGridColumn, raw: string,row:QuickGridRow): string | null => {
     if (column.type !== 'select') return raw;
-    const choice = optionsFor(column,row).find((option) => {
-      const value = typeof option === 'string' ? option : option.value;
-      const label = typeof option === 'string' ? option : option.label;
-      return value === raw || label === raw;
-    });
+    const choices=optionsFor(column,row);
+    const exact=choices.filter(option=>(typeof option==='string'?option:option.value)===raw);
+    const labels=choices.filter(option=>(typeof option==='string'?option:option.label)===raw);
+    const choice=exact.length===1?exact[0]:exact.length===0&&labels.length===1?labels[0]:undefined;
     if (!choice) return raw === '' && !column.required ? '' : null;
     return typeof choice === 'string' ? choice : choice.value;
   };
@@ -681,23 +699,21 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
     setClipboardNotice(`Đã sao chép ${selectedCellKeys.size} ô để dán vào Excel.`);
   };
 
-  const handlePaste = (event: React.ClipboardEvent, rowKey: string, columnKey: string) => {
-    if (!canEdit) return;
-    const text = event.clipboardData.getData('text/plain');
-    if (!text) return;
+  const pasteGridText = (text:string,rowKey:string,columnKey:string,preventDefault:()=>void=()=>{}) => {
+    if (!canEdit || !text) return;
     // Validate the full clipboard before staging any cell change. This applies to
     // both spreadsheet mode and the legacy specialized-grid fallback.
     let matrix: string[][];
     try {
       matrix = parseGridTSV(text);
     } catch (error) {
-      event.preventDefault();
+      preventDefault();
       setClipboardNotice(`Không thể đọc dữ liệu Excel: ${error instanceof Error ? error.message : String(error)} Chưa thay đổi dữ liệu.`);
       return;
     }
     if (!spreadsheetSelection && !text.includes('\t') && !text.includes('\n') && matrix.length === 1 && matrix[0].length === 1) return;
     if (!matrix.length) return;
-    event.preventDefault();
+    preventDefault();
     const pasteRows = spreadsheetSelection ? filteredRows : draftRows;
     const startRow = pasteRows.findIndex((row) => row.__rowKey === rowKey);
     const startColumn = columns.findIndex((column) => column.key === columnKey);
@@ -720,6 +736,27 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
     commitCells(changes);
   };
 
+  const handlePaste = (event:React.ClipboardEvent,rowKey:string,columnKey:string) => pasteGridText(event.clipboardData.getData('text/plain'),rowKey,columnKey,()=>event.preventDefault());
+
+  const activeMenuRow=cellMenu?draftRows.find(row=>row.__rowKey===cellMenu.rowKey):undefined;
+  const activeMenuColumn=cellMenu?columns.find(column=>column.key===cellMenu.columnKey):undefined;
+  const menuActions=activeMenuRow&&activeMenuColumn&&getCellActions?getCellActions(activeMenuRow,activeMenuColumn,draftRows):[];
+  const applyMenuRename=async()=>{
+    if(!menuRename?.action.rename||!canEdit||saving||hasChanges||staleDirty)return;
+    setSaving(true);
+    try{await menuRename.action.rename.save(menuRename.value);closeMenu();setClipboardNotice('Đã lưu tên Khu/Khối.');}
+    catch(error){setClipboardNotice(error instanceof Error?error.message:String(error));closeMenu();}
+    finally{setSaving(false);}
+  };
+  const runMenuAction=(action:QuickGridCellAction)=>{
+    if(!canEdit||saving||staleDirty||action.disabledReason)return;
+    if(action.rename){if(hasChanges)return;setMenuRename({action,value:action.rename.value});return;}
+    if(action.editTarget){
+      const target=action.editTarget;
+      if(!filteredRows.some(row=>row.__rowKey===target.rowKey)){setClipboardNotice('Bỏ bộ lọc tìm kiếm để chỉnh dòng đại diện.');closeMenu();return;}
+      closeMenu();beginEdit(target.rowKey,target.columnKey);
+    }
+  };
   const handleSort = (column: QuickGridColumn) => {
     if (column.sortable === false) return;
     setSortState((prev) => {
@@ -813,6 +850,21 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
       paddingLeft: 'max(0.75rem, env(safe-area-inset-left))',
       paddingRight: 'max(0.75rem, env(safe-area-inset-right))',
     }}>
+      {cellMenu&&activeMenuRow&&activeMenuColumn&&<div ref={menuRef} role="menu" aria-label="Thao tác ô" data-hnl-quick-context-menu="true" onKeyDown={event=>event.stopPropagation()} style={{position:'fixed',left:cellMenu.x,top:cellMenu.y,maxHeight:'calc(100vh - 8px)',zIndex:250}} className="w-64 overflow-auto rounded-lg border border-slate-300 bg-white p-1.5 shadow-xl text-xs text-slate-800">
+        {menuRename?<div className="space-y-2 p-2">
+          <div className="font-bold">Đổi tên Khu/Khối (lưu riêng)</div>
+          <input autoFocus aria-label="Tên Khu/Khối mới" maxLength={80} value={menuRename.value} onChange={event=>setMenuRename({...menuRename,value:event.target.value})} className="w-full rounded border px-2 py-1.5"/>
+          <div className="flex gap-2"><button type="button" disabled={saving||!menuRename.value.trim()} onClick={()=>void applyMenuRename()} className="rounded bg-indigo-600 px-3 py-1.5 text-white disabled:opacity-40">Lưu tên</button><button type="button" disabled={saving} onClick={closeMenu}>Hủy</button></div>
+          <p className="text-slate-500">Giữ ID Khu/Khối và toàn bộ tầng. Không hoàn tác sau lưu Cloud.</p>
+        </div>:<>
+          {menuActions.map(action=><button key={action.label} type="button" role="menuitem" disabled={!canEdit||saving||staleDirty||!!action.disabledReason||!!action.rename&&hasChanges} title={action.disabledReason||(action.rename&&hasChanges?'Lưu hoặc bỏ bản nháp trước khi thực hiện.':undefined)} onClick={()=>runMenuAction(action)} className="block w-full rounded px-2 py-1.5 text-left hover:bg-indigo-50 disabled:opacity-40">{action.label}{action.rename&&hasChanges?' (lưu bản nháp trước)':''}</button>)}
+          {menuActions.length>0&&<div className="my-1 border-t"/>}
+          <button role="menuitem" type="button" disabled={!navigator.clipboard?.writeText} onClick={async()=>{try{await navigator.clipboard.writeText(copySelected());setClipboardNotice('Đã sao chép vùng chọn.');}catch{setClipboardNotice('Không có quyền Clipboard. Dùng Ctrl+C.');}closeMenu();}} className="block w-full rounded px-2 py-1.5 text-left hover:bg-slate-100 disabled:opacity-40">Sao chép</button>
+          <button role="menuitem" type="button" disabled={!canEdit||saving||staleDirty||!navigator.clipboard?.readText} onClick={async()=>{const target=cellMenu;closeMenu();try{const value=await navigator.clipboard.readText();pasteGridText(value,target.rowKey,target.columnKey);}catch{setClipboardNotice('Không có quyền Clipboard. Dùng Ctrl+V.');}} className="block w-full rounded px-2 py-1.5 text-left hover:bg-slate-100 disabled:opacity-40">Dán</button>
+          <button role="menuitem" type="button" disabled={!canEdit||saving||!undoStack.length} onClick={()=>{closeMenu();undo();}} className="block w-full rounded px-2 py-1.5 text-left hover:bg-slate-100 disabled:opacity-40">Hoàn tác</button>
+          <button role="menuitem" type="button" disabled={!canEdit||saving||!redoStack.length} onClick={()=>{closeMenu();redo();}} className="block w-full rounded px-2 py-1.5 text-left hover:bg-slate-100 disabled:opacity-40">Làm lại</button>
+        </>}
+      </div>}
       <div className="bg-white w-full h-full sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col border border-slate-200">
         <div className="px-3 sm:px-4 py-3 border-b border-slate-200 bg-white flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -989,6 +1041,14 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
                             if (spreadsheetSelection && !editable) event.currentTarget.focus();
                           }}
                           onDoubleClick={() => beginEdit(row.__rowKey, column.key)}
+                          onContextMenu={getCellActions?(event)=>{
+                            if(touchDragRef.current?.active)return;
+                            event.preventDefault();event.stopPropagation();
+                            const next={rowKey:row.__rowKey,columnKey:column.key};
+                            if(!selectedCellKeys.has(key))setSelectedCellKeys(new Set([key]));
+                            activeCellRef.current=next;selectionAnchorRef.current=next;setEditingCellKey(null);setMenuRename(null);
+                            setCellMenu({...next,x:Math.max(4,Math.min(event.clientX,window.innerWidth-268)),y:Math.max(4,Math.min(event.clientY,window.innerHeight-310))});
+                          }:undefined}
                           onPaste={(event) => handlePaste(event, row.__rowKey, column.key)}
                           onFocus={() => { activeCellRef.current = { rowKey: row.__rowKey, columnKey: column.key }; }}
                         >

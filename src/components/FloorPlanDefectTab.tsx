@@ -103,7 +103,8 @@ import { buildCadLayerComparison, supportedCadMetrics, exportCadLayerComparisonC
 import { QuickSortBar } from './QuickSortBar';
 import { MoveOrderControls } from './MoveOrderControls';
 import { DataManagementMenu } from './DataManagementMenu';
-import type { QuickGridColumn, QuickGridRow } from './QuickEditGridModal';
+import type { QuickGridColumn, QuickGridRow, QuickGridCellAction } from './QuickEditGridModal';
+import { validateQuickFloorEdits, planQuickGroupRename, quickStructureToken, type QuickGroupRenameRequest } from '../utils/quickGridStructureEdits';
 import type { QuickGridCellValue } from './QuickEditGridModal';
 import { resolveRoomQuantityGroup, readRoomQuantityRaw, readRoomQuantityFormula, evaluateGridRoomQuantity, roomGridMetricVariables, childGridUnit, isRoomQuantityLocked, applyRoomGridQuantities, type GridQuantityEdit } from '../utils/roomQuickQuantity';
 import type { QuantityVariables } from '../utils/roomQuantityFormula';
@@ -353,6 +354,7 @@ interface FloorPlanDefectTabProps {
   floorPlans: FloorPlan[];
   structureConfig: ProjectStructureConfig;
   onStructureConfigChange?: (next: ProjectStructureConfig) => void;
+  onQuickRenameGroup?: (request:QuickGroupRenameRequest)=>Promise<void>;
   onDeleteStructureGroup?: (groupId: string) => Promise<void>;
   defects: DefectItem[];
   roomProgressList: RoomProgressItem[];
@@ -675,6 +677,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   floorPlans,
   structureConfig,
   onStructureConfigChange,
+  onQuickRenameGroup,
   onDeleteStructureGroup,
   defects,
   roomProgressList,
@@ -3447,9 +3450,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     if (!showQuickEdit || quickEditMode!=='rooms') return [];
     return Array.from<RoomProgressItem>(quickRoomById.values()).flatMap((room) => {
     const floor = quickFloorById.get(room.floorId);
-    const groupName = floor
-      ? getStructureGroupName(resolveFloorStructureGroupId(floor, normalizedStructureConfig), normalizedStructureConfig)
-      : '';
+    const groupId=resolveFloorStructureGroupId(floor,normalizedStructureConfig);
     const actualStages=room.subItems||[];
     const roomDefectCount = quickHistory.defectCounts.get(room.id)||0;
     const categories=[room.workCategory||'',...actualStages.map(s=>s.category||room.workCategory||''),...Object.keys(room.categoryVolumes||{})];
@@ -3473,6 +3474,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
           __floorPrimary:rows.length===0&&quickPrimaryRoomIdByFloor.get(room.floorId)===room.id,
           __floorId:floor?.id||room.floorId,__structureGroupId:floor?resolveFloorStructureGroupId(floor,normalizedStructureConfig):'',__subItemId:subItem?.id||'',
           __revision:room.revision??null,__updatedAt:room.updatedAt,
+          __floorOriginalName:floor?.floorName||'',__floorRevision:floor?.revision??null,__floorUpdatedAt:floor?.updatedAt??null,__structureToken:quickStructureToken(normalizedStructureConfig),
           __category:group.category,__mainWritable:group.writable&&!roomLocked,
           __subWritable:subGroup.writable&&!stageLocked,
           __canAssignCategory:!roomLocked&&byGroup.size===1&&!room.workCategory&&!Object.keys(room.categoryVolumes||{}).length&&!actualStages.length,
@@ -3480,7 +3482,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
           __vars:vars,__mainOriginalRaw:mainRaw,__mainOriginalValue:group.value??null,
           __subOriginalRaw:subRaw,__subOriginalValue:subItem?.workVolume??null,__subOriginalUnit:subUnit,
           __subFormulaConflict:!!(subItem&&readRoomQuantityFormula(room,subGroup,subItem)?.conflict),
-          structureGroup:groupName,floorName:floor?.floorName||room.floorName||'',roomName:room.roomName,
+          structureGroup:groupId,floorName:floor?.floorName||room.floorName||'',roomName:room.roomName,
           mainCategory:group.category,mainVolume:mainRaw,mainUnit:group.unit,
           subItemName:subItem?.name||'',subVolume:subRaw,subUnit:subItem?subUnit:'',
           subTeamName:subItem?.assignedTeam||(subItem?.teamId?teams.find(t=>t.id===subItem.teamId)?.name:'')||room.assignedTeam||'',
@@ -3505,8 +3507,8 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     const r=evaluateGridRoomQuantity(value,unit.effective,{...(row.__vars as QuantityVariables),KL:resolveQuickMain(row.mainVolume as QuickGridCellValue,row)??undefined},String(row.mainUnit||''),true);
     return r.valid?r.value:null;
   };
-  const quickLatestRef=useRef({roomProgressList,floorPlans,workVolumes,lockedRoomIds,canManageStructure,defects,teams,canEditDefects});
-  quickLatestRef.current={roomProgressList,floorPlans,workVolumes,lockedRoomIds,canManageStructure,defects,teams,canEditDefects};
+  const quickLatestRef=useRef({roomProgressList,floorPlans,workVolumes,lockedRoomIds,canManageStructure,defects,teams,canEditDefects,normalizedStructureConfig});
+  quickLatestRef.current={roomProgressList,floorPlans,workVolumes,lockedRoomIds,canManageStructure,defects,teams,canEditDefects,normalizedStructureConfig};
 
   const defectQuickRows = React.useMemo<QuickGridRow[]>(() => {
     if (!showQuickEdit || quickEditMode!=='defects') return [];
@@ -3566,7 +3568,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   ].filter(Boolean))) : [], [showQuickEdit, teams, roomProgressList, defects]);
 
   const quickStructureGroupOptions = React.useMemo(
-    () => showQuickEdit ? normalizedStructureConfig.groups.map((group) => group.name) : [],
+    () => showQuickEdit ? normalizedStructureConfig.groups.map((group) => ({value:group.id,label:group.name})) : [],
     [showQuickEdit, normalizedStructureConfig.groups],
   );
 
@@ -3576,14 +3578,14 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       label: normalizedStructureConfig.label || 'Khu/Khối',
       editable: (row) => canManageStructure && normalizedStructureConfig.enabled && Boolean(row.__floorPrimary),
       type: 'select',
-      options: quickStructureGroupOptions,
+      options: quickStructureGroupOptions,required:true,syncGroupKey:row=>String(row.__floorId||''),syncGroupDisplayOnly:true,
       width: 145,
     },
     {
       key: 'floorName',
       label: 'Tầng',
       editable: (row) => canManageStructure && Boolean(row.__floorPrimary),
-      required: true,
+      required: true,syncGroupKey:row=>String(row.__floorId||''),syncGroupDisplayOnly:true,
       width: 125,
     },
     { key: 'roomName', label: 'Căn / Phòng', editable: (row) => canManageStructure && Boolean(row.__groupPrimary), required: true, width: 155 },
@@ -3623,6 +3625,34 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     { key: 'status', label: 'Trạng thái defect', editable: canEditDefects, type: 'select', options: ['Mới phát hiện', 'Đang sửa', 'Đã khắc phục', 'Đã nghiệm thu'], width: 155 },
   ] : [], [showQuickEdit, canEditDefects, normalizedStructureConfig.label, quickTeamOptions]);
 
+  const quickStructureActions=(row:QuickGridRow,column:QuickGridColumn,drafts:QuickGridRow[]):QuickGridCellAction[]=>{
+    if(quickEditMode!=='rooms'||!canManageStructure)return [];
+    const floorRow=drafts.find(r=>r.__floorId===row.__floorId&&r.__floorPrimary);
+    const roomRow=drafts.find(r=>r.__recordId===row.__recordId&&r.__groupPrimary);
+    const actions:QuickGridCellAction[]=[];
+    const addEdit=(label:string,target:QuickGridRow|undefined,columnKey:string)=>{if(target)actions.push({label,editTarget:{rowKey:target.__rowKey,columnKey}});};
+    if(column.key==='structureGroup'||column.key==='floorName'){
+      if(normalizedStructureConfig.enabled){
+        const group=normalizedStructureConfig.groups.find(g=>g.id===row.__structureGroupId);
+        if(group&&onQuickRenameGroup)actions.push({label:'Đổi tên Khu/Khối (lưu riêng)',rename:{value:group.name,save:async(name)=>{
+          const request={groupId:group.id,name,expected:normalizedStructureConfig};
+          planQuickGroupRename(quickLatestRef.current.normalizedStructureConfig,request);
+          if(!quickLatestRef.current.canManageStructure)throw Error('Quyền đã thay đổi.');
+          if(!await confirmAsync('Đổi tên “'+group.name+'” thành “'+name.trim()+'”? Giữ nguyên ID và toàn bộ tầng thuộc Khu/Khối. Lưu riêng lên Cloud.'))throw Error('Đã hủy đổi tên.');
+          await onQuickRenameGroup(request);
+        }}});
+        addEdit('Chuyển cả tầng sang Khu/Khối khác',floorRow,'structureGroup');
+      }
+      addEdit('Đổi tên tầng',floorRow,'floorName');
+    }
+    if(column.key==='roomName'||column.key==='floorName'){
+      addEdit('Đổi tên căn/phòng',roomRow,'roomName');
+      actions.push({label:'Chuyển phòng sang tầng khác',disabledReason:'Chưa hỗ trợ chuyển hình học và lịch sử sang mặt bằng khác. Không thay đổi floorId.'});
+    }
+    if(column.key==='mainCategory'&&(row.__canAssignCategory||row.__canReassignCategory))addEdit('Đổi hạng mục chính',row,'mainCategory');
+    return actions;
+  };
+
   const saveRoomQuickRows = async (rows: QuickGridRow[], dirtyCellKeys: Set<string>) => {
     if (!canManageStructure) return;
     const dirtyRowKeys = new Set(Array.from(dirtyCellKeys).map((key) => key.split('::')[0]));
@@ -3653,50 +3683,28 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       return;
     }
 
-    const floorEditById = new Map<string, { floorName: string; structureGroupId?: string; structureGroupName: string }>();
-    const dirtyFloorIds = Array.from(new Set(
-      dirtyRows
-        .filter((row) => dirtyCellKeys.has(`${row.__rowKey}::floorName`) || dirtyCellKeys.has(`${row.__rowKey}::structureGroup`))
-        .map((row) => String(row.__floorId || '').trim())
-        .filter(Boolean)
-    ));
-
-    dirtyFloorIds.forEach((floorId) => {
-      const floor = floorPlans.find((item) => item.id === floorId);
-      if (!floor) throw new Error(`Không tìm thấy tầng có ID ${floorId}.`);
-      const changedForFloor = dirtyRows.filter((row) => String(row.__floorId || '') === floorId);
-      const pickFloorValue = (key: 'floorName' | 'structureGroup', fallback: string) => {
-        const changed = changedForFloor.filter((row) => dirtyCellKeys.has(`${row.__rowKey}::${key}`));
-        const values = Array.from(new Set(changed.map((row) => String(row[key] ?? '').trim())));
-        if (values.length > 1) throw new Error(`Tầng ${floor.floorName}: cột ${key} có nhiều giá trị khác nhau. Hãy chỉ sửa tại dòng đại diện của tầng.`);
-        return changed.length ? String(changed[changed.length - 1][key] ?? '').trim() : fallback;
+    const floorEditById = new Map<string, { floorName: string; structureGroupId: string }>();
+    const dirtyFloorIds=Array.from(new Set(dirtyRows.filter(row=>['floorName','structureGroup'].some(key=>dirtyCellKeys.has(row.__rowKey+'::'+key))).map(row=>String(row.__floorId||''))));
+    for(const floorId of dirtyFloorIds){
+      const current=quickFloorById.get(floorId);
+      if(!current)throw Error('Tầng không còn hoạt động.');
+      const changed=dirtyRows.filter(row=>row.__floorId===floorId&&['floorName','structureGroup'].some(key=>dirtyCellKeys.has(row.__rowKey+'::'+key)));
+      if(changed.some(row=>!row.__floorPrimary||row.__floorRevision!==(current.revision??null)||row.__floorUpdatedAt!==(current.updatedAt??null)||row.__floorOriginalName!==current.floorName||row.__structureGroupId!==resolveFloorStructureGroupId(current,normalizedStructureConfig)||row.__structureToken!==quickStructureToken(normalizedStructureConfig)))throw Error('Tầng hoặc Khu/Khối đã thay đổi. Mở lại bảng.');
+      const pick=(key:string,fallback:string)=>{
+        const values=Array.from(new Set(changed.filter(row=>dirtyCellKeys.has(row.__rowKey+'::'+key)).map(row=>String(row[key]??'').trim())));
+        if(values.length>1)throw Error('Một tầng có nhiều giá trị khác nhau.');
+        return values[0]??fallback;
       };
-
-      const nextFloorName = pickFloorValue('floorName', floor.floorName).trim();
-      if (!nextFloorName) throw new Error('Tên tầng không được để trống.');
-      const duplicate = floorPlans.find((item) => item.id !== floorId && item.floorName.trim().toLocaleLowerCase('vi-VN') === nextFloorName.toLocaleLowerCase('vi-VN'));
-      if (duplicate) throw new Error(`Tên tầng “${nextFloorName}” đã tồn tại.`);
-
-      const currentGroupId = resolveFloorStructureGroupId(floor, normalizedStructureConfig);
-      const currentGroupName = getStructureGroupName(currentGroupId, normalizedStructureConfig);
-      const nextGroupName = normalizedStructureConfig.enabled
-        ? pickFloorValue('structureGroup', currentGroupName)
-        : currentGroupName;
-      const nextGroup = normalizedStructureConfig.groups.find(
-        (group) => group.name.trim().toLocaleLowerCase('vi-VN') === nextGroupName.trim().toLocaleLowerCase('vi-VN')
-      );
-      if (normalizedStructureConfig.enabled && !nextGroup) {
-        throw new Error(`${normalizedStructureConfig.label || 'Khu/Khối'} “${nextGroupName}” không tồn tại.`);
-      }
-
-      floorEditById.set(floorId, {
-        floorName: nextFloorName,
-        structureGroupId: nextGroup?.id || currentGroupId,
-        structureGroupName: nextGroupName,
-      });
-    });
-
-    const dirtyRoomIds = Array.from(new Set(dirtyRows.map((row) => String(row.__recordId || '')).filter(Boolean)));
+      const nextName=pick('floorName',current.floorName);
+      const currentGroup=resolveFloorStructureGroupId(current,normalizedStructureConfig);
+      const nextGroup=normalizedStructureConfig.enabled?pick('structureGroup',currentGroup):currentGroup;
+      if(nextName!==current.floorName&&!onRenameFloorPlan)throw Error('Chưa hỗ trợ đổi tên tầng.');
+      if(nextGroup!==currentGroup&&!onUpdateFloorPlan)throw Error('Chưa hỗ trợ chuyển Khu/Khối.');
+      if(nextName!==current.floorName||nextGroup!==currentGroup)floorEditById.set(floorId,{floorName:nextName,structureGroupId:nextGroup});
+    }
+    validateQuickFloorEdits(floorPlans,normalizedStructureConfig,floorEditById);
+    const dirtyRoomRowKeys=new Set([...dirtyCellKeys].filter(key=>!key.endsWith('::floorName')&&!key.endsWith('::structureGroup')).map(key=>key.split('::')[0]));
+    const dirtyRoomIds=Array.from(new Set(dirtyRows.filter(row=>dirtyRoomRowKeys.has(row.__rowKey)).map(row=>String(row.__recordId||'')).filter(Boolean)));
     const changedRooms: RoomProgressItem[] = [];
 
     dirtyRoomIds.forEach((roomId) => {
@@ -3807,14 +3815,15 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     });
 
     const floorChangeCount = floorEditById.size;
+    if(!floorChangeCount&&!changedRooms.length)return;
     const changingUnits=dirtyRows.some(row=>dirtyCellKeys.has(row.__rowKey+'::subUnit'));
     const confirmed = await confirmAsync(`Lưu thay đổi cho ${changedRooms.length} Căn / Phòng${floorChangeCount ? ` và ${floorChangeCount} Tầng/Khu-Khối` : ''}? floorId, ID Căn, highlight, Defect và lịch sử được giữ nguyên.${changingUnits?' Đổi đơn vị không tự quy đổi khối lượng; công thức cũ chuyển nhập tay nếu không nhập công thức mới.':''}`);
     if (!confirmed) return false;
     const live=quickLatestRef.current;
-    if(!live.canManageStructure||live.roomProgressList!==roomProgressList||live.floorPlans!==floorPlans||live.workVolumes!==workVolumes||live.lockedRoomIds!==lockedRoomIds)throw Error('Dữ liệu/quyền đã thay đổi trong lúc xác nhận. Mở lại bảng và kiểm tra.');
+    if(!live.canManageStructure||live.roomProgressList!==roomProgressList||live.floorPlans!==floorPlans||live.workVolumes!==workVolumes||live.lockedRoomIds!==lockedRoomIds||quickStructureToken(live.normalizedStructureConfig)!==quickStructureToken(normalizedStructureConfig))throw Error('Dữ liệu/quyền đã thay đổi trong lúc xác nhận. Mở lại bảng và kiểm tra.');
 
-    if (onBatchSaveRooms) onBatchSaveRooms(changedRooms);
-    else changedRooms.forEach((room) => onSaveRoomProgress(room));
+    if (changedRooms.length){if (onBatchSaveRooms) onBatchSaveRooms(changedRooms);
+    else changedRooms.forEach((room) => onSaveRoomProgress(room));}
 
     for (const [floorId, edit] of floorEditById) {
       const floor = floorPlans.find((item) => item.id === floorId);
@@ -10973,7 +10982,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         open={showQuickEdit}
         title="Bảng chỉnh nhanh · Mặt bằng"
         subtitle={quickEditMode === 'rooms'
-          ? 'Chỉnh nhiều tầng; công thức S, L, P, KL (chỉ con). Đơn vị chính theo danh mục, đơn vị con nhập Theo chính hoặc đơn vị riêng. Đổi hạng mục chính riêng một lần lưu; chỉ phòng chưa thi công, không khóa/lịch sử, cùng đơn vị, online. Hạng mục phải xác định đúng tầng.'
+          ? 'Nhấn đúp/F2 sửa ô; chuột phải để đổi tên hoặc chuyển cả tầng sang Khu/Khối. Công thức S, L, P, KL (chỉ con). Đơn vị chính theo danh mục, đơn vị con nhập Theo chính hoặc đơn vị riêng. Đổi hạng mục chính riêng một lần lưu; chỉ phòng chưa thi công, không khóa/lịch sử, cùng đơn vị, online. Hạng mục phải xác định đúng tầng.'
           : 'Defect được chỉnh theo defectId; ảnh trước/sau sửa không bị thay đổi.'}
         tabs={[
           { key: 'rooms', label: 'Căn & Hạng mục' },
@@ -10985,10 +10994,11 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         rows={quickEditMode === 'rooms' ? floorQuickRows : defectQuickRows}
         requireCanonicalRows
         scopeFilters={quickScopeFilters}
+        getCellActions={quickEditMode==='rooms'?quickStructureActions:undefined}
         canEdit={quickEditMode === 'rooms' ? canManageStructure : canEditDefects}
         canAddRows={false}
         onClose={() => setShowQuickEdit(false)}
-        syncGroupColumns={quickEditMode === 'rooms' ? ['roomName', 'mainCategory', 'mainVolume'] : []}
+        syncGroupColumns={quickEditMode === 'rooms' ? ['roomName', 'mainCategory', 'mainVolume','floorName','structureGroup'] : []}
         onSave={quickEditMode === 'rooms' ? saveRoomQuickRows : saveDefectQuickRows}
       />
       </React.Suspense>}
