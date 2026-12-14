@@ -34,9 +34,34 @@ function GridFixture(){
  }:undefined}
  onBatchSaveRooms={(changed)=>{if(params.get('role')==='VIEWER')forbidden();document.body.dataset.fixtureSavedRooms=JSON.stringify(changed);setRooms(prev=>prev.map(r=>changed.find(x=>x.id===r.id)||r));}}/>;
 }
+function LargeQuickGridFixture(){
+ const count=Math.min(1000,Math.max(100,Number(params.get('count'))||100));
+ const largeFloors=React.useMemo<FloorPlan[]>(()=>Array.from({length:10},(_,i)=>({...plan,id:'L'+i,floorName:'Tầng '+i})),[]);
+ const largeCatalog=React.useMemo<WorkVolume[]>(()=>[{...work,floorId:'L0',floorIds:largeFloors.map(f=>f.id)}],[]);
+ const largeRooms=React.useMemo<RoomProgressItem[]>(()=>Array.from({length:count},(_,i)=>({
+  ...room,id:'LR'+i,revision:1,floorId:'L'+(i%10),floorName:'Tầng '+(i%10),roomName:'Phòng '+i,
+  subItems:[{...room.subItems![0],id:'LS'+i,volumeUnit:'m²',workVolume:20}],
+ })),[count]);
+ const warehouse=React.useMemo<InventoryItem[]>(()=>{
+  const rows=Array.from({length:10000},(_,i):InventoryItem=>({id:'LTX'+i,type:'in',materialId:'LM'+(i%500),
+   materialName:'Vật tư thử '+(i%500),unit:'tấm',quantity:100,location:'Kho thử',handler:'Fixture',date:'2026-12-14'}));
+  return new Proxy(rows,{get(target,prop,receiver){
+   if(typeof prop==='string'&&/^\d+$/.test(prop))document.body.dataset.largeWarehouseReads=String(Number(document.body.dataset.largeWarehouseReads||0)+1);
+   return Reflect.get(target,prop,receiver);
+  }});
+ },[]);
+ React.useEffect(()=>subscribeConfirm(req=>{if(req)queueMicrotask(()=>req.resolve(true));}),[]);
+ return <FloorPlanDefectTab projectId="fixture-large-grid-no-cloud" isActive roleResolved userRole="ADMIN" quickEditEnabled floorPlans={largeFloors}
+ structureConfig={DEFAULT_STRUCTURE_CONFIG} roomProgressList={largeRooms} defects={[]} inventory={warehouse} workVolumes={largeCatalog}
+ onAddFloorPlan={forbidden} onUpdateFloorPlan={forbidden} onAddDefect={forbidden} onUpdateDefectStatus={forbidden} onDeleteDefect={forbidden}
+ onSaveRoomProgress={forbidden} onDeleteRoomProgress={forbidden} onBatchSaveRooms={forbidden} onChangeRoomMainCategories={async()=>forbidden()}/>;
+}
 function CategoryFixture(){
  const target:WorkVolume={...work,id:'FIXTURE-C3',workCategoryId:'FIXTURE-C3',title:'Trần mới kiểm thử'};
- const categoryCatalog=React.useMemo(()=>[work,work2,target],[]);
+ const categoryCatalog=React.useMemo(()=>[
+  {...work,id:'OTHER-C1',workCategoryId:'OTHER-C1',floorId:'F2',floorIds:['F2']},
+  {...target,id:'OTHER-C3',workCategoryId:'OTHER-C3',floorId:'F2',floorIds:['F2']},
+  work,work2,target],[]);
  const initial:RoomProgressItem={...room,revision:1,
   subItems:[{...room.subItems![0],volumeUnit:'m²',workVolume:50}],
   quantityFormulaSettings:{
@@ -150,4 +175,4 @@ function FormulaFixture(){
    localStorage.setItem(key,JSON.stringify(merged));document.body.dataset.fixtureFormulaSaved='true';setSaved(merged);
   }}/></>;
 }
-createRoot(document.getElementById('root')!).render(params.get('mode')==='editor-resize'?<EditorResizeFixture/>:params.get('mode')==='editor-category'?<EditorCategoryFixture/>:params.get('mode')==='category'?<CategoryFixture/>:params.get('mode')==='layers'?<LayerFixture/>:params.get('mode')==='formula'?<FormulaFixture/>:['grid','detach'].includes(params.get('mode')||'')?<GridFixture/>:<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={room.floorId} floorName={room.floorName} workVolumes={[work]} onSaveRoom={forbidden} onDeleteRoom={forbidden}/>);
+createRoot(document.getElementById('root')!).render(params.get('mode')==='large-grid'?<LargeQuickGridFixture/>:params.get('mode')==='editor-resize'?<EditorResizeFixture/>:params.get('mode')==='editor-category'?<EditorCategoryFixture/>:params.get('mode')==='category'?<CategoryFixture/>:params.get('mode')==='layers'?<LayerFixture/>:params.get('mode')==='formula'?<FormulaFixture/>:['grid','detach'].includes(params.get('mode')||'')?<GridFixture/>:<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={room.floorId} floorName={room.floorName} workVolumes={[work]} onSaveRoom={forbidden} onDeleteRoom={forbidden}/>);

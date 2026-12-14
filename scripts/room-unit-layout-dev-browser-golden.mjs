@@ -391,5 +391,43 @@ try {
    assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);assert.deepEqual(errors,[]);
    results.push({width,height,fullscreenLayer:'PASS',dedicatedLayerOnly:true,contextActionsPreserved:true,bottomSheet:touch,actualPointerActivation:true,synthetic:true});await ctx.close();
  }
+ // Exercise the production grid with 100/500/1000 rooms, not a reduced table.
+ for(const [count,width,height] of [[100,1280,800],[500,1280,800],[1000,393,852]]){
+  const ctx=await browser.newContext({viewport:{width,height},locale:'vi-VN',isMobile:width<1024,hasTouch:width<1024});
+  await ctx.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
+  const page=await ctx.newPage();page.setDefaultTimeout(60000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(url+'?mode=large-grid&count='+count,{waitUntil:'domcontentloaded'});
+  await page.getByRole('button',{name:'Quản lý dữ liệu',exact:true}).first().click();
+  const before=await page.evaluate(()=>Number(document.body.dataset.largeWarehouseReads||0));
+  const start=Date.now();
+  await page.getByText('Bảng chỉnh nhanh',{exact:true}).first().click();
+  const grid=page.locator('[data-hnl-pc-v32-window="quick-grid"]');
+  const cells=grid.locator('[data-quick-grid-cell="true"][data-column-key="mainVolume"]');
+  await cells.last().waitFor({state:'attached'});
+  assert.equal(await cells.count(),count);
+  const opened=Date.now()-start;
+  const reads=await page.evaluate(()=>Number(document.body.dataset.largeWarehouseReads||0))-before;
+  assert.ok(reads<=20000,'Warehouse should be indexed at most twice; reads='+reads);
+  const n=Math.min(count,100),paste=Array.from({length:n},()=> '10*5').join('\n');
+  const t=Date.now();
+  await cells.first().evaluate((el,paste)=>{const dt=new DataTransfer();dt.setData('text/plain',paste);el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}));},paste);
+  await grid.getByRole('button',{name:'Lưu thay đổi ('+n+')',exact:true}).waitFor();
+  const pasteMs=Date.now()-t;
+  assert.equal(await cells.nth(n-1).locator('input').inputValue(),'50');
+  await grid.getByRole('button',{name:'Hoàn tác',exact:true}).click();
+  assert.equal(await cells.nth(n-1).locator('input').inputValue(),'25');
+  await grid.getByRole('button',{name:'Làm lại',exact:true}).click();
+  assert.equal(await cells.nth(n-1).locator('input').inputValue(),'50');
+  // Discard local changes before switching tabs; no business write.
+  await grid.getByRole('button',{name:'Defect',exact:true}).click();
+  await cells.first().waitFor({state:'detached'});
+  await grid.getByRole('button',{name:'Căn & Hạng mục',exact:true}).click();
+  await cells.last().waitFor({state:'attached'});
+  assert.equal(await cells.nth(n-1).locator('input').inputValue(),'25');
+  assert.deepEqual(errors,[]);assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);
+  const result={largeQuickGrid:'PASS',count,width,warehouseReads:reads,openMs:opened,paste100Ms:pasteMs,undoRedo:true,tabSwitch:true,synthetic:true};
+  console.log('LARGE QUICK GRID '+JSON.stringify(result));results.push(result);
+  await page.screenshot({path:folder+'/large-grid-'+count+'.png'});await ctx.close();
+ }
  fs.writeFileSync(folder+'/report.json',JSON.stringify(results,null,2));console.log('DEV ROOM UNIT LAYOUT PASS '+JSON.stringify(results));
 } finally {await browser?.close();server.kill();}

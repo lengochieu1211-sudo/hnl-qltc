@@ -5,6 +5,15 @@ import { resolveRoomQuantityGroup } from './roomQuickQuantity';
 const norm=(value:unknown)=>String(value??'').trim().toLocaleLowerCase('vi-VN');
 const unsafe=(value:string)=>['__proto__','constructor','prototype'].includes(value);
 const active=(v:WorkVolume)=>v.deletedAt==null && !(v as WorkVolume & {deleted?:boolean}).deleted;
+const onFloor=(v:WorkVolume,floorId:string)=>v.floorId===floorId||v.floorIds?.includes(floorId);
+const globalRow=(v:WorkVolume)=>!v.floorId&&!v.floorIds?.length;
+/** Explicit assignment prefers the current floor; never selects another floor. */
+export function resolveQuickCategoryRecord(catalog:WorkVolume[],floorId:string,title:string):WorkVolume|undefined {
+  const matches=catalog.filter(v=>active(v)&&norm(v.title)===norm(title));
+  const scoped=matches.filter(v=>onFloor(v,floorId));
+  const eligible=scoped.length?scoped:matches.filter(globalRow);
+  return eligible.length===1?eligible[0]:undefined;
+}
 export type RoomMainCategoryChangeRequest={
   roomId:string; floorId:string; sourceCatalogId:string; targetCatalogId:string;
   expectedRevision:number; expectedUpdatedAt:number; sourceTitle:string; targetTitle:string;
@@ -27,17 +36,22 @@ export function planRoomMainCategoryChange(room:RoomProgressItem,catalog:WorkVol
   const fail=(reason:string):never=>{throw Error('Căn '+room.roomName+': '+reason)};
   if(!canChangeRoomMainCategory(room))fail('Chỉ đổi phòng chưa thi công, chưa nghiệm thu, không khóa và đã có phiên bản Cloud.');
   const rows=catalog.filter(active);
-  const exact=(title:string)=>rows.filter(v=>norm(v.title)===norm(title));
-  const sourceRows=exact(room.workCategory||''),targetRows=exact(targetTitle);
-  if(sourceRows.length!==1||targetRows.length!==1)fail('Hạng mục nguồn/đích không xác định duy nhất.');
-  const source=sourceRows[0],target=targetRows[0];
-  if(!source||!target)fail('Không tìm thấy danh mục.');
+  const source=resolveQuickCategoryRecord(rows,room.floorId,room.workCategory||'');
+  const target=resolveQuickCategoryRecord(rows,room.floorId,targetTitle);
+  if(!source||!target)throw Error('Căn '+room.roomName+': Hạng mục nguồn/đích không xác định duy nhất tại tầng này.');
   const sid=source.workCategoryId||source.id,tid=target.workCategoryId||target.id;
   if(!sid||!tid||sid===tid||[sid,tid,source.title,target.title].some(unsafe))fail('ID hoặc tên hạng mục đích không hợp lệ.');
   const aliases=new Set([source.id,sid,source.title].map(norm));
   const targetAliases=new Set([target.id,tid,target.title].map(norm));
-  if([...aliases].some(a=>targetAliases.has(a))||rows.some(v=>v!==source&&[v.id,v.workCategoryId,v.title].some(a=>aliases.has(norm(a))))||
-     rows.some(v=>v!==target&&[v.id,v.workCategoryId,v.title].some(a=>targetAliases.has(norm(a)))))fail('Danh mục có khóa trùng hoặc alias mơ hồ.');
+  // Same title on another floor is legitimate. Explicit ID collisions are not.
+  const aliasConflict=(selected:WorkVolume,other:WorkVolume)=>{
+    if(other===selected)return false;
+    const selectedIds=[selected.id,selected.workCategoryId].filter(Boolean).map(norm);
+    const otherIds=[other.id,other.workCategoryId].filter(Boolean).map(norm);
+    if(selectedIds.some(id=>otherIds.includes(id)||id===norm(other.title))||otherIds.includes(norm(selected.title)))return true;
+    return norm(other.title)===norm(selected.title)&&(onFloor(other,room.floorId)||globalRow(other)&&!onFloor(selected,room.floorId));
+  };
+  if([...aliases].some(a=>targetAliases.has(a))||rows.some(v=>aliasConflict(source,v)||aliasConflict(target,v)))fail('Danh mục có khóa trùng hoặc alias mơ hồ.');
   if(room.workCategoryId&&![source.id,sid].includes(room.workCategoryId))fail('ID hạng mục hiện tại không khớp tên.');
   if((target.floorId||target.floorIds?.length)&&target.floorId!==room.floorId&&!target.floorIds?.includes(room.floorId))fail('Hạng mục đích không thuộc tầng này.');
   const group=resolveRoomQuantityGroup(room,source.title,catalog);

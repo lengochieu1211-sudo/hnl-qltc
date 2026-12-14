@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { remapRoomCategoryFormulas, roomCategoryMergePaths } from '../src/utils/roomFormulaRetention';
-import { planRoomMainCategoryChange, validateRoomMainCategoryChange, canChangeRoomMainCategory } from '../src/utils/roomMainCategoryChange';
+import { planRoomMainCategoryChange, validateRoomMainCategoryChange, canChangeRoomMainCategory, resolveQuickCategoryRecord } from '../src/utils/roomMainCategoryChange';
 import type { FloorPlan, RoomProgressItem, WorkVolume } from '../src/types';
 import { createFloorMetricCalibration } from '../src/utils/highlightMetricGeometry.ts';
 import { measureBasicRoomQuantitySource } from '../src/utils/roomHighlightBasicMetric.ts';
@@ -391,7 +391,19 @@ assert.match(appCalibration,/await commitRoomMainCategoryChanges\(projectId,requ
 const categoryCloud=fs.readFileSync('src/lib/firebaseBase.ts','utf8');
 assert.match(categoryCloud,/validateRoomMainCategoryChange\(room,latest,requests\[i\]\)/);
 assert.match(categoryCloud,/tx\.update\(roomRefs\[i\],sanitizePayloadForCloud/);
+const otherFloorRows=reclassCatalog.map(v=>({...v,id:'other-'+v.id,workCategoryId:'other-'+(v.workCategoryId||v.id),floorId:'F2',floorIds:['F2']}));
+const scopedCatalog=[...otherFloorRows,...reclassCatalog];
+const scopedPlan=planRoomMainCategoryChange(sourceCategoryRoom,scopedCatalog,'Vách');
+assert.deepEqual(scopedPlan,categoryPlan);
+assert.deepEqual(validateRoomMainCategoryChange(sourceCategoryRoom,scopedCatalog,scopedPlan.request).patch,scopedPlan.patch);
+const scopedResized=recalculateLinkedRoomQuantities({...sourceCategoryRoom,...scopedPlan.patch,width:60},floor,scopedCatalog);
+assert.equal(scopedResized.workVolume,12);assert.equal(scopedResized.subItems?.[0].workVolume,24);
+assert.equal(resolveQuickCategoryRecord(otherFloorRows,sourceCategoryRoom.floorId,'Vách'),undefined);
+assert.equal(resolveQuickCategoryRecord(scopedCatalog,sourceCategoryRoom.floorId,'Vách')?.id,targetCategory.id);
+assert.throws(()=>planRoomMainCategoryChange(sourceCategoryRoom,[...scopedCatalog,{...targetCategory,id:'dup-local',workCategoryId:'dup-local'}],'Vách'));
+assert.throws(()=>planRoomMainCategoryChange(sourceCategoryRoom,[...scopedCatalog,{...otherFloorRows[0],id:targetCategory.id}],'Vách'));
 console.log('QUICK MAIN CATEGORY SAME-UNIT CHANGE GOLDEN PASS');
+console.log('QUICK GRID FLOOR-SCOPED CATEGORY + RESIZE PASS');
 
 const editorBindings={...sourceCategoryRoom.quantityFormulaSettings!,
   'main:id:independent':{expression:'2.5*8',auto:false,categoryKey:'id:independent',unit:'m²',value:20}};

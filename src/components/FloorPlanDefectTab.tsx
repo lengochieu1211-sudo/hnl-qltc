@@ -108,7 +108,7 @@ import type { QuickGridCellValue } from './QuickEditGridModal';
 import { resolveRoomQuantityGroup, readRoomQuantityRaw, readRoomQuantityFormula, evaluateGridRoomQuantity, roomGridMetricVariables, childGridUnit, isRoomQuantityLocked, applyRoomGridQuantities, type GridQuantityEdit } from '../utils/roomQuickQuantity';
 import type { QuantityVariables } from '../utils/roomQuantityFormula';
 import { assertRoomFormulaSnapshotCurrent } from '../utils/roomFormulaRetention';
-import { canChangeRoomMainCategory, planRoomMainCategoryChange, type RoomMainCategoryChangeRequest } from '../utils/roomMainCategoryChange';
+import { canChangeRoomMainCategory, planRoomMainCategoryChange, resolveQuickCategoryRecord, type RoomMainCategoryChangeRequest } from '../utils/roomMainCategoryChange';
 const LazyQuickEditGridModal = React.lazy(() => import('./QuickEditGridModal').then((m) => ({ default: m.QuickEditGridModal })));
 import { UserRole, canManageFloorPlanStructure, canEditDefectData, canDeleteBusinessData } from '../utils/securityUtils';
 import { appendRuntimeDiagnostic } from '../lib/runtimeDiagnostics';
@@ -3430,19 +3430,32 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     teams.filter((team) => team.name?.trim()).map((team) => [team.name.trim().toLocaleLowerCase('vi-VN'), team] as const)
   ) : new Map<string, TeamInfo>(), [showQuickEdit, teams]);
 
+  // Index history once, not once per room or stage. Tombstones count for reassign.
+  const quickHistory = React.useMemo(() => {
+    const defectCounts = new Map<string,number>();
+    const inventoryRooms = new Set<string>(), checklistRooms = new Set<string>(), defectRooms = new Set<string>();
+    if(showQuickEdit && quickEditMode==='rooms'){
+      for(const item of defects)if(item.roomId){defectRooms.add(item.roomId);if(!item.deletedAt)defectCounts.set(item.roomId,(defectCounts.get(item.roomId)||0)+1);}
+      for(const item of inventory)if(item.sourceRoomId)inventoryRooms.add(item.sourceRoomId);
+      for(const item of checklistItems)if(item.roomId)checklistRooms.add(item.roomId);
+    }
+    return {defectCounts,inventoryRooms,checklistRooms,defectRooms};
+  },[showQuickEdit,quickEditMode,defects,inventory,checklistItems]);
+
   const floorQuickRows = React.useMemo<QuickGridRow[]>(() => {
-    if (!showQuickEdit) return [];
+    if (!showQuickEdit || quickEditMode!=='rooms') return [];
     return roomProgressList.flatMap((room) => {
     const floor = quickFloorById.get(room.floorId);
     const groupName = floor
       ? getStructureGroupName(resolveFloorStructureGroupId(floor, normalizedStructureConfig), normalizedStructureConfig)
       : '';
     const actualStages=room.subItems||[];
-    const roomDefectCount = defects.filter((defect) => defect.roomId === room.id && !defect.deletedAt).length;
+    const roomDefectCount = quickHistory.defectCounts.get(room.id)||0;
     const categories=[room.workCategory||'',...actualStages.map(s=>s.category||room.workCategory||''),...Object.keys(room.categoryVolumes||{})];
     const byGroup=new Map<string,ReturnType<typeof resolveRoomQuantityGroup>>();
     for(const category of categories){if(!category&&categories.some(Boolean))continue;const group=resolveRoomQuantityGroup(room,category,workVolumes);if(!byGroup.has(group.categoryKey))byGroup.set(group.categoryKey,group);}
     const vars=roomGridMetricVariables(room,floor);
+    const canReassign=!!onChangeRoomMainCategories&&!lockedRoomIds.has(room.id)&&!isRoomQuantityLocked(room)&&byGroup.size===1&&canChangeRoomMainCategory(room)&&!quickHistory.defectRooms.has(room.id)&&!quickHistory.inventoryRooms.has(room.id)&&!quickHistory.checklistRooms.has(room.id);
     const rows:QuickGridRow[]=[];
     for(const group of byGroup.values()){
       const stages=actualStages.filter(s=>resolveRoomQuantityGroup(room,s.category||room.workCategory||'',workVolumes,s).categoryKey===group.categoryKey);
@@ -3462,7 +3475,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
           __category:group.category,__mainWritable:group.writable&&!roomLocked,
           __subWritable:subGroup.writable&&!stageLocked,
           __canAssignCategory:!roomLocked&&byGroup.size===1&&!room.workCategory&&!Object.keys(room.categoryVolumes||{}).length&&!actualStages.length,
-          __canReassignCategory:!!onChangeRoomMainCategories&&!roomLocked&&byGroup.size===1&&canChangeRoomMainCategory(room)&&roomDefectCount===0&&!inventory.some(v=>v.sourceRoomId===room.id)&&!checklistItems.some(v=>v.roomId===room.id),
+          __canReassignCategory:canReassign,
           __vars:vars,__mainOriginalRaw:mainRaw,__mainOriginalValue:group.value??null,
           __subOriginalRaw:subRaw,__subOriginalValue:subItem?.workVolume??null,__subOriginalUnit:subUnit,
           __subFormulaConflict:!!(subItem&&readRoomQuantityFormula(room,subGroup,subItem)?.conflict),
@@ -3477,7 +3490,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     }
     return rows;
   });
-  }, [showQuickEdit,roomProgressList,defects,quickFloorById,quickPrimaryRoomIdByFloor,normalizedStructureConfig,teams,workVolumes,lockedRoomIds,onChangeRoomMainCategories,inventory,checklistItems]);
+  }, [showQuickEdit,quickEditMode,roomProgressList,quickHistory,quickFloorById,quickPrimaryRoomIdByFloor,normalizedStructureConfig,teams,workVolumes,lockedRoomIds,onChangeRoomMainCategories]);
 
   const resolveQuickMain=(value:QuickGridCellValue,row:QuickGridRow):number|null=>{
     if(value===row.__mainOriginalRaw)return typeof row.__mainOriginalValue==='number'?row.__mainOriginalValue:null;
@@ -3491,11 +3504,11 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     const r=evaluateGridRoomQuantity(value,unit.effective,{...(row.__vars as QuantityVariables),KL:resolveQuickMain(row.mainVolume as QuickGridCellValue,row)??undefined},String(row.mainUnit||''),true);
     return r.valid?r.value:null;
   };
-  const quickLatestRef=useRef({roomProgressList,floorPlans,workVolumes,lockedRoomIds,canManageStructure});
-  quickLatestRef.current={roomProgressList,floorPlans,workVolumes,lockedRoomIds,canManageStructure};
+  const quickLatestRef=useRef({roomProgressList,floorPlans,workVolumes,lockedRoomIds,canManageStructure,defects,teams,canEditDefects});
+  quickLatestRef.current={roomProgressList,floorPlans,workVolumes,lockedRoomIds,canManageStructure,defects,teams,canEditDefects};
 
   const defectQuickRows = React.useMemo<QuickGridRow[]>(() => {
-    if (!showQuickEdit) return [];
+    if (!showQuickEdit || quickEditMode!=='defects') return [];
     return defects.filter((defect) => !defect.deletedAt).map((defect) => {
     const floor = quickFloorById.get(defect.floorId);
     const room = defect.roomId ? quickRoomById.get(defect.roomId) : undefined;
@@ -3505,6 +3518,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     return {
       __rowKey: defect.id,
       __defectId: defect.id,
+      __defectSnapshot: JSON.stringify([defect.revision??null,defect.updatedAt??null]),
       structureGroup: groupName,
       floorName: floor?.floorName || defect.floorName,
       roomName: room?.roomName || defect.positionDetail || '',
@@ -3517,10 +3531,10 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       status: defect.status,
     };
   });
-  }, [showQuickEdit, defects, quickFloorById, quickRoomById, normalizedStructureConfig]);
+  }, [showQuickEdit, quickEditMode, defects, quickFloorById, quickRoomById, normalizedStructureConfig]);
 
   const quickWorkCategoryOptions = React.useMemo(() => showQuickEdit ? Array.from(new Set([
-    ...workVolumes.map((item) => item.title),
+    ...workVolumes.filter(item=>!item.deletedAt&&!(item as WorkVolume & {deleted?:boolean}).deleted).map((item) => item.title),
     ...roomProgressList.map((room) => room.workCategory || ''),
   ].filter(Boolean))) : [], [showQuickEdit, workVolumes, roomProgressList]);
   const quickTeamOptions = React.useMemo(() => showQuickEdit ? Array.from(new Set([
@@ -3668,9 +3682,10 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
 
     dirtyRoomIds.forEach((roomId) => {
       const existing = roomProgressList.find((room) => room.id === roomId);
-      if (!existing) return;
+      if (!existing || existing.deletedAt) throw Error('Phòng không còn hoạt động. Mở lại bảng.');
       const allRows = rows.filter((row) => String(row.__recordId || '') === roomId);
       const changedForRoom = dirtyRows.filter((row) => String(row.__recordId || '') === roomId);
+      if(changedForRoom.some(row=>row.__updatedAt!==existing.updatedAt||row.__revision!==(existing.revision??null)))throw Error('Dữ liệu phòng đã thay đổi. Mở lại bảng trước khi lưu.');
       const next: RoomProgressItem = { ...existing, subItems: existing.subItems ? existing.subItems.map((item) => ({ ...item })) : [] };
       const plannedFloorEdit = floorEditById.get(existing.floorId);
       if (plannedFloorEdit) next.floorName = plannedFloorEdit.floorName;
@@ -3685,11 +3700,10 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       if(changedForRoom.some(row=>dirtyCellKeys.has(row.__rowKey+'::roomName')))next.roomName = String(pickShared('roomName', existing.roomName) || '').trim();
       const mainCategory = String(pickShared('mainCategory', existing.workCategory || '') || '').trim();
       const categoryDirty = changedForRoom.some((row) => dirtyCellKeys.has(`${row.__rowKey}::mainCategory`));
-      const categoryMatches = categoryDirty ? workVolumes.filter((item) => item.title === mainCategory) : [];
-      if (categoryDirty && mainCategory && categoryMatches.length !== 1) {
-        throw new Error(`Hạng mục “${mainCategory}” không xác định duy nhất ID. Hãy kiểm tra danh mục trước khi đổi.`);
+      const mainCategoryRecord = categoryDirty&&mainCategory ? resolveQuickCategoryRecord(workVolumes,existing.floorId,mainCategory) : undefined;
+      if (categoryDirty && mainCategory && !mainCategoryRecord) {
+        throw new Error(`Hạng mục “${mainCategory}” không xác định duy nhất ID tại tầng này. Hãy kiểm tra danh mục trước khi đổi.`);
       }
-      const mainCategoryRecord = categoryMatches[0];
       if (categoryDirty) {
         next.workCategory = mainCategory || undefined;
         next.workCategoryId = mainCategoryRecord ? (mainCategoryRecord.workCategoryId || mainCategoryRecord.id) : undefined;
@@ -3805,7 +3819,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     const changedRows = rows.filter((row) => dirtyRowKeys.has(row.__rowKey));
     const nextDefects = changedRows.map((row) => {
       const existing = defects.find((defect) => defect.id === String(row.__defectId || row.__rowKey));
-      if (!existing) throw new Error(`Không tìm thấy Defect ${String(row.__defectId || row.__rowKey)}.`);
+      if (!existing || existing.deletedAt || row.__defectSnapshot!==JSON.stringify([existing.revision??null,existing.updatedAt??null])) throw new Error('Defect đã thay đổi hoặc không còn tồn tại. Mở lại bảng.');
       const isDirty = (key: string) => dirtyCellKeys.has(`${row.__rowKey}::${key}`);
       const assignedTo = isDirty('assignedTo') ? String(row.assignedTo || '').trim() : existing.assignedTo;
       const matches = isDirty('assignedTo') && assignedTo
@@ -3826,6 +3840,8 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     });
     const confirmed = await confirmAsync(`Lưu ${nextDefects.length} Defect đã chỉnh trong bảng? Ảnh trước/sau sửa và defectId được giữ nguyên.`);
     if (!confirmed) return false;
+    const live=quickLatestRef.current;
+    if(!live.canEditDefects||live.defects!==defects||live.teams!==teams)throw Error('Defect hoặc quyền đã thay đổi khi xác nhận. Mở lại bảng.');
     nextDefects.forEach((defect) => onUpdateDefect(defect));
   };
 
@@ -10938,7 +10954,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         open={showQuickEdit}
         title="Bảng chỉnh nhanh · Mặt bằng"
         subtitle={quickEditMode === 'rooms'
-          ? 'Chỉnh nhiều tầng; công thức S, L, P, KL (chỉ con). Đơn vị chính theo danh mục, đơn vị con nhập Theo chính hoặc đơn vị riêng. Đổi hạng mục đã gán tại Highlight để giữ đúng ID.'
+          ? 'Chỉnh nhiều tầng; công thức S, L, P, KL (chỉ con). Đơn vị chính theo danh mục, đơn vị con nhập Theo chính hoặc đơn vị riêng. Đổi hạng mục chính riêng một lần lưu; chỉ phòng chưa thi công, không khóa/lịch sử, cùng đơn vị, online. Hạng mục phải xác định đúng tầng.'
           : 'Defect được chỉnh theo defectId; ảnh trước/sau sửa không bị thay đổi.'}
         tabs={[
           { key: 'rooms', label: 'Căn & Hạng mục' },

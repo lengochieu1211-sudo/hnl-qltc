@@ -190,9 +190,9 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
   }, [open, rows, hasChanges]);
 
   const snapshot = (): DraftSnapshot => ({
-    rows: cloneRows(draftRows),
-    dirty: new Set(dirtyCellKeys),
-    deleted: cloneRows(deletedRows),
+    rows: draftRows,
+    dirty: dirtyCellKeys,
+    deleted: deletedRows,
   });
 
   const pushUndo = () => {
@@ -208,28 +208,38 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
     return normalized === '' ? '' : Number(normalized);
   };
 
-  const applyCellChange = (
+  // Copy-on-write: immutable row snapshots permit Undo/Redo to share unchanged
+  // rows. Group indexes are rebuilt only once per affected column per operation.
+  const applyCellChanges = (
     sourceRows: QuickGridRow[],
     sourceDirty: Set<string>,
-    rowKey: string,
-    column: QuickGridColumn,
-    value: QuickGridCellValue,
-  ): { rows: QuickGridRow[]; dirty: Set<string> } => {
-    const target = sourceRows.find((row) => row.__rowKey === rowKey);
-    if (!target || !isColumnEditable(column, target, canEdit)) return { rows: sourceRows, dirty: sourceDirty };
-
-    const nextRows = cloneRows(sourceRows);
-    const nextDirty = new Set(sourceDirty);
-    const groupFor = (row:QuickGridRow) => column.syncGroupKey ? column.syncGroupKey(row) : String(row.__groupKey || '').trim();
-    const groupKey = groupFor(target);
-    const syncGroup = Boolean(groupKey && syncGroupColumns.includes(column.key));
-
-    nextRows.forEach((row) => {
-      if (row.__rowKey !== rowKey && (!syncGroup || groupFor(row) !== groupKey)) return;
-      row[column.key] = value;
-      nextDirty.add(cellKey(row.__rowKey, column.key));
-    });
-    return { rows: nextRows, dirty: nextDirty };
+    changes: Array<{rowKey:string;column:QuickGridColumn;value:QuickGridCellValue}>,
+  ): {rows:QuickGridRow[];dirty:Set<string>} => {
+    const nextRows=sourceRows.slice(), nextDirty=new Set(sourceDirty);
+    const index=new Map<string,number>(sourceRows.map((row,i)=>[row.__rowKey,i] as const));
+    const groups=new Map<string,Map<string,number[]>>();
+    for(const {rowKey,column,value} of changes){
+      const i=index.get(rowKey);
+      if(i===undefined||!isColumnEditable(column,nextRows[i],canEdit))continue;
+      const groupFor=(row:QuickGridRow)=>column.syncGroupKey?column.syncGroupKey(row):String(row.__groupKey||'').trim();
+      const groupKey=groupFor(nextRows[i]);
+      let targets=[i];
+      if(groupKey&&syncGroupColumns.includes(column.key)){
+        let grouped=groups.get(column.key);
+        if(!grouped){
+          grouped=new Map<string,number[]>();
+          nextRows.forEach((row,j)=>{const key=groupFor(row);const members=grouped!.get(key);if(members)members.push(j);else grouped!.set(key,[j]);});
+          groups.set(column.key,grouped);
+        }
+        targets=grouped.get(groupKey)||targets;
+      }
+      for(const j of targets){
+        const row=nextRows[j];
+        nextRows[j]={...row,[column.key]:value};
+        nextDirty.add(cellKey(row.__rowKey,column.key));
+      }
+    }
+    return {rows:nextRows,dirty:nextDirty};
   };
 
   const setCell = (rowKey: string, column: QuickGridColumn, rawValue: string, recordUndo = true) => {
@@ -237,7 +247,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
     if (!target || !isColumnEditable(column, target, canEdit)) return;
     if (recordUndo) pushUndo();
     const nextValue = coerceValue(column, rawValue);
-    const result = applyCellChange(draftRows, dirtyCellKeys, rowKey, column, nextValue);
+    const result = applyCellChanges(draftRows, dirtyCellKeys, [{rowKey,column,value:nextValue}]);
     setDraftRows(result.rows);
     setDirtyCellKeys(result.dirty);
   };
@@ -354,9 +364,9 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
   }, [open]);
 
   const restoreSnapshot = (state: DraftSnapshot) => {
-    setDraftRows(cloneRows(state.rows));
-    setDirtyCellKeys(new Set(state.dirty));
-    setDeletedRows(cloneRows(state.deleted));
+    setDraftRows(state.rows);
+    setDirtyCellKeys(state.dirty);
+    setDeletedRows(state.deleted);
     setSelectedRowKeys(new Set());
     setSelectedCellKeys(new Set());
     setEditingCellKey(null);
@@ -595,8 +605,9 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
   const commitCells = (changes: Array<{ rowKey: string; column: QuickGridColumn; raw: string }>) => {
     if (!canEdit || !changes.length) return;
     // Fail closed: never partially paste a range, or write a locked/unknown select value.
+    const originalByKey=new Map<string,QuickGridRow>(draftRows.map(row=>[row.__rowKey,row] as const));
     for (const { rowKey, column, raw } of changes) {
-      const row = draftRows.find((item) => item.__rowKey === rowKey);
+      const row = originalByKey.get(rowKey);
       const selectValue = resolveSelectValue(column, raw);
       if (!row || !isColumnEditable(column, row, canEdit) || selectValue === null) {
         setClipboardNotice('Vùng có ô chỉ đọc hoặc giá trị lựa chọn không hợp lệ. Chưa thay đổi dữ liệu.');
@@ -614,16 +625,12 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
         }
       }
     }
-    let nextRows = cloneRows(draftRows);
-    let nextDirty: Set<string> = new Set<string>(dirtyCellKeys);
-    for (const { rowKey, column, raw } of changes) {
-      const normalized = resolveSelectValue(column, raw)!;
-      const result = applyCellChange(nextRows, nextDirty, rowKey, column, coerceValue(column, normalized));
-      nextRows = result.rows;
-      nextDirty = result.dirty;
-    }
+    const {rows:nextRows,dirty:nextDirty}=applyCellChanges(draftRows,dirtyCellKeys,changes.map(({rowKey,column,raw})=>({
+      rowKey,column,value:coerceValue(column,resolveSelectValue(column,raw)!),
+    })));
+    const nextByKey=new Map<string,QuickGridRow>(nextRows.map(row=>[row.__rowKey,row] as const));
     for(const {rowKey,column} of changes){
-      const row=nextRows.find(r=>r.__rowKey===rowKey)!;
+      const row=nextByKey.get(rowKey)!;
       const value=row[column.key] as QuickGridCellValue;
       if(column.resolveExpression && (String(value??'').trim()==='' ? !column.allowBlankExpression : column.resolveExpression(value,row)===null) || (column.suggestions?.length && column.validate?.(value,row))){
         setClipboardNotice('Vùng dán có công thức hoặc dữ liệu không hợp lệ. Chưa thay đổi dữ liệu.');return;
