@@ -2,6 +2,9 @@ import { createPortal } from 'react-dom';
 import { resolveHighlightLayerOrder, moveHighlightLayers, highlightLayerToken, hitHighlightLayer, type HighlightLayerMove } from '../utils/highlightLayerOrder';
 import { measureBasicRoomQuantity } from '../utils/basicRoomMetric';
 import { assertBasicQuantityDraftCurrent } from '../utils/roomQuantityFormula';
+import { prepareRoomPasteFormulaFields } from '../utils/roomFormulaTransfer';
+import { basicFormulaIdentity } from '../utils/basicRoomFormulaPersistence';
+import { recalculateLinkedRoomQuantities } from '../utils/roomQuantityAutoUpdate';
 import { FloorMetricCalibration } from './FloorMetricCalibration';
 import type { FloorMetricCalibration as FloorMetricCalibrationData } from '../types';
 import { DesktopWorkspaceMetrics } from './DesktopWorkspaceMetrics';
@@ -85,7 +88,7 @@ import { addLocalCalendarDaysToDateInput, formatDateDDMMYYYY, parseLegacyTimesta
 import { vietnamDefectCreatedAtInput } from '../utils/vietnamBusinessDate';
 import { useFormatSettings, parseExcelNumber, formatDecimal } from '../utils/numberUtils';
 import { createEntityId } from '../utils/idUtils';
-import { normalizeUnit, unitKey } from '../utils/unitUtils';
+import { normalizeUnit, unitKey, areSameUnit } from '../utils/unitUtils';
 import { ImageViewerModal } from './ImageViewerModal';
 import { ImageEditorModal } from './ImageEditorModal';
 import { RoomSidecarDemoBridge } from './RoomSidecarDemoBridge';
@@ -1932,7 +1935,8 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
 
     const newPastedIds: string[] = [];
 
-    copiedRoomsState.forEach((room) => {
+    const pendingRooms: RoomProgressItem[] = [];
+    const planPaste = () => copiedRoomsState.forEach((room) => {
       let newX = Math.min(100 - (room.width || 20), Math.max(0, room.x + dx));
       let newY = Math.min(100 - (room.height || 15), Math.max(0, room.y + dy));
       let newPoints = undefined;
@@ -1976,7 +1980,15 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         : undefined;
 
       const generatedId = existingRoom ? existingRoom.id : createEntityId('ROOM');
+      if (newPastedIds.includes(generatedId)) throw Error('Nhiều căn trùng đích dán đè. Chưa lưu căn nào.');
       newPastedIds.push(generatedId);
+      const clonedStages = room.subItems?.map(subItem => ({ ...subItem, id: createEntityId('sub-custom') }));
+      const formulaFields = prepareRoomPasteFormulaFields(room, clonedStages, existingRoom, activeFloor.id,
+        (category, floorId) => {
+          const identity = basicFormulaIdentity(category, workVolumes, floorId);
+          const original = basicFormulaIdentity(category, workVolumes, room.floorId);
+          return identity && original && areSameUnit(identity.unit, original.unit) ? identity.categoryKey.slice(3) : undefined;
+        });
 
       const newRoom: RoomProgressItem = {
         id: generatedId,
@@ -1999,12 +2011,8 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         points: newPoints,
         workCategory: room.workCategory,
         categoryVolumes: room.categoryVolumes ? { ...room.categoryVolumes } : undefined,
-        subItems: room.subItems
-          ? room.subItems.map((subItem) => ({
-              ...subItem,
-              id: createEntityId('sub-custom'),
-            }))
-          : undefined,
+        subItems: clonedStages,
+        ...formulaFields,
         workVolume: room.workVolume,
         volumeUnit: room.volumeUnit,
         isPolyline: room.isPolyline,
@@ -2012,8 +2020,16 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         updatedAt: Date.now()
       };
       
-      onSaveRoomProgress(newRoom);
+      pendingRooms.push(formulaFields.quantityFormulaSettings
+        ? recalculateLinkedRoomQuantities(newRoom, activeFloor, workVolumes) : newRoom);
     });
+    try {
+      planPaste();
+    } catch (error) {
+      alert(error instanceof Error ? error.message : String(error));
+      return;
+    }
+    pendingRooms.forEach(room => onSaveRoomProgress(room));
 
     if (newPastedIds.length > 0) {
       const lastId = newPastedIds[newPastedIds.length - 1];
