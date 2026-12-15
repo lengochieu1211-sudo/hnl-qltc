@@ -2138,9 +2138,12 @@ export async function commitRoomMainCategoryChanges(projectId:string,requests:Ro
   const catalogIds=[...new Set(requests.flatMap(r=>[r.sourceCatalogId,r.targetCatalogId]))];
   const catalogRefs=catalogIds.map(id=>doc(root('work_volumes'),id));
   const roomRefs=roomIds.map(id=>doc(root('rooms'),id));
+  const fenceRefs=roomIds.map(id=>doc(root('activityLogs'),'room-category-fence-'+id));
   await runTransaction(db,async tx=>{
     const catalogReads=await Promise.all(catalogRefs.map(ref=>tx.get(ref)));
     const roomReads=await Promise.all(roomRefs.map(ref=>tx.get(ref)));
+    const fenceReads=await Promise.all(fenceRefs.map(ref=>tx.get(ref)));
+    if(getCurrentRealFirebaseUser()?.uid!==user.uid)throw Error('Tài khoản đã thay đổi. Chưa đổi hạng mục.');
     if(catalogReads.some(s=>!s.exists()||s.data()?.deleted===true))throw Error('Danh mục nguồn/đích không còn hoạt động.');
     const latest=catalog.filter(v=>!catalogIds.includes(v.id));
     latest.push(...catalogReads.map(s=>({...s.data(),id:s.id} as WorkVolume)));
@@ -2151,9 +2154,22 @@ export async function commitRoomMainCategoryChanges(projectId:string,requests:Ro
       return {room,patch:plan.patch};
     });
     plans.forEach(({room,patch},i)=>{
-      tx.update(roomRefs[i],sanitizePayloadForCloud({...patch,revision:Number(room.revision)+1,
-        updatedAt:Math.max(Date.now(),room.updatedAt+1),updatedByUid:user.uid,updatedByEmail:normalizeEmail(user.email),
+      const revision=Number(room.revision)+1;
+      const updatedAt=Math.max(Date.now(),room.updatedAt+1);
+      const receiptRef=fenceReads[i].exists()
+        ? doc(root('activityLogs'),'room-category-write-'+roomIds[i]+'-'+revision)
+        : fenceRefs[i];
+      // First correction establishes the room fence. Subsequent corrections
+      // require an append-only receipt for the exact next revision.
+      tx.update(roomRefs[i],sanitizePayloadForCloud({...patch,revision,updatedAt,
+        updatedByUid:user.uid,updatedByEmail:normalizeEmail(user.email),
         updatedByDeviceId:getDeviceId(),updatedByDeviceName:getDeviceName()}));
+      tx.set(receiptRef,sanitizePayloadForCloud({
+        id:receiptRef.id,projectId,userUid:user.uid,userEmail:normalizeEmail(user.email),
+        deviceId:getDeviceId(),deviceName:getDeviceName(),module:'rooms',recordId:roomIds[i],
+        action:'UPDATE',description:'HNL_ROOM_WRITE_BASE:'+String(room.revision),
+        clientTimestamp:updatedAt,timestamp:updatedAt,createdAt:updatedAt,
+      }));
     });
   },{maxAttempts:3});
   void Promise.all(requests.map(r=>saveProjectAuditLog(projectId,{module:'rooms',action:'UPDATE',recordId:r.roomId,
