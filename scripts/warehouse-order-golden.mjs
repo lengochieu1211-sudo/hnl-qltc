@@ -124,3 +124,29 @@ assert.match(shareUI,/data-hnl-warehouse-export-options="toggle"/, 'Warehouse ex
 assert.match(shareUI,/buildWarehouseReportFiles\(report,format,options\)/, 'Settings must actually reach export generation');
 assert.match(shareUI,/result\.sharedFiles\s*<\s*prepared\.files\.length/, 'Partial native Android shares must be disclosed to user');
 console.log('Warehouse order golden: PASS — unit identity, numeric validation, weights, missing warning, project-scoped draft, no direct Firestore writes');
+
+// Both decimal display presets must generate exact, unambiguous edit seeds.
+// Formula/supplier interpretation stays unchanged (including 20,000).
+{
+  const {formatWarehouseOrderEditableNumber:format}=await import('../src/utils/warehouseCatalogOrder.ts');
+  for(const field of ['quantity','kgPerUnit']){
+    for(const separator of ['.',',']){
+      for(const value of [0,0.001,0.03,0.123,1.234,1.5,6.76,12.345,123.456,1234.567,10000,1/3,999999999999.9]){
+        const seed=format(value,field,separator);
+        assert.equal(evaluateWarehouseOrderInput(seed,field),value,JSON.stringify({field,separator,value,seed}));
+        assert(!seed.includes(separator==='.'?',':'.'));
+      }
+    }
+  }
+  assert.equal(format(6.76,'kgPerUnit','.'),'6.76');
+  assert.equal(format(6.76,'kgPerUnit',','),'6,76');
+  assert.equal(format(1.234,'kgPerUnit','.'),'1.2340');
+  assert.equal(format(1.234,'quantity','.'),'1.2340');
+  assert.equal(evaluateWarehouseOrderInput('=20,000/2','quantity'),10000);
+  assert.equal(evaluateWarehouseOrderInput('=0.030*2','kgPerUnit'),0.06);
+  const source=readFileSync(new URL('../src/components/WarehouseTab.tsx',import.meta.url),'utf8');
+  assert.ok(source.includes("getNumberFormatPreset() === 'comma_dot' ? '.' : ','"));
+  assert.ok(source.includes("formatWarehouseOrderEditableNumber(current.quantity, 'quantity', orderEditDecimalSeparator)"));
+  assert.match(source,/kgPerUnit: current\.kgPerUnitExpression \|\| formatWarehouseOrderEditableNumber\([^\n]+, 'kgPerUnit', orderEditDecimalSeparator\)/);
+  console.log('ORDER EDIT DECIMAL PRESET 52/52 exact round trips PASS');
+}
