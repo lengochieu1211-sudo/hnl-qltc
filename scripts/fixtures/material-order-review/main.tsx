@@ -4,7 +4,8 @@ import type {WarehouseOrderSync} from '../../../src/hooks/useWarehouseOrderSync'
 import {createRoot} from 'react-dom/client';
 import {MaterialOrderReviewTable} from '../../../src/components/MaterialOrderReadOnlyReview';
 import {buildMaterialOrderReadOnlyReview} from '../../../src/utils/materialOrderReadOnlyReview';
-import {warehouseOrderKey} from '../../../src/utils/warehouseCatalogOrder';
+import {QuickEditGridModal,type QuickGridColumn,type QuickGridRow} from '../../../src/components/QuickEditGridModal';
+import {warehouseOrderKey,evaluateWarehouseOrderInput,formatWarehouseOrderEditableNumber} from '../../../src/utils/warehouseCatalogOrder';
 import '../../../src/index.css';
 const pid='SYNTHETIC';
 const order=(name:string)=>{const itemKey=warehouseOrderKey('material',name,'Cây');return {id:encodeURIComponent(itemKey),data:{projectId:pid,itemKey,quantity:68,kgPerUnit:0.03,quantityExpression:'=12*5+8',kgPerUnitExpression:'=0,01*3',expectedDeliveryDate:'',revision:7}};};
@@ -34,4 +35,32 @@ function OrderSheetFixture(){
   ]}/>;
 }
 const orderSheet=new URLSearchParams(location.search).has('order');
-createRoot(document.getElementById('root')!).render(orderSheet?<OrderSheetFixture/>:<main className="mx-auto max-w-5xl p-3">{compact?<details data-hnl-retained-material-order-drafts="true"><summary>Dữ liệu đặt hàng đã giữ lại (2)</summary><MaterialOrderReviewTable review={data} retainedRows={retainedRows}/></details>:<MaterialOrderReviewTable review={data}/>}</main>);
+const quickColumns:QuickGridColumn[] = [
+      { key: 'materialName', label: 'Vật tư / Thiết bị 🔒', editable: false, width: 240 },
+      { key: 'category', label: 'Chủng loại 🔒', editable: false, width: 180 },
+      { key: 'unit', label: 'ĐVT 🔒', editable: false, width: 100 },
+      { key: 'quantity', label: 'Số lượng đặt', editable: true, type: 'number', allowExpression: true, resolveExpression: value => evaluateWarehouseOrderInput(String(value ?? ''), 'quantity'), width: 145,
+        validate: (value) => {
+          const raw = String(value ?? '').trim();
+          return raw && evaluateWarehouseOrderInput(raw, 'quantity') === null ? 'Số lượng/công thức không hợp lệ' : null;
+        } },
+      { key: 'kgPerUnit', label: 'KL/đơn vị (kg)', editable: true, type: 'number', allowExpression: true, resolveExpression: value => evaluateWarehouseOrderInput(String(value ?? ''), 'kgPerUnit'), width: 165,
+        validate: (value) => {
+          const raw = String(value ?? '').trim();
+          if (!raw) return null;
+          const parsed = evaluateWarehouseOrderInput(raw, 'kgPerUnit');
+          return parsed === null || parsed <= 0 ? 'KL/đơn vị phải lớn hơn 0' : null;
+        } },
+      { key: 'totalKg', label: 'Thành KL (kg) 🔒', editable: false, type: 'number', width: 170 },
+    ];
+function QuickFormulaFixture(){
+  const [saved,setSaved]=useState('');
+  const rows=React.useMemo<QuickGridRow[]>(()=>[
+    {__rowKey:'material',materialName:'Thanh thử',category:'Vật tư',unit:'Cây',quantity:'=12*5',kgPerUnit:'=0,01*3',totalKg:1.8},
+    {__rowKey:'equipment',materialName:'Máy thử',category:'Thiết bị',unit:'Bộ',quantity:'=20,000/2',kgPerUnit:formatWarehouseOrderEditableNumber(1.234,'kgPerUnit'),totalKg:12340},
+    {__rowKey:'precision',materialName:'Lẻ',category:'Vật tư',unit:'kg',quantity:formatWarehouseOrderEditableNumber(1.234,'quantity'),kgPerUnit:'',totalKg:''}
+  ],[]);
+  return <><output data-hnl-quick-test-saved="true">{saved}</output><QuickEditGridModal open title="Kiểm tra công thức đặt hàng" columns={quickColumns} rows={rows} canEdit canAddRows={false} canDeleteRows={false} onClose={()=>{}} onSave={(next,dirty)=>{setSaved(JSON.stringify({next,dirty:[...dirty]}));return false;}}/></>;
+}
+const quickFormula=new URLSearchParams(location.search).has('quickFormula');
+createRoot(document.getElementById('root')!).render(quickFormula?<QuickFormulaFixture/>:orderSheet?<OrderSheetFixture/>:<main className="mx-auto max-w-5xl p-3">{compact?<details data-hnl-retained-material-order-drafts="true"><summary>Dữ liệu đặt hàng đã giữ lại (2)</summary><MaterialOrderReviewTable review={data} retainedRows={retainedRows}/></details>:<MaterialOrderReviewTable review={data}/>}</main>);

@@ -137,7 +137,6 @@ export const WarehouseOrderSheet:React.FC<Props>=({open,onClose,projectId,projec
       {saveError&&<p role="alert" className="rounded-lg bg-rose-50 p-2 text-xs text-rose-700">Thiết bị không lưu được bản nháp. Không nên đóng ứng dụng trước khi sao chép thông tin đặt hàng.</p>}
       <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-xs" data-hnl-warehouse-order-summary="true">
         <p className="font-bold text-slate-800">Đã chọn {summary.selected} vật tư / thiết bị trong cả hai nhóm. Tổng phiếu xuất: {vi(summary.kilograms)} kg ({vi(summary.tonnes)} tấn).</p>
-        {excludedOrderedCount>0&&<p role="alert" data-hnl-order-excluded-warning="true" className="mt-1 text-xs font-semibold text-amber-800">Còn {excludedOrderedCount} dòng có số lượng đặt chưa khớp danh mục, chưa tính vào đơn xuất.</p>}
         {summary.missing>0?<p role="alert" className="mt-1 text-xs font-semibold text-amber-800">Còn {summary.missing} dòng chưa khai báo kg/đơn vị. Tổng chưa đầy đủ, không dùng để chốt xe vận chuyển.</p>
         :<p className="mt-1 text-xs text-slate-600">Chưa bao gồm bao bì, pallet hoặc giới hạn tải trọng thực tế của xe.</p>}
       </div>

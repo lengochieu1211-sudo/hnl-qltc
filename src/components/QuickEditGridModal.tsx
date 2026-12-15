@@ -28,6 +28,8 @@ export interface QuickGridColumn {
   placeholder?: string;
   /** Allow a numeric cell to keep a safe arithmetic expression while validating/calculating its numeric result. */
   allowExpression?: boolean;
+  /** Domain-specific evaluator, shared with DEV. Raw formula remains the stored cell value. */
+  resolveExpression?: (value: QuickGridCellValue, row: QuickGridRow) => number | null;
   validate?: (value: QuickGridCellValue, row: QuickGridRow) => string | null;
 }
 
@@ -77,11 +79,11 @@ function isColumnEditable(column: QuickGridColumn, row: QuickGridRow, canEdit: b
   return column.editable !== false;
 }
 
-function parseSortValue(value: unknown, column: QuickGridColumn): string | number {
+function parseSortValue(value: unknown, column: QuickGridColumn, row: QuickGridRow): string | number {
   if (value === null || value === undefined || value === '') return '';
   if (column.type === 'number') {
     if (column.allowExpression) {
-      const parsed = evaluateMathExpression(String(value));
+      const parsed = column.resolveExpression ? column.resolveExpression(value as QuickGridCellValue,row) : evaluateMathExpression(String(value));
       return parsed !== null ? parsed : Number.POSITIVE_INFINITY;
     }
     const numeric = Number(value);
@@ -94,9 +96,9 @@ function parseSortValue(value: unknown, column: QuickGridColumn): string | numbe
   return String(value).trim();
 }
 
-function compareSortValues(a: unknown, b: unknown, column: QuickGridColumn): number {
-  const av = parseSortValue(a, column);
-  const bv = parseSortValue(b, column);
+function compareSortValues(a: unknown, b: unknown, column: QuickGridColumn, aRow: QuickGridRow,bRow: QuickGridRow): number {
+  const av = parseSortValue(a, column,aRow);
+  const bv = parseSortValue(b, column,bRow);
   if (av === '' && bv === '') return 0;
   if (av === '') return 1;
   if (bv === '') return -1;
@@ -247,7 +249,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
         }
         if (column.type === 'number' && normalized) {
           const numericValid = column.allowExpression
-            ? evaluateMathExpression(normalized) !== null
+            ? (column.resolveExpression ? column.resolveExpression(value,row) : evaluateMathExpression(normalized)) !== null
             : Number.isFinite(Number(value));
           if (!numericValid) {
             errors.set(cellKey(row.__rowKey, column.key), column.allowExpression ? 'Số/công thức không hợp lệ' : 'Phải là số hợp lệ');
@@ -274,7 +276,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
     const factor = sortState.direction === 'asc' ? 1 : -1;
     return [...filtered]
       .sort((a, b) => {
-        const compared = compareSortValues(a.row[column.key], b.row[column.key], column) * factor;
+        const compared = compareSortValues(a.row[column.key], b.row[column.key], column,a.row,b.row) * factor;
         return compared || a.index - b.index;
       })
       .map(({ row }) => row);
@@ -600,8 +602,8 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
         return;
       }
       if (column.type === 'number' && selectValue.trim() !== '') {
-        const value = column.allowExpression ? evaluateMathExpression(selectValue) : Number(selectValue.trim().replace(',', '.'));
-        if (value === null || !Number.isFinite(value)) {
+        const value = column.allowExpression ? (column.resolveExpression ? column.resolveExpression(selectValue,row) : evaluateMathExpression(selectValue)) : Number(selectValue.trim().replace(',', '.'));
+        if (value === null || !Number.isFinite(value) || (column.resolveExpression && column.validate?.(selectValue,row))) {
           setClipboardNotice('Có số hoặc phép tính không hợp lệ. Chưa thay đổi dữ liệu.');
           return;
         }
@@ -981,6 +983,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
                           ) : column.type === 'number' && column.allowExpression ? (
                             <ExpressionDisplayInput
                               value={normalizeCell(value)}
+                              resolvedValue={column.resolveExpression ? column.resolveExpression(value,row) : undefined}
                               readOnly={!editable || (spreadsheetSelection && editingCellKey !== key)}
                               onBlur={() => setEditingCellKey((current) => current === key ? null : current)}
                               placeholder={column.placeholder}
