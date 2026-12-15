@@ -58,4 +58,27 @@ Object.assign(linkedCopy,prepareRoomPasteFormulaFields(linked,linkedCopy.subItem
 const recalculated=recalculateLinkedRoomQuantities(linkedCopy,floor,catalog);
 check('linked copy recalculates new geometry',()=>{assert.equal(recalculated.workVolume,4.8);assert.equal(recalculated.subItems?.[0].workVolume,9.6);});
 check('linked expressions remain unchanged',()=>{assert.equal(recalculated.quantityFormulaSettings?.['main:id:c1'].expression,'S');assert.equal(recalculated.quantityFormulaSettings?.['sub:s2'].expression,'KL*2');});
+
+const completed={...stage,status:'Đã hoàn thành' as const,inspectionStatus:'Chưa nghiệm thu' as const,workCategoryId:'row-c1',workVolume:5039.54,volumeUnit:'Điểm',assignedTeam:'Đội kiểm thử'};
+const completedRoom={...room,workVolume:7256.94,categoryVolumes:{'Trần':7256.94,'Ty':12},categoryVolumeUnits:{'Trần':'m²','Ty':'m'},subItems:[completed,{...stage,id:'s-other',category:'Ty',workCategoryId:'c3',volumeUnit:'m',workVolume:12}],quantityFormulaSettings:{
+ 'main:id:c1':{expression:'7200+56.94',auto:false,categoryKey:'id:c1',unit:'m²',value:7256.94},
+ 'sub:s1':{expression:'5000+39.54',auto:false,categoryKey:'id:row-c1',unit:'Điểm',value:5039.54},
+ 'main:id:c3':{expression:'6*2',auto:false,categoryKey:'id:c3',unit:'m',value:12}
+}};
+const legacyCatalog=catalog.map(v=>v.id==='c1'?{...v,id:'row-c1'}:v);
+const completedArgs={...args,opened:completedRoom,catalog:legacyCatalog,stages:completedRoom.subItems,volumes:completedRoom.categoryVolumes,units:completedRoom.categoryVolumeUnits,settings:completedRoom.quantityFormulaSettings,activeCategories:['Trần','Ty']};
+const completedSwap=planRoomFormulaCategorySwap(completedArgs);
+check('completed unaccepted stage reclassified without changing status, team, quantity or unit',()=>assert.deepEqual(completedSwap.stages[0],{...completed,category:'Vách',workCategoryId:'c2'}));
+check('legacy child alias normalized safely',()=>assert.deepEqual(completedSwap.settings['sub:s1'],{...completedRoom.quantityFormulaSettings['sub:s1'],categoryKey:'id:c2'}));
+check('main formula and exact decimal amount retained',()=>{assert.equal(completedSwap.settings['main:id:c2'].expression,'7200+56.94');assert.deepEqual(completedSwap.volumes,{'Vách':7256.94,'Ty':12});});
+check('independent category untouched',()=>{assert.deepEqual(completedSwap.stages[1],completedRoom.subItems[1]);assert.deepEqual(completedSwap.settings['main:id:c3'],completedRoom.quantityFormulaSettings['main:id:c3']);});
+check('completed quantity draft mutation rejected',()=>assert.throws(()=>planRoomFormulaCategorySwap({...completedArgs,stages:[{...completed,workVolume:1},completedRoom.subItems[1]]}),/giữ nguyên/));
+check('accepted old stage remains protected',()=>assert.throws(()=>planRoomFormulaCategorySwap({...completedArgs,opened:{...completedRoom,subItems:[{...completed,inspectionStatus:'Đạt nghiệm thu'},completedRoom.subItems[1]]}}),/nghiệm thu/));
+check('unknown child identity rejected with stage name',()=>assert.throws(()=>planRoomFormulaCategorySwap({...completedArgs,stages:[{...completed,workCategoryId:'unknown'},completedRoom.subItems[1]]}),/Ty.*ID hạng mục/));
+check('old alias with wrong numeric result rejected',()=>assert.throws(()=>planRoomFormulaCategorySwap({...completedArgs,settings:{...completedArgs.settings,'sub:s1':{...completedArgs.settings['sub:s1'],value:999}}}),/KL\/ĐVT/));
+check('source record alias for primary accepted',()=>assert.deepEqual(planRoomFormulaCategorySwap({...completedArgs,opened:{...completedRoom,workCategoryId:'row-c1'}}),completedSwap));
+const oldMain={...completedArgs.settings,'main:id:row-c1':{...completedArgs.settings['main:id:c1'],categoryKey:'id:row-c1'}};
+delete (oldMain as Record<string,unknown>)['main:id:c1'];
+check('known legacy main formula remapped without stale key',()=>{const p=planRoomFormulaCategorySwap({...completedArgs,settings:oldMain});assert.equal(p.settings['main:id:row-c1'],undefined);assert.equal(p.settings['main:id:c2'].expression,'7200+56.94');});
+
 console.log('PROD room formula transfer: '+checks+'/'+checks+' PASS');
