@@ -1,0 +1,64 @@
+name: PR622 exact source handoff (NO DEPLOY)
+on:
+  push:
+    branches: [audit/pr622-exact-release-handoff-20261215]
+permissions:
+  contents: read
+jobs:
+  handoff:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      matrix:
+        include:
+          - target: DEV
+            head: 363f1a430b93535fe5527f07eb82dbc10085501e
+            base: 396d7961185b339e4a3bacb3fb36c0f50e1415f9
+          - target: PROD
+            head: 9f4dae5a1cefb77dfb187f25cb81b1895b7e9916
+            base: 1340ec108655a338860fb3021136ade4340ed7d9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.head }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Package exact tracked source, scoped patch and checksums
+        env:
+          TARGET: ${{ matrix.target }}
+          HEAD_SHA: ${{ matrix.head }}
+          BASE_SHA: ${{ matrix.base }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA"
+          python3 - <<'PY'
+          import subprocess, re, pathlib, zipfile, hashlib, os, json
+          out=pathlib.Path('deliverables');out.mkdir()
+          head,base,target=[os.environ[k] for k in ('HEAD_SHA','BASE_SHA','TARGET')]
+          def git(*args):return subprocess.check_output(['git',*args])
+          names=[p.decode() for p in git('ls-files','-z').split(b'\x00') if p]
+          for p in names:
+              if p=='scripts/p2115-firestore-backup-public.pem':
+                  assert re.fullmatch(r'-----BEGIN PUBLIC KEY-----[\s\S]*-----END PUBLIC KEY-----',pathlib.Path(p).read_text().strip())
+              elif re.search(r'(^|/)\.env($|\.(local|production|dev|development)$)|\.(pem|p12|p8|key|jks|keystore)$|(^|/)(service-account|firebase-adminsdk)[^/]*\.json$',p,re.I):
+                  raise ValueError('Sensitive file tracked; refused')
+          assert json.loads(pathlib.Path('package.json').read_text())['version']==json.loads(pathlib.Path('package-lock.json').read_text())['version']
+          (out/'FULL_SOURCE.zip').write_bytes(git('archive','--format=zip',head))
+          paths=[p.decode() for p in git('diff','--name-only','--diff-filter=ACMR','-z',base,head).split(b'\x00') if p]
+          deleted=[p.decode() for p in git('diff','--name-only','--diff-filter=D','-z',base,head).split(b'\x00') if p]
+          with zipfile.ZipFile(out/'PATCH.zip','w',zipfile.ZIP_DEFLATED) as z:
+              for p in paths:z.writestr(p,git('show',head+':'+p))
+          (out/'changed-files.txt').write_text('\n'.join(paths)+'\n')
+          (out/'deleted-files.txt').write_text('\n'.join(deleted)+('\n' if deleted else ''))
+          (out/'REPORT.md').write_text(f'# HNL QLTC 6.3.0 {target} exact source handoff\n\nHEAD: {head}\nBaseline: {base}\nPR619/621/622: hide deleted operational floor records and preserve redrawn highlight geometry; protect stale/locked/deleted rooms. No project/rules/R2/data migration changes.\nDEV and PROD candidate CI/emulator gates passed. DEV Hosting exact live HEAD/SHA passed. Hosted browser comparison 49515766571 confirmed identical pre-existing Security Center alignment failure, 32 checks passed on both versions. Not full runtime certified. This source package does not assert PROD Hosting deployment; verify production release run separately.\n')
+          for n in ['FULL_SOURCE.zip','PATCH.zip']:
+              with zipfile.ZipFile(out/n) as z:assert z.testzip() is None
+          files=sorted(out.iterdir())
+          (out/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in files))
+          print('EXACT SOURCE PACKAGE PASS',target,head,len(paths),'changed',len(deleted),'deleted')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HNL-QLTC-PR622-${{ matrix.target }}-EXACT-${{ matrix.head }}
+          path: deliverables/
