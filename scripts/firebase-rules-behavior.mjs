@@ -391,6 +391,17 @@ try {
   await signIn(ownerEmail);
   await expectDenied('ID fence: cannot skip freeze',()=>setDoc(orderIdRef(fenceKey),{...marker(),revision:2}));
   // Cancel a frozen marker before any ID copy. No order record may be deleted.
+  // A legacy material write cannot sneak into the same atomic batch that
+  // creates the freeze. The whole rejected batch must leave both absent.
+  const sneakKey=JSON.stringify(['material','same-batch-probe','cây']);
+  await expectDenied('ID fence: atomic freeze cannot admit legacy material row',async()=>{
+    const batch=writeBatch(db);
+    batch.set(orderIdRef(fenceKey),marker());
+    batch.set(orderIdRef(sneakKey),row(sneakKey));
+    await batch.commit();
+  });
+  assert.equal((await getDocFromServer(orderIdRef(fenceKey))).exists(),false);
+  assert.equal((await getDocFromServer(orderIdRef(sneakKey))).exists(),false);
   await expectAllowed('ID fence: ADMIN starts cancelable freeze',()=>setDoc(orderIdRef(fenceKey),marker()));
   await signIn(editorEmail);
   await expectDenied('ID fence: EDITOR cannot cancel freeze',()=>deleteDoc(orderIdRef(fenceKey)));
@@ -448,6 +459,12 @@ try {
   await expectDenied('ID fence: physical mismatch denied',()=>setDoc(orderIdRef(freshIdKey),row(newKey)));
   const fakeId=JSON.stringify(['material-id','MAT-LEGACY-fake']);
   await expectDenied('ID fence: synthetic ID denied',()=>setDoc(orderIdRef(fakeId),row(fakeId)));
+  // These are synthetic test records representing the exact historical
+  // format persisted in PROD. Rules validate syntax only; raw catalog evidence
+  // is separately required by the application/preflight.
+  const persistedHashKey=JSON.stringify(['material-id','MAT-LEGACY-aabbccdd']);
+  await expectAllowed('ID fence: canonical historical persisted hash format accepted',()=>setDoc(orderIdRef(persistedHashKey),row(persistedHashKey)));
+
   await signIn(editorEmail);
   await expectDenied('ID fence: EDITOR old writer denied',()=>updateDoc(orderIdRef(oldKey),bump(2,{quantity:99,quantityExpression:''})));
   await expectAllowed('ID fence: EDITOR ID writer allowed',()=>updateDoc(orderIdRef(newKey),bump(2,{quantity:30,quantityExpression:'=15*2'})));
