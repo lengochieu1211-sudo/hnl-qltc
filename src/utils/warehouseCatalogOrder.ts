@@ -39,11 +39,16 @@ export function parseOrderNumber(input: string): number | null {
  * Do not interpret a zero-leading fractional mass as 30 kg. Grouped values
  * such as 1.000 still mean 1,000 kg (Vietnamese thousands notation).
  */
-export function formatWarehouseOrderEditableNumber(value: number | null | undefined, field: 'quantity' | 'kgPerUnit'): string {
+export function formatWarehouseOrderEditableNumber(value: number | null | undefined, field: 'quantity' | 'kgPerUnit', separator: '.' | ',' = ','): string {
   if (value == null) return '';
   if (!Number.isFinite(value) || value < 0) return String(value);
-  const raw = value.toLocaleString('en-US', { useGrouping: false, maximumSignificantDigits: 21 }).replace('.', ',');
-  return field === 'quantity' && /^\d{1,3},\d{3}$/.test(raw) ? raw + '0' : raw;
+  const canonical = value.toLocaleString('en-US', { useGrouping: false, maximumSignificantDigits: 21 });
+  const raw = separator === ',' ? canonical.replace('.', ',') : canonical;
+  // Three trailing decimal digits can look like a thousands group to the
+  // existing supplier-sheet parser. Add a zero only when required for an
+  // exact round-trip, without changing the parser or a saved formula.
+  const parsed = field === 'quantity' ? parseOrderQuantity(raw) : parseOrderWeight(raw);
+  return parsed !== value && canonical.includes('.') ? raw + '0' : raw;
 }
 
 export function parseOrderWeight(input: string): number | null {
