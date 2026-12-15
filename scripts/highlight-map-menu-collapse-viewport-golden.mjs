@@ -96,7 +96,7 @@ assert(floor.includes('!(isFullscreen && showFullscreenDisplaySettings) && (sele
 // When measuring, X is the only cancel/close control; retain retry after an inactive notice.
 assert.doesNotMatch(calibrationPanel, /Hủy đo/, 'No redundant cancel button in calibration panel');
 assert.match(calibrationPanel, /\{canSave && !active && <button type="button" onClick=\{open\}[\s\S]*?>Chọn 2 điểm<\/button>/, 'Retry only when inactive and authorized');
-assert.match(calibrationPanel, /disabled=\{!draft \|\| !preview\} onClick=\{save\}[^>]*>Xác nhận lưu tỷ lệ<\/button>/);
+assert.match(calibrationPanel, /disabled=\{!draft \|\| !preview \|\| !!preview\.blockedReason\} onClick=\{save\}[^>]*>Xác nhận lưu tỷ lệ<\/button>/);
 assert.match(calibrationPanel, /onClick=\{\(\)=>setPoints\(\[\]\)\}[^>]*>Chọn lại<\/button>/);
 assert.match(calibrationPanel, /event\.key === 'Escape'\) close\(\)/);
 console.log('PASS: single X cancel, authorized inactive retry, reselect/save and Escape retained');
