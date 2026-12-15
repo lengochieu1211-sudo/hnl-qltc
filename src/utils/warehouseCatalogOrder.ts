@@ -39,13 +39,18 @@ export function parseOrderNumber(input: string): number | null {
 /** Serialize an existing numeric value for editing without rounding or ambiguous grouping.
  * Keep the user-facing parsers unchanged: 1.000 remains one thousand; 1,234 kg
  * is a fraction, and a quantity with three fractional digits needs a fourth zero.
- * The decimal comma is only used for editable seeds, not the configured display.
+ * The optional separator follows the configured display for order quick edit.
  */
-export function formatWarehouseOrderEditableNumber(value: number | null | undefined, field: 'quantity' | 'kgPerUnit'): string {
+export function formatWarehouseOrderEditableNumber(value: number | null | undefined, field: 'quantity' | 'kgPerUnit', separator: '.' | ',' = ','): string {
   if (value == null) return '';
   if (!Number.isFinite(value) || value < 0) return String(value);
-  const raw = value.toLocaleString('en-US', { useGrouping: false, maximumSignificantDigits: 21 }).replace('.', ',');
-  return field === 'quantity' && /^\d{1,3},\d{3}$/.test(raw) ? raw + '0' : raw;
+  const canonical = value.toLocaleString('en-US', { useGrouping: false, maximumSignificantDigits: 21 });
+  const raw = separator === ',' ? canonical.replace('.', ',') : canonical;
+  // Three trailing decimal digits can look like a thousands group to the
+  // existing supplier-sheet parser. Add a zero only when required for an
+  // exact round-trip, without changing the parser or a saved formula.
+  const parsed = field === 'quantity' ? parseOrderQuantity(raw) : parseOrderWeight(raw);
+  return parsed !== value && canonical.includes('.') ? raw + '0' : raw;
 }
 /** Per-unit mass may contain thousandths of a kilogram, e.g. 0.030 kg.
  * Do not interpret a zero-leading fractional mass as 30 kg. Grouped values
