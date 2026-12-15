@@ -36,3 +36,13 @@ assert.match(ui,/sameValues\(row.values,cloud.values\)/);
 assert.match(ui,/retainedRows.map\(row=>/);
 assert.match(ui,/Dữ liệu máy khác Cloud/);
 console.log('MATERIAL ORDER READ-ONLY REVIEW '+count+'/'+count+' PASS; source guard PASS; no writes');
+
+// Actual production order columns must use the domain resolver, not a plain text cell.
+const orderTabSource=readFileSync(new URL('../src/components/WarehouseTab.tsx',import.meta.url),'utf8');
+const orderColumnSource=orderTabSource.slice(orderTabSource.indexOf("if (quickEditMode === 'order-material' || quickEditMode === 'order-equipment') return ["));
+for(const field of ['quantity','kgPerUnit']){
+  const start=orderColumnSource.indexOf("{ key: '"+field+"'");
+  const line=orderColumnSource.slice(start,orderColumnSource.indexOf('\n',start));
+  assert.ok(start>=0);
+  assert.ok(line.includes("type: 'number'")&&line.includes("allowExpression: true")&&line.includes("resolveExpression: value => evaluateWarehouseOrderInput(String(value ?? ''), '"+field+"')"));
+}
