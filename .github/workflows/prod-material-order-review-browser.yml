@@ -123,7 +123,7 @@ jobs:
               assert.equal(await num('material','quantity'),60);
               assert.equal(await num('material','kgPerUnit'),0.03);
               assert.match(await value('equipment','quantity').inputValue(),/^10[.,\s]?000$/);
-              const save=page.getByRole('button',{name:'Lưu thay đổi',exact:true});
+              const save=page.getByRole('button',{name:/^Lưu thay đổi /});
               assert(await save.isDisabled(),'initial grid must not be dirty');
               await q('material','quantity').click();
               assert.equal(await num('material','quantity'),60,'single selection shows result');
