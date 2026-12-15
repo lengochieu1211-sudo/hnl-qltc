@@ -1,0 +1,144 @@
+name: PR614 targeted room recovery Firebase runtime (NO DEPLOY)
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - '.github/workflows/pr614-room-recovery-runtime.yml'
+      - 'scripts/room-recovery-firebase-browser.mjs'
+      - 'scripts/fixtures/room-recovery-firebase/**'
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: |
+          npm install --no-save --package-lock=false playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Real browser, disposable Firebase Auth and Firestore Rules
+        env:
+          VITE_APP_ENV: DEV
+          RECOVERY_TEST_LIVE: 'false'
+        run: npx --yes firebase-tools@13.35.1 emulators:exec --config firebase.rules-ci.json --only auth,firestore --project demo-hnl-room-recovery "node scripts/room-recovery-firebase-browser.mjs"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: PR614-room-recovery-emulator
+          path: runtime-evidence/
+          if-no-files-found: warn
+  live:
+    if: github.event.pull_request.head.repo.full_name == 'lengochieu1211-sudo/hnl-qltc' && github.event.pull_request.head.ref == 'test/pr614-room-recovery-runtime-20261215'
+    needs: emulator
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      VITE_APP_ENV: DEV
+      RECOVERY_TEST_LIVE: 'true'
+      DEV_PROJECT_ID: hnl-qltc-dev
+      DEV_AUTH_DOMAIN: hnl-qltc-dev.web.app
+      FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_HNL_QLTC_DEV }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Exact DEV baseline and allowed test files only
+        run: |
+          set -euo pipefail
+          BASE=396d7961185b339e4a3bacb3fb36c0f50e1415f9
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = '18054950fd3396b87a4fa0d584e4071c72991c0d'
+          git diff --exit-code "$BASE" HEAD -- src/ firestore.rules storage.rules .firebaserc firebase.json package.json package-lock.json
+          test "$(git diff --name-only "$BASE" HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/pr614-room-recovery-runtime.yml' 'scripts/fixtures/room-recovery-firebase/index.html' 'scripts/fixtures/room-recovery-firebase/main.tsx' 'scripts/room-recovery-firebase-browser.mjs' | LC_ALL=C sort)"
+          curl -fsSL 'https://hnl-qltc-dev.web.app/hnl-dev-release.json' > /tmp/dev-manifest.json
+          node -e "const j=require('/tmp/dev-manifest.json');if(j.gitCommit!=='396d7961185b339e4a3bacb3fb36c0f50e1415f9'||j.firebaseProjectId!=='hnl-qltc-dev'||j.environment!=='DEV')process.exit(1)"
+          CRED="$RUNNER_TEMP/room-recovery-dev-sa.json"
+          umask 077
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$CRED"
+          node -e "const j=require(process.argv[1]);if(j.project_id!=='hnl-qltc-dev'||j.type!=='service_account')process.exit(1)" "$CRED"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$CRED" >> "$GITHUB_ENV"
+      - run: npm ci
+      - name: Resolve live DEV Firebase Web SDK config
+        shell: bash
+        run: |
+          set -euo pipefail
+          RAW="$(npx --yes firebase-tools@13.35.1 projects:list --json)"
+          printf '%s' "$RAW" | DEV_PROJECT_ID="$DEV_PROJECT_ID" node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);const r=Array.isArray(j.result)?j.result:[];const id=process.env.DEV_PROJECT_ID;if(!r.some(x=>x.projectId===id)){console.error('DEV Firebase project not accessible: '+id);process.exit(2)};console.log('DEV Firebase access: PASS')})"
+
+          APPS="$(npx --yes firebase-tools@13.35.1 apps:list WEB --project "$DEV_PROJECT_ID" --json)"
+          APP_ID="$(printf '%s' "$APPS" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);const r=Array.isArray(j.result)?j.result:[];const a=r.find(x=>x.platform==='WEB'||String(x.appId||'').includes(':web:'))||r[0];process.stdout.write(String(a?.appId||''))})")"
+          test -n "$APP_ID" || { echo '::error::DEV Firebase Web App not found'; exit 1; }
+          SDK="$(npx --yes firebase-tools@13.35.1 apps:sdkconfig WEB "$APP_ID" --project "$DEV_PROJECT_ID" --json)"
+          printf '%s' "$SDK" > "$RUNNER_TEMP/firebase-dev-sdk.json"
+
+          node - <<'NODE'
+          const fs = require('fs');
+          const raw = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + '/firebase-dev-sdk.json', 'utf8'));
+          const keys = ['apiKey','appId','messagingSenderId','projectId','storageBucket','authDomain'];
+          const found = {};
+          function parseText(text) {
+            if (typeof text !== 'string') return;
+            try { walk(JSON.parse(text)); } catch {}
+            for (const key of keys) {
+              const m = text.match(new RegExp(`${key}\\s*:\\s*["']([^"']+)["']`));
+              if (m && !found[key]) found[key] = m[1];
+            }
+          }
+          function walk(value) {
+            if (value == null) return;
+            if (typeof value === 'string') return parseText(value);
+            if (Array.isArray(value)) return value.forEach(walk);
+            if (typeof value === 'object') {
+              for (const [key, val] of Object.entries(value)) {
+                if (keys.includes(key) && typeof val === 'string' && val && !found[key]) found[key] = val;
+                walk(val);
+              }
+            }
+          }
+          walk(raw);
+          found.projectId ||= process.env.DEV_PROJECT_ID;
+          found.authDomain = process.env.DEV_AUTH_DOMAIN;
+          found.storageBucket ||= `${found.projectId}.firebasestorage.app`;
+          const missing = ['apiKey','appId','messagingSenderId','projectId','storageBucket','authDomain'].filter(k => !found[k]);
+          if (missing.length) throw new Error(`Missing SDK fields: ${missing.join(', ')}`);
+          if (found.projectId !== process.env.DEV_PROJECT_ID) throw new Error(`SDK project mismatch: ${found.projectId}`);
+          const out = process.env.GITHUB_ENV;
+          for (const [key, envName] of Object.entries({
+            apiKey: 'VITE_FIREBASE_API_KEY',
+            appId: 'VITE_FIREBASE_APP_ID',
+            messagingSenderId: 'VITE_FIREBASE_MESSAGING_SENDER_ID',
+            projectId: 'VITE_FIREBASE_PROJECT_ID',
+            storageBucket: 'VITE_FIREBASE_STORAGE_BUCKET',
+            authDomain: 'VITE_FIREBASE_AUTH_DOMAIN',
+          })) fs.appendFileSync(out, `${envName}=${found[key]}\n`);
+          NODE
+          echo "DEV Firebase Web SDK config: PASS ($APP_ID)"
+
+      - run: |
+          npm install --no-save --package-lock=false playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Actual DEV custom-auth room writes and conflicts (synthetic records only)
+        run: node scripts/room-recovery-firebase-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: PR614-room-recovery-live-dev
+          path: runtime-evidence/
+          if-no-files-found: warn
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/room-recovery-dev-sa.json" "$RUNNER_TEMP/firebase-dev-sdk.json"
