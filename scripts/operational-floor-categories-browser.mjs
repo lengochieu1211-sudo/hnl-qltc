@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {spawn} from 'node:child_process';
+import {chromium} from 'playwright';
+const origin='http://127.0.0.1:4191',url=origin+'/scripts/fixtures/operational-floor-categories/index.html';
+const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','4191','--strictPort'],{stdio:'inherit'});
+const evidence=[];let browser;
+try{
+ let ready=false;for(let i=0;i<120;i++){try{if((await fetch(url)).ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,250))}assert(ready);
+ browser=await chromium.launch();fs.mkdirSync('operational-floor-evidence',{recursive:true});
+ for(const [width,height] of [[1280,800],[393,852]]){
+  const ctx=await browser.newContext({viewport:{width,height},locale:'vi-VN',isMobile:width<500,hasTouch:width<500});
+  await ctx.route('**/*',route=>route.request().url().startsWith(origin+'/')&&['GET','HEAD'].includes(route.request().method())?route.continue():route.abort());
+  const page=await ctx.newPage();const errors=[];page.on('pageerror',err=>errors.push(err.message));
+  await page.goto(url,{waitUntil:'domcontentloaded'});
+  const visible=async(text)=>page.getByText(text,{exact:true}).first().waitFor({state:'visible',timeout:20000});
+  const absent=async(text)=>page.getByText(text,{exact:true}).first().waitFor({state:'hidden',timeout:10000});
+  await visible('Hạng mục đang dùng');await visible('Hạng mục sẽ xóa');await absent('Phòng xóa cũ');
+  await page.getByTestId('deleted').click();
+  await absent('Hạng mục sẽ xóa');await absent('Phòng sẽ xóa');await visible('Hạng mục đang dùng');await visible('Phòng đang dùng');
+  await page.screenshot({path:'operational-floor-evidence/'+width+'-deleted.png'});
+  await page.getByTestId('empty').click();await absent('Hạng mục đang dùng');
+  await page.locator('[data-hnl-empty-active-floor-categories="true"]').waitFor({state:'visible'});
+  await absent('Khung trần (dữ liệu cũ)');await visible('Phòng đang dùng');
+  await page.getByTestId('restore').click();await visible('Hạng mục sẽ xóa');await visible('Phòng sẽ xóa');
+  assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);assert.deepEqual(errors,[]);
+  evidence.push({width,height,deletedRoom:true,deletedCategory:true,emptyCatalog:true,restore:true,cloudWrites:0});
+  await ctx.close();
+ }
+ fs.writeFileSync('operational-floor-evidence/report.json',JSON.stringify(evidence,null,2));
+ console.log('PASS actual FloorPlanDefectTab PC/mobile delete/empty/restore');
+}finally{await browser?.close();server.kill('SIGTERM')}
