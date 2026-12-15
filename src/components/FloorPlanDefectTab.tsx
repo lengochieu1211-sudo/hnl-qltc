@@ -2,6 +2,8 @@ import { createPortal } from 'react-dom';
 import { resolveHighlightLayerOrder, moveHighlightLayers, highlightLayerToken, hitHighlightLayer, type HighlightLayerMove } from '../utils/highlightLayerOrder';
 import { measureBasicRoomQuantity } from '../utils/basicRoomMetric';
 import { assertBasicQuantityDraftCurrent } from '../utils/roomQuantityFormula';
+import { assertProtectedRoomDraftCurrent } from '../utils/roomWriteOrigin';
+import { cloneRoomQuantityLinks } from '../utils/roomCloneQuantityLinks';
 import { FloorMetricCalibration } from './FloorMetricCalibration';
 import type { FloorMetricCalibration as FloorMetricCalibrationData } from '../types';
 import { DesktopWorkspaceMetrics } from './DesktopWorkspaceMetrics';
@@ -64,6 +66,7 @@ import {
   ArrowUpDown,
   GripVertical
 } from 'lucide-react';
+import { canChangeRoomMainCategory, planRoomMainCategoryChange, MAX_ATOMIC_CATEGORY_CHANGE_ROOMS, type RoomMainCategoryChangeRequest } from '../utils/roomMainCategoryChange';
 import { FloorPlan, DefectItem, DefectCategory, DefectSeverity, DefectStatus, RoomProgressItem, RoomSubItem, Point2D, ChecklistItem, TeamInfo, MaterialNorm, InventoryItem, WorkVolume, AcceptanceStatus, RoomInspectionResult } from '../types';
 import {
   getFloorStructureGroupName,
@@ -380,6 +383,7 @@ interface FloorPlanDefectTabProps {
   onDeleteMultipleDefects?: (ids: string[]) => void;
   onSaveRoomProgress: (room: Omit<RoomProgressItem, 'id' | 'updatedAt'> & { id?: string }) => void;
   onBatchSaveRooms?: (rooms: RoomProgressItem[]) => void;
+  onChangeRoomMainCategories?: (requests: RoomMainCategoryChangeRequest[]) => Promise<void>;
   onApplyRoomExcelImport?: (rooms: RoomProgressItem[], deleteIds: string[]) => void;
   onCreateMultipleRoomProgress?: (rooms: RoomProgressItem[]) => void;
   onDeleteRoomProgress: (id: string) => void;
@@ -692,6 +696,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   onDeleteMultipleDefects,
   onSaveRoomProgress,
   onBatchSaveRooms,
+  onChangeRoomMainCategories,
   onApplyRoomExcelImport,
   onCreateMultipleRoomProgress,
   onDeleteRoomProgress,
@@ -1926,7 +1931,9 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     const dy = targetY - centerY;
 
     const newPastedIds: string[] = [];
-
+    const plannedRooms: RoomProgressItem[] = [];
+    // Preflight all destinations and formula keys before applying any local write.
+    try {
     copiedRoomsState.forEach((room) => {
       let newX = Math.min(100 - (room.width || 20), Math.max(0, room.x + dx));
       let newY = Math.min(100 - (room.height || 15), Math.max(0, room.y + dy));
@@ -1970,7 +1977,11 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         ? floorRooms.find((r) => r.roomName.trim().toLowerCase() === room.roomName.trim().toLowerCase())
         : undefined;
 
+      if(existingRoom&&(existingRoom.categoryWriteFenceRevision||Object.keys(existingRoom.quantityFormulaSettings||{}).length||Object.keys(room.quantityFormulaSettings||{}).length))
+        throw Error('Không dán đè phòng có công thức hoặc đã được bảo vệ. Hãy dán thành phòng mới.');
       const generatedId = existingRoom ? existingRoom.id : createEntityId('ROOM');
+      if(newPastedIds.includes(generatedId))throw Error('Có nhiều phòng trùng đích dán.');
+      const linked=cloneRoomQuantityLinks(room,()=>createEntityId('sub-custom'));
       newPastedIds.push(generatedId);
 
       const newRoom: RoomProgressItem = {
@@ -1993,13 +2004,11 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         targetBoardDate: room.targetBoardDate,
         points: newPoints,
         workCategory: room.workCategory,
+        workCategoryId: room.workCategoryId,
         categoryVolumes: room.categoryVolumes ? { ...room.categoryVolumes } : undefined,
-        subItems: room.subItems
-          ? room.subItems.map((subItem) => ({
-              ...subItem,
-              id: createEntityId('sub-custom'),
-            }))
-          : undefined,
+        categoryVolumeUnits: room.categoryVolumeUnits ? { ...room.categoryVolumeUnits } : undefined,
+        quantityFormulaSettings: linked.quantityFormulaSettings,
+        subItems: linked.subItems,
         workVolume: room.workVolume,
         volumeUnit: room.volumeUnit,
         isPolyline: room.isPolyline,
@@ -2007,8 +2016,14 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         updatedAt: Date.now()
       };
       
-      onSaveRoomProgress(newRoom);
+      plannedRooms.push(newRoom);
     });
+    } catch(error){
+      alert(error instanceof Error?error.message:'Không thể dán phòng.');
+      return;
+    }
+    if(!overwrite&&onCreateMultipleRoomProgress)onCreateMultipleRoomProgress(plannedRooms);
+    else plannedRooms.forEach(onSaveRoomProgress);
 
     if (newPastedIds.length > 0) {
       const lastId = newPastedIds[newPastedIds.length - 1];
@@ -3324,6 +3339,12 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     return subItems.map((subItem, subIndex) => ({
       __rowKey: `${room.id}--${subItem?.id || `legacy-${subIndex}`}`,
       __recordId: room.id,
+      __categoryRevision: room.revision,
+      __categoryUpdatedAt: room.updatedAt,
+      __categoryFenceRevision: room.categoryWriteFenceRevision,
+      __categoryDeviceId: String((room as RoomProgressItem & {updatedByDeviceId?:string}).updatedByDeviceId||''),
+      __originalCategory: room.workCategory || '',
+      __canChangeAssignedCategory: !!onChangeRoomMainCategories && !lockedRoomIds.has(room.id) && canChangeRoomMainCategory(room),
       __groupKey: room.id,
       __groupPrimary: subIndex === 0,
       __floorPrimary: subIndex === 0 && quickPrimaryRoomIdByFloor.get(room.floorId) === room.id,
@@ -3342,7 +3363,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       defectCount: roomDefectCount,
     }));
   });
-  }, [showQuickEdit, roomProgressList, defects, quickFloorById, quickPrimaryRoomIdByFloor, normalizedStructureConfig, teams]);
+  }, [showQuickEdit, roomProgressList, defects, quickFloorById, quickPrimaryRoomIdByFloor, normalizedStructureConfig, teams, onChangeRoomMainCategories, lockedRoomIds]);
 
   const defectQuickRows = React.useMemo<QuickGridRow[]>(() => {
     if (!showQuickEdit) return [];
@@ -3404,7 +3425,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       width: 125,
     },
     { key: 'roomName', label: 'Căn / Phòng', editable: (row) => canManageStructure && Boolean(row.__groupPrimary), required: true, width: 155 },
-    { key: 'mainCategory', label: 'Hạng mục chính', editable: (row) => canManageStructure && Boolean(row.__groupPrimary), type: 'select', options: quickWorkCategoryOptions, width: 230 },
+    { key: 'mainCategory', label: 'Hạng mục chính', editable: (row) => canManageStructure && Boolean(row.__groupPrimary) && (!row.__originalCategory || Boolean(row.__canChangeAssignedCategory)), type: 'select', options: quickWorkCategoryOptions, width: 230 },
     { key: 'mainVolume', label: 'KL Hạng mục chính', editable: (row) => canManageStructure && Boolean(row.__groupPrimary), type: 'number', width: 145, validate: (value) => Number(value || 0) < 0 ? 'Không được âm' : null },
     { key: 'subItemName', label: 'Hạng mục phụ / Công đoạn', editable: canManageStructure, width: 230 },
     { key: 'subTeamName', label: 'Đội thi công hạng mục phụ', editable: canManageStructure, type: 'select', options: quickTeamOptions, width: 190 },
@@ -3441,7 +3462,32 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     if (!canManageStructure) return;
     const dirtyRowKeys = new Set(Array.from(dirtyCellKeys).map((key) => key.split('::')[0]));
     const dirtyRows = rows.filter((row) => dirtyRowKeys.has(row.__rowKey));
+    for(const row of dirtyRows){
+      const latest=quickRoomById.get(String(row.__recordId));
+      assertProtectedRoomDraftCurrent({id:String(row.__recordId),revision:row.__categoryRevision,
+        updatedAt:row.__categoryUpdatedAt,categoryWriteFenceRevision:row.__categoryFenceRevision,
+        updatedByDeviceId:row.__categoryDeviceId},latest);
+    }
 
+    const categoryRows=dirtyRows.filter(row=>dirtyCellKeys.has(row.__rowKey+'::mainCategory'));
+    const assigned=categoryRows.some(row=>Boolean(row.__originalCategory)||Boolean(quickRoomById.get(String(row.__recordId))?.workCategory));
+    if(assigned){
+      if(!onChangeRoomMainCategories)throw Error('Chưa hỗ trợ đổi hạng mục đã gán.');
+      if([...dirtyCellKeys].some(k=>!k.endsWith('::mainCategory')))throw Error('Hãy lưu riêng việc đổi hạng mục chính, không sửa đồng thời các cột khác.');
+      const requests:RoomMainCategoryChangeRequest[]=[];
+      for(const id of new Set(categoryRows.map(r=>String(r.__recordId)))){
+        const room=roomProgressList.find(r=>r.id===id);
+        const selected=categoryRows.filter(r=>String(r.__recordId)===id);
+        const targets=[...new Set(selected.map(r=>String(r.mainCategory||'').trim()))];
+        if(!room||lockedRoomIds.has(id)||selected.some(r=>!r.__canChangeAssignedCategory||r.__categoryRevision!==room.revision||r.__categoryUpdatedAt!==room.updatedAt||r.__originalCategory!==room.workCategory)||targets.length!==1||!targets[0])throw Error('Phòng đã thay đổi, bị khóa hoặc không đủ điều kiện. Mở lại bảng.');
+        if(targets[0]!==room.workCategory)requests.push(planRoomMainCategoryChange(room,workVolumes,targets[0]).request);
+      }
+      if(!requests.length)return true;
+      if(requests.length>MAX_ATOMIC_CATEGORY_CHANGE_ROOMS)throw Error('Mỗi lần đổi tối đa '+MAX_ATOMIC_CATEGORY_CHANGE_ROOMS+' phòng.');
+      if(!await confirmAsync('Đổi hạng mục chính cho '+requests.length+' phòng? Giữ nguyên công thức, khối lượng, ID và Highlight.'))return false;
+      await onChangeRoomMainCategories(requests);
+      return true;
+    }
     const floorEditById = new Map<string, { floorName: string; structureGroupId?: string; structureGroupName: string }>();
     const dirtyFloorIds = Array.from(new Set(
       dirtyRows
@@ -10258,8 +10304,11 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         onSaveRoom={room => {
           const opened = selectedRoomForEdit;
           const latest = opened?.id ? roomProgressList.find(item => item.id === opened.id) : undefined;
+          assertProtectedRoomDraftCurrent(opened,latest);
           assertBasicQuantityDraftCurrent(opened, latest, room);
-          return onSaveRoomProgress(room);
+          return onSaveRoomProgress(opened?.categoryWriteFenceRevision?{
+            ...room,revision:opened.revision,categoryWriteFenceRevision:opened.categoryWriteFenceRevision
+          }:room);
         }}
         onMeasureBasicRoom={(room, source) => {
           const liveRoom=roomProgressList.find(item=>item.id===room.id&&!item.deletedAt);

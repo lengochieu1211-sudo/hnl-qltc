@@ -16,7 +16,9 @@ import {
   updateDoc,
   deleteDoc,
   deleteField,
+  serverTimestamp,
   runTransaction,
+  writeBatch,
   getDocsFromServer,
   getDocFromServer,
   disableNetwork,
@@ -465,6 +467,274 @@ try {
       assert.deepEqual(latest.highlightLayerOrder,['LAYER-B','LAYER-C','LAYER-A']);
       assert.equal(latest.floorName,'Layer fixture');
       console.log('PASS PROD layer order: first Undo/Redo, two ADMIN reload and stale offline merge denied');
+    }finally{await enableNetwork(db);}
+    // PR597: test an actual old-client full merge after a category transaction.
+    // An offline client can accumulate more than one revision before reconnect.
+    const categoryRoomRef=doc(db,'projects',pid,'rooms','ROOM-CATEGORY-RACE-PR597');
+    const remoteCategoryRoomRef=doc(secondDb,'projects',pid,'rooms','ROOM-CATEGORY-RACE-PR597');
+    const categoryTime=Date.now();
+    const originalFormula={'main:id:A':{expression:'S*2',auto:true,categoryKey:'id:A',unit:'m²',value:20},
+      'sub:S1':{expression:'KL*2',auto:true,categoryKey:'id:A',unit:'m²',value:40}};
+    const originalCategoryRoom={id:'ROOM-CATEGORY-RACE-PR597',floorId:'FP-CALIBRATION-GOLDEN',roomName:'Category race fixture',
+      workCategory:'Trần A',workCategoryId:'A',workVolume:20,volumeUnit:'m²',categoryVolumes:{'Trần A':20},
+      categoryVolumeUnits:{'Trần A':'m²'},quantityFormulaSettings:originalFormula,
+      subItems:[{id:'S1',name:'Khung',category:'Trần A',workCategoryId:'A',status:'Chưa làm',workVolume:40,volumeUnit:'m²'}],
+      x:10,y:10,width:20,height:20,frameStatus:'Chưa làm',boardStatus:'Chưa làm',inspectionStatus:'Chưa nghiệm thu',
+      revision:1,updatedAt:categoryTime,deleted:false,deletedAt:null};
+    await setDoc(categoryRoomRef,originalCategoryRoom);
+    assert.equal((await getDocFromServer(remoteCategoryRoomRef)).data().revision,1);
+    const nextFormula={'main:id:B':{...originalFormula['main:id:A'],categoryKey:'id:B'},
+      'sub:S1':{...originalFormula['sub:S1'],categoryKey:'id:B'}};
+    const correction={workCategory:'Trần B',workCategoryId:'B',categoryVolumes:{'Trần B':20},
+      categoryVolumeUnits:{'Trần B':'m²'},quantityFormulaSettings:nextFormula,
+      subItems:[{...originalCategoryRoom.subItems[0],category:'Trần B',workCategoryId:'B'}],
+      revision:2,updatedAt:categoryTime+1,categoryWriteFenceRevision:2};
+    const categoryId=originalCategoryRoom.id;
+    const categoryFence=doc(secondDb,'projects',pid,'activityLogs','room-category-fence-'+categoryId);
+    const categoryReceipt=(client,rev)=>doc(client,'projects',pid,'activityLogs','room-category-write-'+categoryId+'-'+rev);
+    const roomAudit=(actor,description,time,baseTime,kind='ordinary',baseDeviceId='')=>({projectId:pid,userUid:actor.uid,userEmail:actor.email,deviceId:'RULES-TEST',module:'rooms',recordId:categoryId,action:'UPDATE',description,clientTimestamp:time,baseUpdatedAt:baseTime,baseDeviceId,roomWriteKind:kind,...(kind==='category'?{correctionToken:'PR613-LOCK'}:{})});
+    await expectDenied('PR597 cannot pre-create fence outside room transaction',()=>setDoc(categoryFence,roomAudit(secondAuth.currentUser,'HNL_ROOM_WRITE_BASE:1',categoryTime+1,categoryTime,'category')));
+    const correctionLockRef=doc(secondDb,'projects',pid,'settings','roomCategoryCorrection');
+    const raceInventory=doc(db,'projects',pid,'inventory','PR613-LATE-LINK');
+    const racePayload={id:'PR613-LATE-LINK',sourceRoomId:categoryId,quantity:1,revision:1,updatedAt:categoryTime,deleted:false,deletedAt:null};
+    await expectDenied('PR613 correction without lock cannot create fence',()=>runTransaction(secondDb,async tx=>{
+      tx.update(remoteCategoryRoomRef,correction);
+      tx.set(categoryFence,roomAudit(secondAuth.currentUser,'HNL_ROOM_WRITE_BASE:1',correction.updatedAt,categoryTime,'category'));
+    }));
+    await setDoc(correctionLockRef,{locks:{[categoryId]:{token:'PR613-LOCK',ownerUid:secondAuth.currentUser.uid,lockedAt:serverTimestamp()}}});
+    await expectDenied('PR613 first admin cannot add inventory history while second admin holds correction lock',()=>setDoc(raceInventory,racePayload));
+    const raceDefect=doc(db,'projects',pid,'defects','PR613-LATE-DEFECT');
+    await expectDenied('PR613 new defect link denied during correction lock',()=>setDoc(raceDefect,{id:'PR613-LATE-DEFECT',roomId:categoryId,revision:1,updatedAt:categoryTime,deleted:false,deletedAt:null}));
+    const raceChecklist=doc(db,'projects',pid,'checklist','PR613-LATE-CHECKLIST');
+    await expectDenied('PR613 new checklist link denied during correction lock',()=>setDoc(raceChecklist,{id:'PR613-LATE-CHECKLIST',roomId:categoryId,revision:1,updatedAt:categoryTime,deleted:false,deletedAt:null}));
+    assert.equal((await getDocFromServer(raceInventory)).exists(),false);
+    await disableNetwork(db);
+    try{
+      // Same snapshot as the released old client, with two local edits and a
+      // newer local timestamp. This is not a malicious role escalation.
+      const stale=setDoc(categoryRoomRef,{...originalCategoryRoom,notes:'Offline edit',
+        revision:3,updatedAt:categoryTime+2},{merge:true}).then(()=>({allowed:true}),error=>({allowed:false,error}));
+      await expectAllowed('PR597 second ADMIN category transaction',()=>runTransaction(secondDb,async tx=>{
+        const lock=await tx.get(correctionLockRef);assert.equal(lock.data().locks[categoryId].token,'PR613-LOCK');
+        const current=await tx.get(remoteCategoryRoomRef);assert.equal(current.data().revision,1);
+        tx.update(remoteCategoryRoomRef,correction);
+        tx.set(categoryFence,roomAudit(secondAuth.currentUser,'HNL_ROOM_WRITE_BASE:1',correction.updatedAt,categoryTime,'category'));
+        tx.update(correctionLockRef,{locks:{}});
+      }));
+      const changed=(await getDocFromServer(remoteCategoryRoomRef)).data();
+      assert.deepEqual(changed.quantityFormulaSettings,nextFormula);
+      assert.deepEqual(changed.categoryVolumes,{'Trần B':20});
+      assert.equal(changed.subItems[0].id,'S1');
+      assert.equal(changed.floorId,originalCategoryRoom.floorId);
+      assert.equal(changed.x,originalCategoryRoom.x);
+      console.log('PASS PR597 category transaction preserves formulas and geometry before reconnect');
+      await enableNetwork(db);
+      const outcome=await stale;
+      const latest=(await getDocFromServer(remoteCategoryRoomRef)).data();
+      console.log('PR597 OLD CLIENT RECONNECT',JSON.stringify({allowed:outcome.allowed,revision:latest.revision,category:latest.workCategory,formulaKeys:Object.keys(latest.quantityFormulaSettings||{})}));
+      assert.equal(outcome.allowed,false,'PR597 RELEASE BLOCKER: higher-revision stale offline full merge must not revert category or reintroduce formula keys');
+      await expectAllowed('PR613 released correction lock permits new linked history',()=>setDoc(raceInventory,racePayload));
+      assert.equal((await getDocFromServer(raceInventory)).data().sourceRoomId,categoryId);
+      console.log('PASS PR613 category lock closes query-to-commit new history race');
+      assert.deepEqual(latest.quantityFormulaSettings,nextFormula);
+      assert.deepEqual(latest.categoryVolumes,{'Trần B':20});
+      assert.equal(latest.workCategoryId,'B');
+      // Same next revision is not enough: old writer lacks atomic receipt.
+      await expectDenied('PR597 stale next revision cannot restore old category',()=>setDoc(categoryRoomRef,{...originalCategoryRoom,revision:3,updatedAt:categoryTime+3},{merge:true}));
+      await expectDenied('PR597 ADMIN cannot pre-create a receipt',()=>setDoc(categoryReceipt(db,3),roomAudit(auth.currentUser,'HNL_ROOM_WRITE_BASE:2',categoryTime+3,categoryTime+1)));
+      await expectAllowed('PR597 ordinary notes update still allowed',()=>updateDoc(categoryRoomRef,{notes:'New notes',revision:3,updatedAt:categoryTime+3}));
+      await expectDenied('PR597 old subItems rewrite blocked on fenced room',()=>updateDoc(categoryRoomRef,{subItems:originalCategoryRoom.subItems,revision:4,updatedAt:categoryTime+4}));
+      await expectAllowed('PR597 fresh protected write with atomic receipt',()=>runTransaction(db,async tx=>{
+        const snap=await tx.get(categoryRoomRef);assert.equal(snap.data().revision,3);
+        tx.update(categoryRoomRef,{subItems:[{...snap.data().subItems[0],status:'Đang làm'}],revision:4,updatedAt:categoryTime+4});
+        tx.set(categoryReceipt(db,4),roomAudit(auth.currentUser,'HNL_ROOM_WRITE_BASE:3',categoryTime+4,categoryTime+3));
+      }));
+      const final=(await getDocFromServer(categoryRoomRef)).data();
+      assert.deepEqual(final.quantityFormulaSettings,nextFormula);
+      assert.equal(final.subItems[0].workCategoryId,'B');
+      assert.equal(final.subItems[0].status,'Đang làm');
+      assert.equal(final.notes,'New notes');
+      // An ordinary writer may coalesce multiple legitimate local revisions before
+      // the SDK queues one atomic room + receipt batch. The receipt must bind to
+      // the real observed base, never infer that base as incoming revision - 1.
+      const freshBatch = (baseRevision, nextRevision, subItems, time, actor=auth.currentUser,baseTime=categoryTime+baseRevision,baseDeviceId='') => {
+        const b=writeBatch(db);
+        const payload={subItems,revision:nextRevision,updatedAt:time};
+        b.set(categoryRoomRef,payload,{mergeFields:Object.keys(payload)});
+        b.set(categoryReceipt(db,nextRevision),roomAudit(actor,'HNL_ROOM_WRITE_BASE:'+baseRevision,time,baseTime,'ordinary',baseDeviceId));
+        return b.commit();
+      };
+      await expectDenied('PR612 fresh old-client edit lacks receipt (compatibility blocker)',()=>updateDoc(categoryRoomRef,{
+        subItems:[{...final.subItems[0],workVolume:41}],revision:5,updatedAt:categoryTime+5
+      }));
+      await disableNetwork(db);
+      try {
+        const pending=freshBatch(4,6,[{...final.subItems[0],status:'Chưa làm'}],categoryTime+6)
+          .then(()=>({allowed:true}),error=>({allowed:false,error}));
+        await enableNetwork(db);
+        const outcome=await pending;
+        assert.equal(outcome.allowed,true,String(outcome.error?.message||'fresh coalesced offline receipt must pass'));
+      }finally{await enableNetwork(db);}
+      const fresh=(await getDocFromServer(remoteCategoryRoomRef)).data();
+      assert.equal(fresh.revision,6);
+      assert.deepEqual(fresh.quantityFormulaSettings,nextFormula);
+      assert.equal(fresh.subItems[0].id,'S1');
+      assert.equal(fresh.subItems[0].workCategoryId,'B');
+      assert.equal(fresh.subItems[0].status,'Chưa làm');
+      await expectDenied('PR612 stale observed base even with higher incoming revision and receipt',()=>freshBatch(4,8,
+        [{...final.subItems[0],status:'Đang làm'}],categoryTime+8));
+      await expectDenied('PR612 wrong actor receipt is rejected atomically',()=>freshBatch(6,9,
+        [{...fresh.subItems[0],status:'Đang làm'}],categoryTime+9,secondAuth.currentUser));
+      await expectDenied('PR613 same base revision but wrong observed timestamp',()=>freshBatch(6,10,
+        [{...fresh.subItems[0],status:'Đang làm'}],categoryTime+10,auth.currentUser,categoryTime+5));
+      await expectDenied('PR613 same base revision/time but wrong observed device',()=>freshBatch(6,11,
+        [{...fresh.subItems[0],status:'Đang làm'}],categoryTime+11,auth.currentUser,categoryTime+6,'OTHER-DEVICE'));
+      await expectDenied('PR613 immutable room marker cannot be removed',()=>updateDoc(categoryRoomRef,{
+        categoryWriteFenceRevision:deleteField(),revision:12,updatedAt:categoryTime+12}));
+      const unchanged=(await getDocFromServer(remoteCategoryRoomRef)).data();
+      assert.deepEqual(unchanged,fresh);
+      assert.equal((await getDocFromServer(categoryReceipt(db,8))).exists(),false);
+      assert.equal((await getDocFromServer(categoryReceipt(db,9))).exists(),false);
+      await expectAllowed('PR612 current observed base and next receipt works after denial',()=>freshBatch(6,7,
+        [{...fresh.subItems[0],status:'Đang làm'}],categoryTime+7));
+      assert.deepEqual((await getDocFromServer(remoteCategoryRoomRef)).data().quantityFormulaSettings,nextFormula);
+      const noteBatch=writeBatch(db);
+      noteBatch.update(categoryRoomRef,{notes:'Fresh protected note',revision:8,updatedAt:categoryTime+8});
+      noteBatch.set(categoryReceipt(db,8),roomAudit(auth.currentUser,'HNL_ROOM_WRITE_BASE:7',categoryTime+8,categoryTime+7));
+      await expectAllowed('PR613 ordinary note receipt accepted atomically',()=>noteBatch.commit());
+      assert.equal((await getDocFromServer(categoryRoomRef)).data().categoryWriteFenceRevision,2);
+      const linked=doc(db,'projects',pid,'inventory','PR613-LINKED-ROOM-AUTO');
+      const linkedGroup=(baseRevision,baseTime,nextRevision,time)=>{
+        const b=writeBatch(db);
+        const payload={subItems:[{...fresh.subItems[0],status:'Đã hoàn thành'}],revision:nextRevision,updatedAt:time};
+        b.set(categoryRoomRef,payload,{mergeFields:Object.keys(payload)});
+        b.set(categoryReceipt(db,nextRevision),roomAudit(auth.currentUser,'HNL_ROOM_WRITE_BASE:'+baseRevision,time,baseTime));
+        b.set(linked,{id:'PR613-LINKED-ROOM-AUTO',sourceRoomId:categoryId,sourceType:'room-auto',quantity:1,
+          revision:1,updatedAt:time,deleted:false,deletedAt:null},{merge:true});
+        return b.commit();
+      };
+      await expectDenied('PR613 stale room receipt rejects linked inventory atomically',()=>linkedGroup(7,categoryTime+7,10,categoryTime+10));
+      assert.equal((await getDocFromServer(linked)).exists(),false);
+      await disableNetwork(db);
+      try {
+        const pending=linkedGroup(8,categoryTime+8,9,categoryTime+9).then(()=>({allowed:true}),error=>({allowed:false,error}));
+        await enableNetwork(db);
+        const outcome=await pending;
+        assert.equal(outcome.allowed,true,String(outcome.error?.message||'atomic linked offline group must pass'));
+      }finally{await enableNetwork(db);}
+      assert.equal((await getDocFromServer(linked)).data().sourceRoomId,categoryId);
+      const afterGroup=(await getDocFromServer(categoryRoomRef)).data();
+      assert.equal(afterGroup.revision,9);
+      assert.deepEqual(afterGroup.quantityFormulaSettings,nextFormula);
+      assert.equal(afterGroup.subItems[0].status,'Đã hoàn thành');
+      console.log('PASS PR613 linked inventory and protected room offline atomic group, stale group leaves no orphan');
+      // Trash restores only the current server tombstone lifecycle: never copy a stale
+      // category from the Trash snapshot. The marker and both formulas survive.
+      const trashRef=doc(db,'projects',pid,'trash','PR613-ROOM-TRASH');
+      const removeBatch=writeBatch(db);
+      removeBatch.update(categoryRoomRef,{deleted:true,deletedAt:categoryTime+10,deletedByUid:auth.currentUser.uid,
+        revision:10,updatedAt:categoryTime+10});
+      removeBatch.set(trashRef,{id:'PR613-ROOM-TRASH',projectId:pid,deletedAt:categoryTime+10,
+        deletedByUid:auth.currentUser.uid,deletedItems:[{collection:'roomProgressList',entityId:categoryId,snapshot:originalCategoryRoom}]});
+      await expectAllowed('PR613 fenced room tombstone plus trash receipt',()=>removeBatch.commit());
+      await expectAllowed('PR613 Trash restore current fenced tombstone, not stale snapshot',()=>runTransaction(db,async tx=>{
+        const op=await tx.get(trashRef);const snap=await tx.get(categoryRoomRef);
+        assert.equal(op.exists(),true);assert.equal(snap.data().deleted,true);
+        tx.update(categoryRoomRef,{deleted:false,deletedAt:null,deletedByUid:null,deletedBy:null,
+          revision:11,updatedAt:categoryTime+11,updatedByUid:auth.currentUser.uid});
+        tx.delete(trashRef);
+      }));
+      const restoredTrash=(await getDocFromServer(categoryRoomRef)).data();
+      assert.deepEqual(restoredTrash.quantityFormulaSettings,nextFormula);
+      assert.equal(restoredTrash.categoryWriteFenceRevision,2);
+      assert.equal(restoredTrash.workCategoryId,'B');
+      assert.equal((await getDocFromServer(trashRef)).exists(),false);
+      // Explicit ADMIN full backup restore is distinct from a stale ordinary
+      // client merge; it may deliberately restore the original category/maps.
+      const restoreBatch=(client,actor,baseRev,baseTime,nextRev,time,patch)=>{
+        const b=writeBatch(client);
+        const payload={...patch,revision:nextRev,updatedAt:time};
+        b.set(doc(client,'projects',pid,'rooms',categoryId),payload,{mergeFields:Object.keys(payload)});
+        b.set(categoryReceipt(client,nextRev),roomAudit(actor,'HNL_ROOM_WRITE_BASE:'+baseRev,time,baseTime,'restore'));
+        return b.commit();
+      };
+      const olderBackup={workCategory:originalCategoryRoom.workCategory,workCategoryId:'A',
+        categoryVolumes:originalCategoryRoom.categoryVolumes,categoryVolumeUnits:originalCategoryRoom.categoryVolumeUnits,
+        quantityFormulaSettings:originalFormula,subItems:originalCategoryRoom.subItems};
+      await expectDenied('PR613 stale authoritative restore receipt rejects whole write',()=>restoreBatch(db,auth.currentUser,10,categoryTime+10,12,categoryTime+12,olderBackup));
+      await signIn(editorEmail);
+      try {
+        await expectDenied('PR613 EDITOR cannot use authoritative restore even for operational subItems',()=>restoreBatch(db,auth.currentUser,11,categoryTime+11,12,categoryTime+12,
+          {subItems:[{...restoredTrash.subItems[0],status:'Chưa làm'}]}));
+      }finally{await signIn(ownerEmail);}
+      await expectAllowed('PR613 explicit ADMIN backup restore replaces protected maps',()=>restoreBatch(db,auth.currentUser,11,categoryTime+11,12,categoryTime+12,olderBackup));
+      const restoredBackup=(await getDocFromServer(categoryRoomRef)).data();
+      assert.deepEqual(restoredBackup.quantityFormulaSettings,originalFormula);
+      assert.deepEqual(restoredBackup.categoryVolumes,originalCategoryRoom.categoryVolumes);
+      assert.equal(restoredBackup.categoryWriteFenceRevision,2);
+      assert.equal(restoredBackup.subItems[0].id,'S1');
+      assert.equal(restoredBackup.x,originalCategoryRoom.x);
+      await expectDenied('PR613 old client cannot change restored fenced category',()=>updateDoc(categoryRoomRef,{
+        ...correction,revision:13,updatedAt:categoryTime+13}));
+      console.log('PASS PR613 fenced Trash lifecycle and ADMIN exact-map backup restore; stale and EDITOR denied');
+      // Two-room correction is one transaction; no partial success or formula loss.
+      const multiIds=['PR613-BULK-R1','PR613-BULK-R2'];
+      const multiRefs=multiIds.map(id=>doc(db,'projects',pid,'rooms',id));
+      const multiFenceRefs=multiIds.map(id=>doc(db,'projects',pid,'activityLogs','room-category-fence-'+id));
+      for(let i=0;i<multiIds.length;i++)await setDoc(multiRefs[i],{...originalCategoryRoom,id:multiIds[i]});
+      const multiAudit=(id,base,time,kind,baseTime)=>({...roomAudit(auth.currentUser,'HNL_ROOM_WRITE_BASE:'+base,time,baseTime,kind),recordId:id});
+      const multiLockRef=doc(db,'projects',pid,'settings','roomCategoryCorrection');
+      await setDoc(multiLockRef,{locks:Object.fromEntries(multiIds.map(id=>[id,{token:'PR613-LOCK',ownerUid:auth.currentUser.uid,lockedAt:serverTimestamp()}]))});
+      await expectAllowed('PR613 two room category correction atomic',()=>runTransaction(db,async tx=>{
+        const lock=await tx.get(multiLockRef);assert.equal(Object.keys(lock.data().locks).length,2);
+        const rows=await Promise.all(multiRefs.map(ref=>tx.get(ref)));
+        for(let i=0;i<rows.length;i++){
+          assert.equal(rows[i].data().revision,1);
+          tx.update(multiRefs[i],correction);
+          tx.set(multiFenceRefs[i],multiAudit(multiIds[i],1,categoryTime+1,'category',categoryTime));
+        }
+        tx.update(multiLockRef,{locks:{}});
+      }));
+      for(const ref of multiRefs){
+        const row=(await getDocFromServer(ref)).data();
+        assert.deepEqual(row.quantityFormulaSettings,nextFormula);
+        assert.equal(row.workCategoryId,'B');
+      }
+      const multiLinked=doc(db,'projects',pid,'inventory','PR613-BULK-LINKED');
+      const multiGroup=(stale,revision=3)=>{
+        const b=writeBatch(db);
+        for(let i=0;i<multiIds.length;i++){
+          const payload={revision,updatedAt:categoryTime+revision,
+            subItems:[{...correction.subItems[0],status:'Đang làm'}]};
+          b.set(multiRefs[i],payload,{mergeFields:Object.keys(payload)});
+          b.set(doc(db,'projects',pid,'activityLogs','room-category-write-'+multiIds[i]+'-'+revision),
+            multiAudit(multiIds[i],stale&&i===1?1:2,categoryTime+revision,'ordinary',categoryTime+1));
+        }
+        b.set(multiLinked,{id:'PR613-BULK-LINKED',sourceRoomId:multiIds[0],sourceType:'room-auto',quantity:1,
+          revision:1,updatedAt:categoryTime+revision,deleted:false,deletedAt:null},{merge:true});
+        return b.commit();
+      };
+      await expectDenied('PR613 stale second room rejects both room writes and ledger',()=>multiGroup(true,4));
+      assert.equal((await getDocFromServer(multiLinked)).exists(),false);
+      for(const ref of multiRefs)assert.equal((await getDocFromServer(ref)).data().revision,2);
+      await disableNetwork(db);
+      try{
+        const pending=multiGroup(false).then(()=>({allowed:true}),error=>({allowed:false,error}));
+        await enableNetwork(db);
+        const result=await pending;
+        assert.equal(result.allowed,true,String(result.error?.message||'two-room offline batch must pass'));
+      }finally{await enableNetwork(db);}
+      for(const ref of multiRefs){
+        const row=(await getDocFromServer(ref)).data();
+        assert.equal(row.revision,3);
+        assert.deepEqual(row.quantityFormulaSettings,nextFormula);
+        assert.equal(row.subItems[0].id,'S1');
+      }
+      assert.equal((await getDocFromServer(multiLinked)).data().sourceRoomId,multiIds[0]);
+      console.log('PASS PR613 two-room atomic correction and offline group, stale second room leaves no partial room/ledger');
+      console.log('PASS PR613 immutable marker, exact base timestamp/device and note receipt');
+      console.log('PASS PR612 coalesced offline receipt proof; stale base and wrong actor denied, formulas retained');
+      console.log('PASS PR597 atomic room protection proof; all legitimate writer paths still require integration');
     }finally{await enableNetwork(db);}
     const activeGroup = 'SG-TWO-ADMIN';
     const activeStructure = {

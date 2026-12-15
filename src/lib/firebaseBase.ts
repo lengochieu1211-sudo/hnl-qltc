@@ -37,6 +37,7 @@ import {
   User,
 } from 'firebase/auth';
 import { getDeviceId, getDeviceName } from '../utils/deviceIdentity';
+import { createEntityId } from '../utils/idUtils';
 import { cleanupTransientLocalStorage, estimateLocalStorageBytes } from '../utils/storage';
 import { isSuperAdminEmail } from '../config/superAdmin';
 import { REALTIME_COLLECTIONS } from '../config/realtimeCollections';
@@ -46,7 +47,11 @@ import { CURRENT_DATA_SCHEMA_VERSION, getPendingDataSchemaMigrations, readDataSc
 import { clearRememberedVerifiedAuthIdentity } from '../utils/offlineAccess';
 import { assertP21DemoFullProjectSaveBoundary, assertP21DemoWriterBoundary } from '../utils/p21DemoWriterBoundary';
 import type { ProjectStructureConfig } from '../utils/structureGroupUtils';
-import type { CrewRecord, TeamInfo, FloorPlan, FloorMetricCalibration } from '../types';
+import type { CrewRecord, TeamInfo, FloorPlan, FloorMetricCalibration, RoomProgressItem, WorkVolume } from '../types';
+import { validateRoomMainCategoryChange, MAX_ATOMIC_CATEGORY_CHANGE_ROOMS, type RoomMainCategoryChangeRequest } from '../utils/roomMainCategoryChange';
+import { buildProtectedRoomReceipt, markRoomWriteSubmitted, selectProtectedRoomWriteGroup, observedRoomWriteBase } from '../utils/roomWriteOrigin';
+import { hasProtectedRoomDiff, preserveRoomWriteRecovery, acknowledgeRoomWriteRecovery } from '../utils/roomWriteRecovery';
+import { destinationRoomPayload, assertOrdinaryFullRoomSaveSafe, assertRestoreRoomBase, planFencedBackupRoomRestore } from '../utils/roomBackupRestoreGuard';
 import { applyFloorMetricCalibration } from '../utils/floorMetricCalibration';
 import { crewAutoTeamId, normalizeTeamDirectoryName } from '../utils/teamDirectoryIntegrity';
 import { commitCrewAutoTeamPair } from './crewAutoTeamCloud';
@@ -2115,6 +2120,107 @@ function sanitizeSubcollectionItemForCloud(subcollection: string, item: any): an
   return sanitized;
 }
 
+export async function commitRoomMainCategoryChanges(projectId:string,requests:RoomMainCategoryChangeRequest[]):Promise<void>{
+  const user=getCurrentRealFirebaseUser();
+  if(!projectId||!user||(typeof navigator!=='undefined'&&!navigator.onLine))throw Error('Cần đăng nhập và online để đổi hạng mục.');
+  const roomIds=requests.map(r=>r.roomId);
+  if(!requests.length||requests.length>MAX_ATOMIC_CATEGORY_CHANGE_ROOMS||new Set(roomIds).size!==roomIds.length||
+    [projectId,...requests.flatMap(r=>[r.roomId,r.floorId,r.sourceCatalogId,r.targetCatalogId])].some(id=>!id||id.includes('/')))throw Error('Mỗi lần đổi tối đa '+MAX_ATOMIC_CATEGORY_CHANGE_ROOMS+' phòng, ID phải duy nhất và hợp lệ.');
+  const role=await fetchProjectUserRoleFromCloud(projectId,user);
+  if(role.verification!=='verified'||!role.allowed||role.role!=='ADMIN')throw Error('Chỉ ADMIN đã xác minh được đổi hạng mục.');
+  const root=(name:string)=>collection(db,'projects',projectId,name);
+  if(roomIds.some(id=>['__proto__','constructor','prototype'].includes(id)))throw Error('ID phòng không hợp lệ.');
+  const lockRef=doc(root('settings'),'roomCategoryCorrection');
+  const token=createEntityId('CATEGORY');
+  const lockDuration=180_000;
+  const activeLock=(lock:any)=>Boolean(lock&&typeof lock.lockedAt?.toMillis==='function'&&Date.now()-lock.lockedAt.toMillis()<lockDuration);
+  const owned=(lock:any)=>Boolean(lock?.token===token&&lock?.ownerUid===user.uid);
+  // Lock BEFORE history queries; the Rules reject new associations until release.
+  // The lock document is separate from business settings and portable backups.
+  await runTransaction(db,async tx=>{
+    const snap=await tx.get(lockRef);
+    const locks={...(snap.data()?.locks||{})};
+    if(getCurrentRealFirebaseUser()?.uid!==user.uid)throw Error('Tài khoản đã thay đổi.');
+    if(roomIds.some(id=>activeLock(locks[id])))throw Error('Có phòng đang đổi hạng mục trên thiết bị khác.');
+    for(const id of roomIds)locks[id]={token,ownerUid:user.uid,lockedAt:serverTimestamp()};
+    tx.set(lockRef,{locks},{mergeFields:['locks']});
+  });
+  try{
+  // Query only explicitly room-linked history; include tombstones. Do not
+  // infer a room association from ambiguous old floor-level receipts.
+  const [catalogSnap,warehouse,defects,checklist]=await Promise.all([
+    getDocsFromServer(root('work_volumes')),
+    getDocsFromServer(query(root('inventory'),where('sourceRoomId','in',roomIds),limit(1))),
+    getDocsFromServer(query(root('defects'),where('roomId','in',roomIds),limit(1))),
+    getDocsFromServer(query(root('checklist'),where('roomId','in',roomIds),limit(1))),
+  ]);
+  if(!warehouse.empty||!defects.empty||!checklist.empty)throw Error('Phòng có lịch sử Kho/Defect/Checklist. Không đổi tự động.');
+  const catalog=catalogSnap.docs.map(s=>({...s.data(),id:s.id} as WorkVolume));
+  const catalogIds=[...new Set(requests.flatMap(r=>[r.sourceCatalogId,r.targetCatalogId]))];
+  const catalogRefs=catalogIds.map(id=>doc(root('work_volumes'),id));
+  const roomRefs=roomIds.map(id=>doc(root('rooms'),id));
+  const fenceRefs=roomIds.map(id=>doc(root('activityLogs'),'room-category-fence-'+id));
+  await runTransaction(db,async tx=>{
+    const lockSnap=await tx.get(lockRef);
+    const locks={...(lockSnap.data()?.locks||{})};
+    if(roomIds.some(id=>!owned(locks[id])||!activeLock(locks[id])))throw Error('Khóa đổi hạng mục đã hết hạn hoặc bị thay đổi.');
+    const catalogReads=await Promise.all(catalogRefs.map(ref=>tx.get(ref)));
+    const roomReads=await Promise.all(roomRefs.map(ref=>tx.get(ref)));
+    const fenceReads=await Promise.all(fenceRefs.map(ref=>tx.get(ref)));
+    if(getCurrentRealFirebaseUser()?.uid!==user.uid)throw Error('Tài khoản đã thay đổi. Chưa đổi hạng mục.');
+    if(catalogReads.some(s=>!s.exists()||s.data()?.deleted===true))throw Error('Danh mục nguồn/đích không còn hoạt động.');
+    const latest=catalog.filter(v=>!catalogIds.includes(v.id));
+    latest.push(...catalogReads.map(s=>({...s.data(),id:s.id} as WorkVolume)));
+    const plans=roomReads.map((snap,i)=>{
+      if(!snap.exists()||snap.data()?.deleted===true)throw Error('Phòng không còn tồn tại.');
+      const room=snap.data() as RoomProgressItem;
+      const plan=validateRoomMainCategoryChange(room,latest,requests[i]);
+      return {room,patch:plan.patch};
+    });
+    plans.forEach(({room,patch},i)=>{
+      const revision=Number(room.revision)+1;
+      const updatedAt=Math.max(Date.now(),room.updatedAt+1);
+      const receiptRef=fenceReads[i].exists()
+        ? doc(root('activityLogs'),'room-category-write-'+roomIds[i]+'-'+revision)
+        : fenceRefs[i];
+      // First correction establishes the room fence. Subsequent corrections
+      // require an append-only receipt for the exact next revision.
+      if (fenceReads[i].exists() !== Boolean(room.categoryWriteFenceRevision)) throw Error('Dấu bảo vệ phòng không nhất quán. Chưa đổi.');
+      tx.update(roomRefs[i],sanitizePayloadForCloud({...patch,revision,updatedAt,
+        categoryWriteFenceRevision:room.categoryWriteFenceRevision||revision,
+        updatedByUid:user.uid,updatedByEmail:normalizeEmail(user.email),
+        updatedByDeviceId:getDeviceId(),updatedByDeviceName:getDeviceName()}));
+      tx.set(receiptRef,sanitizePayloadForCloud({
+        id:receiptRef.id,projectId,userUid:user.uid,userEmail:normalizeEmail(user.email),
+        deviceId:getDeviceId(),deviceName:getDeviceName(),module:'rooms',recordId:roomIds[i],
+        action:'UPDATE',description:'HNL_ROOM_WRITE_BASE:'+String(room.revision),
+        roomWriteKind:'category',correctionToken:token,baseUpdatedAt:room.updatedAt,
+        baseDeviceId:String((room as RoomProgressItem & {updatedByDeviceId?:string}).updatedByDeviceId||''),
+        clientTimestamp:updatedAt,timestamp:updatedAt,createdAt:updatedAt,
+      }));
+    });
+    for(const id of roomIds)delete locks[id];
+    tx.set(lockRef,{locks},{mergeFields:['locks']});
+  },{maxAttempts:3});
+  void Promise.all(requests.map(r=>saveProjectAuditLog(projectId,{module:'rooms',action:'UPDATE',recordId:r.roomId,
+    description:'Đổi hạng mục chính: '+r.sourceTitle+' → '+r.targetTitle,actorRole:'ADMIN'}))).catch(err=>console.warn('Room category audit warning',err));
+  }catch(error){
+    // Release only our token; never clear a newer attempt. If disconnected,
+    // the server-time lease expires automatically and related writes resume.
+    try{
+      await runTransaction(db,async tx=>{
+        const snap=await tx.get(lockRef);
+        const locks={...(snap.data()?.locks||{})};
+        if(getCurrentRealFirebaseUser()?.uid!==user.uid)return;
+        let changed=false;
+        for(const id of roomIds)if(owned(locks[id])){delete locks[id];changed=true;}
+        if(changed)tx.set(lockRef,{locks},{mergeFields:['locks']});
+      });
+    }catch(releaseError){console.warn('Room category lease cleanup deferred:',releaseError);}
+    throw error;
+  }
+}
+
 export interface ProjectSharedSettings {
   superAdminUi?: {
     scalePercent?: number;
@@ -2387,6 +2493,19 @@ export async function saveProjectToCloud(project: { id: string; name: string; sy
       payloadData = copy;
     }
 
+    // Preflight existing room fences before any metadata or business writes.
+    // An ordinary full save must not rebase stale edits onto a fresh server revision.
+    const roomPreflightRoot=await getDocFromServer(doc(db,'projects',project.id));
+    const roomPreflight=new Map<string,any>();
+    if(roomPreflightRoot.exists()){
+      const snap=await getDocsFromServer(collection(db,'projects',project.id,'rooms'));
+      snap.docs.forEach(row=>roomPreflight.set(row.id,row.data()));
+    }
+    if(!authoritativeBackupRestore){
+      for(const item of (Array.isArray(payloadData.roomProgressList)?payloadData.roomProgressList:[])){
+        if(item?.id)assertOrdinaryFullRoomSaveSafe(item,roomPreflight.get(String(item.id)));
+      }
+    }
     const syncCode = project.syncCode || project.id.slice(0, 8).toUpperCase();
     
     // Save metadata with ownerUid and ownerEmail immutability
@@ -2466,7 +2585,9 @@ export async function saveProjectToCloud(project: { id: string; name: string; sy
     const existingCloudByCollection = new Map<string, Map<string, any>>();
     const preflightReads = await Promise.all(subNames.map(async ({ cloudName }) => {
       try {
-        const existingSnap = await getDocs(collection(db, 'projects', project.id, cloudName));
+        const existingSnap = cloudName==='rooms'
+          ? await getDocsFromServer(collection(db,'projects',project.id,cloudName))
+          : await getDocs(collection(db, 'projects', project.id, cloudName));
         return { cloudName, existingSnap, error: null as any };
       } catch (error: any) {
         return { cloudName, existingSnap: null as any, error };
@@ -2482,6 +2603,24 @@ export async function saveProjectToCloud(project: { id: string; name: string; sy
         const wrapped = new Error(`Firestore restore failed reading current ${cloudName}: ${String(error?.code || error?.message || error)}`);
         (wrapped as any).code = error?.code || 'restore-read-failed';
         throw wrapped;
+      }
+    }
+
+    // Recheck the room set against the before-metadata preflight. Do not bless a
+    // newly changed room or fence with an authoritative restore receipt.
+    const currentRoomRows=existingCloudByCollection.get('rooms')||new Map<string,any>();
+    for(const [id,oldRoom] of roomPreflight){
+      const fresh=currentRoomRows.get(id);
+      if(oldRoom.categoryWriteFenceRevision||fresh?.categoryWriteFenceRevision)
+        assertRestoreRoomBase(oldRoom,fresh);
+    }
+    for(const [id,fresh] of currentRoomRows){
+      if(fresh.categoryWriteFenceRevision&&!roomPreflight.has(id))
+        throw Error('Có phòng được bảo vệ mới phát sinh. Dừng và kiểm tra bản sao lưu.');
+    }
+    if(!authoritativeBackupRestore){
+      for(const item of (Array.isArray(payloadData.roomProgressList)?payloadData.roomProgressList:[])){
+        if(item?.id)assertOrdinaryFullRoomSaveSafe(item,currentRoomRows.get(String(item.id)));
       }
     }
 
@@ -2504,8 +2643,9 @@ export async function saveProjectToCloud(project: { id: string; name: string; sy
         for (const item of list) {
           if (!item || !item.id) continue;
           const docRef = doc(db, 'projects', project.id, cloudName, item.id);
-          const sanitized = sanitizeSubcollectionItemForCloud(cloudName, item);
           const currentCloud = cloudById.get(String(item.id));
+          const sanitized = sanitizeSubcollectionItemForCloud(cloudName,
+            cloudName==='rooms'?destinationRoomPayload(item,currentCloud):item);
           const localUpdatedAt = Number(item.updatedAt || 0);
           const cloudUpdatedAt = Number(currentCloud?.updatedAt || 0);
           // A full/import snapshot is never allowed to overwrite a newer Cloud record.
@@ -2544,6 +2684,25 @@ export async function saveProjectToCloud(project: { id: string; name: string; sy
             }
           }
           const nextRevision = Math.max(Number(item.revision || 0), Number(currentCloud?.revision || 0) + 1, 1);
+
+          if(cloudName==='rooms'&&Number(currentCloud?.categoryWriteFenceRevision||0)>0){
+            if(!authoritativeBackupRestore||!authoritativeRestoreActor?.email)
+              throw Error('Không thể ghi phòng được bảo vệ bằng bản lưu thông thường.');
+            await commitBatch('before fenced room restore');
+            const actor={uid:authoritativeRestoreActor.uid,email:normalizeEmail(authoritativeRestoreActor.email),
+              deviceId:getDeviceId(),deviceName:getDeviceName()};
+            const planned=planFencedBackupRoomRestore(sanitized,currentCloud,project.id,actor,now);
+            await runTransaction(db,async tx=>{
+              const snap=await tx.get(docRef);
+              assertRestoreRoomBase(currentCloud,snap.exists()?snap.data():null);
+              if(getCurrentRealFirebaseUser()?.uid!==actor.uid)throw Error('Tài khoản đã thay đổi.');
+              const restored:Record<string,any>={...planned.payload};
+              for(const field of planned.remove)restored[field]=deleteField();
+              tx.set(docRef,restored,{mergeFields:Object.keys(restored)});
+              tx.set(doc(db,'projects',project.id,'activityLogs',planned.receipt.id),planned.receipt);
+            },{maxAttempts:3});
+            continue;
+          }
 
           if (cloudName === 'inventory' && sanitized.sourceType === 'room-auto') {
             // Deterministic room-auto records are monotonic. Two devices may calculate
@@ -2748,6 +2907,45 @@ function buildAuditChangedFields(before: any, after: any): Record<string, { befo
  * Rules still validate role/revision when connectivity returns; stale writes are rejected
  * and the realtime/cache listener reconciles the authoritative server state.
  */
+/** Candidate-only bounded group: room + related records are one atomic commit. */
+function prepareProtectedRoomWriteGroup(projectId:string,diffs:{
+  addedOrModified:Record<string,any[]>;deletedIds:Record<string,any[]>;
+},touchMetadata:boolean){
+  const entries=selectProtectedRoomWriteGroup(diffs,touchMetadata);
+  if(!entries)return null;
+  const user=getCurrentAppUser();
+  if(!user?.uid)throw Error('Cần tài khoản đã xác minh để lưu phòng được bảo vệ.');
+  const actor={uid:user.uid,email:normalizeEmail(user.email),deviceId:getDeviceId(),deviceName:getDeviceName()};
+  const identity={updatedByUid:actor.uid,updatedByEmail:actor.email,updatedByDeviceId:actor.deviceId,updatedByDeviceName:actor.deviceName};
+  const writes=entries.map(entry=>{
+    const item=entry.item;
+    const payload:Record<string,any>=entry.deleted?{
+      id:entry.id,deleted:true,deletedAt:typeof item==='string'?Date.now():Number(item.deletedAt||Date.now()),
+      deletedByUid:actor.uid,deletedBy:actor.uid,revision:typeof item==='string'?1:Math.max(Number(item.revision||0),1),...identity
+    }:{
+      ...sanitizeSubcollectionItemForCloud(entry.collection,item),id:entry.id,deleted:false,deletedAt:null,
+      deletedByUid:null,deletedBy:null,revision:Math.max(Number(item.revision||0),1),
+      updatedAt:Number(item.updatedAt||Date.now()),...identity
+    };
+    if(entry.deleted)payload.updatedAt=payload.deletedAt;
+    const receipt=entry.protectedRoom?buildProtectedRoomReceipt(item,payload,projectId,actor):null;
+    return {...entry,payload,receipt,ref:doc(db,'projects',projectId,entry.collection,entry.id)};
+  });
+  return {writes,actor};
+}
+function acknowledgeProtectedRoomGroup(group:NonNullable<ReturnType<typeof prepareProtectedRoomWriteGroup>>){
+  for(const row of group.writes)if(row.receipt)markRoomWriteSubmitted(row.item,row.payload);
+}
+
+async function preserveProtectedGroupBeforeWrite(projectId:string,diffs:{addedOrModified:Record<string,any[]>;deletedIds:Record<string,any[]>},context:unknown,stillCurrent?:()=>boolean){
+  const uid=getCurrentAppUser()?.uid;
+  if(!uid||(stillCurrent&&!stillCurrent()))throw Error('Tài khoản hoặc dự án đã thay đổi. Chưa gửi.');
+  const recovery=await preserveRoomWriteRecovery({projectId,uid},{
+    diffs,context,origins:(diffs.addedOrModified.rooms||[]).map(row=>({id:row.id,base:observedRoomWriteBase(row)}))
+  });
+  if(getCurrentAppUser()?.uid!==uid||(stillCurrent&&!stillCurrent()))throw Error('Tài khoản hoặc dự án đã thay đổi. Bản phục hồi đã lưu; chưa gửi.');
+  return recovery;
+}
 export function queueProjectDiffsToFirestoreOffline(
   projectId: string,
   projectName: string,
@@ -2758,11 +2956,29 @@ export function queueProjectDiffsToFirestoreOffline(
     addedOrModified: { [subcollection: string]: any[] };
     deletedIds: { [subcollection: string]: Array<string | { id: string; deletedAt?: number; revision?: number }> };
   },
-  options: { touchProjectMetadata?: boolean; allowFinancialWrites?: boolean } = {},
-): { queuedRecords: number; commitPromises: Promise<void>[] } {
+  options: { touchProjectMetadata?: boolean; allowFinancialWrites?: boolean; stillCurrent?:()=>boolean } = {},
+): { queuedRecords: number; commitPromises: Promise<void>[] }|Promise<{queuedRecords:number;commitPromises:Promise<void>[]}> {
   if (!projectId) return { queuedRecords: 0, commitPromises: [] };
   // Fail before enqueueing ANY batch (including unrelated collections).
   assertP21DemoWriterBoundary(diffs, p21DemoWriterGates);
+  if(hasProtectedRoomDiff(diffs))return (async()=>{
+    const recovery=await preserveProtectedGroupBeforeWrite(projectId,diffs,{projectName,contractorName,inspectorName,projectLocation,touchMetadata:options.touchProjectMetadata===true},options.stillCurrent);
+    const protectedGroup=prepareProtectedRoomWriteGroup(projectId,diffs,options.touchProjectMetadata===true);
+    if(!protectedGroup)throw Error('Nhóm phòng đã thay đổi.');
+    const protectedBatch=writeBatch(db);
+    for(const row of protectedGroup.writes){
+      if(row.receipt){
+        protectedBatch.set(row.ref,row.payload,{mergeFields:Object.keys(row.payload)});
+        protectedBatch.set(doc(db,'projects',projectId,'activityLogs',row.receipt.id),row.receipt);
+      }else protectedBatch.set(row.ref,row.payload,{merge:true});
+    }
+    const pending=protectedBatch.commit();
+    // Queue exactly one atomic business group. If the predecessor is denied,
+    // any dependent receipt's observed base cannot match the server.
+    acknowledgeProtectedRoomGroup(protectedGroup);
+    void pending.then(()=>acknowledgeRoomWriteRecovery(recovery),err=>console.warn('[Firestore offline queue] protected group rejected:',err));
+    return {queuedRecords:protectedGroup.writes.length,commitPromises:[pending]};
+  })();
   const currentUser = getCurrentAppUser();
   let batch = writeBatch(db);
   let operationCount = 0;
@@ -2882,12 +3098,57 @@ export async function saveProjectDiffsToCloud(
     addedOrModified: { [subcollection: string]: any[] };
     deletedIds: { [subcollection: string]: Array<string | { id: string; deletedAt?: number; revision?: number }> };
   },
-  options: { touchProjectMetadata?: boolean; allowRootMetadataWrite?: boolean; allowFinancialWrites?: boolean; rootTouchIntervalMs?: number; auditDetailLimit?: number } = {}
+  options: { touchProjectMetadata?: boolean; allowRootMetadataWrite?: boolean; allowFinancialWrites?: boolean; rootTouchIntervalMs?: number; auditDetailLimit?: number; stillCurrent?:()=>boolean } = {}
 ): Promise<void> {
   try {
     // Fail before root-metadata writes or the first partial 400-record commit.
     assertP21DemoWriterBoundary(diffs, p21DemoWriterGates);
     await ensureAuth();
+    if(hasProtectedRoomDiff(diffs)){
+      const recovery=await preserveProtectedGroupBeforeWrite(projectId,diffs,{projectName,contractorName,inspectorName,projectLocation,touchMetadata:options.touchProjectMetadata===true},options.stillCurrent);
+      const protectedGroup=prepareProtectedRoomWriteGroup(projectId,diffs,options.touchProjectMetadata===true);
+      if(!protectedGroup)throw Error('Nhóm phòng đã thay đổi.');
+      // Read all records before writing. Never rebase the protected receipt
+      // onto a newer server room; retry only if its original base still matches.
+      const evidence=await runTransaction(db,async tx=>{
+        if(getCurrentAppUser()?.uid!==recovery.uid||(options.stillCurrent&&!options.stillCurrent()))throw Error('Tài khoản hoặc dự án đã thay đổi.');
+        const before=await Promise.all(protectedGroup.writes.map(row=>tx.get(row.ref)));
+        const result=protectedGroup.writes.map((row,index)=>{
+          const current=before[index].exists()?before[index].data():null;
+          const payload={...row.payload};
+          if(row.receipt){
+            if(!current||row.receipt.description!=='HNL_ROOM_WRITE_BASE:'+String(current.revision)||
+              row.receipt.baseUpdatedAt!==current.updatedAt||row.receipt.baseDeviceId!==String(current.updatedByDeviceId||''))
+              throw Error('Phòng đã thay đổi trên Cloud. Chưa gửi nhóm dữ liệu liên kết.');
+          }else if(!row.deleted&&row.collection==='inventory'&&payload.sourceType==='room-auto'){
+            // Same monotonic room-auto ledger logic as the existing online writer.
+            payload.quantity=Math.max(Number(current?.quantity||0),Number(payload.quantity||0));
+            payload.revision=Math.max(Number(current?.revision||0)+1,Number(payload.revision||0),1);
+            payload.updatedAt=Math.max(Number(current?.updatedAt||0)+1,Number(payload.updatedAt||0));
+          }else if(!current&&!row.deleted)payload.createdByUid=protectedGroup.actor.uid;
+          return {row,current,payload};
+        });
+        for(const {row,payload} of result){
+          if(row.receipt){
+            tx.set(row.ref,payload,{mergeFields:Object.keys(payload)});
+            tx.set(doc(db,'projects',projectId,'activityLogs',row.receipt.id),row.receipt);
+          }else tx.set(row.ref,payload,{merge:true});
+        }
+        return result;
+      },{maxAttempts:3});
+      acknowledgeProtectedRoomGroup(protectedGroup);
+      await acknowledgeRoomWriteRecovery(recovery);
+      // Keep normal audit history for the linked business rows after server ACK.
+      const auditUser=getCurrentRealFirebaseUser();
+      const roleInfo=auditUser?await fetchProjectUserRoleFromCloud(projectId,auditUser).catch(()=>null):null;
+      await Promise.all(evidence.map(({row,current,payload})=>saveProjectAuditLog(projectId,{
+        module:row.collection,recordId:row.id,action:row.deleted?'DELETE':current?'UPDATE':'CREATE',
+        description:'Đồng bộ nhóm phòng được bảo vệ · '+row.id,actorRole:roleInfo?.role||'VIEWER',
+        changedFields:buildAuditChangedFields(current||{},payload),
+        ...(current?{beforeData:auditSafeValue(current)}:{}),afterData:auditSafeValue(payload),
+      }).catch(err=>console.warn('Protected group activity log warning:',err))));
+      return;
+    }
 
     const totalChangedRecords =
       Object.values(diffs.addedOrModified).reduce((sum, items) => sum + (Array.isArray(items) ? items.length : 0), 0) +

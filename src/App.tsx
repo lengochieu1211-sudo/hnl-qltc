@@ -147,7 +147,10 @@ function restoreLocalOmittedImages(cloudItem: any, localItem: any): any {
   }
   return merged;
 }
-import { subscribeToProjectRealtime, saveProjectDiffsToCloud, commitNewCrewTeamAndLog, commitFloorMetricCalibration, queueProjectDiffsToFirestoreOffline, saveProjectToCloud, getCloudPayload, getCurrentRealFirebaseUser, onAuthUserChanged, fetchProjectUserRoleFromCloud, subscribeProjectUserRoleRealtime, subscribeCurrentUserPinResetRealtime, signOutGoogle, fetchCurrentUserProjectsFromCloud, subscribeCurrentUserProjectsRealtime, subscribeProjectSharedSettings, fetchProjectSharedSettingsSnapshot, saveProjectSharedSettings, saveProjectAuditLog, loadProjectFromFirestoreCache, fetchProjectFromCloud, updateProjectPresence } from './lib/firebase';
+import { validateRoomMainCategoryChange, MAX_ATOMIC_CATEGORY_CHANGE_ROOMS, type RoomMainCategoryChangeRequest } from './utils/roomMainCategoryChange';
+import { captureRoomWriteOrigin, carryRoomWriteOrigin } from './utils/roomWriteOrigin';
+import { cloneRoomQuantityLinks } from './utils/roomCloneQuantityLinks';
+import { subscribeToProjectRealtime, saveProjectDiffsToCloud, commitRoomMainCategoryChanges, commitNewCrewTeamAndLog, commitFloorMetricCalibration, queueProjectDiffsToFirestoreOffline, saveProjectToCloud, getCloudPayload, getCurrentRealFirebaseUser, onAuthUserChanged, fetchProjectUserRoleFromCloud, subscribeProjectUserRoleRealtime, subscribeCurrentUserPinResetRealtime, signOutGoogle, fetchCurrentUserProjectsFromCloud, subscribeCurrentUserProjectsRealtime, subscribeProjectSharedSettings, fetchProjectSharedSettingsSnapshot, saveProjectSharedSettings, saveProjectAuditLog, loadProjectFromFirestoreCache, fetchProjectFromCloud, updateProjectPresence } from './lib/firebase';
 import { REALTIME_STATE_KEYS, STATE_KEY_TO_CLOUD_NAME } from './config/realtimeCollections';
 import { hasPendingChatOutboxForCurrentUser } from './lib/chatService';
 import { FIREBASE_ONLY_RUNTIME, LEGACY_LOCAL_BUSINESS_CACHE_WRITE_ENABLED, LEGACY_LOCAL_IMPORT_ENABLED } from './config/runtimeArchitecture';
@@ -168,6 +171,7 @@ import {
 } from './types';
 import { GoogleAuthHeader } from './components/GoogleAuthHeader';
 import { OfflineSyncBanner } from './components/OfflineSyncBanner';
+import { RoomWriteRecoveryBanner } from './components/RoomWriteRecoveryBanner';
 import { ProjectManagerModal } from './components/ProjectManagerModal';
 import { MultiProjectOverview } from './components/MultiProjectOverview';
 import { HomeDashboard } from './components/HomeDashboard';
@@ -1291,6 +1295,8 @@ function AuthenticatedApp() {
   };
 
   const cloudSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const offlineRecoveryBusyRef=useRef(false);
+  const offlineRecoveryAgainRef=useRef(false);
   const queueCloudSave = (job: () => Promise<void>) => {
     const next = cloudSaveQueueRef.current.catch(() => {}).then(job);
     cloudSaveQueueRef.current = next.catch((err) => console.warn('[CLOUD SAVE QUEUE ERROR]', err));
@@ -3562,7 +3568,7 @@ function AuthenticatedApp() {
             if (!prevItem || prevItem !== item) {
               const previousRevision = Number(prevItem?.revision || 0);
               const incomingRevision = Number((item as any)?.revision || 0);
-              return {
+              const stampedItem = {
                 ...item,
                 updatedAt: now,
                 revision: Math.max(previousRevision, incomingRevision, 0) + 1,
@@ -3573,6 +3579,7 @@ function AuthenticatedApp() {
                 deletedByUid: null,
                 deletedBy: null,
               };
+              return col === 'roomProgressList' ? captureRoomWriteOrigin(prevItem, stampedItem) : stampedItem;
             }
             return item;
           });
@@ -3698,7 +3705,7 @@ function AuthenticatedApp() {
           const { updatedAt: _cu, ...curRest } = curItem;
           const { updatedAt: _tu, ...targetRest } = item;
           if (JSON.stringify(curRest) !== JSON.stringify(targetRest)) {
-            return {
+            const stampedItem = {
               ...item,
               updatedAt: now,
               revision: Math.max(Number(curItem.revision || 0), Number((item as any).revision || 0), 0) + 1,
@@ -3708,6 +3715,7 @@ function AuthenticatedApp() {
               deletedByUid: null,
                 deletedBy: null,
             };
+            return col === 'roomProgressList' ? captureRoomWriteOrigin(curItem, stampedItem) : stampedItem;
           }
         }
         return item;
@@ -5388,7 +5396,8 @@ function AuthenticatedApp() {
       setDataCloudStatus({ phase: 'syncing', message: 'Đang đồng bộ thay đổi quan trọng...' });
     }
 
-    const timer = setTimeout(() => {
+    const timer = setTimeout(async () => {
+      if(offlineRecoveryBusyRef.current){offlineRecoveryAgainRef.current=true;return;}
       if (!syncLockRef.current && !switchingProjectRef.current && !undoCloudBusyRef.current && !crewAutoTeamCloudBusyRef.current && !metricCalibrationCloudBusyRef.current && metricEpochAtSchedule === metricCalibrationCloudEpochRef.current && crewAutoTeamEpochAtSchedule===crewAutoTeamCloudEpochRef.current && activeProjectIdRef.current === projectIdForThisSave) {
         if (!FIREBASE_ONLY_RUNTIME && autoSyncEnabled && googleServerBackendAvailable) {
           handleDriveSyncUp().catch(err => console.warn('Auto drive sync warning:', err));
@@ -5432,6 +5441,7 @@ function AuthenticatedApp() {
                   ...item,
                   updatedAt: item.updatedAt || Date.now()
                 };
+                if (k === 'roomProgressList') carryRoomWriteOrigin(item, updatedItem);
                 addedList.push(updatedItem);
               }
             });
@@ -5471,15 +5481,27 @@ function AuthenticatedApp() {
             // Save metadata and only changed records
             const snapshotForSave = present;
 
+            const saveUid=getCurrentRealFirebaseUser()?.uid;
+            const stillCurrent=()=>!!saveUid&&getCurrentRealFirebaseUser()?.uid===saveUid&&!switchingProjectRef.current&&activeProjectIdRef.current===activeId;
             if (canQueueOfflineFirestoreWrite) {
-              const queued = queueProjectDiffsToFirestoreOffline(activeId, projectName, contractorName, inspectorName, projectLocation, {
+              const queueResult = queueProjectDiffsToFirestoreOffline(activeId, projectName, contractorName, inspectorName, projectLocation, {
                 addedOrModified,
                 deletedIds
               }, {
                 touchProjectMetadata: currentUserRole === 'ADMIN' && (metadataChanged || !lastSyncedPresentRef.current),
                 allowFinancialWrites: currentUserRole === 'ADMIN',
+                stillCurrent,
               });
-
+              let queued:Awaited<typeof queueResult>;
+              if(queueResult instanceof Promise){
+                offlineRecoveryBusyRef.current=true;
+                try{queued=await queueResult;}
+                finally{
+                  offlineRecoveryBusyRef.current=false;
+                  if(offlineRecoveryAgainRef.current){offlineRecoveryAgainRef.current=false;setCloudDataRetryTick(tick=>tick+1);}
+                }
+                if(!stillCurrent())return;
+              }else queued=queueResult;
               if (queued.queuedRecords > 0 || metadataChanged) {
                 // Advance the local diff baseline after the SDK accepts the mutations into
                 // its persistence layer. This prevents repeatedly enqueuing the same local
@@ -5528,6 +5550,7 @@ function AuthenticatedApp() {
                 allowFinancialWrites: currentUserRole === 'ADMIN',
                 rootTouchIntervalMs: 60000,
                 auditDetailLimit: 20,
+                stillCurrent,
               });
               // A single FIFO queue prevents an older request finishing after a newer one.
               if (!switchingProjectRef.current && activeProjectIdRef.current === activeId) {
@@ -5570,6 +5593,8 @@ function AuthenticatedApp() {
           }
         } catch (e) {
           console.warn('Cloud auto save exception:', e);
+          if(activeProjectIdRef.current===projectIdForThisSave&&!switchingProjectRef.current)
+            setDataCloudStatus({phase:'error',message:e instanceof Error?e.message:'Không thể đưa thay đổi vào hàng chờ.'});
         }
       }
     }, cloudSaveDelayMs); // V6.2.25: Defect/crew priority flush 300ms; other edits retain 6s batching.
@@ -7326,8 +7351,12 @@ function AuthenticatedApp() {
       // inherit completed work or Defects from the source floor.
       const sourceRooms = prev.roomProgressList.filter((r) => r.floorId === id || (!r.floorId && r.floorName === sourcePlan.floorName));
       const roomIdMap: Record<string, string> = {};
-      const clonedRooms: RoomProgressItem[] = sourceRooms.map((r) => {
+      let clonedRooms: RoomProgressItem[];
+      try {
+      clonedRooms = sourceRooms.map((r) => {
         const cloned = JSON.parse(JSON.stringify(r)) as RoomProgressItem;
+        delete cloned.categoryWriteFenceRevision;
+        const linked = cloneRoomQuantityLinks(cloned, () => createEntityId('sub'));
         const newRoomId = createEntityId('ROOM');
         roomIdMap[r.id] = newRoomId;
         return {
@@ -7344,9 +7373,9 @@ function AuthenticatedApp() {
           notes: '',
           targetFrameDate: '',
           targetBoardDate: '',
-          subItems: cloned.subItems?.map((sub) => ({
+          quantityFormulaSettings: linked.quantityFormulaSettings,
+          subItems: linked.subItems?.map((sub) => ({
             ...sub,
-            id: createEntityId('sub'),
             status: 'Chưa làm',
             inspectionStatus: 'Chưa nghiệm thu',
             targetDate: '',
@@ -7355,6 +7384,10 @@ function AuthenticatedApp() {
           updatedAt: now,
         };
       });
+      } catch (error) {
+        window.setTimeout(()=>alert(error instanceof Error?error.message:'Không thể nhân bản công thức.'),0);
+        return prev;
+      }
 
       const copiedLayerOrder = remapDuplicatedHighlightOrder(sourceRooms, sourcePlan.highlightLayerOrder, roomIdMap);
       if (copiedLayerOrder !== undefined) newPlan.highlightLayerOrder = copiedLayerOrder;
@@ -7527,6 +7560,34 @@ function AuthenticatedApp() {
     return next;
   };
 
+  const handleChangeRoomMainCategories = async (requests: RoomMainCategoryChangeRequest[]): Promise<void> => {
+    if (!isProjectRoleResolved || !canManageFloorPlanStructure(currentUserRole) ||
+        !FIREBASE_ONLY_RUNTIME || !isOnline || !cloudInitialReady || projectRoleSource !== 'cloud' ||
+        !projectRoleAllowed || businessDataSource !== 'cloud' ||
+        activeProjectIdRef.current !== activeProjectId || switchingProjectRef.current) {
+      throw Error('Cần ADMIN đã xác minh, online và tải xong Firestore để đổi hạng mục.');
+    }
+    const pending = () => (['roomProgressList','workVolumes','inventory','defects','checklist'] as const)
+      .some(key=>Number(localDirtyRevisionRef.current[key] || 0)>0);
+    if(pending())throw Error('Còn dữ liệu liên quan chờ đồng bộ. Hãy đồng bộ xong trước khi đổi.');
+    if(!requests.length||requests.length>MAX_ATOMIC_CATEGORY_CHANGE_ROOMS||new Set(requests.map(r=>r.roomId)).size!==requests.length)throw Error('Mỗi lần đổi tối đa '+MAX_ATOMIC_CATEGORY_CHANGE_ROOMS+' phòng.');
+    const ids=new Set(requests.map(r=>r.roomId));
+    if(present.inventory.some(v=>v.sourceRoomId&&ids.has(v.sourceRoomId))||
+       present.defects.some(v=>v.roomId&&ids.has(v.roomId))||
+       present.checklist.some(v=>v.roomId&&ids.has(v.roomId)))throw Error('Phòng có lịch sử Kho/Defect/Checklist. Chưa đổi.');
+    requests.forEach(request=>{
+      const room=present.roomProgressList.find(r=>r.id===request.roomId);
+      if(!room)throw Error('Phòng không tồn tại.');
+      validateRoomMainCategoryChange(room,present.workVolumes,request);
+    });
+    const projectId=activeProjectId;
+    await queueCloudSave(async()=>{
+      if(activeProjectIdRef.current!==projectId||switchingProjectRef.current||pending())throw Error('Dự án hoặc dữ liệu chờ lưu đã thay đổi. Chưa đổi.');
+      await commitRoomMainCategoryChanges(projectId,requests);
+    });
+    if(activeProjectIdRef.current!==projectId)throw Error('Đã chuyển dự án. Mở lại dự án nguồn để kiểm tra kết quả.');
+  };
+
   const handleSaveRoomProgress = (
     room: Omit<RoomProgressItem, 'id' | 'updatedAt'> & { id?: string }
   ) => {
@@ -7534,6 +7595,11 @@ function AuthenticatedApp() {
     updateAppData((prev) => {
       const existing = room.id ? prev.roomProgressList.find((r) => r.id === room.id) : undefined;
       if (existing) {
+        if(existing.categoryWriteFenceRevision&&
+          (room.revision!==existing.revision||room.categoryWriteFenceRevision!==existing.categoryWriteFenceRevision)){
+          window.setTimeout(()=>alert('Phòng đã thay đổi. Mở lại trước khi lưu.'),0);
+          return prev;
+        }
         const candidate = canManageFloorPlanStructure(currentUserRole)
           ? { ...existing, ...room, id: existing.id, createdAt: existing.createdAt || updatedAt, updatedAt }
           : { ...applyEditorRoomOperationalUpdate(existing, room), updatedAt };
@@ -7558,9 +7624,15 @@ function AuthenticatedApp() {
     if (!rooms || rooms.length === 0) return;
     const updatedAt = Date.now();
     const roomMap = new Map(rooms.map((r) => [r.id, r]));
-    updateAppData((prev) => ({
-      ...prev,
-      roomProgressList: prev.roomProgressList.map((r) => {
+    updateAppData((prev) => {
+      if(prev.roomProgressList.some(r=>{
+        const incoming=roomMap.get(r.id);
+        return !!(incoming&&r.categoryWriteFenceRevision&&(incoming.revision!==r.revision||incoming.categoryWriteFenceRevision!==r.categoryWriteFenceRevision));
+      })){
+        window.setTimeout(()=>alert('Có phòng đã thay đổi. Mở lại bảng trước khi lưu.'),0);
+        return prev;
+      }
+      return {...prev,roomProgressList: prev.roomProgressList.map((r) => {
         const updated = roomMap.get(r.id);
         if (!updated) return r;
         const candidate = canManageFloorPlanStructure(currentUserRole)
@@ -7569,8 +7641,8 @@ function AuthenticatedApp() {
         return canManageFloorPlanStructure(currentUserRole)
           ? recalculateRoomAfterHighlightChange(r, candidate, prev.floorPlans.find(fp => fp.id === candidate.floorId), prev.workVolumes)
           : candidate;
-      }),
-    }));
+      })};
+    });
   };
 
   const handleApplyRoomExcelImport = (rooms: RoomProgressItem[], deleteIds: string[]) => {
@@ -8294,6 +8366,10 @@ function AuthenticatedApp() {
         {/* Offline & Sync Status Banner */}
         <OfflineSyncBanner onAutoSync={!FIREBASE_ONLY_RUNTIME && googleServerBackendAvailable ? handleSyncAll : undefined} isSyncing={isSyncing} userRole={currentUserRole} roleResolved={isProjectRoleResolved} roleSource={projectRoleSource} firestorePendingWriteCount={firestorePendingWriteCount} firebaseOnly={FIREBASE_ONLY_RUNTIME} verifiedSnapshotFallback={businessDataSource === 'verified-offline-snapshot'} />
 
+        {FIREBASE_ONLY_RUNTIME&&isProjectRoleResolved&&projectRoleAllowed&&canEditProjectData(currentUserRole)&&getCurrentRealFirebaseUser()?.uid&&(
+          <RoomWriteRecoveryBanner key={activeProjectId+':'+cloudUserKey} projectId={activeProjectId} uid={getCurrentRealFirebaseUser()!.uid}/>
+        )}
+
         {/* Contextual return is shown only after following a link, never on primary-tab navigation. */}
         {contextReturnFrames.length > 0 && contextReturnFrames[contextReturnFrames.length - 1].projectId === activeProjectId && (
           <div className="sticky top-0 z-[65] border-b border-indigo-100 bg-slate-50/95 px-4 py-2 shadow-sm backdrop-blur-sm" data-hnl-cross-module-return="true">
@@ -8544,6 +8620,7 @@ function AuthenticatedApp() {
               onDeleteMultipleDefects={handleDeleteMultipleDefects}
               onSaveRoomProgress={handleSaveRoomProgress}
               onBatchSaveRooms={handleBatchSaveRooms}
+              onChangeRoomMainCategories={handleChangeRoomMainCategories}
               onApplyRoomExcelImport={handleApplyRoomExcelImport}
               onCreateMultipleRoomProgress={handleCreateMultipleRoomProgress}
               onDeleteRoomProgress={handleDeleteRoomProgress}
