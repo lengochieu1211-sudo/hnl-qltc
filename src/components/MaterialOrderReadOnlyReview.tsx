@@ -4,7 +4,8 @@ import {onAuthStateChanged} from 'firebase/auth';
 import {auth,db} from '../lib/firebaseBase';
 import {buildMaterialOrderReadOnlyReview,type RawReviewDoc} from '../utils/materialOrderReadOnlyReview';
 import {orderIdentityLabels} from '../utils/warehouseOrderIdentityPreview';
-import {formatAdaptiveDecimal} from '../utils/numberUtils';
+// Review is not a rounded report: preserve all significant digits visible on mobile.
+const exactDecimal=(n:number)=>String(n).replace('.',',');
 
 type Review=ReturnType<typeof buildMaterialOrderReadOnlyReview>;
 /** Table only, no write actions; also used by the disposable browser fixture. */
@@ -21,8 +22,8 @@ export function MaterialOrderReviewTable({review}:{review:Review}){
         <thead className="sticky top-0 bg-slate-100 text-slate-800"><tr>{['Vật tư cũ / ĐVT','SL đặt','Kg/ĐVT','Công thức gốc','Trạng thái / ID ứng viên'].map(label=><th scope="col" key={label} className="px-2 py-2 text-left whitespace-nowrap">{label}</th>)}</tr></thead>
         <tbody>{rows.map(row=><tr key={row.key} className="border-t border-slate-200">
           <td className="min-w-[155px] max-w-[240px] break-words px-2 py-2"><b>{row.name}</b><span className="block text-slate-500">{row.unit}{row.active?'':' · Ngoài danh mục'}</span></td>
-          <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{formatAdaptiveDecimal(row.values.quantity)}</td>
-          <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{row.values.kgPerUnit===null?'—':formatAdaptiveDecimal(row.values.kgPerUnit)}</td>
+          <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{exactDecimal(row.values.quantity)}</td>
+          <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{row.values.kgPerUnit===null?'—':exactDecimal(row.values.kgPerUnit)}</td>
           <td className="min-w-[110px] max-w-[220px] break-words px-2 py-2">{[row.values.quantityExpression,row.values.kgPerUnitExpression].filter(Boolean).join(' · ')||'—'}</td>
           <td className="min-w-[200px] max-w-[300px] break-words px-2 py-2"><span className="font-semibold">{orderIdentityLabels[row.preview.status]}</span>
           {row.preview.candidate&&<span className="block text-slate-600">{row.preview.candidate.name} · {row.preview.candidate.unit}</span>}
