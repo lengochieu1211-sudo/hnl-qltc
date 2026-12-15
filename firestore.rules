@@ -757,15 +757,581 @@ service cloud.firestore {
         && d.revision is int && d.revision >= 1;
       }
 
+      // Material-order migration fence, opt-in per project. Same existing row
+      // payload shape; the reserved marker is not a material or order line.
+      // rev 1 freezes legacy material writers; rev 2 enables stable ID rows.
+      function materialOrderFencePath(projectId) {
+        return /databases/$(database)/documents/projects/$(projectId)/warehouse_order_drafts/hnl-warehouse-order-material-id-mode;
+      }
+      function materialOrderFenceRecord(recordId) {
+        return recordId == 'hnl-warehouse-order-material-id-mode';
+      }
+      function materialOrderFencePayload(projectId, recordId) {
+        let d = request.resource.data;
+        return materialOrderFenceRecord(recordId)
+          && canAdminOperate(projectId) && validSharedOrderPayload(projectId, recordId)
+          && d.itemKey == recordId && d.quantity == 0 && d.kgPerUnit == null
+          && d.quantityExpression == '' && d.kgPerUnitExpression == '' && d.expectedDeliveryDate == '';
+      }
+      function materialOrderIdNamespace(d) {
+        return d.itemKey.matches('^\\["material-id",.*');
+      }
+      function materialOrderIdPhysicalNamespace(recordId) {
+        return recordId.matches('^%5B%22material-id%22%2C.*');
+      }
+      function materialOrderIdKeyBound(d, recordId) {
+        // Rules cannot URI-encode arbitrary strings. Only canonical URL-safe
+        // existing IDs are accepted by this first candidate, without guessing.
+        return d.itemKey.matches('^\\["material-id","[A-Za-z0-9_.~-]+"\\]
+
+      // Append-only, identity-bound audit stream. This path is intentionally
+      // excluded from the generic project-data rule below.
+      match /activityLogs/{logId} {
+        allow read: if canReadAudit(projectId);
+        allow create: if canEdit(projectId)
+          && request.resource.data.projectId == projectId
+          && request.resource.data.userUid == request.auth.uid
+          && request.resource.data.userEmail is string
+          && request.resource.data.userEmail.lower() == signedInEmail()
+          && request.resource.data.deviceId is string
+          && request.resource.data.action is string
+          && request.resource.data.clientTimestamp is number;
+        allow update, delete: if false;
+      }
+
+      // Per-user read watermark for the Notification Center "System" tab.
+      // One tiny document per project/user; it never grants access to project data.
+      match /notificationReads/{uid} {
+        allow read: if isMember(projectId) && uid == request.auth.uid;
+        allow create: if isMember(projectId)
+          && uid == request.auth.uid
+          && request.resource.data.projectId == projectId
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.readThrough is number
+          && request.resource.data.updatedAt is number;
+        allow update: if isMember(projectId)
+          && uid == request.auth.uid
+          && resource.data.projectId == projectId
+          && resource.data.uid == request.auth.uid
+          && request.resource.data.projectId == projectId
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.readThrough is number
+          && request.resource.data.readThrough >= resource.data.readThrough
+          && request.resource.data.updatedAt is number
+          && request.resource.data.updatedAt >= resource.data.updatedAt;
+        allow delete: if false;
+      }
+
+      // Lightweight project presence. One identity-bound document per signed-in user.
+      // Presence is ephemeral UI state only: no business data, no typed text, no history.
+      match /presence/{uid} {
+        allow read: if isMember(projectId);
+        allow create: if isMember(projectId)
+          && uid == request.auth.uid
+          && request.resource.data.projectId == projectId
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.email is string
+          && request.resource.data.email.lower() == signedInEmail()
+          && request.resource.data.module is string
+          && request.resource.data.clientType is string
+          && request.resource.data.deviceId is string
+          && request.resource.data.clientLastSeen is number
+          && request.resource.data.updatedAt is number
+          && request.resource.data.lastSeen == request.time;
+        allow update: if isMember(projectId)
+          && uid == request.auth.uid
+          && resource.data.projectId == projectId
+          && resource.data.uid == request.auth.uid
+          && request.resource.data.projectId == projectId
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.email is string
+          && request.resource.data.email.lower() == signedInEmail()
+          && request.resource.data.module is string
+          && request.resource.data.clientType is string
+          && request.resource.data.deviceId is string
+          && request.resource.data.clientLastSeen is number
+          && request.resource.data.clientLastSeen >= resource.data.clientLastSeen
+          && request.resource.data.updatedAt is number
+          && request.resource.data.updatedAt >= resource.data.updatedAt
+          && request.resource.data.lastSeen == request.time;
+        allow delete: if isMember(projectId) && uid == request.auth.uid;
+      }
+
+      // The referenced message must be NEW in the very same atomic batch.
+      // No summary-only increment, no reuse of an existing message, no ghost unread.
+      function chatSummaryNewMessageIsAtomic(projectId, conversationId) {
+        return 'lastMessageId' in request.resource.data
+          && request.resource.data.lastMessageId is string
+          && request.resource.data.lastMessageId.size() > 0
+          && request.resource.data.lastMessageId.size() <= 190
+          && !exists(/databases/$(database)/documents/projects/$(projectId)/conversations/$(conversationId)/messages/$(request.resource.data.lastMessageId))
+          && existsAfter(/databases/$(database)/documents/projects/$(projectId)/conversations/$(conversationId)/messages/$(request.resource.data.lastMessageId))
+          && getAfter(/databases/$(database)/documents/projects/$(projectId)/conversations/$(conversationId)/messages/$(request.resource.data.lastMessageId)).data.id == request.resource.data.lastMessageId
+          && getAfter(/databases/$(database)/documents/projects/$(projectId)/conversations/$(conversationId)/messages/$(request.resource.data.lastMessageId)).data.projectId == projectId
+          && getAfter(/databases/$(database)/documents/projects/$(projectId)/conversations/$(conversationId)/messages/$(request.resource.data.lastMessageId)).data.conversationId == conversationId
+          && getAfter(/databases/$(database)/documents/projects/$(projectId)/conversations/$(conversationId)/messages/$(request.resource.data.lastMessageId)).data.senderUid == request.auth.uid
+          && getAfter(/databases/$(database)/documents/projects/$(projectId)/conversations/$(conversationId)/messages/$(request.resource.data.lastMessageId)).data.createdAt == request.time;
+      }
+
+      // P21.97: new message and its counted conversation summary must commit together.
+      // Existing Chat history and message updates remain readable/editable unchanged.
+      function chatMessageHasAtomicSummary(projectId, conversationId, messageId) {
+        let summaryPath = /databases/$(database)/documents/projects/$(projectId)/conversations/$(conversationId);
+        let summaryAfter = getAfter(summaryPath).data;
+        return existsAfter(summaryPath)
+          && summaryAfter.id == conversationId
+          && summaryAfter.projectId == projectId
+          && summaryAfter.lastMessageId == messageId
+          && summaryAfter.lastSenderUid == request.auth.uid
+          && summaryAfter.lastMessageAt == request.time
+          && (
+            (!exists(summaryPath) && summaryAfter.messageCount == 1)
+            || (exists(summaryPath) && (
+              (!('messageCount' in get(summaryPath).data) && summaryAfter.messageCount == 1)
+              || (('messageCount' in get(summaryPath).data)
+                && summaryAfter.messageCount == get(summaryPath).data.messageCount + 1)
+            ))
+          );
+      }
+
+      // Project chat is deliberately separated from construction records. VIEWER may chat,
+      // but every message is identity-bound and hard delete is disabled.
+      match /conversations/{conversationId} {
+        allow read: if isMember(projectId);
+        // Conversation summary is written only as part of sending a message. Keep
+        // identity/project fields bound and require messageCount to move forward by
+        // exactly one so a modified client cannot arbitrarily clear/inflate unread state.
+        allow create: if isMember(projectId)
+          && request.resource.data.projectId == projectId
+          && request.resource.data.id == conversationId
+          && request.resource.data.lastSenderUid == request.auth.uid
+          && request.resource.data.lastMessageAt == request.time
+          && request.resource.data.messageCount == 1
+          && chatSummaryNewMessageIsAtomic(projectId, conversationId);
+        allow update: if isMember(projectId)
+          && request.resource.data.projectId == resource.data.projectId
+          && request.resource.data.id == resource.data.id
+          && request.resource.data.lastSenderUid == request.auth.uid
+          && request.resource.data.lastMessageAt == request.time
+          && (
+            (!('messageCount' in resource.data) && request.resource.data.messageCount == 1)
+            || (('messageCount' in resource.data) && request.resource.data.messageCount == resource.data.messageCount + 1)
+          )
+          && chatSummaryNewMessageIsAtomic(projectId, conversationId);
+        allow delete: if false;
+
+        match /messages/{messageId} {
+          allow read: if isMember(projectId);
+          allow create: if isMember(projectId)
+            && request.resource.data.projectId == projectId
+            && request.resource.data.conversationId == conversationId
+            && request.resource.data.senderUid == request.auth.uid
+            && request.resource.data.id == messageId
+            && chatMessageHasAtomicSummary(projectId, conversationId, messageId)
+            && request.resource.data.senderEmail is string
+            && request.resource.data.senderEmail.lower() == signedInEmail()
+            && request.resource.data.clientMessageId is string
+            && request.resource.data.createdAt == request.time
+            && (!(request.resource.data.mentions is list) || !('everyone' in request.resource.data.mentions) || isAdmin(projectId));
+          allow update: if isMember(projectId)
+            && resource.data.senderUid == request.auth.uid
+            && request.resource.data.senderUid == resource.data.senderUid
+            && request.resource.data.senderEmail == resource.data.senderEmail
+            && request.resource.data.projectId == resource.data.projectId
+            && request.resource.data.conversationId == resource.data.conversationId
+            && request.resource.data.clientMessageId == resource.data.clientMessageId
+            && request.resource.data.createdAt == resource.data.createdAt
+            && (!(request.resource.data.mentions is list) || !('everyone' in request.resource.data.mentions) || isAdmin(projectId));
+          allow delete: if false;
+        }
+
+        match /members/{uid} {
+          allow read: if isMember(projectId);
+          allow create: if isMember(projectId)
+            && uid == request.auth.uid
+            && request.resource.data.uid == request.auth.uid
+            && request.resource.data.projectId == projectId
+            && request.resource.data.conversationId == conversationId;
+          allow update: if isMember(projectId)
+            && uid == request.auth.uid
+            && request.resource.data.uid == request.auth.uid
+            && request.resource.data.projectId == projectId
+            && request.resource.data.conversationId == conversationId
+            // A delayed reconnect from a second device must never roll back
+            // a previously acknowledged unread watermark. Legacy records
+            // without a valid counter retain the pre-existing write behavior.
+            && (
+              !('lastReadMessageCount' in resource.data)
+              || !(resource.data.lastReadMessageCount is int)
+              || (
+                'lastReadMessageCount' in request.resource.data
+                && request.resource.data.lastReadMessageCount is int
+                && request.resource.data.lastReadMessageCount >= resource.data.lastReadMessageCount
+              )
+            );
+          allow delete: if uid == request.auth.uid;
+        }
+      }
+
+      // ADMIN-owned metadata; warehouse vouchers remain the ONLY source of stock.
+      // Explicit path is excluded from generic writes to enforce the schema and
+      // prevent hard-deletion of a catalog identity on any device.
+      match /equipment_catalog/{equipmentId} {
+        allow read: if isMember(projectId);
+        allow create: if canAdminOperate(projectId)
+          && request.resource.data.id == equipmentId
+          && request.resource.data.projectId == projectId
+          && request.resource.data.name is string && request.resource.data.name.size() > 0
+          && (!('displayName' in request.resource.data) || (request.resource.data.displayName is string && request.resource.data.displayName.size() > 0 && request.resource.data.displayName.size() <= 180))
+          && request.resource.data.unit is string && request.resource.data.unit.size() > 0
+          && request.resource.data.category is string
+          && request.resource.data.brand is string
+          && request.resource.data.model is string
+          && request.resource.data.specifications is string
+          && request.resource.data.notes is string
+          && (!('kgPerUnit' in request.resource.data) || request.resource.data.kgPerUnit == null
+            || (request.resource.data.kgPerUnit is number && request.resource.data.kgPerUnit > 0 && request.resource.data.kgPerUnit <= 1000000000000))
+          && request.resource.data.revision == 1
+          && request.resource.data.createdAt is number
+          && request.resource.data.updatedAt is number
+          && (!('order' in request.resource.data) || (request.resource.data.order is int && request.resource.data.order > 0))
+          && request.resource.data.keys().hasOnly([
+            'id','projectId','name','displayName','unit','category','brand','model',
+            'specifications','notes','kgPerUnit','revision','createdAt','updatedAt','order'
+          ]);
+        allow update: if canAdminOperate(projectId)
+          && resource.data.get('trashDiscardedAt', null) == null
+          && request.resource.data.id == resource.data.id
+          && request.resource.data.projectId == resource.data.projectId
+          && request.resource.data.name == resource.data.name
+          && (!('displayName' in request.resource.data) || (request.resource.data.displayName is string && request.resource.data.displayName.size() > 0 && request.resource.data.displayName.size() <= 180))
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.unit is string && request.resource.data.unit.size() > 0
+          && request.resource.data.revision == resource.data.revision + 1
+          && (!('kgPerUnit' in request.resource.data) || request.resource.data.kgPerUnit == null
+            || (request.resource.data.kgPerUnit is number && request.resource.data.kgPerUnit > 0 && request.resource.data.kgPerUnit <= 1000000000000))
+          && request.resource.data.updatedAt >= resource.data.updatedAt
+          && (!('order' in request.resource.data) || (request.resource.data.order is int && request.resource.data.order > 0))
+          // Normal metadata/restore path cannot introduce a discard marker.
+          // Discard is a separate, one-way lifecycle transition, only for an already deleted row.
+          && (
+            (
+              (!('deletedAt' in resource.data) || resource.data.deletedAt == null
+                || request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'deletedAt','deletedByUid','revision','updatedAt'
+                ]))
+              && (!('deletedAt' in request.resource.data)
+                || request.resource.data.deletedAt == null
+                || (request.resource.data.deletedAt is number && request.resource.data.deletedAt > 0))
+              && (!('deletedByUid' in request.resource.data)
+                || request.resource.data.deletedByUid == null
+                || request.resource.data.deletedByUid == request.auth.uid)
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'displayName','unit','category','brand','model','specifications','notes','kgPerUnit','revision','updatedAt',
+                'deletedAt','deletedByUid','order'
+              ])
+            ) || (
+              resource.data.get('deletedAt', null) is number && resource.data.deletedAt > 0
+              && request.resource.data.trashDiscardedAt is int
+              && request.resource.data.trashDiscardedAt >= resource.data.deletedAt
+              && request.resource.data.trashDiscardedAt == request.resource.data.updatedAt
+              && request.resource.data.trashDiscardedByUid == request.auth.uid
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'trashDiscardedAt','trashDiscardedByUid','revision','updatedAt'
+              ])
+            )
+          );
+        allow delete: if false;
+      }
+
+            // Derived warehouse balances. Inventory transaction rows remain the ledger/source;
+      // this aggregate exists only for online atomic stock validation and fast reads.
+      // Clients may read it, but normal generic autosave cannot hard-delete it.
+      match /inventory_balances/{balanceId} {
+        allow read: if isMember(projectId);
+        // Evaluate the EDITOR branch only once: repeating canEdit/isAdmin
+        // exceeds Firestore's 1000-expression limit for otherwise valid writes.
+        allow create: if projectIsActive(projectId)
+          && request.resource.data.id == balanceId
+          && request.resource.data.projectId == projectId
+          && request.resource.data.onHand is number
+          && request.resource.data.onHand >= 0
+          && request.resource.data.revision >= 1
+          && ((isEditor(projectId) && editorBalanceCreateMetadataSafe())
+            || isAdmin(projectId));
+        allow update: if projectIsActive(projectId)
+          && request.resource.data.id == resource.data.id
+          && request.resource.data.projectId == resource.data.projectId
+          && request.resource.data.onHand is number
+          && request.resource.data.onHand >= 0
+          && request.resource.data.revision > resource.data.revision
+          && request.resource.data.updatedAt >= resource.data.updatedAt
+          && ((isEditor(projectId) && editorBalanceUpdateMetadataSafe())
+            || isAdmin(projectId));
+        allow delete: if false;
+      }
+
+      // V6 data-schema financial isolation. Firestore cannot field-filter a readable
+      // document, so unitPrice lives in a separate ADMIN-only collection.
+      match /work_volume_financials/{recordId} {
+        allow read, create, update: if canAdminOperate(projectId);
+        allow delete: if canAdminOperate(projectId);
+      }
+
+      // V6.3.0 Firebase-only business lifecycle. VIEWER reads only; EDITOR/ADMIN edit.
+      // ENGINEER remains accepted as a temporary legacy alias for deployed member docs.
+      // Core business records are soft-delete only and reject stale revision/updatedAt
+      // overwrites. Shared settings/trash metadata are ADMIN-owned structure; legacy
+      // floor_plan_images Firestore fallback is read-only until verified purge.
+      // Field-photo writes are matched separately to stay within the Firestore
+      // Rules expression budget while preserving ADMIN legacy migration rights.
+      match /photos/{photoId} {
+        allow create: if isEditor(projectId) && projectIsActive(projectId)
+          && editorPhotoCreateSafe(projectId, photoId)
+          && coreCreateLifecycleIsValid(photoId);
+        allow update: if isEditor(projectId) && projectIsActive(projectId)
+          && editorPhotoIdentityAndLifecycleAreSafe(projectId)
+          && editorPhotoCloudPointerValid(projectId, photoId)
+          && coreIdentityUpdateIsValid(photoId) && lifecycleUpdateIsMonotonic();
+      }
+
+      // P0 warehouse transfer hardening (EDITOR receipt only): avoid evaluating
+      // the broad generic project-create allow expression for a verified IN voucher.
+      // Keep exact atomic getAfter balance+inbox proof and active lifecycle checks.
+      // This grants no OUT, update, delete or unrelated inventory writes.
+      match /inventory/{receiptId} {
+        // Fast-fail non-transfer rows before costly cross-project auth checks.
+        // Both this match and the generic project match are evaluated for inventory.
+        allow update: if ('warehouseTransferId' in resource.data)
+          // Only ADMIN may enter the expensive cross-project correction path;
+          // EDITOR receipt acceptance must keep using the separate existing create gate.
+          && canAdminOperate(projectId)
+          && ((resource.data.get('sourceType', '') == 'project-transfer-out'
+            && warehouseTransferSourceCorrectionSafe(projectId, receiptId))
+            || (resource.data.get('sourceType', '') == 'project-transfer-in'
+            && warehouseTransferReceiptCorrectionSafe(projectId, receiptId)));
+        allow create: if ('warehouseTransferId' in request.resource.data)
+          && request.resource.data.get('sourceType', '') == 'project-transfer-in'
+          && projectIsActive(projectId)
+          && (isEditor(projectId) || isAdmin(projectId))
+          && editorCreatesActiveOnly()
+          && coreCreateLifecycleIsValid(receiptId)
+          && editorWarehouseInboundReceiptSafe(projectId, receiptId);
+      }
+
+      // Cross-project transfer inbox. A source OUT and target pending document must
+      // coexist in one atomic transaction. Only editable projects can participate.
+      // This collection is excluded from all generic business-write branches.
+      match /warehouse_incoming/{transferId} {
+        allow read: if isMember(projectId);
+        allow create: if canEdit(projectId)
+          && request.resource.data.keys().hasOnly([
+            'id','fromProjectId','toProjectId','sourceTransactionId','itemKind',
+            'materialName','originalMaterialId','unit','quantity','date','handler',
+            'notes','status','createdAt','createdByUid'
+          ])
+          && request.resource.data.id == transferId
+          && request.resource.data.toProjectId == projectId
+          && request.resource.data.fromProjectId is string
+          && request.resource.data.fromProjectId != projectId
+          && canEdit(request.resource.data.fromProjectId)
+          && request.resource.data.sourceTransactionId is string
+          && request.resource.data.sourceTransactionId.size() > 0
+          && request.resource.data.itemKind in ['material','equipment']
+          && request.resource.data.materialName is string
+          && request.resource.data.materialName.size() > 0
+          && request.resource.data.unit is string
+          && request.resource.data.unit.size() > 0
+          && request.resource.data.quantity is number
+          && request.resource.data.quantity > 0
+          && request.resource.data.status == 'pending'
+          && request.resource.data.createdAt is number
+          && request.resource.data.createdByUid == request.auth.uid
+          && getAfter(/databases/$(database)/documents/projects/$(request.resource.data.fromProjectId)/inventory/$(request.resource.data.sourceTransactionId)).data.warehouseTransferId == transferId
+          && getAfter(/databases/$(database)/documents/projects/$(request.resource.data.fromProjectId)/inventory/$(request.resource.data.sourceTransactionId)).data.transferToProjectId == projectId;
+        // Ordinary pending → received confirmation is an EDITOR operation.
+        // Fast-fail corrections when status changes, BEFORE cross-project get/getAfter
+        // to avoid exhausting the Rules expression budget during receipt acceptance.
+        allow update: if resource.data.status == request.resource.data.status
+          && canAdminOperate(projectId)
+          && warehouseTransferInboxCorrectionSafe(projectId, transferId);
+        allow update: if canEdit(projectId)
+          && resource.data.toProjectId == projectId
+          && resource.data.status == 'pending'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status','receiptId','receivedAt','receivedByUid'
+          ])
+          && request.resource.data.status == 'received'
+          && request.resource.data.receiptId == 'NK-' + transferId
+          && request.resource.data.receivedAt is number
+          && request.resource.data.receivedByUid == request.auth.uid
+          && getAfter(/databases/$(database)/documents/projects/$(projectId)/inventory/$(request.resource.data.receiptId)).data.warehouseTransferId == transferId
+          && getAfter(/databases/$(database)/documents/projects/$(projectId)/inventory/$(request.resource.data.receiptId)).data.type == 'in';
+        allow delete: if false;
+      }
+
+      match /{collectionName}/{recordId} {
+        allow read: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts' && collectionName != 'warehouse_incoming'
+          && isMember(projectId)
+          && (collectionName != 'trash' || canAdminOperate(projectId))
+          && (collectionName != 'work_volumes' || !('unitPrice' in resource.data) || isAdmin(projectId));
+        // Master project structure is ADMIN-only. EDITOR may create operational records
+        // (defect, warehouse transaction, crew log, photo metadata) and may update only
+        // explicitly allowed operational fields on rooms/checklist. VIEWER remains read-only.
+        // Exclude transfer-IN vouchers before expensive generic permission checks.
+        // This is evaluated on every inventory create, including dedicated matches.
+        allow create: if (collectionName != 'inventory'
+            || !('warehouseTransferId' in request.resource.data)
+            || request.resource.data.get('sourceType', '') != 'project-transfer-in')
+          && collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts' && collectionName != 'warehouse_incoming'
+          && !isLegacyReadOnlyCollection(collectionName)
+          && (collectionName != 'floor_plans' || floorGroupIsNotDeleting(projectId))
+          && (collectionName != 'work_volumes' || !('unitPrice' in request.resource.data))
+          && (collectionName != 'inventory' || !('warehouseTransferId' in request.resource.data) || linkedWarehouseInventoryCreateSafe(projectId, recordId))
+          && (
+            canAdminOperate(projectId)
+            || (collectionName == 'trash' && editorOwnCrewTrashReceipt(projectId, recordId))
+            || (isEditor(projectId) && projectIsActive(projectId) && (
+              (collectionName == 'photos' && false)
+              || (collectionName == 'crew_records' && editorCreatesOwnedCrewRecord())
+              || (collectionName != 'crew_records' && isEditorOperationalCollection(collectionName) && editorCreatesActiveOnly())
+            ))
+          )
+          && (!isCoreBusinessCollection(collectionName) || coreCreateLifecycleIsValid(recordId));
+        allow update: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts' && collectionName != 'warehouse_incoming'
+          && !isLegacyReadOnlyCollection(collectionName)
+          && (collectionName != 'inventory' || !('warehouseTransferId' in resource.data))
+          && (collectionName != 'floor_plans' || floorGroupIsNotDeleting(projectId))
+          && (collectionName != 'work_volumes' || !('unitPrice' in request.resource.data))
+          && (
+            canAdminOperate(projectId)
+            || (collectionName == 'trash' && isEditor(projectId) && resource.data.deletedByUid == request.auth.uid && request.resource.data == resource.data)
+            || (isEditor(projectId) && projectIsActive(projectId) && (
+              (collectionName == 'rooms' && editorRoomOperationalUpdateOnly())
+              || (collectionName == 'checklist' && editorChecklistOperationalUpdateOnly())
+              || (collectionName == 'crew_records' && (editorUpdatesActiveCrewRecord() || editorSoftDeletesOwnCrewRecord()))
+              || (collectionName != 'crew_records' && isEditorOperationalCollection(collectionName) && editorKeepsActiveLifecycle())
+            ))
+          )
+          && (!isCoreBusinessCollection(collectionName) || (coreIdentityUpdateIsValid(recordId) && lifecycleUpdateIsMonotonic()));
+        allow delete: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts' && collectionName != 'warehouse_incoming'
+          && canAdminOperate(projectId)
+          && (collectionName != 'inventory' || !('warehouseTransferId' in resource.data))
+          && !isCoreBusinessCollection(collectionName);
+
+        // Legacy Firestore binary chunks are read-only during Storage migration. Physical
+        // cleanup is ADMIN-only after migration verification; no new chunks may be written.
+        match /{nestedCollection}/{nestedId} {
+          allow read: if isMember(projectId);
+          allow delete: if canAdminOperate(projectId);
+          allow create, update: if false;
+        }
+      }
+    }
+
+    // Primary Drive Bridge endpoint/config is readable to authenticated clients,
+    // but only the designated Drive owner can change it.
+    match /app_config/{configId} {
+      allow read: if isGoogleAuthed();
+      allow create, update, delete: if isGoogleAuthed() && signedInEmail() == 'lengochieu1211@gmail.com';
+    }
+
+    // Durable discovery index. It does NOT grant project access; project reads still
+    // require projects/{projectId}/members or owner checks above. The signed-in user can
+    // only read index rows for their own email; project ADMINs maintain the rows.
+    match /projectAccess/{accessId} {
+      allow read: if isGoogleAuthed() && (
+        (resource.data.email is string && resource.data.email == signedInEmail())
+        || isAdmin(resource.data.projectId)
+      );
+      allow create: if isGoogleAuthed()
+        && request.resource.data.projectId is string
+        && request.resource.data.email is string
+        && isAdmin(request.resource.data.projectId);
+      allow update: if isGoogleAuthed()
+        && resource.data.projectId == request.resource.data.projectId
+        && resource.data.email == request.resource.data.email
+        && isAdmin(resource.data.projectId);
+      allow delete: if isGoogleAuthed() && isAdmin(resource.data.projectId);
+    }
+
+    match /users/{userId} {
+      allow read, create, update: if isGoogleAuthed() && request.auth.uid == userId;
+      allow delete: if false;
+
+      match /devices/{deviceId} {
+        allow read, create, update: if isGoogleAuthed() && request.auth.uid == userId
+          && request.resource.data.deviceId == deviceId;
+        allow delete: if isGoogleAuthed() && request.auth.uid == userId;
+      }
+    }
+
+    match /projectInvitations/{invitationId} {
+      allow read: if isGoogleAuthed() && (
+        (resource.data.invitedEmail is string && resource.data.invitedEmail.lower() == signedInEmail()) ||
+        (resource.data.email is string && resource.data.email.lower() == signedInEmail()) ||
+        resource.data.createdByUid == request.auth.uid ||
+        isMember(resource.data.projectId)
+      );
+      allow create: if isGoogleAuthed() && isAdmin(request.resource.data.projectId);
+      allow update, delete: if isGoogleAuthed() && (
+        isAdmin(resource.data.projectId) ||
+        (resource.data.invitedEmail is string && resource.data.invitedEmail.lower() == signedInEmail()) ||
+        (resource.data.email is string && resource.data.email.lower() == signedInEmail())
+      );
+    }
+
+    match /cloud_backups/{backupId} {
+      allow read, delete: if isGoogleAuthed() && resource.data.ownerUid == request.auth.uid;
+      allow create: if isGoogleAuthed() && request.resource.data.ownerUid == request.auth.uid;
+      allow update: if isGoogleAuthed()
+        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerUid == request.auth.uid;
+    }
+  }
+}
+)
+          && !d.itemKey.split('"')[3].matches('(?i)^MAT-LEGACY-.*')
+          && recordId == '%5B%22material-id%22%2C%22' + d.itemKey.split('"')[3] + '%22%5D';
+      }
+      function materialOrderNonMaterialKey(d, recordId) {
+        return (d.itemKey == 'hnl-warehouse-order-expected-date'
+            && recordId == d.itemKey)
+          || (d.itemKey.matches('^\\["equipment",.*')
+            && recordId.matches('^%5B%22equipment%22%2C%22.*'));
+      }
+      function materialOrderWriterMode(projectId, recordId, creating) {
+        let d = request.resource.data;
+        let fence = materialOrderFencePath(projectId);
+        return d.itemKey != 'hnl-warehouse-order-material-id-mode'
+          && !materialOrderFenceRecord(recordId)
+          && (
+            // Existing behavior for projects not opted in, except the new
+            // namespace cannot be populated before the migration fence.
+            (!exists(fence) && !materialOrderIdNamespace(d) && !materialOrderIdPhysicalNamespace(recordId))
+            || materialOrderNonMaterialKey(d, recordId)
+            || (exists(fence) && materialOrderIdKeyBound(d, recordId)
+              && (get(fence).data.revision == 2
+                || (creating && canAdminOperate(projectId)
+                  && get(fence).data.revision == 1 && getAfter(fence).data.revision == 2)))
+          );
+      }
+
       match /warehouse_order_drafts/{recordId} {
         allow read: if isMember(projectId);
-        allow create: if canWriteWarehouseOrder(projectId) && validSharedOrderPayload(projectId, recordId)
-          && request.resource.data.revision == 1;
-        allow update: if canWriteWarehouseOrder(projectId) && validSharedOrderPayload(projectId, recordId)
-          && request.resource.data.projectId == resource.data.projectId
-          && request.resource.data.itemKey == resource.data.itemKey
-          && resource.data.revision is int
-          && request.resource.data.revision == resource.data.revision + 1;
+        allow create: if (materialOrderFencePayload(projectId, recordId)
+            && request.resource.data.revision == 1)
+          || (canWriteWarehouseOrder(projectId) && validSharedOrderPayload(projectId, recordId)
+            && request.resource.data.revision == 1 && materialOrderWriterMode(projectId, recordId, true));
+        allow update: if (materialOrderFencePayload(projectId, recordId)
+            && resource.data.itemKey == recordId && resource.data.revision == 1
+            && request.resource.data.revision == 2)
+          || (canWriteWarehouseOrder(projectId) && validSharedOrderPayload(projectId, recordId)
+            && request.resource.data.projectId == resource.data.projectId
+            && request.resource.data.itemKey == resource.data.itemKey
+            && resource.data.revision is int
+            && request.resource.data.revision == resource.data.revision + 1
+            && materialOrderWriterMode(projectId, recordId, false));
         allow delete: if false;
       }
 
