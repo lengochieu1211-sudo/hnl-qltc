@@ -1,4 +1,6 @@
-import React from 'react';
+import React,{useState} from 'react';
+import {WarehouseOrderSheet} from '../../../src/components/WarehouseOrderSheet';
+import type {WarehouseOrderSync} from '../../../src/hooks/useWarehouseOrderSync';
 import {createRoot} from 'react-dom/client';
 import {MaterialOrderReviewTable} from '../../../src/components/MaterialOrderReadOnlyReview';
 import {buildMaterialOrderReadOnlyReview} from '../../../src/utils/materialOrderReadOnlyReview';
@@ -13,4 +15,23 @@ const retainedRows=[
   {key:warehouseOrderKey('material','Vật tư chưa có ID','Cây'),name:'Vật tư chưa có ID',unit:'Cây',values:{quantity:1000,kgPerUnit:6.76,quantityExpression:'',kgPerUnitExpression:''}},
   {key:warehouseOrderKey('material','Chỉ lưu tại máy','Cây'),name:'Chỉ lưu tại máy',unit:'Cây',values:{quantity:5,kgPerUnit:2,quantityExpression:'=2+3',kgPerUnitExpression:''}}
 ];
-createRoot(document.getElementById('root')!).render(<main className="mx-auto max-w-5xl p-3">{compact?<details data-hnl-retained-material-order-drafts="true"><summary>Dữ liệu đặt hàng đã giữ lại (2)</summary><MaterialOrderReviewTable review={data} retainedRows={retainedRows}/></details>:<MaterialOrderReviewTable review={data}/>}</main>);
+function OrderSheetFixture(){
+  const [date,setDate]=useState('2026-12-31');
+  const activeKey=warehouseOrderKey('material','Thanh thử mới','Cây');
+  const equipmentKey=warehouseOrderKey('equipment','Máy khoan','Bộ');
+  const oldKey=warehouseOrderKey('material','Chỉ lưu tại máy','Cây');
+  const emptyOldKey=warehouseOrderKey('material','Vật tư cũ không đặt','Cây');
+  const sync={draft:{
+    [activeKey]:{quantity:10,kgPerUnit:2},
+    [equipmentKey]:{quantity:1,kgPerUnit:4},
+    [oldKey]:{quantity:1000,kgPerUnit:6.76,quantityExpression:'=500*2'},
+    [emptyOldKey]:{quantity:0,kgPerUnit:3}
+  },expectedDate:date,cloudState:'ready',cloudError:'',saveError:false,pendingCount:0,conflicts:[],eligibleLegacyCount:0,
+  setValue:()=>{},updateExpectedDate:setDate,flushPending:()=>{},acceptCloudConflicts:()=>{},importLocalDraft:()=>{}} as WarehouseOrderSync;
+  return <WarehouseOrderSheet open onClose={()=>{}} projectId={pid} projectName="Dự án thử" projectLocation="" contractorName="" canEdit initialKind="material" sync={sync} items={[
+    {key:activeKey,kind:'material',name:'Thanh thử mới',unit:'Cây',category:'Vật tư'},
+    {key:equipmentKey,kind:'equipment',name:'Máy khoan',unit:'Bộ',category:'Thiết bị'}
+  ]}/>;
+}
+const orderSheet=new URLSearchParams(location.search).has('order');
+createRoot(document.getElementById('root')!).render(orderSheet?<OrderSheetFixture/>:<main className="mx-auto max-w-5xl p-3">{compact?<details data-hnl-retained-material-order-drafts="true"><summary>Dữ liệu đặt hàng đã giữ lại (2)</summary><MaterialOrderReviewTable review={data} retainedRows={retainedRows}/></details>:<MaterialOrderReviewTable review={data}/>}</main>);
