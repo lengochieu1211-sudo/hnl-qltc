@@ -192,8 +192,91 @@ service cloud.firestore {
 
     // Room geometry/identity is ADMIN-owned project structure. EDITOR may update
     // field progress, assignment, inspection and due-date data on an existing room.
+    // QA candidate only: preserve stage order, identity and every non-operational
+    // field. Rules cannot iterate arbitrary arrays; the explicit 60-item ceiling
+    // requires legacy size/compatibility audit before deployment.
+    function editorStageOperationalAt(before, after, index) {
+      return before.size() <= index
+        || before[index] == after[index]
+        || (before[index] is map && after[index] is map
+          && before[index].get('id', '') is string && before[index].get('id', '') != ''
+          && after[index].diff(before[index]).affectedKeys().hasOnly([
+            'status', 'inspectionStatus', 'targetDate', 'assignedTeam', 'teamId'
+          ]));
+    }
+
+    function editorRoomSubItemsOperationalOnly() {
+      let before = resource.data.get('subItems', []);
+      let after = request.resource.data.get('subItems', []);
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['subItems'])
+        || ('subItems' in resource.data && 'subItems' in request.resource.data
+          && before is list && after is list && before.size() == after.size()
+          && before.size() <= 60
+          && editorStageOperationalAt(before, after, 0)
+          && editorStageOperationalAt(before, after, 1)
+          && editorStageOperationalAt(before, after, 2)
+          && editorStageOperationalAt(before, after, 3)
+          && editorStageOperationalAt(before, after, 4)
+          && editorStageOperationalAt(before, after, 5)
+          && editorStageOperationalAt(before, after, 6)
+          && editorStageOperationalAt(before, after, 7)
+          && editorStageOperationalAt(before, after, 8)
+          && editorStageOperationalAt(before, after, 9)
+          && editorStageOperationalAt(before, after, 10)
+          && editorStageOperationalAt(before, after, 11)
+          && editorStageOperationalAt(before, after, 12)
+          && editorStageOperationalAt(before, after, 13)
+          && editorStageOperationalAt(before, after, 14)
+          && editorStageOperationalAt(before, after, 15)
+          && editorStageOperationalAt(before, after, 16)
+          && editorStageOperationalAt(before, after, 17)
+          && editorStageOperationalAt(before, after, 18)
+          && editorStageOperationalAt(before, after, 19)
+          && editorStageOperationalAt(before, after, 20)
+          && editorStageOperationalAt(before, after, 21)
+          && editorStageOperationalAt(before, after, 22)
+          && editorStageOperationalAt(before, after, 23)
+          && editorStageOperationalAt(before, after, 24)
+          && editorStageOperationalAt(before, after, 25)
+          && editorStageOperationalAt(before, after, 26)
+          && editorStageOperationalAt(before, after, 27)
+          && editorStageOperationalAt(before, after, 28)
+          && editorStageOperationalAt(before, after, 29)
+          && editorStageOperationalAt(before, after, 30)
+          && editorStageOperationalAt(before, after, 31)
+          && editorStageOperationalAt(before, after, 32)
+          && editorStageOperationalAt(before, after, 33)
+          && editorStageOperationalAt(before, after, 34)
+          && editorStageOperationalAt(before, after, 35)
+          && editorStageOperationalAt(before, after, 36)
+          && editorStageOperationalAt(before, after, 37)
+          && editorStageOperationalAt(before, after, 38)
+          && editorStageOperationalAt(before, after, 39)
+          && editorStageOperationalAt(before, after, 40)
+          && editorStageOperationalAt(before, after, 41)
+          && editorStageOperationalAt(before, after, 42)
+          && editorStageOperationalAt(before, after, 43)
+          && editorStageOperationalAt(before, after, 44)
+          && editorStageOperationalAt(before, after, 45)
+          && editorStageOperationalAt(before, after, 46)
+          && editorStageOperationalAt(before, after, 47)
+          && editorStageOperationalAt(before, after, 48)
+          && editorStageOperationalAt(before, after, 49)
+          && editorStageOperationalAt(before, after, 50)
+          && editorStageOperationalAt(before, after, 51)
+          && editorStageOperationalAt(before, after, 52)
+          && editorStageOperationalAt(before, after, 53)
+          && editorStageOperationalAt(before, after, 54)
+          && editorStageOperationalAt(before, after, 55)
+          && editorStageOperationalAt(before, after, 56)
+          && editorStageOperationalAt(before, after, 57)
+          && editorStageOperationalAt(before, after, 58)
+          && editorStageOperationalAt(before, after, 59));
+    }
+
     function editorRoomOperationalUpdateOnly() {
       return editorKeepsActiveLifecycle()
+        && editorRoomSubItemsOperationalOnly()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'frameStatus', 'boardStatus', 'frameInspectionStatus', 'boardInspectionStatus',
           'inspectionStatus', 'inspectorName', 'notes', 'assignedTeam', 'teamId',

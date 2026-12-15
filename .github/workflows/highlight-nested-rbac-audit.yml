@@ -1,0 +1,38 @@
+name: HNL Highlight nested RBAC baseline audit (NO DEPLOY)
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'scripts/highlight-nested-rbac-audit.mjs'
+      - '.github/workflows/highlight-nested-rbac-audit.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GCLOUD_PROJECT: demo-hnl-qltc-highlight-audit
+      FIREBASE_PROJECT_ID: demo-hnl-qltc-highlight-audit
+      FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
+      FIREBASE_AUTH_EMULATOR_HOST: 127.0.0.1:9099
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - name: Audit disposable authenticated current Rules
+        run: npx --yes firebase-tools@13.35.1 emulators:exec --config firebase.rules-ci.json --only auth,firestore --project demo-hnl-qltc-highlight-audit "node scripts/highlight-nested-rbac-audit.mjs"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: HNL-HIGHLIGHT-NESTED-RBAC-AUDIT
+          path: runtime-evidence/highlight-rbac/
+          if-no-files-found: warn
+          retention-days: 30
