@@ -28,8 +28,10 @@ try{
    await p.waitForFunction(()=>window.formulaFixture.local().writes===1);
    const after=(await read(p)).find(r=>r.id==='R1');verify(after,'Vách kiểm thử','C2');assert.equal(after.subItems[0].id,'S1');
    await go(p);verify((await read(p))[0],'Vách kiểm thử','C2');
-   const mark=p.locator('[data-hnl-highlight-layer-room="R1"]');await mark.scrollIntoViewIfNeeded();
-   if(width<500){const b=await mark.boundingBox();assert(b);await p.touchscreen.tap(b.x+b.width/2,b.y+b.height/2);}else await mark.click();
+   // The visible center label deliberately intercepts the SVG center; it invokes the same room selection handler.
+   const label=p.locator('div.absolute.pointer-events-auto.cursor-pointer > span').filter({hasText:/^Phòng công thức$/});
+   await label.waitFor({state:'visible'});
+   if(width<500)await label.tap();else await label.click();
    await p.getByTitle('Sao chép căn này',{exact:true}).click();
    await p.evaluate(()=>window.formulaFixture.offline());
    await p.getByTitle('Dán căn đã copy',{exact:true}).click();
