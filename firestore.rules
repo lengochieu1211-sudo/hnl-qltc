@@ -616,20 +616,29 @@ service cloud.firestore {
         return d.module == 'rooms' && d.recordId == roomId && d.action == 'UPDATE'
           && d.description == 'HNL_ROOM_WRITE_BASE:' + string(before.revision)
           && d.userUid == request.auth.uid && d.clientTimestamp == after.updatedAt
+          && d.baseUpdatedAt == before.updatedAt
+          && d.baseDeviceId == before.get('updatedByDeviceId', '')
+          && ((d.roomWriteKind == 'category' && before.get('workCategoryId', '') != after.get('workCategoryId', ''))
+            || (d.roomWriteKind == 'ordinary'
+              && before.get('workCategoryId', '') == after.get('workCategoryId', '')
+              && before.get('workCategory', '') == after.get('workCategory', '')))
           && before.revision is int && after.revision is int && after.revision > before.revision;
       }
       function roomProtectedWriteAllowed(projectId, roomId) {
         let before = resource.data;
         let after = request.resource.data;
         let fence = roomCategoryFencePath(projectId, roomId);
-        return !roomCategorySensitiveChanges(before, after)
-          || !existsAfter(fence)
-          || (before.revision is int && after.revision is int && after.revision > before.revision
-            && ((!exists(fence)
-                && after.revision == before.revision + 1
-                && before.get('workCategoryId', '') != after.get('workCategoryId', '')
-                && roomCategoryReceiptMatches(getAfter(fence).data, roomId, before, after))
-              || (exists(fence) && roomProtectedWriteHasReceipt(projectId, roomId, before, after))));
+        let prior = before.get('categoryWriteFenceRevision', 0);
+        let next = after.get('categoryWriteFenceRevision', 0);
+        return (prior == 0 && next == 0)
+          || (prior == 0 && next is int && next > 0 && next == after.revision
+            && before.revision is int && after.revision == before.revision + 1
+            && !exists(fence) && existsAfter(fence)
+            && getAfter(fence).data.roomWriteKind == 'category'
+            && roomCategoryReceiptMatches(getAfter(fence).data, roomId, before, after))
+          || (prior is int && prior > 0 && next == prior
+            && (!roomCategorySensitiveChanges(before, after)
+              || roomProtectedWriteHasReceipt(projectId, roomId, before, after)));
       }
       function roomProtectedWriteHasReceipt(projectId, roomId, before, after) {
         let receipt = roomProtectedReceiptPath(projectId, roomId, after.revision);
@@ -646,11 +655,14 @@ service cloud.firestore {
         // room update by the same auth actor. Its existing RBAC is authoritative:
         // changing workCategoryId is ADMIN-only. No independent audit privilege.
         return roomCategoryReceiptMatches(d, roomId, before, after)
-          && roomCategorySensitiveChanges(before, after)
           && ((logId == roomCategoryFenceId(roomId)
-              && after.revision == before.revision + 1
-              && before.get('workCategoryId', '') != after.get('workCategoryId', ''))
+              && d.roomWriteKind == 'category'
+              && before.get('categoryWriteFenceRevision', 0) == 0
+              && after.get('categoryWriteFenceRevision', 0) == after.revision
+              && after.revision == before.revision + 1)
             || (logId == roomProtectedReceiptId(roomId, after.revision)
+              && before.get('categoryWriteFenceRevision', 0) > 0
+              && after.get('categoryWriteFenceRevision', 0) == before.get('categoryWriteFenceRevision', 0)
               && exists(roomCategoryFencePath(projectId, roomId))));
       }
 
@@ -927,7 +939,8 @@ service cloud.firestore {
               || (collectionName != 'crew_records' && isEditorOperationalCollection(collectionName) && editorCreatesActiveOnly())
             ))
           )
-          && (!isCoreBusinessCollection(collectionName) || coreCreateLifecycleIsValid(recordId));
+          && (!isCoreBusinessCollection(collectionName) || coreCreateLifecycleIsValid(recordId))
+          && (collectionName != 'rooms' || request.resource.data.get('categoryWriteFenceRevision', 0) == 0);
         allow update: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts'
           && !isLegacyReadOnlyCollection(collectionName)
           && (collectionName != 'floor_plans' || floorGroupIsNotDeleting(projectId))

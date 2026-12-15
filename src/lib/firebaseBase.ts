@@ -48,6 +48,7 @@ import { assertP21DemoFullProjectSaveBoundary, assertP21DemoWriterBoundary } fro
 import type { ProjectStructureConfig } from '../utils/structureGroupUtils';
 import type { CrewRecord, TeamInfo, FloorPlan, FloorMetricCalibration, RoomProgressItem, WorkVolume } from '../types';
 import { validateRoomMainCategoryChange, type RoomMainCategoryChangeRequest } from '../utils/roomMainCategoryChange';
+import { buildProtectedRoomReceipt, markRoomWriteSubmitted, selectIsolatedFencedRoom } from '../utils/roomWriteOrigin';
 import { applyFloorMetricCalibration } from '../utils/floorMetricCalibration';
 import { crewAutoTeamId, normalizeTeamDirectoryName } from '../utils/teamDirectoryIntegrity';
 import { commitCrewAutoTeamPair } from './crewAutoTeamCloud';
@@ -2161,13 +2162,17 @@ export async function commitRoomMainCategoryChanges(projectId:string,requests:Ro
         : fenceRefs[i];
       // First correction establishes the room fence. Subsequent corrections
       // require an append-only receipt for the exact next revision.
+      if (fenceReads[i].exists() !== Boolean(room.categoryWriteFenceRevision)) throw Error('Dấu bảo vệ phòng không nhất quán. Chưa đổi.');
       tx.update(roomRefs[i],sanitizePayloadForCloud({...patch,revision,updatedAt,
+        categoryWriteFenceRevision:room.categoryWriteFenceRevision||revision,
         updatedByUid:user.uid,updatedByEmail:normalizeEmail(user.email),
         updatedByDeviceId:getDeviceId(),updatedByDeviceName:getDeviceName()}));
       tx.set(receiptRef,sanitizePayloadForCloud({
         id:receiptRef.id,projectId,userUid:user.uid,userEmail:normalizeEmail(user.email),
         deviceId:getDeviceId(),deviceName:getDeviceName(),module:'rooms',recordId:roomIds[i],
         action:'UPDATE',description:'HNL_ROOM_WRITE_BASE:'+String(room.revision),
+        roomWriteKind:'category',baseUpdatedAt:room.updatedAt,
+        baseDeviceId:String((room as RoomProgressItem & {updatedByDeviceId?:string}).updatedByDeviceId||''),
         clientTimestamp:updatedAt,timestamp:updatedAt,createdAt:updatedAt,
       }));
     });
@@ -2809,6 +2814,33 @@ function buildAuditChangedFields(before: any, after: any): Record<string, { befo
  * Rules still validate role/revision when connectivity returns; stale writes are rejected
  * and the realtime/cache listener reconciles the authoritative server state.
  */
+/** PR613 isolated integration: one fenced room, one atomic SDK batch.
+ * Mixed linked changes remain a release blocker, never commit half a mutation. */
+function prepareIsolatedFencedRoomWrite(projectId:string,diffs:{
+  addedOrModified:Record<string,any[]>;deletedIds:Record<string,any[]>;
+},touchMetadata:boolean){
+  const item=selectIsolatedFencedRoom(diffs,touchMetadata);
+  if(!item)return null;
+  const user=getCurrentAppUser();
+  if(!user?.uid)throw Error('Cần tài khoản đã xác minh để lưu phòng được bảo vệ.');
+  const payload={
+    ...sanitizeSubcollectionItemForCloud('rooms',item),
+    id:String(item.id),deleted:false,deletedAt:null,deletedByUid:null,deletedBy:null,
+    revision:Number(item.revision),updatedAt:Number(item.updatedAt),
+    updatedByUid:user.uid,updatedByEmail:normalizeEmail(user.email),
+    updatedByDeviceId:getDeviceId(),updatedByDeviceName:getDeviceName(),
+  };
+  const receipt=buildProtectedRoomReceipt(item,payload,projectId,{
+    uid:user.uid,email:normalizeEmail(user.email),deviceId:getDeviceId(),deviceName:getDeviceName()
+  });
+  const b=writeBatch(db);
+  // Top-level mergeFields replaces the formula/volume maps, never recursively
+  // merges old category keys back into the new maps.
+  b.set(doc(db,'projects',projectId,'rooms',String(item.id)),payload,{mergeFields:Object.keys(payload)});
+  b.set(doc(db,'projects',projectId,'activityLogs',receipt.id),receipt);
+  return {batch:b,item,payload};
+}
+
 export function queueProjectDiffsToFirestoreOffline(
   projectId: string,
   projectName: string,
@@ -2824,6 +2856,15 @@ export function queueProjectDiffsToFirestoreOffline(
   if (!projectId) return { queuedRecords: 0, commitPromises: [] };
   // Fail before enqueueing ANY batch (including unrelated collections).
   assertP21DemoWriterBoundary(diffs, p21DemoWriterGates);
+  const protectedWrite=prepareIsolatedFencedRoomWrite(projectId,diffs,options.touchProjectMetadata===true);
+  if(protectedWrite){
+    const pending=protectedWrite.batch.commit();
+    // The SDK queue preserves ordering; a later receipt cannot succeed if its
+    // predecessor was rejected because its exact base version will not exist.
+    markRoomWriteSubmitted(protectedWrite.item,protectedWrite.payload);
+    pending.catch(err=>console.warn('[Firestore offline queue] protected room rejected:',err));
+    return {queuedRecords:1,commitPromises:[pending]};
+  }
   const currentUser = getCurrentAppUser();
   let batch = writeBatch(db);
   let operationCount = 0;
@@ -2949,6 +2990,12 @@ export async function saveProjectDiffsToCloud(
     // Fail before root-metadata writes or the first partial 400-record commit.
     assertP21DemoWriterBoundary(diffs, p21DemoWriterGates);
     await ensureAuth();
+    const protectedWrite=prepareIsolatedFencedRoomWrite(projectId,diffs,options.touchProjectMetadata===true);
+    if(protectedWrite){
+      await protectedWrite.batch.commit();
+      markRoomWriteSubmitted(protectedWrite.item,protectedWrite.payload);
+      return;
+    }
 
     const totalChangedRecords =
       Object.values(diffs.addedOrModified).reduce((sum, items) => sum + (Array.isArray(items) ? items.length : 0), 0) +

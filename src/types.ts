@@ -306,6 +306,8 @@ export interface RoomQuantityFormulaSetting {
 }
 
 export interface RoomProgressItem {
+  /** Server-established fence, introduced atomically by explicit category correction. */
+  categoryWriteFenceRevision?: number;
   /** Optional Basic formulas, keyed by stable category identity or sub-item ID. */
   quantityFormulaSettings?: Record<string, RoomQuantityFormulaSetting>;
   id: string;

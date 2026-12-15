@@ -148,6 +148,7 @@ function restoreLocalOmittedImages(cloudItem: any, localItem: any): any {
   return merged;
 }
 import { validateRoomMainCategoryChange, type RoomMainCategoryChangeRequest } from './utils/roomMainCategoryChange';
+import { captureRoomWriteOrigin, carryRoomWriteOrigin } from './utils/roomWriteOrigin';
 import { subscribeToProjectRealtime, saveProjectDiffsToCloud, commitRoomMainCategoryChanges, commitNewCrewTeamAndLog, commitFloorMetricCalibration, queueProjectDiffsToFirestoreOffline, saveProjectToCloud, getCloudPayload, getCurrentRealFirebaseUser, onAuthUserChanged, fetchProjectUserRoleFromCloud, subscribeProjectUserRoleRealtime, subscribeCurrentUserPinResetRealtime, signOutGoogle, fetchCurrentUserProjectsFromCloud, subscribeCurrentUserProjectsRealtime, subscribeProjectSharedSettings, fetchProjectSharedSettingsSnapshot, saveProjectSharedSettings, saveProjectAuditLog, loadProjectFromFirestoreCache, fetchProjectFromCloud, updateProjectPresence } from './lib/firebase';
 import { REALTIME_STATE_KEYS, STATE_KEY_TO_CLOUD_NAME } from './config/realtimeCollections';
 import { hasPendingChatOutboxForCurrentUser } from './lib/chatService';
@@ -3563,7 +3564,7 @@ function AuthenticatedApp() {
             if (!prevItem || prevItem !== item) {
               const previousRevision = Number(prevItem?.revision || 0);
               const incomingRevision = Number((item as any)?.revision || 0);
-              return {
+              const stampedItem = {
                 ...item,
                 updatedAt: now,
                 revision: Math.max(previousRevision, incomingRevision, 0) + 1,
@@ -3574,6 +3575,7 @@ function AuthenticatedApp() {
                 deletedByUid: null,
                 deletedBy: null,
               };
+              return col === 'roomProgressList' ? captureRoomWriteOrigin(prevItem, stampedItem) : stampedItem;
             }
             return item;
           });
@@ -3699,7 +3701,7 @@ function AuthenticatedApp() {
           const { updatedAt: _cu, ...curRest } = curItem;
           const { updatedAt: _tu, ...targetRest } = item;
           if (JSON.stringify(curRest) !== JSON.stringify(targetRest)) {
-            return {
+            const stampedItem = {
               ...item,
               updatedAt: now,
               revision: Math.max(Number(curItem.revision || 0), Number((item as any).revision || 0), 0) + 1,
@@ -3709,6 +3711,7 @@ function AuthenticatedApp() {
               deletedByUid: null,
                 deletedBy: null,
             };
+            return col === 'roomProgressList' ? captureRoomWriteOrigin(curItem, stampedItem) : stampedItem;
           }
         }
         return item;
@@ -5433,6 +5436,7 @@ function AuthenticatedApp() {
                   ...item,
                   updatedAt: item.updatedAt || Date.now()
                 };
+                if (k === 'roomProgressList') carryRoomWriteOrigin(item, updatedItem);
                 addedList.push(updatedItem);
               }
             });

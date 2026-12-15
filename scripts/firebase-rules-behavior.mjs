@@ -487,12 +487,12 @@ try {
     const correction={workCategory:'Trần B',workCategoryId:'B',categoryVolumes:{'Trần B':20},
       categoryVolumeUnits:{'Trần B':'m²'},quantityFormulaSettings:nextFormula,
       subItems:[{...originalCategoryRoom.subItems[0],category:'Trần B',workCategoryId:'B'}],
-      revision:2,updatedAt:categoryTime+1};
+      revision:2,updatedAt:categoryTime+1,categoryWriteFenceRevision:2};
     const categoryId=originalCategoryRoom.id;
     const categoryFence=doc(secondDb,'projects',pid,'activityLogs','room-category-fence-'+categoryId);
     const categoryReceipt=(client,rev)=>doc(client,'projects',pid,'activityLogs','room-category-write-'+categoryId+'-'+rev);
-    const roomAudit=(actor,description,time)=>({projectId:pid,userUid:actor.uid,userEmail:actor.email,deviceId:'RULES-TEST',module:'rooms',recordId:categoryId,action:'UPDATE',description,clientTimestamp:time});
-    await expectDenied('PR597 cannot pre-create fence outside room transaction',()=>setDoc(categoryFence,roomAudit(secondAuth.currentUser,'HNL_ROOM_WRITE_BASE:1',categoryTime+1)));
+    const roomAudit=(actor,description,time,baseTime,kind='ordinary',baseDeviceId='')=>({projectId:pid,userUid:actor.uid,userEmail:actor.email,deviceId:'RULES-TEST',module:'rooms',recordId:categoryId,action:'UPDATE',description,clientTimestamp:time,baseUpdatedAt:baseTime,baseDeviceId,roomWriteKind:kind});
+    await expectDenied('PR597 cannot pre-create fence outside room transaction',()=>setDoc(categoryFence,roomAudit(secondAuth.currentUser,'HNL_ROOM_WRITE_BASE:1',categoryTime+1,categoryTime,'category')));
     await disableNetwork(db);
     try{
       // Same snapshot as the released old client, with two local edits and a
@@ -502,7 +502,7 @@ try {
       await expectAllowed('PR597 second ADMIN category transaction',()=>runTransaction(secondDb,async tx=>{
         const current=await tx.get(remoteCategoryRoomRef);assert.equal(current.data().revision,1);
         tx.update(remoteCategoryRoomRef,correction);
-        tx.set(categoryFence,roomAudit(secondAuth.currentUser,'HNL_ROOM_WRITE_BASE:1',correction.updatedAt));
+        tx.set(categoryFence,roomAudit(secondAuth.currentUser,'HNL_ROOM_WRITE_BASE:1',correction.updatedAt,categoryTime,'category'));
       }));
       const changed=(await getDocFromServer(remoteCategoryRoomRef)).data();
       assert.deepEqual(changed.quantityFormulaSettings,nextFormula);
@@ -521,13 +521,13 @@ try {
       assert.equal(latest.workCategoryId,'B');
       // Same next revision is not enough: old writer lacks atomic receipt.
       await expectDenied('PR597 stale next revision cannot restore old category',()=>setDoc(categoryRoomRef,{...originalCategoryRoom,revision:3,updatedAt:categoryTime+3},{merge:true}));
-      await expectDenied('PR597 ADMIN cannot pre-create a receipt',()=>setDoc(categoryReceipt(db,3),roomAudit(auth.currentUser,'HNL_ROOM_WRITE_BASE:2',categoryTime+3)));
+      await expectDenied('PR597 ADMIN cannot pre-create a receipt',()=>setDoc(categoryReceipt(db,3),roomAudit(auth.currentUser,'HNL_ROOM_WRITE_BASE:2',categoryTime+3,categoryTime+1)));
       await expectAllowed('PR597 ordinary notes update still allowed',()=>updateDoc(categoryRoomRef,{notes:'New notes',revision:3,updatedAt:categoryTime+3}));
       await expectDenied('PR597 old subItems rewrite blocked on fenced room',()=>updateDoc(categoryRoomRef,{subItems:originalCategoryRoom.subItems,revision:4,updatedAt:categoryTime+4}));
       await expectAllowed('PR597 fresh protected write with atomic receipt',()=>runTransaction(db,async tx=>{
         const snap=await tx.get(categoryRoomRef);assert.equal(snap.data().revision,3);
         tx.update(categoryRoomRef,{subItems:[{...snap.data().subItems[0],status:'Đang làm'}],revision:4,updatedAt:categoryTime+4});
-        tx.set(categoryReceipt(db,4),roomAudit(auth.currentUser,'HNL_ROOM_WRITE_BASE:3',categoryTime+4));
+        tx.set(categoryReceipt(db,4),roomAudit(auth.currentUser,'HNL_ROOM_WRITE_BASE:3',categoryTime+4,categoryTime+3));
       }));
       const final=(await getDocFromServer(categoryRoomRef)).data();
       assert.deepEqual(final.quantityFormulaSettings,nextFormula);
@@ -537,10 +537,11 @@ try {
       // An ordinary writer may coalesce multiple legitimate local revisions before
       // the SDK queues one atomic room + receipt batch. The receipt must bind to
       // the real observed base, never infer that base as incoming revision - 1.
-      const freshBatch = (baseRevision, nextRevision, subItems, time, actor=auth.currentUser) => {
+      const freshBatch = (baseRevision, nextRevision, subItems, time, actor=auth.currentUser,baseTime=categoryTime+baseRevision,baseDeviceId='') => {
         const b=writeBatch(db);
-        b.update(categoryRoomRef,{subItems,revision:nextRevision,updatedAt:time});
-        b.set(categoryReceipt(db,nextRevision),roomAudit(actor,'HNL_ROOM_WRITE_BASE:'+baseRevision,time));
+        const payload={subItems,revision:nextRevision,updatedAt:time};
+        b.set(categoryRoomRef,payload,{mergeFields:Object.keys(payload)});
+        b.set(categoryReceipt(db,nextRevision),roomAudit(actor,'HNL_ROOM_WRITE_BASE:'+baseRevision,time,baseTime,'ordinary',baseDeviceId));
         return b.commit();
       };
       await expectDenied('PR612 fresh old-client edit lacks receipt (compatibility blocker)',()=>updateDoc(categoryRoomRef,{
@@ -564,6 +565,12 @@ try {
         [{...final.subItems[0],status:'Đang làm'}],categoryTime+8));
       await expectDenied('PR612 wrong actor receipt is rejected atomically',()=>freshBatch(6,9,
         [{...fresh.subItems[0],status:'Đang làm'}],categoryTime+9,secondAuth.currentUser));
+      await expectDenied('PR613 same base revision but wrong observed timestamp',()=>freshBatch(6,10,
+        [{...fresh.subItems[0],status:'Đang làm'}],categoryTime+10,auth.currentUser,categoryTime+5));
+      await expectDenied('PR613 same base revision/time but wrong observed device',()=>freshBatch(6,11,
+        [{...fresh.subItems[0],status:'Đang làm'}],categoryTime+11,auth.currentUser,categoryTime+6,'OTHER-DEVICE'));
+      await expectDenied('PR613 immutable room marker cannot be removed',()=>updateDoc(categoryRoomRef,{
+        categoryWriteFenceRevision:deleteField(),revision:12,updatedAt:categoryTime+12}));
       const unchanged=(await getDocFromServer(remoteCategoryRoomRef)).data();
       assert.deepEqual(unchanged,fresh);
       assert.equal((await getDocFromServer(categoryReceipt(db,8))).exists(),false);
@@ -571,6 +578,12 @@ try {
       await expectAllowed('PR612 current observed base and next receipt works after denial',()=>freshBatch(6,7,
         [{...fresh.subItems[0],status:'Đang làm'}],categoryTime+7));
       assert.deepEqual((await getDocFromServer(remoteCategoryRoomRef)).data().quantityFormulaSettings,nextFormula);
+      const noteBatch=writeBatch(db);
+      noteBatch.update(categoryRoomRef,{notes:'Fresh protected note',revision:8,updatedAt:categoryTime+8});
+      noteBatch.set(categoryReceipt(db,8),roomAudit(auth.currentUser,'HNL_ROOM_WRITE_BASE:7',categoryTime+8,categoryTime+7));
+      await expectAllowed('PR613 ordinary note receipt accepted atomically',()=>noteBatch.commit());
+      assert.equal((await getDocFromServer(categoryRoomRef)).data().categoryWriteFenceRevision,2);
+      console.log('PASS PR613 immutable marker, exact base timestamp/device and note receipt');
       console.log('PASS PR612 coalesced offline receipt proof; stale base and wrong actor denied, formulas retained');
       console.log('PASS PR597 atomic room protection proof; all legitimate writer paths still require integration');
     }finally{await enableNetwork(db);}
