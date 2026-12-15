@@ -36,7 +36,7 @@ import {
 import { InventoryItem, InventoryIssuePurpose, InventoryItemKind, TransactionType, MaterialNorm, WorkVolume, RoomProgressItem, TeamInfo, FloorPlan } from '../types';
 import { formatDateDDMMYYYY, formatExcelDate } from '../utils/dateFormatter';
 import { vietnamBusinessDateInput } from '../utils/vietnamBusinessDate';
-import { formatDecimal, evaluateMathExpression, hasMathExpression, useFormatSettings, parseVietnameseNumber, parseExcelNumber } from '../utils/numberUtils';
+import { formatDecimal, evaluateMathExpression, hasMathExpression, useFormatSettings, getNumberFormatPreset, parseVietnameseNumber, parseExcelNumber } from '../utils/numberUtils';
 import { confirmAsync } from '../utils/confirmAsync';
 import { calculateStockSummary, resolveNormMaterialId } from '../utils/inventoryUtils';
 import { createWarehouseDisplayNames } from '../utils/warehouseDisplayName';
@@ -213,6 +213,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
   const [filterType, setFilterType] = useState<'all' | 'in' | 'out'>('all');
   const [inventoryKindFilter, setInventoryKindFilter] = useState<'all' | InventoryItemKind>('all');
   useFormatSettings();
+  const orderEditDecimalSeparator = getNumberFormatPreset() === 'comma_dot' ? '.' : ',';
   const [searchTerm, setSearchTerm] = useState('');
   const [warehouseFromDate, setWarehouseFromDate] = useState('');
   const [warehouseToDate, setWarehouseToDate] = useState('');
@@ -2056,12 +2057,12 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         materialName: item.name,
         category: item.category,
         unit: item.unit,
-        quantity: current.quantityExpression || (current.quantity ? formatWarehouseOrderEditableNumber(current.quantity, 'quantity') : ''),
-        kgPerUnit: current.kgPerUnitExpression || formatWarehouseOrderEditableNumber(current.kgPerUnit, 'kgPerUnit'),
+        quantity: current.quantityExpression || (current.quantity ? formatWarehouseOrderEditableNumber(current.quantity, 'quantity', orderEditDecimalSeparator) : ''),
+        kgPerUnit: current.kgPerUnitExpression || formatWarehouseOrderEditableNumber(current.kgPerUnit, 'kgPerUnit', orderEditDecimalSeparator),
         totalKg: current.kgPerUnit !== null && current.kgPerUnit > 0 ? current.quantity * current.kgPerUnit : '',
       };
     });
-  }, [showQuickEdit, quickEditMode, warehouseOrderItems, orderSync.draft]);
+  }, [showQuickEdit, quickEditMode, warehouseOrderItems, orderSync.draft, orderEditDecimalSeparator]);
 
   const warehouseQuickColumns = useMemo<QuickGridColumn[]>(() => {
     if (!showQuickEdit) return [];
