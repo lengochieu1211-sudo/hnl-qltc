@@ -1,4 +1,7 @@
-import {materialOrderStorageKey} from './materialOrderIdStage.ts';
+import {materialOrderStorageKey,inspectMaterialOrderIdCatalog} from './materialOrderIdStage.ts';
+import {warehouseOrderKey,type WarehouseOrderItem} from './warehouseCatalogOrder.ts';
+import {consistentCatalogMass} from './warehouseOrderCatalogMass.ts';
+import type {MaterialNorm} from '../types';
 import {ORDER_DATE_KEY,type CloudOrderEntry,type PendingOrderChange} from './warehouseOrderSyncCore.ts';
 
 export const MATERIAL_ORDER_MODE_KEY='hnl-warehouse-order-material-id-mode';
@@ -37,4 +40,18 @@ export function loadMaterialOrderMode(projectId:string):MaterialOrderMode{
 export function saveMaterialOrderMode(projectId:string,mode:MaterialOrderMode):void{
   if(!projectId||typeof localStorage==='undefined')return;
   try{localStorage.setItem('hnl-qltc-order-material-mode-v1:'+projectId,mode);}catch{/* authoritative mode remains in memory */}
+}
+
+/** Build only the order view. Inventory and stock continue using their existing identity. */
+export function buildMaterialOrderItemsById(norms:readonly (MaterialNorm & {deleted?:boolean})[]){
+  const inspected=inspectMaterialOrderIdCatalog(norms);
+  const sameName=new Map<string,number>();
+  for(const row of inspected.rows){const key=warehouseOrderKey('material',row.name,row.unit);sameName.set(key,(sameName.get(key)||0)+1);}
+  const items:WarehouseOrderItem[]=inspected.rows.map(row=>{
+    const matches=norms.filter(n=>n.materialId===row.materialId&&n.deletedAt==null&&n.deleted!==true);
+    const duplicate=(sameName.get(warehouseOrderKey('material',row.name,row.unit))||0)>1;
+    return {key:row.key,kind:'material',name:duplicate?row.name+' ['+row.materialId+']':row.name,unit:row.unit,
+      category:matches[0]?.category||'Vật tư',kgPerUnit:consistentCatalogMass(matches.map(n=>n.kgPerUnit))};
+  });
+  return {items,issues:inspected.issues};
 }
