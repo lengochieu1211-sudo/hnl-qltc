@@ -47,7 +47,10 @@ async function list(relative,fields,showMissing=false){
  return rows;
 }
 const totals={projects:0,projectsWithOrders:0,projectsWithMaterialDrafts:0,orderDocuments:0,materialLegacyRows:0,materialMeaningfulRows:0,materialRetainedRows:0,materialIdRows:0,markers:0,equipmentRows:0,dateRows:0,invalidRows:0,activeNormRows:0,distinctExistingIds:0,catalogIssueProjects:0,projectsOverAtomicLimit:0};
-const issues={},statuses={},retainedStatuses={};const inc=(m,k)=>m[k]=(m[k]||0)+1;
+const issues={},statuses={},retainedStatuses={};
+const normIdTypes={},voucherIdTypes={},normRowIds={},persistedIdMultiplicity={},persistedAliasPreview={},persistedAliasRetainedPreview={};
+const persistedIdType=id=>id===undefined?'missing':id===null?'null':typeof id!=='string'?'non-string':!id.trim()?'empty':id.trim()!==id?'outer-whitespace':/^MAT-LEGACY-[0-9a-f]{8}$/i.test(id)?'persisted-legacy-hash':/^MAT-LEGACY-/i.test(id)?'other-legacy-prefix':/^[A-Za-z0-9_.~-]+$/.test(id)?'canonical-other':'noncanonical';
+const inc=(m,k)=>m[k]=(m[k]||0)+1;
 const meaningful=r=>r.quantity!==0||r.kgPerUnit!==null||!!(r.quantityExpression||r.kgPerUnitExpression);
 const F=['projectId','itemKey','quantity','kgPerUnit','quantityExpression','kgPerUnitExpression','expectedDeliveryDate','revision','updatedAt','updatedByUid'];
 const valid=(r,id,pid)=>{
@@ -83,7 +86,7 @@ for(const p of projects){
  }
  const keys=Object.keys(draft);if(!keys.length)continue;
  totals.projectsWithMaterialDrafts++;if(keys.length>8)totals.projectsOverAtomicLimit++;
- const nf=['materialId','materialName','unit','category','deleted','deletedAt'];
+ const nf=['id','materialId','materialName','unit','category','deleted','deletedAt'];
  const norms=(await list('projects/'+pid+'/material_norms',nf)).map(d=>d.row);
  const vouchers=(await list('projects/'+pid+'/inventory',['materialId','materialName','unit','itemKind','deleted','deletedAt'])).map(d=>d.row);
  const cleanNorms=norms.filter(n=>typeof n.materialName==='string'&&typeof n.unit==='string'&&(n.materialId===undefined||typeof n.materialId==='string'));
@@ -92,10 +95,28 @@ for(const p of projects){
  if(cleanVouchers.length!==vouchers.length)inc(issues,'MALFORMED_VOUCHER_EVIDENCE');
  const active=cleanNorms.filter(n=>n.deleted!==true&&n.deletedAt==null&&n.materialName.trim()&&n.unit.trim());
  totals.activeNormRows+=active.length;
+ const persisted=new Map();
+ for(const n of active){
+   inc(normIdTypes,persistedIdType(n.materialId));inc(normRowIds,typeof n.id==='string'&&n.id?'present':'missing');
+   if(typeof n.materialId==='string'&&n.materialId.trim()===n.materialId&&n.materialId){
+     const set=persisted.get(n.materialId)||new Set();set.add(warehouseOrderKey('material',n.materialName,normalizeUnit(n.unit)||n.unit));persisted.set(n.materialId,set);
+   }
+ }
+ for(const n of cleanVouchers.filter(n=>n.itemKind!=='equipment'))inc(voucherIdTypes,persistedIdType(n.materialId));
+ for(const [,keys] of persisted)inc(persistedIdMultiplicity,keys.size===1?'one-current-name-unit':'multiple-current-name-unit');
+ // Evaluate only IDs explicitly present in the raw Cloud records. Prefixing
+ // them in memory lets the previous strict preview model compare equality
+ // without treating persisted historical IDs as inferred fallback. Never
+ // write the temporary value anywhere or derive IDs from names.
+ const explicit=n=>({...n,materialId:typeof n.materialId==='string'&&/^[A-Za-z0-9_.~-]+$/.test(n.materialId)?'PERSISTED:'+n.materialId:undefined});
+
  const inspected=inspectMaterialOrderIdCatalog(cleanNorms);totals.distinctExistingIds+=inspected.rows.length;
  if(inspected.issues.length){totals.catalogIssueProjects++;for(const i of inspected.issues)inc(issues,i.code);}
  const items=new Map();for(const n of active){const u=normalizeUnit(n.unit)||n.unit.trim(),key=warehouseOrderKey('material',n.materialName,u);if(!items.has(key))items.set(key,{key,kind:'material',name:n.materialName,unit:u,category:n.category||'Vật tư'});}
  const preview=inspectWarehouseOrderIdentity({items:[...items.values()],norms:cleanNorms,equipment:[],vouchers:cleanVouchers,draft});
  for(const key of keys){const status=preview[key]?.status||'unresolved';inc(statuses,status);if(!items.has(key)){totals.materialRetainedRows++;inc(retainedStatuses,status);}}
+ const explicitPreview=inspectWarehouseOrderIdentity({items:[...items.values()],norms:cleanNorms.map(explicit),equipment:[],vouchers:cleanVouchers.map(explicit),draft});
+ for(const key of keys){const status=explicitPreview[key]?.status||'unresolved';inc(persistedAliasPreview,status);if(!items.has(key))inc(persistedAliasRetainedPreview,status);}
+
 }
-console.log(JSON.stringify({status:'PROD_ORDER_READONLY_AGGREGATE',source:process.env.GITHUB_SHA,project,readTime,totals,identityStatuses:statuses,retainedStatuses,issues,reads:requestCount,documentsRead:documentCount,localDeviceQueuesVerified:false,migrationAuthorized:false,rawBusinessValuesExported:false}));
+console.log(JSON.stringify({status:'PROD_ORDER_READONLY_AGGREGATE',source:process.env.GITHUB_SHA,project,readTime,totals,identityStatuses:statuses,retainedStatuses,issues,normIdTypes,voucherIdTypes,normRowIds,persistedIdMultiplicity,persistedAliasPreview,persistedAliasRetainedPreview,reads:requestCount,documentsRead:documentCount,localDeviceQueuesVerified:false,migrationAuthorized:false,rawBusinessValuesExported:false}));
