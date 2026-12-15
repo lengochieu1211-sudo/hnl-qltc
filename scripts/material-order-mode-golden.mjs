@@ -19,4 +19,10 @@ test('duplicate norms share one ID and catalog mass',()=>{const x=buildMaterialO
 test('same name distinct IDs distinguish order rows',()=>{const x=buildMaterialOrderItemsById([norm('Thanh'),norm('Thanh','MAT-B')]);assert.equal(x.items.length,2);assert.notEqual(x.items[0].key,x.items[1].key);assert.notEqual(x.items[0].name,x.items[1].name);});
 test('conflicting unit or invalid ID blocks catalog',()=>{assert.ok(buildMaterialOrderItemsById([norm('Thanh'),norm('Thanh','MAT-A','m')]).issues.length);assert.ok(buildMaterialOrderItemsById([norm('Thanh','MAT-LEGACY-x')]).issues.length);});
 test('orphan ID draft remains visible read-only',()=>{const x=retainedMaterialOrderDrafts([],{[id]:change.value});assert.equal(x[0].key,id);assert.equal(x[0].values.quantity,68);});
+test('persisted historical ID stays stable under rename; raw catalog proof mandatory',()=>{
+  const id='MAT-LEGACY-aabbccdd',before=buildMaterialOrderItemsById([norm('Thanh cũ',id)],true),after=buildMaterialOrderItemsById([norm('Thanh mới',id)],true);
+  assert.equal(before.items[0].key,after.items[0].key);assert.equal(after.items[0].key,materialOrderStorageKey(id));
+  assert.equal(buildMaterialOrderItemsById([norm('Thanh mới',id)]).items.length,0);
+  assert.ok(allowed('id',after.items[0].key));
+});
 console.log('MATERIAL ORDER MODE RUNTIME MODEL '+count+'/'+count+' PASS; no real migration');
