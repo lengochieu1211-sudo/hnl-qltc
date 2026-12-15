@@ -36,7 +36,7 @@ export function planFencedBackupRoomRestore(incoming:Record<string,any>,observed
   const revision=observed.revision+1;
   const updatedAt=Math.max(now,observed.updatedAt+1,Number(incoming.updatedAt||0));
   if(!Number.isSafeInteger(revision)||!Number.isSafeInteger(updatedAt))throw Error('Phiên bản phòng không hợp lệ.');
-  const payload={...destinationRoomPayload(incoming,observed),
+  const payload:Record<string,any>={...destinationRoomPayload(incoming,observed),
     id:observed.id,deleted:false,deletedAt:null,deletedByUid:null,deletedBy:null,
     revision,updatedAt,updatedByUid:actor.uid,updatedByEmail:actor.email,
     updatedByDeviceId:actor.deviceId,updatedByDeviceName:actor.deviceName};
