@@ -1,0 +1,56 @@
+name: PR604 exact test source archive only
+on:
+  push:
+    branches: [archive/pr604-source-20261215]
+    paths: [.github/workflows/archive-pr604-source-20261215.yml]
+permissions:
+  contents: read
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Archive exact tested commit (no deploy)
+        env:
+          TARGET: ecd719737872bb51933f6973ec7f5f4087d50a0a
+          BASE: 3428a3963ce77c8e39b7e452978195939a1e8307
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = lengochieu1211-sudo/hnl-qltc
+          test "$GITHUB_REF" = refs/heads/archive/pr604-source-20261215
+          test "$(git rev-parse HEAD^)" = "$TARGET"
+          test "$(git diff --name-only "$TARGET" HEAD)" = .github/workflows/archive-pr604-source-20261215.yml
+          mkdir -p handoff
+          git archive --format=zip --output=handoff/FULL_SOURCE.zip "$TARGET"
+          python3 - <<'PY'
+          import hashlib,os,subprocess,zipfile
+          from pathlib import Path
+          head=os.environ['TARGET'];base=os.environ['BASE'];root=Path('handoff')
+          files=[p for p in subprocess.check_output(['git','ls-tree','-r','--name-only','-z',head]).decode().split(chr(0)) if p]
+          def sensitive(path):
+              name=Path(path).name.lower()
+              return (name.startswith('.env') and not name.endswith(('.example','.sample'))) or name in ('id_rsa','id_ed25519','credentials.json','serviceaccountkey.json') or name.endswith(('.p12','.pfx','.key')) or (name.endswith('.pem') and path!='scripts/p2115-firestore-backup-public.pem')
+          assert not [p for p in files if sensitive(p)]
+          changed=[p for p in subprocess.check_output(['git','diff','--name-only','--diff-filter=ACMR','-z',base,head]).decode().split(chr(0)) if p]
+          assert len(changed)==8
+          assert not subprocess.check_output(['git','diff','--name-only','--diff-filter=D',base,head])
+          with zipfile.ZipFile(root/'PATCH.zip','w',compression=zipfile.ZIP_DEFLATED) as z:
+              for p in changed:z.writestr(p,subprocess.check_output(['git','show',head+':'+p]))
+          with zipfile.ZipFile(root/'FULL_SOURCE.zip') as z:
+              assert not z.testzip()
+              assert set(n for n in z.namelist() if not n.endswith('/'))==set(files)
+          with zipfile.ZipFile(root/'PATCH.zip') as z:assert not z.testzip()
+          (root/'changed-files.txt').write_text(chr(10).join(changed)+chr(10))
+          (root/'REPORT.txt').write_text('HEAD='+head+chr(10)+'BASE='+base+chr(10)+'SOURCE_ONLY=TRUE'+chr(10)+'NOT_RELEASED=TRUE'+chr(10)+'Build/Rules proof PASS; other legitimate room writers, offline and history race still pending'+chr(10))
+          (root/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+chr(10) for p in sorted(root.iterdir())))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HNL-QLTC-PR604-ECD7197-SOURCE-ONLY
+          path: handoff/
+          if-no-files-found: error
+          retention-days: 30
