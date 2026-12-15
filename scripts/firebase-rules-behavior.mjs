@@ -16,6 +16,7 @@ import {
   updateDoc,
   deleteDoc,
   deleteField,
+  serverTimestamp,
   runTransaction,
   writeBatch,
   getDocsFromServer,
@@ -491,8 +492,22 @@ try {
     const categoryId=originalCategoryRoom.id;
     const categoryFence=doc(secondDb,'projects',pid,'activityLogs','room-category-fence-'+categoryId);
     const categoryReceipt=(client,rev)=>doc(client,'projects',pid,'activityLogs','room-category-write-'+categoryId+'-'+rev);
-    const roomAudit=(actor,description,time,baseTime,kind='ordinary',baseDeviceId='')=>({projectId:pid,userUid:actor.uid,userEmail:actor.email,deviceId:'RULES-TEST',module:'rooms',recordId:categoryId,action:'UPDATE',description,clientTimestamp:time,baseUpdatedAt:baseTime,baseDeviceId,roomWriteKind:kind});
+    const roomAudit=(actor,description,time,baseTime,kind='ordinary',baseDeviceId='')=>({projectId:pid,userUid:actor.uid,userEmail:actor.email,deviceId:'RULES-TEST',module:'rooms',recordId:categoryId,action:'UPDATE',description,clientTimestamp:time,baseUpdatedAt:baseTime,baseDeviceId,roomWriteKind:kind,...(kind==='category'?{correctionToken:'PR613-LOCK'}:{})});
     await expectDenied('PR597 cannot pre-create fence outside room transaction',()=>setDoc(categoryFence,roomAudit(secondAuth.currentUser,'HNL_ROOM_WRITE_BASE:1',categoryTime+1,categoryTime,'category')));
+    const correctionLockRef=doc(secondDb,'projects',pid,'settings','roomCategoryCorrection');
+    const raceInventory=doc(db,'projects',pid,'inventory','PR613-LATE-LINK');
+    const racePayload={id:'PR613-LATE-LINK',sourceRoomId:categoryId,quantity:1,revision:1,updatedAt:categoryTime,deleted:false,deletedAt:null};
+    await expectDenied('PR613 correction without lock cannot create fence',()=>runTransaction(secondDb,async tx=>{
+      tx.update(remoteCategoryRoomRef,correction);
+      tx.set(categoryFence,roomAudit(secondAuth.currentUser,'HNL_ROOM_WRITE_BASE:1',correction.updatedAt,categoryTime,'category'));
+    }));
+    await setDoc(correctionLockRef,{locks:{[categoryId]:{token:'PR613-LOCK',ownerUid:secondAuth.currentUser.uid,lockedAt:serverTimestamp()}}});
+    await expectDenied('PR613 first admin cannot add inventory history while second admin holds correction lock',()=>setDoc(raceInventory,racePayload));
+    const raceDefect=doc(db,'projects',pid,'defects','PR613-LATE-DEFECT');
+    await expectDenied('PR613 new defect link denied during correction lock',()=>setDoc(raceDefect,{id:'PR613-LATE-DEFECT',roomId:categoryId,revision:1,updatedAt:categoryTime,deleted:false,deletedAt:null}));
+    const raceChecklist=doc(db,'projects',pid,'checklist','PR613-LATE-CHECKLIST');
+    await expectDenied('PR613 new checklist link denied during correction lock',()=>setDoc(raceChecklist,{id:'PR613-LATE-CHECKLIST',roomId:categoryId,revision:1,updatedAt:categoryTime,deleted:false,deletedAt:null}));
+    assert.equal((await getDocFromServer(raceInventory)).exists(),false);
     await disableNetwork(db);
     try{
       // Same snapshot as the released old client, with two local edits and a
@@ -500,9 +515,11 @@ try {
       const stale=setDoc(categoryRoomRef,{...originalCategoryRoom,notes:'Offline edit',
         revision:3,updatedAt:categoryTime+2},{merge:true}).then(()=>({allowed:true}),error=>({allowed:false,error}));
       await expectAllowed('PR597 second ADMIN category transaction',()=>runTransaction(secondDb,async tx=>{
+        const lock=await tx.get(correctionLockRef);assert.equal(lock.data().locks[categoryId].token,'PR613-LOCK');
         const current=await tx.get(remoteCategoryRoomRef);assert.equal(current.data().revision,1);
         tx.update(remoteCategoryRoomRef,correction);
         tx.set(categoryFence,roomAudit(secondAuth.currentUser,'HNL_ROOM_WRITE_BASE:1',correction.updatedAt,categoryTime,'category'));
+        tx.update(correctionLockRef,{locks:{}});
       }));
       const changed=(await getDocFromServer(remoteCategoryRoomRef)).data();
       assert.deepEqual(changed.quantityFormulaSettings,nextFormula);
@@ -516,6 +533,9 @@ try {
       const latest=(await getDocFromServer(remoteCategoryRoomRef)).data();
       console.log('PR597 OLD CLIENT RECONNECT',JSON.stringify({allowed:outcome.allowed,revision:latest.revision,category:latest.workCategory,formulaKeys:Object.keys(latest.quantityFormulaSettings||{})}));
       assert.equal(outcome.allowed,false,'PR597 RELEASE BLOCKER: higher-revision stale offline full merge must not revert category or reintroduce formula keys');
+      await expectAllowed('PR613 released correction lock permits new linked history',()=>setDoc(raceInventory,racePayload));
+      assert.equal((await getDocFromServer(raceInventory)).data().sourceRoomId,categoryId);
+      console.log('PASS PR613 category lock closes query-to-commit new history race');
       assert.deepEqual(latest.quantityFormulaSettings,nextFormula);
       assert.deepEqual(latest.categoryVolumes,{'Trần B':20});
       assert.equal(latest.workCategoryId,'B');
@@ -663,13 +683,17 @@ try {
       const multiFenceRefs=multiIds.map(id=>doc(db,'projects',pid,'activityLogs','room-category-fence-'+id));
       for(let i=0;i<multiIds.length;i++)await setDoc(multiRefs[i],{...originalCategoryRoom,id:multiIds[i]});
       const multiAudit=(id,base,time,kind,baseTime)=>({...roomAudit(auth.currentUser,'HNL_ROOM_WRITE_BASE:'+base,time,baseTime,kind),recordId:id});
+      const multiLockRef=doc(db,'projects',pid,'settings','roomCategoryCorrection');
+      await setDoc(multiLockRef,{locks:Object.fromEntries(multiIds.map(id=>[id,{token:'PR613-LOCK',ownerUid:auth.currentUser.uid,lockedAt:serverTimestamp()}]))});
       await expectAllowed('PR613 two room category correction atomic',()=>runTransaction(db,async tx=>{
+        const lock=await tx.get(multiLockRef);assert.equal(Object.keys(lock.data().locks).length,2);
         const rows=await Promise.all(multiRefs.map(ref=>tx.get(ref)));
         for(let i=0;i<rows.length;i++){
           assert.equal(rows[i].data().revision,1);
           tx.update(multiRefs[i],correction);
           tx.set(multiFenceRefs[i],multiAudit(multiIds[i],1,categoryTime+1,'category',categoryTime));
         }
+        tx.update(multiLockRef,{locks:{}});
       }));
       for(const ref of multiRefs){
         const row=(await getDocFromServer(ref)).data();

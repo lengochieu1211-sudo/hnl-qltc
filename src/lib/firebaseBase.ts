@@ -37,6 +37,7 @@ import {
   User,
 } from 'firebase/auth';
 import { getDeviceId, getDeviceName } from '../utils/deviceIdentity';
+import { createEntityId } from '../utils/idUtils';
 import { cleanupTransientLocalStorage, estimateLocalStorageBytes } from '../utils/storage';
 import { isSuperAdminEmail } from '../config/superAdmin';
 import { REALTIME_COLLECTIONS } from '../config/realtimeCollections';
@@ -2127,6 +2128,23 @@ export async function commitRoomMainCategoryChanges(projectId:string,requests:Ro
   const role=await fetchProjectUserRoleFromCloud(projectId,user);
   if(role.verification!=='verified'||!role.allowed||role.role!=='ADMIN')throw Error('Chỉ ADMIN đã xác minh được đổi hạng mục.');
   const root=(name:string)=>collection(db,'projects',projectId,name);
+  if(roomIds.some(id=>['__proto__','constructor','prototype'].includes(id)))throw Error('ID phòng không hợp lệ.');
+  const lockRef=doc(root('settings'),'roomCategoryCorrection');
+  const token=createEntityId('CATEGORY');
+  const lockDuration=180_000;
+  const activeLock=(lock:any)=>Boolean(lock&&typeof lock.lockedAt?.toMillis==='function'&&Date.now()-lock.lockedAt.toMillis()<lockDuration);
+  const owned=(lock:any)=>Boolean(lock?.token===token&&lock?.ownerUid===user.uid);
+  // Lock BEFORE history queries; the Rules reject new associations until release.
+  // The lock document is separate from business settings and portable backups.
+  await runTransaction(db,async tx=>{
+    const snap=await tx.get(lockRef);
+    const locks={...(snap.data()?.locks||{})};
+    if(getCurrentRealFirebaseUser()?.uid!==user.uid)throw Error('Tài khoản đã thay đổi.');
+    if(roomIds.some(id=>activeLock(locks[id])))throw Error('Có phòng đang đổi hạng mục trên thiết bị khác.');
+    for(const id of roomIds)locks[id]={token,ownerUid:user.uid,lockedAt:serverTimestamp()};
+    tx.set(lockRef,{locks},{mergeFields:['locks']});
+  });
+  try{
   // Query only explicitly room-linked history; include tombstones. Do not
   // infer a room association from ambiguous old floor-level receipts.
   const [catalogSnap,warehouse,defects,checklist]=await Promise.all([
@@ -2142,6 +2160,9 @@ export async function commitRoomMainCategoryChanges(projectId:string,requests:Ro
   const roomRefs=roomIds.map(id=>doc(root('rooms'),id));
   const fenceRefs=roomIds.map(id=>doc(root('activityLogs'),'room-category-fence-'+id));
   await runTransaction(db,async tx=>{
+    const lockSnap=await tx.get(lockRef);
+    const locks={...(lockSnap.data()?.locks||{})};
+    if(roomIds.some(id=>!owned(locks[id])||!activeLock(locks[id])))throw Error('Khóa đổi hạng mục đã hết hạn hoặc bị thay đổi.');
     const catalogReads=await Promise.all(catalogRefs.map(ref=>tx.get(ref)));
     const roomReads=await Promise.all(roomRefs.map(ref=>tx.get(ref)));
     const fenceReads=await Promise.all(fenceRefs.map(ref=>tx.get(ref)));
@@ -2172,14 +2193,31 @@ export async function commitRoomMainCategoryChanges(projectId:string,requests:Ro
         id:receiptRef.id,projectId,userUid:user.uid,userEmail:normalizeEmail(user.email),
         deviceId:getDeviceId(),deviceName:getDeviceName(),module:'rooms',recordId:roomIds[i],
         action:'UPDATE',description:'HNL_ROOM_WRITE_BASE:'+String(room.revision),
-        roomWriteKind:'category',baseUpdatedAt:room.updatedAt,
+        roomWriteKind:'category',correctionToken:token,baseUpdatedAt:room.updatedAt,
         baseDeviceId:String((room as RoomProgressItem & {updatedByDeviceId?:string}).updatedByDeviceId||''),
         clientTimestamp:updatedAt,timestamp:updatedAt,createdAt:updatedAt,
       }));
     });
+    for(const id of roomIds)delete locks[id];
+    tx.set(lockRef,{locks},{mergeFields:['locks']});
   },{maxAttempts:3});
   void Promise.all(requests.map(r=>saveProjectAuditLog(projectId,{module:'rooms',action:'UPDATE',recordId:r.roomId,
     description:'Đổi hạng mục chính: '+r.sourceTitle+' → '+r.targetTitle,actorRole:'ADMIN'}))).catch(err=>console.warn('Room category audit warning',err));
+  }catch(error){
+    // Release only our token; never clear a newer attempt. If disconnected,
+    // the server-time lease expires automatically and related writes resume.
+    try{
+      await runTransaction(db,async tx=>{
+        const snap=await tx.get(lockRef);
+        const locks={...(snap.data()?.locks||{})};
+        if(getCurrentRealFirebaseUser()?.uid!==user.uid)return;
+        let changed=false;
+        for(const id of roomIds)if(owned(locks[id])){delete locks[id];changed=true;}
+        if(changed)tx.set(lockRef,{locks},{mergeFields:['locks']});
+      });
+    }catch(releaseError){console.warn('Room category lease cleanup deferred:',releaseError);}
+    throw error;
+  }
 }
 
 export interface ProjectSharedSettings {

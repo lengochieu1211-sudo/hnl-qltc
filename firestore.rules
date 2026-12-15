@@ -592,6 +592,47 @@ service cloud.firestore {
 
       // DEV proof only: protect a room after an explicit atomic category change.
       // Reuse append-only audit records; no new room fields or global project flag.
+      // A separate settings document holds short-lived correction locks. One
+      // document per project, shared by all room-linked writes (cacheable Rules
+      // access); no lock field is copied into ordinary business/backup payloads.
+      function categoryCorrectionLockPath(projectId) {
+        return /databases/$(database)/documents/projects/$(projectId)/settings/roomCategoryCorrection;
+      }
+      function categoryCorrectionLockActive(lock) {
+        return lock is map && lock.get('lockedAt', null) is timestamp
+          && lock.lockedAt <= request.time
+          && request.time < lock.lockedAt + duration.value(180, 's');
+      }
+      function categoryCorrectionLockOwned(projectId, roomId, d) {
+        let path = categoryCorrectionLockPath(projectId);
+        let lock = exists(path) ? get(path).data.get('locks', {}).get(roomId, {}) : {};
+        return categoryCorrectionLockActive(lock)
+          && lock.get('ownerUid', '') == request.auth.uid
+          && lock.get('token', '') == d.get('correctionToken', '')
+          && d.get('correctionToken', '') != '';
+      }
+      function categoryHistoryRoomId(name, data) {
+        return name == 'inventory' ? data.get('sourceRoomId', '') : data.get('roomId', '');
+      }
+      function categoryHistoryCollection(name) {
+        return name in ['inventory', 'defects', 'checklist'];
+      }
+      function categoryHistoryNewLinkUnlocked(projectId, roomId) {
+        let path = categoryCorrectionLockPath(projectId);
+        let before = exists(path) ? get(path).data.get('locks', {}).get(roomId, {}) : {};
+        let after = existsAfter(path) ? getAfter(path).data.get('locks', {}).get(roomId, {}) : {};
+        return !categoryCorrectionLockActive(before) && !categoryCorrectionLockActive(after);
+      }
+      function categoryHistoryCreateAllowed(projectId, name) {
+        let roomId = categoryHistoryRoomId(name, request.resource.data);
+        return !(roomId is string) || roomId == '' || categoryHistoryNewLinkUnlocked(projectId, roomId);
+      }
+      function categoryHistoryUpdateAllowed(projectId, name) {
+        let roomId = categoryHistoryRoomId(name, request.resource.data);
+        return roomId == categoryHistoryRoomId(name, resource.data)
+          || !(roomId is string) || roomId == '' || categoryHistoryNewLinkUnlocked(projectId, roomId);
+      }
+
       function roomCategoryFenceId(roomId) {
         return 'room-category-fence-' + roomId;
       }
@@ -658,6 +699,7 @@ service cloud.firestore {
         // changing workCategoryId is ADMIN-only. No independent audit privilege.
         return roomCategoryReceiptMatches(d, roomId, before, after)
           && (d.roomWriteKind != 'restore' || canAdminOperate(projectId))
+          && (d.roomWriteKind != 'category' || (canAdminOperate(projectId) && categoryCorrectionLockOwned(projectId, roomId, d)))
           && ((logId == roomCategoryFenceId(roomId)
               && d.roomWriteKind == 'category'
               && before.get('categoryWriteFenceRevision', 0) == 0
@@ -943,7 +985,8 @@ service cloud.firestore {
             ))
           )
           && (!isCoreBusinessCollection(collectionName) || coreCreateLifecycleIsValid(recordId))
-          && (collectionName != 'rooms' || request.resource.data.get('categoryWriteFenceRevision', 0) == 0);
+          && (collectionName != 'rooms' || request.resource.data.get('categoryWriteFenceRevision', 0) == 0)
+          && (!categoryHistoryCollection(collectionName) || categoryHistoryCreateAllowed(projectId, collectionName));
         allow update: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts'
           && !isLegacyReadOnlyCollection(collectionName)
           && (collectionName != 'floor_plans' || floorGroupIsNotDeleting(projectId))
@@ -959,7 +1002,8 @@ service cloud.firestore {
             ))
           )
           && (!isCoreBusinessCollection(collectionName) || (coreIdentityUpdateIsValid(recordId) && lifecycleUpdateIsMonotonic()))
-          && (collectionName != 'rooms' || roomProtectedWriteAllowed(projectId, recordId));
+          && (collectionName != 'rooms' || roomProtectedWriteAllowed(projectId, recordId))
+          && (!categoryHistoryCollection(collectionName) || categoryHistoryUpdateAllowed(projectId, collectionName));
         allow delete: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts'
           && canAdminOperate(projectId)
           && !isCoreBusinessCollection(collectionName);

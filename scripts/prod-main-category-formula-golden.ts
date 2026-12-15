@@ -32,6 +32,8 @@ assert.match(writer,/description:'HNL_ROOM_WRITE_BASE:'\+String\(room\.revision\
 assert.match(writer,/clientTimestamp:updatedAt/);
 assert.match(writer,/room-category-fence-/);
 assert.match(writer,/room-category-write-/);
+assert.match(writer,/const lockRef=doc\(root\('settings'\),'roomCategoryCorrection'\)[\s\S]*?lockedAt:serverTimestamp\(\)[\s\S]*?getDocsFromServer\(root\('work_volumes'\)\)/);
+assert.match(writer,/const lockSnap=await tx.get\(lockRef\)[\s\S]*?correctionToken:token[\s\S]*?delete locks\[id\]/);
 const cloud={...room,...plan.patch,categoryWriteFenceRevision:2,revision:2,updatedAt:200,updatedByDeviceId:'SERVER-A'};
 const local1=captureRoomWriteOrigin(cloud,{...cloud,notes:'one',revision:3,updatedAt:201});
 const local2=captureRoomWriteOrigin(local1,{...local1,notes:'two',revision:4,updatedAt:202});
