@@ -1,0 +1,42 @@
+name: PR615 exact candidate Firebase recovery browser (NO DEPLOY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/pr615-recovery-firebase-test.yml'
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Source exact candidate boundary
+        run: |
+          set -euo pipefail
+          git diff --exit-code c3d11f7f1c210f7527fa30214db3107a8996e3bd HEAD -- src/ firestore.rules storage.rules .firebaserc firebase.json package.json package-lock.json
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = '18054950fd3396b87a4fa0d584e4071c72991c0d'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: |
+          npm install --no-save --package-lock=false playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Exact PROD candidate source actual local browser auth and Rules
+        env:
+          VITE_APP_ENV: DEV
+          RECOVERY_TEST_LIVE: 'false'
+        run: npx --yes firebase-tools@13.35.1 emulators:exec --config firebase.rules-ci.json --only auth,firestore --project demo-hnl-room-recovery "node scripts/room-recovery-firebase-browser.mjs"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: PR615-exact-candidate-room-recovery
+          path: runtime-evidence/
+          if-no-files-found: warn
