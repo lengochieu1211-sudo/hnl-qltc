@@ -194,6 +194,7 @@ import { confirmAsync } from './utils/confirmAsync';
 import { normalizeImportedData } from './utils/dataNormalizer';
 import { reconcileBackupSnapshot } from './utils/backupSnapshot';
 import { computeDerivedWorkVolumes } from './utils/workVolumeComputation';
+import { mergeOperationalFloorRoomOrder } from './utils/operationalFloorCategories';
 import { applyHighlightCount, canSaveHighlightCount, type HighlightCountSaveRequest } from './utils/highlightCountPoints';
 import { compareWorkVolumeManualOrder, reorderVisibleWorkVolumes } from './utils/catalogDisplayOrder';
 import { canonicalNormCategoryIds, canonicalWorkCategoryId, resolveUniqueMaterialIdentity, resolveWorkVolumeRef, validateInventoryOutProvenance, validateMaterialNormCatalog, validateWorkVolumeCatalog } from './utils/linkageIntegrity';
@@ -7890,13 +7891,9 @@ function AuthenticatedApp() {
   const handleReorderRoomProgressList = (reorderedList: RoomProgressItem[]) => {
     if (!isProjectRoleResolved || !canManageFloorPlanStructure(currentUserRole)) return;
     if (reorderedList.length === 0) return;
-    const activeFloorId = reorderedList[0].floorId;
     updateAppData((prev) => {
-      const otherFloorRooms = prev.roomProgressList.filter(r => r.floorId !== activeFloorId);
-      return {
-        ...prev,
-        roomProgressList: [...reorderedList, ...otherFloorRooms],
-      };
+      const next = mergeOperationalFloorRoomOrder(prev.roomProgressList, reorderedList);
+      return next === prev.roomProgressList ? prev : { ...prev, roomProgressList: next };
     });
   };
 
