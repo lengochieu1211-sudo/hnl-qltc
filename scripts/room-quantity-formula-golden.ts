@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import './room-paste-formula-golden';
 import { remapRoomCategoryFormulas, roomCategoryMergePaths } from '../src/utils/roomFormulaRetention';
 import { planRoomMainCategoryChange, validateRoomMainCategoryChange, canChangeRoomMainCategory, resolveQuickCategoryRecord } from '../src/utils/roomMainCategoryChange';
 import type { FloorPlan, RoomProgressItem, WorkVolume } from '../src/types';
