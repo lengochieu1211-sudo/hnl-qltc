@@ -390,6 +390,17 @@ try {
   await expectDenied('ID fence: VIEWER cannot freeze',()=>setDoc(orderIdRef(fenceKey),marker()));
   await signIn(ownerEmail);
   await expectDenied('ID fence: cannot skip freeze',()=>setDoc(orderIdRef(fenceKey),{...marker(),revision:2}));
+  const orderOfflineApp=initializeApp({apiKey:'demo-key',authDomain:projectId+'.firebaseapp.com',projectId},'order-offline-'+nonce);
+  const orderOfflineAuth=getAuth(orderOfflineApp),orderOfflineDb=getFirestore(orderOfflineApp);
+  connectAuthEmulator(orderOfflineAuth,'http://127.0.0.1:9099',{disableWarnings:true});
+  connectFirestoreEmulator(orderOfflineDb,'127.0.0.1',8080);
+  try {
+    await signInWithEmailAndPassword(orderOfflineAuth,editorEmail,password);
+    const staleRef=doc(orderOfflineDb,'projects',idFencePid,'warehouse_order_drafts',encodeURIComponent(oldKey));
+    assert.equal((await getDocFromServer(staleRef)).data().revision,1);
+    await disableNetwork(orderOfflineDb);
+    const stale=updateDoc(staleRef,{quantity:99,quantityExpression:'',revision:2,updatedAt:Date.now(),updatedByUid:orderOfflineAuth.currentUser.uid})
+      .then(()=>({allowed:true}),error=>({allowed:false,error}));
   await expectAllowed('ID fence: ADMIN freezes material writes only',()=>setDoc(orderIdRef(fenceKey),marker()));
   await expectDenied('ID fence: old existing row frozen',()=>updateDoc(orderIdRef(oldKey),bump(2,{quantity:36,quantityExpression:'=12*3'})));
   await expectDenied('ID fence: old new-name row frozen',()=>setDoc(orderIdRef(freshOldKey),row(freshOldKey)));
@@ -407,6 +418,16 @@ try {
     tx.set(orderIdRef(newKey),row(newKey,{quantity:d.quantity,kgPerUnit:d.kgPerUnit,quantityExpression:d.quantityExpression,kgPerUnitExpression:d.kgPerUnitExpression}));
     tx.update(orderIdRef(fenceKey),bump(2));
   }));
+    await enableNetwork(orderOfflineDb);
+    const staleResult=await stale;
+    assert.equal(staleResult.allowed,false,'queued legacy writer must be denied after activation');
+    assert.match(String(staleResult.error?.code||staleResult.error?.message),/permission/i);
+    console.log('PASS ID fence: real second offline client reconnect denied');
+  } finally {
+    await enableNetwork(orderOfflineDb).catch(()=>{});
+    await terminate(orderOfflineDb).catch(()=>{});
+    await deleteApp(orderOfflineApp).catch(()=>{});
+  }
   const migrated=(await getDocFromServer(orderIdRef(newKey))).data();
   const retained=(await getDocFromServer(orderIdRef(oldKey))).data();
   for(const k of ['quantity','kgPerUnit','quantityExpression','kgPerUnitExpression'])assert.equal(migrated[k],retained[k]);
