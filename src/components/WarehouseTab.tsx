@@ -64,6 +64,7 @@ import { warehouseOrderKey, evaluateWarehouseOrderInput, formatWarehouseOrderEdi
 import { consistentCatalogMass, effectiveOrderMass } from '../utils/warehouseOrderCatalogMass';
 import { inspectWarehouseOrderIdentity } from '../utils/warehouseOrderIdentityPreview';
 import { buildMaterialOrderItemsById } from '../utils/materialOrderMode';
+import { subscribePersistedMaterialOrderCatalog } from '../lib/warehouseOrderCloud';
 import { assertConsistentMaterialCatalogMass, readCatalogMassFromExcel } from '../utils/catalogMassRoundTrip';
 import type { WarehouseReport } from '../utils/warehouseCatalogReport';
 import { buildWarehouseIssueScope } from '../utils/warehouseIssueScope';
@@ -1523,7 +1524,21 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
     return Array.from(unique.values());
   }, [materialNorms, equipmentCatalog, equipmentMaster]);
 
-  const materialOrderIdCatalog = useMemo(() => orderSync.materialMode === 'id' ? buildMaterialOrderItemsById(materialNorms) : {items: [], issues: []}, [materialNorms, orderSync.materialMode]);
+  const rawOrderCatalogScope=JSON.stringify([currentProjectId,orderSync.recoveryScope]);
+  const [rawOrderCatalog,setRawOrderCatalog]=useState<{scope:string;rows:MaterialNorm[]}|null>(null);
+  useEffect(()=>{
+    setRawOrderCatalog(null);
+    if(orderSync.materialMode!=='id'||!roleResolved||!currentProjectId||(!showWarehouseOrder&&!showQuickEdit))return;
+    let active=true;
+    const stop=subscribePersistedMaterialOrderCatalog(currentProjectId,rows=>{
+      if(active)setRawOrderCatalog({scope:rawOrderCatalogScope,rows});
+    },()=>{if(active)setRawOrderCatalog(null);});
+    return ()=>{active=false;stop();};
+  },[currentProjectId,rawOrderCatalogScope,orderSync.materialMode,roleResolved,showWarehouseOrder,showQuickEdit]);
+  const materialOrderIdCatalog = useMemo(() => orderSync.materialMode !== 'id' ? {items: [], issues: []}
+    : rawOrderCatalog?.scope===rawOrderCatalogScope
+      ? buildMaterialOrderItemsById(rawOrderCatalog.rows,true)
+      : {items: [], issues: [{code:'RAW_PERSISTED_CATALOG_REQUIRED'}]}, [rawOrderCatalog,rawOrderCatalogScope,orderSync.materialMode]);
   const warehouseOrderItems = useMemo<WarehouseOrderItem[]>(() => orderSync.materialMode === 'id'
     ? [...materialOrderIdCatalog.items, ...legacyWarehouseOrderItems.filter(item => item.kind === 'equipment')]
     : legacyWarehouseOrderItems, [orderSync.materialMode, materialOrderIdCatalog.items, legacyWarehouseOrderItems]);
