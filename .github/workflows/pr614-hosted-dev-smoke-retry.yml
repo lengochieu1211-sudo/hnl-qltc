@@ -1,34 +1,43 @@
-name: PR614 hosted DEV browser verification Ubuntu 24.04 (NO DEPLOY)
+name: PR614 compare hosted DEV baseline and live (NO DEPLOY)
 on:
   pull_request:
     branches: [dev]
     paths:
       - '.github/workflows/pr614-hosted-dev-smoke-retry.yml'
+      - 'scripts/pr614-hosted-comparison.mjs'
 permissions:
   contents: read
 jobs:
-  hosted-smoke:
+  comparison:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: baseline
+            host: https://hnl-qltc-dev--hnl-auto-backup-49477404458-1-904ofyjd.web.app
+            sha: 7263303da11d981fa11dd6bfe1fb294a3aa72470
+          - label: current
+            host: https://hnl-qltc-dev.web.app
+            sha: 396d7961185b339e4a3bacb3fb36c0f50e1415f9
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      DEV_HOSTING_URL: https://hnl-qltc-dev.web.app
+      DEV_HOSTING_URL: ${{ matrix.host }}
       PROD_FIREBASE_PROJECT_ID: com-example-qlct-61329
       PROD_R2_URL: https://hnl-qltc-r2-gateway.lengochieu1211.workers.dev
-      VITE_GIT_COMMIT: 396d7961185b339e4a3bacb3fb36c0f50e1415f9
-      VITE_APP_ENV: DEV
+      VITE_GIT_COMMIT: ${{ matrix.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 396d7961185b339e4a3bacb3fb36c0f50e1415f9
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
-      - name: Verify exact hosted DEV release and hashes
+      - name: Verify exact release and content hashes
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$VITE_GIT_COMMIT"
           curl -fsSL "$DEV_HOSTING_URL/hnl-dev-release.json?verify=$GITHUB_RUN_ID" > /tmp/manifest.json
           node -e "const j=require('/tmp/manifest.json');if(j.gitCommit!==process.env.VITE_GIT_COMMIT||j.firebaseProjectId!=='hnl-qltc-dev'||j.environment!=='DEV'||!/^\\/assets\\/[A-Za-z0-9_.-]+\\.js$/.test(j.entryPath))process.exit(1)"
           curl -fsSL "$DEV_HOSTING_URL/?verify=$GITHUB_RUN_ID" > /tmp/live.html
@@ -39,10 +48,10 @@ jobs:
       - run: |
           npm install --no-save --package-lock=false playwright@1.55.0
           npx playwright install --with-deps chromium
-      - run: node scripts/dev-hosted-browser-golden.mjs
+      - run: node scripts/pr614-hosted-comparison.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: PR614-hosted-smoke-retry-396d7961185b339e4a3bacb3fb36c0f50e1415f9
+          name: PR614-hosted-comparison-${{ matrix.label }}
           path: runtime-evidence/
           if-no-files-found: warn
