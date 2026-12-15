@@ -1,5 +1,6 @@
 import { collection, doc, onSnapshot, runTransaction, type Unsubscribe } from 'firebase/firestore';
 import { auth, db } from './firebaseBase';
+import type {MaterialNorm} from '../types';
 import {
   cloudOrderRecord, normalizedDraftValue, type CloudOrderEntry, type DraftValue,
 } from '../utils/warehouseOrderSyncCore';
@@ -13,6 +14,29 @@ export class WarehouseOrderRevisionConflict extends Error {
 export class WarehouseOrderModeConflict extends Error {
   constructor(){super('Dự án đã thay đổi chế độ đặt vật tư. Giữ bản nháp tại máy để đối chiếu, không tự ghi sang ID khác.');this.name='WarehouseOrderModeConflict';}
 }
+/** Raw persisted norm fields: never run App's fallback-ID normalization.
+ * Only a complete acknowledged server snapshot authorizes an ID-mode view. */
+export function subscribePersistedMaterialOrderCatalog(projectId:string,
+  onRows:(rows:MaterialNorm[])=>void,onUnverified:()=>void):Unsubscribe{
+  if(!projectId){onUnverified();return ()=>{};}
+  return onSnapshot(collection(db,'projects',projectId,'material_norms'),{includeMetadataChanges:true},snapshot=>{
+    if(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites){onUnverified();return;}
+    const rows:MaterialNorm[]=[];
+    let invalid=false;
+    snapshot.forEach(item=>{
+      const d=item.data();
+      if(d.deleted===true||d.deletedAt!=null)return;
+      if(d.id!==item.id||typeof d.materialId!=='string'||!d.materialId.trim()||
+        typeof d.materialName!=='string'||!d.materialName.trim()||typeof d.unit!=='string'||!d.unit.trim()){
+        invalid=true;return;
+      }
+      rows.push({...d,id:item.id} as MaterialNorm);
+    });
+    if(invalid){onUnverified();return;}
+    onRows(rows);
+  },()=>onUnverified());
+}
+
 export function subscribeWarehouseOrderCloud(
   projectId:string,
   onRows:(records:Record<string,CloudOrderEntry>,fromCache:boolean,hasPendingWrites:boolean)=>void,
