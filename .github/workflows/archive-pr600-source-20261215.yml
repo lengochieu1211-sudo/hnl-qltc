@@ -1,0 +1,68 @@
+name: PR600 exact source archive only
+on:
+  push:
+    branches: [archive/pr600-source-20261215]
+    paths: [.github/workflows/archive-pr600-source-20261215.yml]
+permissions:
+  contents: read
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Archive exact tested commit, never deploy
+        env:
+          TARGET: 71a41c3b362e44d674a3ca0a4069c8b1b400d5e1
+          BASE: 3cba93758d39b0ffd9e7e493328eb1850a797765
+          PROOF_BASE: f787dd1028ea6471feb7cd97ea05e85fe63793eb
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = lengochieu1211-sudo/hnl-qltc
+          test "$GITHUB_REF" = refs/heads/archive/pr600-source-20261215
+          test "$(git rev-parse HEAD^)" = "$TARGET"
+          test "$(git diff --name-only "$TARGET" HEAD)" = .github/workflows/archive-pr600-source-20261215.yml
+          mkdir -p handoff
+          git archive --format=zip --output=handoff/FULL_SOURCE.zip "$TARGET"
+          python3 - <<'PY'
+          import hashlib,os,subprocess,zipfile
+          from pathlib import Path
+          head=os.environ['TARGET']
+          base=os.environ['BASE']
+          proof=os.environ['PROOF_BASE']
+          root=Path('handoff')
+          files=subprocess.check_output(['git','ls-tree','-r','--name-only','-z',head]).decode().split(chr(0))
+          files=[p for p in files if p]
+          def sensitive(path):
+              name=Path(path).name.lower()
+              return (name.startswith('.env') and not name.endswith(('.example','.sample'))) or name in ('id_rsa','id_ed25519','credentials.json','serviceaccountkey.json') or name.endswith(('.p12','.pfx','.key')) or (name.endswith('.pem') and path!='scripts/p2115-firestore-backup-public.pem')
+          assert not [p for p in files if sensitive(p)]
+          def patch(base,filename):
+              changed=[p for p in subprocess.check_output(['git','diff','--name-only','--diff-filter=ACMR','-z',base,head]).decode().split(chr(0)) if p]
+              deleted=subprocess.check_output(['git','diff','--name-only','--diff-filter=D',base,head],text=True)
+              assert not deleted,'unexpected deletions'
+              with zipfile.ZipFile(root/filename,'w',compression=zipfile.ZIP_DEFLATED) as z:
+                  for path in changed:z.writestr(path,subprocess.check_output(['git','show',head+':'+path]))
+              return changed
+          full=patch(base,'PATCH.zip')
+          scoped=patch(proof,'PR600_ONLY_PATCH.zip')
+          assert set(scoped)=={'firestore.rules','scripts/firebase-rules-behavior.mjs'}
+          (root/'changed-files.txt').write_text(chr(10).join(full)+chr(10))
+          (root/'REPORT.txt').write_text('HEAD='+head+chr(10)+'BASE='+base+chr(10)+'PROOF_BASE='+proof+chr(10)+'SOURCE_ONLY=TRUE'+chr(10)+'NOT_RELEASED=TRUE'+chr(10)+'PR600 tested proof, app writer integration and rebase onto latest MAIN pending'+chr(10))
+          with zipfile.ZipFile(root/'FULL_SOURCE.zip') as z:
+              assert not z.testzip()
+              assert set(n for n in z.namelist() if not n.endswith('/'))==set(files)
+          for p in root.glob('*.zip'):
+              with zipfile.ZipFile(p) as z:assert not z.testzip()
+          (root/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+chr(10) for p in sorted(root.iterdir())))
+          print((root/'REPORT.txt').read_text())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HNL-QLTC-PR600-71a41c3-SOURCE-ONLY
+          path: handoff/
+          if-no-files-found: error
+          retention-days: 30
