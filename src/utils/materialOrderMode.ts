@@ -43,8 +43,8 @@ export function saveMaterialOrderMode(projectId:string,mode:MaterialOrderMode):v
 }
 
 /** Build only the order view. Inventory and stock continue using their existing identity. */
-export function buildMaterialOrderItemsById(norms:readonly (MaterialNorm & {deleted?:boolean})[]){
-  const inspected=inspectMaterialOrderIdCatalog(norms);
+export function buildMaterialOrderItemsById(norms:readonly (MaterialNorm & {deleted?:boolean})[], persistedIdsVerified=false){
+  const inspected=inspectMaterialOrderIdCatalog(norms,persistedIdsVerified);
   const sameName=new Map<string,number>();
   for(const row of inspected.rows){const key=warehouseOrderKey('material',row.name,row.unit);sameName.set(key,(sameName.get(key)||0)+1);}
   const items:WarehouseOrderItem[]=inspected.rows.map(row=>{
