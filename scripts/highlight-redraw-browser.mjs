@@ -16,13 +16,14 @@ try{
   await ctx.route('**/*',route=>{const host=new URL(route.request().url()).hostname;return ['127.0.0.1','localhost'].includes(host)?route.continue():route.abort()});
   const page=await ctx.newPage();page.setDefaultTimeout(20000);
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  try{
   const current=()=>page.evaluate(()=>window.redrawFixture.local());
   const serverRead=()=>page.evaluate(()=>window.redrawFixture.server());
   const go=async()=>{await page.goto(url+'?id='+width,{waitUntil:'domcontentloaded'});await page.locator('[data-hnl-active-floor-room-card="R1"]').waitFor({state:'visible'});};
   const arm=async(mode)=>{const room=page.locator('[data-hnl-active-floor-room-card="R1"]');
-    await room.getByRole('button',{name:'Sửa',exact:true}).click();
+    await room.getByRole('button',{name:/^Sửa Căn \/ Phòng/}).click();
     await page.getByRole('button',{name:/Tùy chỉnh kích thước & tọa độ/}).click();
-    await page.locator('[data-hnl-pc-v39-room-redraw-tools="true"]').getByRole('button',{name:mode,exact:true}).click();
+    await page.locator('[data-hnl-pc-v39-room-redraw-tools="true"]').locator('button').filter({has:page.getByText(mode,{exact:true})}).click();
     await page.getByText(/Đang vẽ lại vùng cho căn/).first().waitFor({state:'visible'});
   };
   const point=async(x,y)=>{const map=page.locator('[data-hnl-redraw-canvas="true"]');await map.scrollIntoViewIfNeeded();const b=await map.boundingBox();assert(b&&b.width>50&&b.height>30);return{x:b.x+b.width*x,y:b.y+b.height*y}};
@@ -45,7 +46,7 @@ try{
   assert.equal((await current()).writes,0);
   assert.deepEqual((await serverRead()).points,polygon.points);assert.deepEqual(errors,[]);
   report.push({width,rectangle:true,reload:true,offlinePolygon:true,reconnect:true,staleRejected:true,project:'demo-hnl-qltc-dev'});
-  await ctx.close();
+  }catch(error){await page.screenshot({path:evidence+'/'+width+'-failure.png',fullPage:true}).catch(()=>{});fs.writeFileSync(evidence+'/'+width+'-failure.txt',String(error?.stack||error)+'\n'+(await page.locator('body').innerText().catch(()=>'')));throw error;}finally{await ctx.close();}
  }
  fs.writeFileSync(evidence+'/report.json',JSON.stringify(report,null,2));
  console.log('PASS actual inspection redraw component and Firebase offline queue, PC/mobile, reload/reconnect/stale');
