@@ -21,6 +21,8 @@ import {
   writeBatch,
   serverTimestamp,
   runTransaction,
+  FieldPath,
+  type SetOptions,
   deleteField
 } from 'firebase/firestore';
 import {
@@ -49,6 +51,7 @@ import type { ProjectStructureConfig } from '../utils/structureGroupUtils';
 import type { CrewRecord, TeamInfo, FloorPlan, FloorMetricCalibration, RoomProgressItem, WorkVolume } from '../types';
 import { validateEmptyRoomCategoryDetach, type EmptyRoomCategoryDetachRequest } from '../utils/emptyRoomCategoryDetach';
 import { applyFloorMetricCalibration } from '../utils/floorMetricCalibration';
+import { roomFormulaMergePaths } from '../utils/roomFormulaTransfer';
 import { crewAutoTeamId, normalizeTeamDirectoryName } from '../utils/teamDirectoryIntegrity';
 import { commitCrewAutoTeamPair } from './crewAutoTeamCloud';
 const env = (import.meta as any).env || {};
@@ -2060,6 +2063,13 @@ export function sanitizePayloadForCloud(obj: any): any {
   return copy;
 }
 
+function roomFormulaWriteOptions(subcollection: string, payload: Record<string, any>): SetOptions {
+  if (subcollection === 'rooms' && Object.prototype.hasOwnProperty.call(payload, 'quantityFormulaSettings')) {
+    return { mergeFields: roomFormulaMergePaths(payload).map(path => new FieldPath(...path)) };
+  }
+  return { merge: true };
+}
+
 function sanitizeSubcollectionItemForCloud(subcollection: string, item: any): any {
   const sanitized = sanitizePayloadForCloud(item);
 
@@ -2627,7 +2637,7 @@ export async function saveProjectToCloud(project: { id: string; name: string; sy
                 }
               : {};
 
-          batch.set(docRef, {
+          const businessPayload = {
             ...sanitized,
             ...authoritativeDefectArchiveCleanup,
             ...(removeLegacyWorkVolumeUnitPrice ? { unitPrice: deleteField() } : {}),
@@ -2637,7 +2647,8 @@ export async function saveProjectToCloud(project: { id: string; name: string; sy
             deletedBy: null,
             revision: nextRevision,
             updatedAt: restoredUpdatedAt
-          }, { merge: true });
+          };
+          batch.set(docRef, businessPayload, roomFormulaWriteOptions(cloudName, businessPayload));
           operationCount++;
 
           // Keep per-record diagnostics for authoritative work-volume restore. Legacy
@@ -2843,7 +2854,7 @@ export function queueProjectDiffsToFirestoreOffline(
           if (operationCount >= 400) flush();
         }
       }
-      batch.set(docRef, {
+      const businessPayload = {
         ...sanitized,
         id: String(item.id),
         deleted: false,
@@ -2856,7 +2867,8 @@ export function queueProjectDiffsToFirestoreOffline(
         updatedByEmail: normalizeEmail(currentUser?.email),
         updatedByDeviceId: getDeviceId(),
         updatedByDeviceName: getDeviceName(),
-      }, { merge: true });
+      };
+      batch.set(docRef, businessPayload, roomFormulaWriteOptions(subName, businessPayload));
       operationCount++;
       queuedRecords++;
       if (operationCount >= 400) flush();
@@ -3033,7 +3045,7 @@ export async function saveProjectDiffsToCloud(
         }
 
         const incomingRevision = Math.max(Number(item.revision || 0), 1);
-        batch.set(docRef, {
+        const businessPayload = {
           ...sanitized,
           deleted: false,
           deletedAt: null,
@@ -3046,7 +3058,8 @@ export async function saveProjectDiffsToCloud(
           updatedByEmail: normalizeEmail(currentUser?.email),
           updatedByDeviceId: getDeviceId(),
           updatedByDeviceName: getDeviceName()
-        }, { merge: true });
+        };
+        batch.set(docRef, businessPayload, roomFormulaWriteOptions(subName, businessPayload));
         operationCount++;
 
         if (operationCount >= 400) {

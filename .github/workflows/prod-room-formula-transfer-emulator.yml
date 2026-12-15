@@ -1,0 +1,53 @@
+name: Room formula transfer actual Firebase Emulator (NO DEPLOY)
+on:
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - 'src/components/FloorPlanDefectTab.tsx'
+      - 'src/components/RoomHighlightModal.tsx'
+      - 'src/utils/roomFormulaTransfer.ts'
+      - 'src/lib/firebaseBase.ts'
+      - 'scripts/fixtures/room-formula-transfer/**'
+      - 'scripts/room-formula-transfer-browser.mjs'
+      - '.github/workflows/prod-room-formula-transfer-emulator.yml'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      VITE_APP_ENV: DEV
+      VITE_RUNTIME_BACKEND: firebase-only
+      VITE_USE_FIREBASE_EMULATORS: 'true'
+      VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+      VITE_FIREBASE_EMULATOR_HOST: '127.0.0.1'
+      VITE_BINARY_STORAGE_PROVIDER: firebase-storage
+      VITE_HNL_AI_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/hnl-playwright" --no-save --package-lock=false playwright@1.55.0
+          if [ ! -e node_modules/playwright ]; then ln -s "$RUNNER_TEMP/hnl-playwright/node_modules/playwright" node_modules/playwright; fi
+          "$RUNNER_TEMP/hnl-playwright/node_modules/.bin/playwright" install --with-deps chromium
+      - run: node --experimental-strip-types scripts/prod-room-formula-transfer-golden.ts
+      - run: npx --yes firebase-tools@13.35.1 emulators:exec --config firebase.rules-ci.json --only auth,firestore --project demo-hnl-qltc-dev "node scripts/room-formula-transfer-browser.mjs"
+      - run: git diff --exit-code -- package.json package-lock.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: room-formula-transfer-evidence
+          path: room-formula-transfer-evidence/
+          if-no-files-found: warn
