@@ -757,16 +757,81 @@ service cloud.firestore {
         && d.revision is int && d.revision >= 1;
       }
 
+      // Material-order migration fence, opt-in per project. Same existing row
+      // payload shape; the reserved marker is not a material or order line.
+      // rev 1 freezes legacy material writers; rev 2 enables stable ID rows.
+      function materialOrderFencePath(projectId) {
+        return /databases/$(database)/documents/projects/$(projectId)/warehouse_order_drafts/hnl-warehouse-order-material-id-mode;
+      }
+      function materialOrderFenceRecord(recordId) {
+        return recordId == 'hnl-warehouse-order-material-id-mode';
+      }
+      function materialOrderFencePayload(projectId, recordId) {
+        let d = request.resource.data;
+        return materialOrderFenceRecord(recordId)
+          && canAdminOperate(projectId) && validSharedOrderPayload(projectId, recordId)
+          && d.itemKey == recordId && d.quantity == 0 && d.kgPerUnit == null
+          && d.quantityExpression == '' && d.kgPerUnitExpression == '' && d.expectedDeliveryDate == '';
+      }
+      function materialOrderIdNamespace(d) {
+        return d.itemKey.matches('^\\["material-id",.*');
+      }
+      function materialOrderIdPhysicalNamespace(recordId) {
+        return recordId.matches('^%5B%22material-id%22%2C.*');
+      }
+      function materialOrderIdKeyBound(d, recordId) {
+        // Rules cannot URI-encode arbitrary strings. Only canonical URL-safe
+        // existing IDs are accepted by this first candidate, without guessing.
+        return d.itemKey.matches('^\\["material-id","[A-Za-z0-9_.~-]+"\\]$')
+          && (!d.itemKey.split('"')[3].matches('(?i)^MAT-LEGACY-.*')
+            || d.itemKey.split('"')[3].matches('(?i)^MAT-LEGACY-[0-9a-f]{8}$'))
+          && recordId == '%5B%22material-id%22%2C%22' + d.itemKey.split('"')[3] + '%22%5D';
+      }
+      function materialOrderNonMaterialKey(d, recordId) {
+        return (d.itemKey == 'hnl-warehouse-order-expected-date'
+            && recordId == d.itemKey)
+          || (d.itemKey.matches('^\\["equipment",.*')
+            && recordId.matches('^%5B%22equipment%22%2C%22.*'));
+      }
+      function materialOrderWriterMode(projectId, recordId, creating) {
+        let d = request.resource.data;
+        let fence = materialOrderFencePath(projectId);
+        return d.itemKey != 'hnl-warehouse-order-material-id-mode'
+          && !materialOrderFenceRecord(recordId)
+          && (
+            // Existing behavior for projects not opted in, except the new
+            // namespace cannot be populated before the migration fence.
+            (!exists(fence) && !existsAfter(fence) && !materialOrderIdNamespace(d) && !materialOrderIdPhysicalNamespace(recordId))
+            || materialOrderNonMaterialKey(d, recordId)
+            || (exists(fence) && materialOrderIdKeyBound(d, recordId)
+              && (get(fence).data.revision == 2
+                || (creating && canAdminOperate(projectId)
+                  && get(fence).data.revision == 1 && getAfter(fence).data.revision == 2)))
+          );
+      }
+
       match /warehouse_order_drafts/{recordId} {
         allow read: if isMember(projectId);
         allow create: if canWriteWarehouseOrder(projectId) && validSharedOrderPayload(projectId, recordId)
-          && request.resource.data.revision == 1;
-        allow update: if canWriteWarehouseOrder(projectId) && validSharedOrderPayload(projectId, recordId)
-          && request.resource.data.projectId == resource.data.projectId
-          && request.resource.data.itemKey == resource.data.itemKey
-          && resource.data.revision is int
-          && request.resource.data.revision == resource.data.revision + 1;
-        allow delete: if false;
+          && request.resource.data.revision == 1
+          && (materialOrderFencePayload(projectId, recordId)
+            || materialOrderWriterMode(projectId, recordId, true));
+        allow update: if (materialOrderFencePayload(projectId, recordId)
+            && resource.data.itemKey == recordId && resource.data.revision == 1
+            && request.resource.data.revision == 2)
+          || (canWriteWarehouseOrder(projectId) && validSharedOrderPayload(projectId, recordId)
+            && request.resource.data.projectId == resource.data.projectId
+            && request.resource.data.itemKey == resource.data.itemKey
+            && resource.data.revision is int
+            && request.resource.data.revision == resource.data.revision + 1
+            && materialOrderWriterMode(projectId, recordId, false));
+        // Cancel an unactivated freeze without deleting any business row.
+        // Once rev 2 exists, neither old nor new material rows or marker can be deleted.
+        allow delete: if materialOrderFenceRecord(recordId) && canAdminOperate(projectId)
+          && resource.data.itemKey == recordId && resource.data.revision == 1
+          && resource.data.quantity == 0 && resource.data.kgPerUnit == null
+          && resource.data.quantityExpression == '' && resource.data.kgPerUnitExpression == ''
+          && resource.data.expectedDeliveryDate == '';
       }
 
       // Append-only, identity-bound audit stream. This path is intentionally

@@ -13,7 +13,7 @@ const initial: InventoryItem[] = Array.from({length:count},(_,i)=>({
  id:'PERF-'+String(i+1).padStart(6,'0'), itemKind:'material', materialId:'MAT-PERF',type:i%2?'out':'in',
  materialName:name,unit:'Tấm',quantity:i%2?1:2,date:'2026-11-29',location:'Kho A',handler:'Fixture',
 }));
-const orderSync = {draft:{},expectedDate:'',cloudState:'ready',cloudError:'',saveError:'',pendingCount:0,conflicts:[],eligibleLegacyCount:0,canEdit:false,
+const orderSync = {draft:{},expectedDate:'',cloudState:'ready',materialMode:'legacy',heldMaterialCount:0,getHeldMaterialChanges:()=>[],recoveryScope:'fixture',cloudError:'',saveError:'',pendingCount:0,conflicts:[],eligibleLegacyCount:0,canEdit:false,
  setValue:()=>{},updateExpectedDate:()=>{},flushPending:()=>{},importLocalDraft:()=>{},acceptCloudConflicts:()=>{}} as unknown as WarehouseOrderSync;
 function Fixture(){
  const [rows,setRows]=React.useState(initial);

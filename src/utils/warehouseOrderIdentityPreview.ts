@@ -35,7 +35,11 @@ export const orderIdentityLabels: Record<OrderIdentityStatus, string> = {
 const cleanUnit = (unit: string) => normalizeUnit(unit) || unit.trim();
 const nameUnitKey = (kind: WarehouseOrderKind, name: string, unit: string) => warehouseOrderKey(kind, name, cleanUnit(unit));
 export const warehouseOrderIdentityKey = (kind: WarehouseOrderKind, id: string) => JSON.stringify([kind, id]);
-const stableMaterialId = (id?: string) => typeof id === 'string' && id.length > 0 && id.trim() === id && !/^MAT-LEGACY-/i.test(id) ? id : undefined;
+/** Historical hash IDs are stable ONLY when read as explicit persisted fields.
+ * Never grant that evidence to a name-derived fallback or a normalized UI row. */
+export const isPersistedLegacyIdFormat = (id:string) => /^MAT-LEGACY-[0-9a-f]{8}$/i.test(id);
+const stableMaterialId = (id?: string, persistedIdsVerified=false) => typeof id === 'string' && id.length > 0 && id.trim() === id &&
+  (!/^MAT-LEGACY-/i.test(id) || (persistedIdsVerified && isPersistedLegacyIdFormat(id))) ? id : undefined;
 const stableEquipmentId = (id?: string) => typeof id === 'string' && id.length > 0 && id.trim() === id ? id : undefined;
 const meaningful = (v: WarehouseOrderValues) => v.quantity !== 0 || v.kgPerUnit != null || Boolean(v.quantityExpression || v.kgPerUnitExpression);
 function legacyTuple(key: string): [WarehouseOrderKind, string, string] | null {
@@ -53,6 +57,8 @@ export function inspectWarehouseOrderIdentity(input: {
   equipment: readonly EquipmentEvidence[];
   vouchers: readonly VoucherEvidence[];
   draft: Readonly<Record<string, WarehouseOrderValues>>;
+  /** True only for complete, unnormalized server catalog/voucher evidence. */
+  persistedMaterialIdsVerified?: boolean;
 }): Record<string, OrderIdentityPreview> {
   const { items, norms, equipment, vouchers, draft } = input;
   const itemByKey = new Map(items.map(item => [item.key, item]));
@@ -71,7 +77,7 @@ export function inspectWarehouseOrderIdentity(input: {
     group.set(key, { kind, id, name: item.name, unit: item.unit, legacyKey: key, identityKey });
     activeTargets.set(identityKey, group);
   };
-  for (const norm of norms) add('material', norm.materialName, norm.unit, stableMaterialId(norm.materialId), norm.deletedAt == null && norm.deleted !== true);
+  for (const norm of norms) add('material', norm.materialName, norm.unit, stableMaterialId(norm.materialId, input.persistedMaterialIdsVerified), norm.deletedAt == null && norm.deleted !== true);
   // Equipment identity derives from its immutable master name. Never infer from
   // the displayName, nor invent an ID for inventory-only historical equipment.
   const equipmentByName = new Map<string, EquipmentEvidence[]>();
@@ -85,7 +91,7 @@ export function inspectWarehouseOrderIdentity(input: {
   }
   for (const row of vouchers) {
     if (row.itemKind !== 'equipment') {
-      add('material', row.materialName, row.unit, stableMaterialId(row.materialId), false);
+      add('material', row.materialName, row.unit, stableMaterialId(row.materialId, input.persistedMaterialIdsVerified), false);
     } else {
       const matches = equipmentByName.get(nameKey(row.materialName)) || [];
       if (matches.length === 0) add('equipment', row.materialName, row.unit, undefined, false);

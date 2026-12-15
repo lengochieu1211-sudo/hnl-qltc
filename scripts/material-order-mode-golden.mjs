@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import {MATERIAL_ORDER_MODE_KEY as markerKey,materialOrderModeFromMarker as mode,orderKeyAllowedInMode as allowed,heldOrderChanges,buildMaterialOrderItemsById} from '../src/utils/materialOrderMode.ts';
+import {materialOrderStorageKey} from '../src/utils/materialOrderIdStage.ts';
+import {retainedMaterialOrderDrafts,warehouseOrderKey} from '../src/utils/warehouseCatalogOrder.ts';
+const legacy=warehouseOrderKey('material','Thanh cũ','Cây'), id=materialOrderStorageKey('MAT-A'),equip=warehouseOrderKey('equipment','Máy khoan','Cái'),date='hnl-warehouse-order-expected-date';
+const marker={itemKey:markerKey,projectId:'P1',quantity:0,kgPerUnit:null,quantityExpression:'',kgPerUnitExpression:'',expectedDeliveryDate:'',updatedAt:10,updatedByUid:'TEST',revision:1};
+let count=0;
+const test=(name,f)=>{f();count++;console.log('PASS',name);};
+test('no marker legacy',()=>assert.equal(mode(undefined),'legacy'));
+test('freeze marker',()=>assert.equal(mode(marker),'frozen'));
+test('active marker',()=>assert.equal(mode({...marker,revision:2}),'id'));
+test('invalid marker fails closed',()=>{assert.equal(mode({...marker,revision:3}),'unknown');assert.equal(mode({...marker,quantity:1}),'unknown');assert.equal(mode({...marker,quantityExpression:'=0'}),'unknown');});
+for(const state of ['legacy','frozen','id','unknown'])test('key policy '+state,()=>{assert.equal(allowed(state,legacy),state==='legacy');assert.equal(allowed(state,id),state==='id');assert.equal(allowed(state,equip),true);assert.equal(allowed(state,date),true);assert.equal(allowed(state,markerKey),false);assert.equal(allowed(state,'bad-key'),false);});
+const change={value:{quantity:68,kgPerUnit:0.03,quantityExpression:'=12*5+8',kgPerUnitExpression:'=0,01*3',expectedDeliveryDate:''},baseRevision:7};
+test('pending old client value preserved, never silently converted',()=>{const pending={[legacy]:change,[id]:change,[equip]:change};const before=JSON.stringify(pending);assert.deepEqual(heldOrderChanges('id',pending),[{key:legacy,change}]);assert.equal(heldOrderChanges('frozen',pending).length,2);assert.equal(JSON.stringify(pending),before);});
+const norm=(name,materialId='MAT-A',unit='Cây',extra={})=>({id:'N-'+name,materialId,materialName:name,unit,category:'Khung',quotaQuantity:10,kgPerUnit:0.03,...extra});
+test('rename keeps exact existing material key',()=>assert.equal(buildMaterialOrderItemsById([norm('Thanh mới')]).items[0].key,id));
+test('duplicate norms share one ID and catalog mass',()=>{const x=buildMaterialOrderItemsById([norm('Thanh'),norm('Thanh','MAT-A','Cây',{id:'N2'})]);assert.equal(x.items.length,1);assert.equal(x.items[0].kgPerUnit,0.03);});
+test('same name distinct IDs distinguish order rows',()=>{const x=buildMaterialOrderItemsById([norm('Thanh'),norm('Thanh','MAT-B')]);assert.equal(x.items.length,2);assert.notEqual(x.items[0].key,x.items[1].key);assert.notEqual(x.items[0].name,x.items[1].name);});
+test('conflicting unit or invalid ID blocks catalog',()=>{assert.ok(buildMaterialOrderItemsById([norm('Thanh'),norm('Thanh','MAT-A','m')]).issues.length);assert.ok(buildMaterialOrderItemsById([norm('Thanh','MAT-LEGACY-x')]).issues.length);});
+test('orphan ID draft remains visible read-only',()=>{const x=retainedMaterialOrderDrafts([],{[id]:change.value});assert.equal(x[0].key,id);assert.equal(x[0].values.quantity,68);});
+test('persisted historical ID stays stable under rename; raw catalog proof mandatory',()=>{
+  const id='MAT-LEGACY-aabbccdd',before=buildMaterialOrderItemsById([norm('Thanh cũ',id)],true),after=buildMaterialOrderItemsById([norm('Thanh mới',id)],true);
+  assert.equal(before.items[0].key,after.items[0].key);assert.equal(after.items[0].key,materialOrderStorageKey(id));
+  assert.equal(buildMaterialOrderItemsById([norm('Thanh mới',id)]).items.length,0);
+  assert.ok(allowed('id',after.items[0].key));
+});
+console.log('MATERIAL ORDER MODE RUNTIME MODEL '+count+'/'+count+' PASS; no real migration');

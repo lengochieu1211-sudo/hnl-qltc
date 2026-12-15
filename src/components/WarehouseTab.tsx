@@ -63,6 +63,8 @@ import type {WarehouseOrderSync} from '../hooks/useWarehouseOrderSync';
 import { warehouseOrderKey, evaluateWarehouseOrderInput, formatWarehouseOrderEditableNumber, isWarehouseOrderExpression, type WarehouseOrderItem } from '../utils/warehouseCatalogOrder';
 import { consistentCatalogMass, effectiveOrderMass } from '../utils/warehouseOrderCatalogMass';
 import { inspectWarehouseOrderIdentity } from '../utils/warehouseOrderIdentityPreview';
+import { buildMaterialOrderItemsById } from '../utils/materialOrderMode';
+import { subscribePersistedMaterialOrderCatalog } from '../lib/warehouseOrderCloud';
 import { assertConsistentMaterialCatalogMass, readCatalogMassFromExcel } from '../utils/catalogMassRoundTrip';
 import type { WarehouseReport } from '../utils/warehouseCatalogReport';
 import { buildWarehouseIssueScope } from '../utils/warehouseIssueScope';
@@ -1493,7 +1495,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
 
   // Build order choices independently of the active Catalog search/tab.
   // Names are grouped by kind + normalized unit; ledger identities are untouched.
-  const warehouseOrderItems = useMemo<WarehouseOrderItem[]>(() => {
+  const legacyWarehouseOrderItems = useMemo<WarehouseOrderItem[]>(() => {
     const unique = new Map<string, WarehouseOrderItem>();
     // Group all matching material norms before choosing a mass; conflicting
     // kg/ĐVT values must never be silently picked from the first matching norm.
@@ -1522,11 +1524,32 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
     return Array.from(unique.values());
   }, [materialNorms, equipmentCatalog, equipmentMaster]);
 
+  const rawOrderCatalogScope=JSON.stringify([currentProjectId,orderSync.recoveryScope]);
+  const [rawOrderCatalog,setRawOrderCatalog]=useState<{scope:string;rows:MaterialNorm[]}|null>(null);
+  useEffect(()=>{
+    setRawOrderCatalog(null);
+    if(orderSync.materialMode!=='id'||!roleResolved||!currentProjectId||(!showWarehouseOrder&&!showQuickEdit))return;
+    let active=true;
+    const stop=subscribePersistedMaterialOrderCatalog(currentProjectId,rows=>{
+      if(active)setRawOrderCatalog({scope:rawOrderCatalogScope,rows});
+    },()=>{if(active)setRawOrderCatalog(null);});
+    return ()=>{active=false;stop();};
+  },[currentProjectId,rawOrderCatalogScope,orderSync.materialMode,roleResolved,showWarehouseOrder,showQuickEdit]);
+  const materialOrderIdCatalog = useMemo(() => orderSync.materialMode !== 'id' ? {items: [], issues: []}
+    : rawOrderCatalog?.scope===rawOrderCatalogScope
+      ? buildMaterialOrderItemsById(rawOrderCatalog.rows,true)
+      : {items: [], issues: [{code:'RAW_PERSISTED_CATALOG_REQUIRED'}]}, [rawOrderCatalog,rawOrderCatalogScope,orderSync.materialMode]);
+  const warehouseOrderItems = useMemo<WarehouseOrderItem[]>(() => orderSync.materialMode === 'id'
+    ? [...materialOrderIdCatalog.items, ...legacyWarehouseOrderItems.filter(item => item.kind === 'equipment')]
+    : legacyWarehouseOrderItems, [orderSync.materialMode, materialOrderIdCatalog.items, legacyWarehouseOrderItems]);
+  const materialOrderEditable = (orderSync.materialMode === 'legacy' || orderSync.materialMode === 'id') && materialOrderIdCatalog.issues.length === 0;
+  const quickOrderEditable = hasEditAccess && orderSync.canEdit && (quickEditMode !== 'order-material' || materialOrderEditable);
+
   // Advisory only: never change legacy draft keys or queue Cloud writes from this preview.
-  const orderIdentityPreview = useMemo(() => showWarehouseOrder && roleResolved && equipmentMasterReady && orderSync.cloudState === 'ready' && orderSync.pendingCount === 0 && orderSync.conflicts.length === 0
-    ? inspectWarehouseOrderIdentity({ items: warehouseOrderItems, norms: materialNorms,
+  const orderIdentityPreview = useMemo(() => showWarehouseOrder && orderSync.materialMode === 'legacy' && roleResolved && equipmentMasterReady && orderSync.cloudState === 'ready' && orderSync.pendingCount === 0 && orderSync.conflicts.length === 0
+    ? inspectWarehouseOrderIdentity({ items: legacyWarehouseOrderItems, norms: materialNorms,
       equipment: equipmentMaster.filter(row => row.projectId === currentProjectId), vouchers: inventory, draft: orderSync.draft })
-    : undefined, [showWarehouseOrder, roleResolved, equipmentMasterReady, warehouseOrderItems, materialNorms, equipmentMaster, currentProjectId, inventory, orderSync.draft, orderSync.cloudState, orderSync.pendingCount, orderSync.conflicts.length]);
+    : undefined, [showWarehouseOrder, orderSync.materialMode, roleResolved, equipmentMasterReady, legacyWarehouseOrderItems, materialNorms, equipmentMaster, currentProjectId, inventory, orderSync.draft, orderSync.cloudState, orderSync.pendingCount, orderSync.conflicts.length]);
 
   // Export exactly the rows currently visible in Catalog (search, tab, order).
   // All fields shown on screen are exported; no hidden prices or technical IDs.
@@ -2537,17 +2560,17 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
     totalOut: item.totalOut,
     currentStock: item.currentStock,
     kgPerUnit: (() => {
-      const match = warehouseOrderItems.find(row => row.key === warehouseOrderKey(item.itemKind === 'equipment' ? 'equipment' : 'material', item.materialName, item.unit));
+      const match = legacyWarehouseOrderItems.find(row => row.key === warehouseOrderKey(item.itemKind === 'equipment' ? 'equipment' : 'material', item.materialName, item.unit));
       return match?.kgPerUnit ?? '';
     })(),
     totalKg: (() => {
-      const mass = warehouseOrderItems.find(row => row.key === warehouseOrderKey(
+      const mass = legacyWarehouseOrderItems.find(row => row.key === warehouseOrderKey(
         item.itemKind === 'equipment' ? 'equipment' : 'material', item.materialName, item.unit))?.kgPerUnit;
       return mass == null ? '' : item.currentStock * mass;
     })(),
     normQuantity: item.itemKind === 'material' ? item.normQuantity : '',
     remainingNeed: item.itemKind === 'material' ? item.remainingNeed : '',
-  })) : [], [showQuickEdit, stockSummaries, warehouseOrderItems, displayNames]);
+  })) : [], [showQuickEdit, stockSummaries, legacyWarehouseOrderItems, displayNames]);
 
   const warehouseMaterialOptions = useMemo(() => showQuickEdit ? Array.from(new Set([
     ...materialNorms.map((norm) => norm.materialName),
@@ -2588,12 +2611,12 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
       { key: 'materialName', label: 'Vật tư / Thiết bị 🔒', editable: false, width: 240 },
       { key: 'category', label: 'Chủng loại 🔒', editable: false, width: 180 },
       { key: 'unit', label: 'ĐVT 🔒', editable: false, width: 100 },
-      { key: 'quantity', label: 'Số lượng đặt', editable: hasEditAccess && orderSync.canEdit, type: 'number', allowExpression: true, allowBlankExpression: true, resolveExpression: value => evaluateWarehouseOrderInput(String(value ?? ''), 'quantity'), width: 145,
+      { key: 'quantity', label: 'Số lượng đặt', editable: quickOrderEditable, type: 'number', allowExpression: true, allowBlankExpression: true, resolveExpression: value => evaluateWarehouseOrderInput(String(value ?? ''), 'quantity'), width: 145,
         validate: (value) => {
           const raw = String(value ?? '').trim();
           return raw && evaluateWarehouseOrderInput(raw, 'quantity') === null ? 'Số lượng/công thức không hợp lệ' : null;
         } },
-      { key: 'kgPerUnit', label: 'KL/đơn vị (kg)', editable: hasEditAccess && orderSync.canEdit, type: 'number', allowExpression: true, allowBlankExpression: true, resolveExpression: value => evaluateWarehouseOrderInput(String(value ?? ''), 'kgPerUnit'), width: 165,
+      { key: 'kgPerUnit', label: 'KL/đơn vị (kg)', editable: quickOrderEditable, type: 'number', allowExpression: true, allowBlankExpression: true, resolveExpression: value => evaluateWarehouseOrderInput(String(value ?? ''), 'kgPerUnit'), width: 165,
         validate: (value) => {
           const raw = String(value ?? '').trim();
           if (!raw) return null;
@@ -2684,7 +2707,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
       { key: 'notes', label: 'Ghi chú', editable: hasImportAccess, width: 260 },
     );
     return base;
-  }, [showQuickEdit, quickEditMode, hasNormManageAccess, hasImportAccess, warehouseMaterialOptions, warehouseFloorOptions, warehouseRoomOptions, warehouseTeamOptions, warehouseWorkOptions, normalizedStructureConfig, hasEditAccess, orderSync.canEdit]);
+  }, [showQuickEdit, quickEditMode, hasNormManageAccess, hasImportAccess, warehouseMaterialOptions, warehouseFloorOptions, warehouseRoomOptions, warehouseTeamOptions, warehouseWorkOptions, normalizedStructureConfig, hasEditAccess, quickOrderEditable]);
 
   const warehouseActiveQuickRows = quickEditMode === 'order-material' || quickEditMode === 'order-equipment'
     ? warehouseQuickOrderRows
@@ -2707,8 +2730,8 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
   ) => {
     if (quickEditMode === 'stock') return;
     if (quickEditMode === 'order-material' || quickEditMode === 'order-equipment') {
-      if (!currentProjectId || !hasEditAccess || !orderSync.canEdit) {
-        throw new Error('Không có quyền chỉnh sửa Đặt hàng vật tư / thiết bị.');
+      if (!currentProjectId || !quickOrderEditable) {
+        throw new Error('Không có quyền chỉnh sửa hoặc vật tư đang chờ xác minh chế độ ID. Giữ bản nháp, chưa lưu.');
       }
       if (deletedRows.length > 0) throw new Error('Không được xóa vật tư/thiết bị từ Bảng chỉnh nhanh Đặt hàng.');
       const updates: Array<{ key: string; quantity?: { value: number; expression?: string }; weight?: { value: number | null; expression?: string } }> = [];
@@ -3482,7 +3505,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         open={showWarehouseOrder}
         onClose={() => { setShowWarehouseOrder(false); setCatalogHistory(null); setShowWarehouseCatalog(true); }}
         projectId={currentProjectId} projectName={projectName} projectLocation={projectLocation}
-        contractorName={contractorName} items={warehouseOrderItems} canEdit={hasEditAccess} initialKind={warehouseCatalogTab} sync={orderSync} identityPreview={orderIdentityPreview}
+        contractorName={contractorName} items={warehouseOrderItems} canEdit={hasEditAccess} initialKind={warehouseCatalogTab} sync={orderSync} identityPreview={orderIdentityPreview} materialCatalogIssueCount={materialOrderIdCatalog.issues.length}
       />}
 
       {quickEditEnabled && showQuickEdit && <React.Suspense fallback={null}>
@@ -3511,7 +3534,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         onTabChange={(key) => setQuickEditMode(key as 'norms' | 'equipment' | 'in' | 'out' | 'stock' | 'order-material' | 'order-equipment')}
         columns={warehouseQuickColumns}
         rows={warehouseActiveQuickRows}
-        canEdit={quickEditMode === 'stock' ? false : quickEditMode === 'order-material' || quickEditMode === 'order-equipment' ? hasEditAccess && orderSync.canEdit : quickEditMode === 'norms' || quickEditMode === 'equipment' ? hasNormManageAccess && (quickEditMode !== 'equipment' || equipmentMasterReady) : hasImportAccess}
+        canEdit={quickEditMode === 'stock' ? false : quickEditMode === 'order-material' || quickEditMode === 'order-equipment' ? quickOrderEditable : quickEditMode === 'norms' || quickEditMode === 'equipment' ? hasNormManageAccess && (quickEditMode !== 'equipment' || equipmentMasterReady) : hasImportAccess}
         canAddRows={quickEditMode === 'norms' ? hasNormManageAccess : quickEditMode === 'equipment' ? hasNormManageAccess && equipmentMasterReady : quickEditMode === 'in' || quickEditMode === 'out' ? hasImportAccess : false}
         canDeleteRows={quickEditMode === 'norms' ? hasNormManageAccess : quickEditMode === 'in' || quickEditMode === 'out' ? hasDeleteAccess : false}
         requiresAnchorForInsert={quickEditMode === 'norms'}

@@ -2,6 +2,8 @@
 import './warehouse-report-format-golden.mjs';
 import './mobile-formula-input-golden.mjs';
 import './warehouse-order-identity-preview-golden.mjs';
+import './material-order-id-stage-golden.mjs';
+import './material-order-mode-golden.mjs';
 /** Runs on CI without Firebase/network. No mutation of inventory or cloud state. */
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
