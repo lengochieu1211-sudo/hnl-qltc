@@ -27,11 +27,13 @@ export function planEmptyRoomCategoryDetach(room: RoomProgressItem | undefined, 
   if (isTarget(room.workCategory) || isTarget(room.workCategoryId)) return null;
   if (room.subItems.some(s => isTarget(s.category || room.workCategory) || isTarget(s.workCategoryId))) return null;
   // Never detach if target has advanced geometry, independent totals, auto-mode or a saved formula.
-  const protectedMaps = [room.categoryHighlightRegions, room.categoryHighlightTotalVolumes,
-    room.categoryHighlightTotalShapes, room.categoryHighlightShapes, room.categoryHighlightAutoMode];
-  if (protectedMaps.some(map => map && Object.keys(map).some(isTarget))) return null;
+  // Read optional fields from persisted records without importing DEV-only schema into PROD.
+  const rawRoom = room as unknown as Record<string, unknown>;
+  const targetKey = (key: string) => /^(id:|legacy:)/.test(key) ? isTarget(key.slice(key.indexOf(':') + 1)) : isTarget(key);
+  const protectedMaps = ['categoryHighlightRegions', 'categoryHighlightTotalVolumes',
+    'categoryHighlightTotalShapes', 'categoryHighlightShapes', 'categoryHighlightAutoMode'].map(key => rawRoom[key]);
+  if (protectedMaps.some(map => map != null && (typeof map !== 'object' || Array.isArray(map) || Object.keys(map).some(targetKey)))) return null;
   if (Object.entries(room.quantityFormulaSettings || {}).some(([id, s]) => {
-    const targetKey = (key: string) => key.startsWith('id:') || key.startsWith('legacy:') ? isTarget(key.slice(key.indexOf(':')+1)) : isTarget(key);
     return targetKey(String(s?.categoryKey || '')) || (id.startsWith('main:') && targetKey(id.slice(5)));
   })) return null;
   const volumeKeys = Object.keys(room.categoryVolumes).filter(isTarget).sort();
