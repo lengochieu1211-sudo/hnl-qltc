@@ -49,7 +49,8 @@ import { assertP21DemoFullProjectSaveBoundary, assertP21DemoWriterBoundary } fro
 import type { ProjectStructureConfig } from '../utils/structureGroupUtils';
 import type { CrewRecord, TeamInfo, FloorPlan, FloorMetricCalibration, RoomProgressItem, WorkVolume } from '../types';
 import { validateRoomMainCategoryChange, MAX_ATOMIC_CATEGORY_CHANGE_ROOMS, type RoomMainCategoryChangeRequest } from '../utils/roomMainCategoryChange';
-import { buildProtectedRoomReceipt, markRoomWriteSubmitted, selectProtectedRoomWriteGroup } from '../utils/roomWriteOrigin';
+import { buildProtectedRoomReceipt, markRoomWriteSubmitted, selectProtectedRoomWriteGroup, observedRoomWriteBase } from '../utils/roomWriteOrigin';
+import { hasProtectedRoomDiff, preserveRoomWriteRecovery, acknowledgeRoomWriteRecovery } from '../utils/roomWriteRecovery';
 import { destinationRoomPayload, assertOrdinaryFullRoomSaveSafe, assertRestoreRoomBase, planFencedBackupRoomRestore } from '../utils/roomBackupRestoreGuard';
 import { applyFloorMetricCalibration } from '../utils/floorMetricCalibration';
 import { crewAutoTeamId, normalizeTeamDirectoryName } from '../utils/teamDirectoryIntegrity';
@@ -2936,6 +2937,15 @@ function acknowledgeProtectedRoomGroup(group:NonNullable<ReturnType<typeof prepa
   for(const row of group.writes)if(row.receipt)markRoomWriteSubmitted(row.item,row.payload);
 }
 
+async function preserveProtectedGroupBeforeWrite(projectId:string,diffs:{addedOrModified:Record<string,any[]>;deletedIds:Record<string,any[]>},context:unknown,stillCurrent?:()=>boolean){
+  const uid=getCurrentAppUser()?.uid;
+  if(!uid||(stillCurrent&&!stillCurrent()))throw Error('Tài khoản hoặc dự án đã thay đổi. Chưa gửi.');
+  const recovery=await preserveRoomWriteRecovery({projectId,uid},{
+    diffs,context,origins:(diffs.addedOrModified.rooms||[]).map(row=>({id:row.id,base:observedRoomWriteBase(row)}))
+  });
+  if(getCurrentAppUser()?.uid!==uid||(stillCurrent&&!stillCurrent()))throw Error('Tài khoản hoặc dự án đã thay đổi. Bản phục hồi đã lưu; chưa gửi.');
+  return recovery;
+}
 export function queueProjectDiffsToFirestoreOffline(
   projectId: string,
   projectName: string,
@@ -2946,13 +2956,15 @@ export function queueProjectDiffsToFirestoreOffline(
     addedOrModified: { [subcollection: string]: any[] };
     deletedIds: { [subcollection: string]: Array<string | { id: string; deletedAt?: number; revision?: number }> };
   },
-  options: { touchProjectMetadata?: boolean; allowFinancialWrites?: boolean } = {},
-): { queuedRecords: number; commitPromises: Promise<void>[] } {
+  options: { touchProjectMetadata?: boolean; allowFinancialWrites?: boolean; stillCurrent?:()=>boolean } = {},
+): { queuedRecords: number; commitPromises: Promise<void>[] }|Promise<{queuedRecords:number;commitPromises:Promise<void>[]}> {
   if (!projectId) return { queuedRecords: 0, commitPromises: [] };
   // Fail before enqueueing ANY batch (including unrelated collections).
   assertP21DemoWriterBoundary(diffs, p21DemoWriterGates);
-  const protectedGroup=prepareProtectedRoomWriteGroup(projectId,diffs,options.touchProjectMetadata===true);
-  if(protectedGroup){
+  if(hasProtectedRoomDiff(diffs))return (async()=>{
+    const recovery=await preserveProtectedGroupBeforeWrite(projectId,diffs,{projectName,contractorName,inspectorName,projectLocation,touchMetadata:options.touchProjectMetadata===true},options.stillCurrent);
+    const protectedGroup=prepareProtectedRoomWriteGroup(projectId,diffs,options.touchProjectMetadata===true);
+    if(!protectedGroup)throw Error('Nhóm phòng đã thay đổi.');
     const protectedBatch=writeBatch(db);
     for(const row of protectedGroup.writes){
       if(row.receipt){
@@ -2964,9 +2976,9 @@ export function queueProjectDiffsToFirestoreOffline(
     // Queue exactly one atomic business group. If the predecessor is denied,
     // any dependent receipt's observed base cannot match the server.
     acknowledgeProtectedRoomGroup(protectedGroup);
-    pending.catch(err=>console.warn('[Firestore offline queue] protected group rejected:',err));
+    void pending.then(()=>acknowledgeRoomWriteRecovery(recovery),err=>console.warn('[Firestore offline queue] protected group rejected:',err));
     return {queuedRecords:protectedGroup.writes.length,commitPromises:[pending]};
-  }
+  })();
   const currentUser = getCurrentAppUser();
   let batch = writeBatch(db);
   let operationCount = 0;
@@ -3086,17 +3098,20 @@ export async function saveProjectDiffsToCloud(
     addedOrModified: { [subcollection: string]: any[] };
     deletedIds: { [subcollection: string]: Array<string | { id: string; deletedAt?: number; revision?: number }> };
   },
-  options: { touchProjectMetadata?: boolean; allowRootMetadataWrite?: boolean; allowFinancialWrites?: boolean; rootTouchIntervalMs?: number; auditDetailLimit?: number } = {}
+  options: { touchProjectMetadata?: boolean; allowRootMetadataWrite?: boolean; allowFinancialWrites?: boolean; rootTouchIntervalMs?: number; auditDetailLimit?: number; stillCurrent?:()=>boolean } = {}
 ): Promise<void> {
   try {
     // Fail before root-metadata writes or the first partial 400-record commit.
     assertP21DemoWriterBoundary(diffs, p21DemoWriterGates);
     await ensureAuth();
-    const protectedGroup=prepareProtectedRoomWriteGroup(projectId,diffs,options.touchProjectMetadata===true);
-    if(protectedGroup){
+    if(hasProtectedRoomDiff(diffs)){
+      const recovery=await preserveProtectedGroupBeforeWrite(projectId,diffs,{projectName,contractorName,inspectorName,projectLocation,touchMetadata:options.touchProjectMetadata===true},options.stillCurrent);
+      const protectedGroup=prepareProtectedRoomWriteGroup(projectId,diffs,options.touchProjectMetadata===true);
+      if(!protectedGroup)throw Error('Nhóm phòng đã thay đổi.');
       // Read all records before writing. Never rebase the protected receipt
       // onto a newer server room; retry only if its original base still matches.
       const evidence=await runTransaction(db,async tx=>{
+        if(getCurrentAppUser()?.uid!==recovery.uid||(options.stillCurrent&&!options.stillCurrent()))throw Error('Tài khoản hoặc dự án đã thay đổi.');
         const before=await Promise.all(protectedGroup.writes.map(row=>tx.get(row.ref)));
         const result=protectedGroup.writes.map((row,index)=>{
           const current=before[index].exists()?before[index].data():null;
@@ -3122,6 +3137,7 @@ export async function saveProjectDiffsToCloud(
         return result;
       },{maxAttempts:3});
       acknowledgeProtectedRoomGroup(protectedGroup);
+      await acknowledgeRoomWriteRecovery(recovery);
       // Keep normal audit history for the linked business rows after server ACK.
       const auditUser=getCurrentRealFirebaseUser();
       const roleInfo=auditUser?await fetchProjectUserRoleFromCloud(projectId,auditUser).catch(()=>null):null;

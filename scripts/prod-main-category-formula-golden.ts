@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {planRoomMainCategoryChange,validateRoomMainCategoryChange} from '../src/utils/roomMainCategoryChange';
 import type {RoomProgressItem,WorkVolume} from '../src/types';
 import {cloneRoomQuantityLinks} from '../src/utils/roomCloneQuantityLinks';
+import {makeRecoveryEntry,recoveryKey,persistRecovery,clearAcknowledgedRecovery,matchesRecoveryScope} from '../src/utils/roomWriteRecoveryPolicy';
 import {destinationRoomPayload,assertOrdinaryFullRoomSaveSafe,assertRestoreRoomBase,planFencedBackupRoomRestore} from '../src/utils/roomBackupRestoreGuard';
 import {captureRoomWriteOrigin,carryRoomWriteOrigin,observedRoomWriteBase,markRoomWriteSubmitted,buildProtectedRoomReceipt,selectProtectedRoomWriteGroup,assertProtectedRoomDraftCurrent} from '../src/utils/roomWriteOrigin';
 const catalog=[{id:'A',title:'Trần A',unit:'m²',floorId:'F1',revision:1},{id:'B',title:'Trần B',unit:'m²',floorId:'F1',revision:1}] as WorkVolume[];
@@ -114,3 +115,27 @@ assert.match(appSource,/delete cloned\.categoryWriteFenceRevision;[\s\S]*?cloneR
 const floorUi=readFileSync(new URL('../src/components/FloorPlanDefectTab.tsx',import.meta.url),'utf8');
 assert.match(floorUi,/const plannedRooms: RoomProgressItem\[\] = \[\];[\s\S]*?cloneRoomQuantityLinks\(room,[\s\S]*?plannedRooms\.push\(newRoom\);[\s\S]*?onCreateMultipleRoomProgress\(plannedRooms\)/);
 console.log('PR613 duplicate floor / paste remap child formula keys, preserve source and destination fence isolation PASS');
+
+async function checkRecovery(){
+  const scope={projectId:'P',uid:'U'};
+  const entry=makeRecoveryEntry(scope,'REC-1',300,{rooms:[local3],inventory:[{id:'I',quantity:2}]});
+  const disk=new Map<string,string>();
+  const storage={put:async(k:string,v:string)=>{disk.set(k,v)},read:async(k:string)=>disk.get(k)||null,remove:async(k:string)=>{disk.delete(k)}};
+  await persistRecovery(storage,entry);
+  const key=recoveryKey(entry);
+  assert.equal(JSON.parse(JSON.parse(disk.get(key)!).payload).rooms[0].quantityFormulaSettings['main:id:B'].expression,'S*2');
+  assert.equal(matchesRecoveryScope(entry,scope),true);
+  assert.equal(matchesRecoveryScope(entry,{projectId:'P',uid:'OTHER'}),false);
+  assert.equal(matchesRecoveryScope(entry,{projectId:'OTHER',uid:'U'}),false);
+  await assert.rejects(persistRecovery({...storage,put:async()=>{throw Error('QuotaExceeded')}},entry));
+  await assert.rejects(persistRecovery({...storage,read:async()=>null},entry));
+  assert.equal(disk.has(key),true);
+  await clearAcknowledgedRecovery(storage,{...entry,payload:'{}'});assert.equal(disk.has(key),true);
+  await clearAcknowledgedRecovery(storage,entry);assert.equal(disk.has(key),false);
+  assert.match(source,/await preserveProtectedGroupBeforeWrite\(projectId,diffs[\s\S]*?const protectedBatch=writeBatch\(db\)/);
+  assert.match(source,/pending\.then\(\(\)=>acknowledgeRoomWriteRecovery\(recovery\)/);
+  assert.match(source,/await preserveProtectedGroupBeforeWrite\(projectId,diffs[\s\S]*?const evidence=await runTransaction[\s\S]*?await acknowledgeRoomWriteRecovery\(recovery\)/);
+  assert.match(appSource,/queueResult instanceof Promise[\s\S]*?queued=await queueResult/);
+  console.log('PR613 device recovery readback, quota fail-closed, exact scope, ACK-only cleanup and source wiring PASS');
+}
+checkRecovery().catch(error=>{console.error(error);process.exitCode=1});

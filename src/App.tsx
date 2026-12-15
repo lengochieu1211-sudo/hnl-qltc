@@ -171,6 +171,7 @@ import {
 } from './types';
 import { GoogleAuthHeader } from './components/GoogleAuthHeader';
 import { OfflineSyncBanner } from './components/OfflineSyncBanner';
+import { RoomWriteRecoveryBanner } from './components/RoomWriteRecoveryBanner';
 import { ProjectManagerModal } from './components/ProjectManagerModal';
 import { MultiProjectOverview } from './components/MultiProjectOverview';
 import { HomeDashboard } from './components/HomeDashboard';
@@ -1294,6 +1295,8 @@ function AuthenticatedApp() {
   };
 
   const cloudSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const offlineRecoveryBusyRef=useRef(false);
+  const offlineRecoveryAgainRef=useRef(false);
   const queueCloudSave = (job: () => Promise<void>) => {
     const next = cloudSaveQueueRef.current.catch(() => {}).then(job);
     cloudSaveQueueRef.current = next.catch((err) => console.warn('[CLOUD SAVE QUEUE ERROR]', err));
@@ -5393,7 +5396,8 @@ function AuthenticatedApp() {
       setDataCloudStatus({ phase: 'syncing', message: 'Đang đồng bộ thay đổi quan trọng...' });
     }
 
-    const timer = setTimeout(() => {
+    const timer = setTimeout(async () => {
+      if(offlineRecoveryBusyRef.current){offlineRecoveryAgainRef.current=true;return;}
       if (!syncLockRef.current && !switchingProjectRef.current && !undoCloudBusyRef.current && !crewAutoTeamCloudBusyRef.current && !metricCalibrationCloudBusyRef.current && metricEpochAtSchedule === metricCalibrationCloudEpochRef.current && crewAutoTeamEpochAtSchedule===crewAutoTeamCloudEpochRef.current && activeProjectIdRef.current === projectIdForThisSave) {
         if (!FIREBASE_ONLY_RUNTIME && autoSyncEnabled && googleServerBackendAvailable) {
           handleDriveSyncUp().catch(err => console.warn('Auto drive sync warning:', err));
@@ -5477,15 +5481,27 @@ function AuthenticatedApp() {
             // Save metadata and only changed records
             const snapshotForSave = present;
 
+            const saveUid=getCurrentRealFirebaseUser()?.uid;
+            const stillCurrent=()=>!!saveUid&&getCurrentRealFirebaseUser()?.uid===saveUid&&!switchingProjectRef.current&&activeProjectIdRef.current===activeId;
             if (canQueueOfflineFirestoreWrite) {
-              const queued = queueProjectDiffsToFirestoreOffline(activeId, projectName, contractorName, inspectorName, projectLocation, {
+              const queueResult = queueProjectDiffsToFirestoreOffline(activeId, projectName, contractorName, inspectorName, projectLocation, {
                 addedOrModified,
                 deletedIds
               }, {
                 touchProjectMetadata: currentUserRole === 'ADMIN' && (metadataChanged || !lastSyncedPresentRef.current),
                 allowFinancialWrites: currentUserRole === 'ADMIN',
+                stillCurrent,
               });
-
+              let queued:Awaited<typeof queueResult>;
+              if(queueResult instanceof Promise){
+                offlineRecoveryBusyRef.current=true;
+                try{queued=await queueResult;}
+                finally{
+                  offlineRecoveryBusyRef.current=false;
+                  if(offlineRecoveryAgainRef.current){offlineRecoveryAgainRef.current=false;setCloudDataRetryTick(tick=>tick+1);}
+                }
+                if(!stillCurrent())return;
+              }else queued=queueResult;
               if (queued.queuedRecords > 0 || metadataChanged) {
                 // Advance the local diff baseline after the SDK accepts the mutations into
                 // its persistence layer. This prevents repeatedly enqueuing the same local
@@ -5534,6 +5550,7 @@ function AuthenticatedApp() {
                 allowFinancialWrites: currentUserRole === 'ADMIN',
                 rootTouchIntervalMs: 60000,
                 auditDetailLimit: 20,
+                stillCurrent,
               });
               // A single FIFO queue prevents an older request finishing after a newer one.
               if (!switchingProjectRef.current && activeProjectIdRef.current === activeId) {
@@ -5576,6 +5593,8 @@ function AuthenticatedApp() {
           }
         } catch (e) {
           console.warn('Cloud auto save exception:', e);
+          if(activeProjectIdRef.current===projectIdForThisSave&&!switchingProjectRef.current)
+            setDataCloudStatus({phase:'error',message:e instanceof Error?e.message:'Không thể đưa thay đổi vào hàng chờ.'});
         }
       }
     }, cloudSaveDelayMs); // V6.2.25: Defect/crew priority flush 300ms; other edits retain 6s batching.
@@ -8346,6 +8365,10 @@ function AuthenticatedApp() {
 
         {/* Offline & Sync Status Banner */}
         <OfflineSyncBanner onAutoSync={!FIREBASE_ONLY_RUNTIME && googleServerBackendAvailable ? handleSyncAll : undefined} isSyncing={isSyncing} userRole={currentUserRole} roleResolved={isProjectRoleResolved} roleSource={projectRoleSource} firestorePendingWriteCount={firestorePendingWriteCount} firebaseOnly={FIREBASE_ONLY_RUNTIME} verifiedSnapshotFallback={businessDataSource === 'verified-offline-snapshot'} />
+
+        {FIREBASE_ONLY_RUNTIME&&isProjectRoleResolved&&projectRoleAllowed&&canEditProjectData(currentUserRole)&&getCurrentRealFirebaseUser()?.uid&&(
+          <RoomWriteRecoveryBanner key={activeProjectId+':'+cloudUserKey} projectId={activeProjectId} uid={getCurrentRealFirebaseUser()!.uid}/>
+        )}
 
         {/* Contextual return is shown only after following a link, never on primary-tab navigation. */}
         {contextReturnFrames.length > 0 && contextReturnFrames[contextReturnFrames.length - 1].projectId === activeProjectId && (
