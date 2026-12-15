@@ -25,8 +25,11 @@ const init=async()=>{
  if(!root.exists()){
   await setDoc(projectRef,{id:pid,name:'Synthetic redraw test',ownerUid:user.uid,ownerEmail:user.email,createdAt:Date.now(),updatedAt:Date.now()});
   await setDoc(doc(db,'projects',pid,'floor_plans',plan.id),{id:plan.id,floorName:plan.floorName,revision:1,updatedAt:1,deleted:false,deletedAt:null});
-  await setDoc(doc(db,'projects',pid,'work_volumes','C1'),{...work,revision:1,updatedAt:1,deleted:false,deletedAt:null});
-  await setDoc(doc(db,'projects',pid,'work_volumes','C2'),{...extra,revision:1,updatedAt:1,deleted:false,deletedAt:null});
+  // The canonical operational collection must not contain financial fields.
+  const {unitPrice: _workPrice, ...workDoc}=work;
+  const {unitPrice: _extraPrice, ...extraDoc}=extra;
+  await setDoc(doc(db,'projects',pid,'work_volumes','C1'),{...workDoc,revision:1,updatedAt:1,deleted:false,deletedAt:null});
+  await setDoc(doc(db,'projects',pid,'work_volumes','C2'),{...extraDoc,revision:1,updatedAt:1,deleted:false,deletedAt:null});
   await setDoc(roomRef,{...initial,deleted:false,deletedAt:null});
  }
  return (await getDocFromServer(roomRef)).data() as RoomProgressItem;
@@ -51,4 +54,4 @@ Object.assign(window,{redrawFixture:{
  offline:()=>disableNetwork(db),online:()=>enableNetwork(db),
  conflict:()=>replaceCurrent({...readCurrent(),updatedAt:Date.now()+1000,revision:(readCurrent().revision||0)+1})
 }});
-init().then(seed=>createRoot(document.getElementById('root')!).render(<Fixture seed={seed}/>)).catch(e=>{document.body.dataset.fixtureError=String(e?.stack||e)});
+init().then(seed=>createRoot(document.getElementById('root')!).render(<Fixture seed={seed}/>)).catch(e=>{document.body.dataset.fixtureError=String(e?.stack||e);console.error('Detach fixture initialization failed:',e)});
