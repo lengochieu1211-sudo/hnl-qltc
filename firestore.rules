@@ -824,7 +824,13 @@ service cloud.firestore {
             && resource.data.revision is int
             && request.resource.data.revision == resource.data.revision + 1
             && materialOrderWriterMode(projectId, recordId, false));
-        allow delete: if false;
+        // Cancel an unactivated freeze without deleting any business row.
+        // Once rev 2 exists, neither old nor new material rows or marker can be deleted.
+        allow delete: if materialOrderFenceRecord(recordId) && canAdminOperate(projectId)
+          && resource.data.itemKey == recordId && resource.data.revision == 1
+          && resource.data.quantity == 0 && resource.data.kgPerUnit == null
+          && resource.data.quantityExpression == '' && resource.data.kgPerUnitExpression == ''
+          && resource.data.expectedDeliveryDate == '';
       }
 
       // Append-only, identity-bound audit stream. This path is intentionally
