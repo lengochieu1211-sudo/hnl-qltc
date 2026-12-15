@@ -58,11 +58,31 @@ jobs:
               assert.match(await table.innerText(),/=12\*5\+8/);
               await page.getByRole('checkbox').check();
               assert.equal(await table.locator('tbody tr').count(),2);
+              await table.getByText('Xem ID (1)',{exact:true}).click();
               assert.match(await table.innerText(),/MAT-LEGACY-aabbccdd/);
               assert.equal(await table.locator('input,button,textarea').count(),0,'review table must not expose write controls');
               assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'page overflow '+w);
               await page.screenshot({path:'review-evidence/order-review-'+w+'.png'});
-              await page.close();console.log('PASS review '+w+'x'+h);
+              await page.goto(url+'?compact=1');
+              const compact=page.locator('[data-hnl-retained-material-order-drafts]');
+              await compact.locator('summary').first().waitFor({state:'visible'});
+              assert.equal(await table.isVisible(),false,'collapsed by default');
+              await compact.locator('summary').first().click();
+              assert.equal(await page.locator('[data-hnl-material-id-review-table]').count(),1,'one review table');
+              assert.equal(await table.locator('tbody tr').count(),2);
+              assert.match(await table.innerText(),/1000/);
+              assert.match(await table.innerText(),/6,76/);
+              assert.match(await table.innerText(),/Dữ liệu máy khác Cloud/);
+              assert.match(await table.innerText(),/Chỉ lưu tại máy/);
+              assert.match(await table.innerText(),/=2\+3/);
+              await page.getByRole('checkbox').check();
+              assert.match(await table.innerText(),/Thanh thử mới/);
+              await page.getByRole('checkbox').uncheck();
+              assert.match(await table.innerText(),/1000/);
+              assert.match(await table.innerText(),/Chỉ lưu tại máy/);
+              assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'compact page overflow '+w);
+              await page.screenshot({path:'review-evidence/order-review-compact-'+w+'.png'});
+              await page.close();console.log('PASS review + compact '+w+'x'+h);
             }
           }finally{if(browser)await browser.close();server.kill();}
           JS
