@@ -22,7 +22,7 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = lengochieu1211-sudo/hnl-qltc
           test "$GITHUB_REF" = refs/heads/audit/prod-material-order-readonly-20261215
-          test "$(git rev-parse HEAD^)" = b867b3e3d744b29670b89a1445173318c77d46a2
+          test "$(git rev-parse HEAD^)" = 8652e4e680561f247b29c43d9744c838e1795377
           test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/prod-material-order-readonly-audit.yml
           node --check scripts/prod-material-order-readonly-audit.mjs
       - name: Count current order rows and identity blockers; never write data
