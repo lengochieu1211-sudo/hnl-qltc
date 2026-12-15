@@ -15,6 +15,9 @@ export function materialOrderStorageKey(materialId: string): string | null {
   try {
     // Reject invalid UTF-16 before JSON escaping can conceal it.
     encodeURIComponent(materialId);
+    // The production candidate must be enforceable by Rules, not just URI-safe.
+    // Noncanonical existing IDs are explicitly blocked for review, never reissued.
+    if (!/^[A-Za-z0-9_.~-]+$/.test(materialId)) return null;
     const key = JSON.stringify(['material-id', materialId]);
     if (key.length > 500 || new TextEncoder().encode(encodeURIComponent(key)).length > 1500) return null;
     return key;
