@@ -54,6 +54,9 @@ jobs:
       - name: PROD Warehouse and Defect Vietnam business day golden (no deploy)
         run: node scripts/prod-warehouse-defect-day-golden.mjs
 
+      - name: PROD main category formula retention (no deploy)
+        run: npx --no-install tsx scripts/prod-main-category-formula-golden.ts
+
       - name: Stability Gate
         run: npm run test:stability
 
