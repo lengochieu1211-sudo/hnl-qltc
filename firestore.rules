@@ -1319,10 +1319,10 @@ service cloud.firestore {
 
       match /warehouse_order_drafts/{recordId} {
         allow read: if isMember(projectId);
-        allow create: if (materialOrderFencePayload(projectId, recordId)
-            && request.resource.data.revision == 1)
-          || (canWriteWarehouseOrder(projectId) && validSharedOrderPayload(projectId, recordId)
-            && request.resource.data.revision == 1 && materialOrderWriterMode(projectId, recordId, true));
+        allow create: if canWriteWarehouseOrder(projectId) && validSharedOrderPayload(projectId, recordId)
+          && request.resource.data.revision == 1
+          && (materialOrderFencePayload(projectId, recordId)
+            || materialOrderWriterMode(projectId, recordId, true));
         allow update: if (materialOrderFencePayload(projectId, recordId)
             && resource.data.itemKey == recordId && resource.data.revision == 1
             && request.resource.data.revision == 2)
