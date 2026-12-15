@@ -1822,7 +1822,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     const ids = selectedFloors.map((floor) => floor.id);
     const idSet = new Set(ids);
     const nameSet = new Set(selectedFloors.map((floor) => floor.floorName));
-    const roomCount = roomProgressList.filter((room) => idSet.has(room.floorId)).length;
+    const roomCount = roomProgressList.filter((room) => idSet.has(room.floorId) && isOperationalFloorRecord(room)).length;
     const defectCount = defects.filter((defect) => idSet.has(defect.floorId) || nameSet.has(defect.floorName)).length;
     const checklistCount = checklistItems.filter((item) => idSet.has(item.floorId || '') || nameSet.has(item.floorName)).length;
 
@@ -1903,7 +1903,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   };
 
   const applyFloorQuickSortWithinGroups = (key: 'name' | 'rooms' | 'defects', order: 'asc' | 'desc') => {
-    const roomCount = (floorId: string) => roomProgressList.filter((room) => room.floorId === floorId).length;
+    const roomCount = (floorId: string) => roomProgressList.filter((room) => room.floorId === floorId && isOperationalFloorRecord(room)).length;
     const defectCount = (floorId: string) => defects.filter((defect) => defect.floorId === floorId).length;
     const sortFloors = (items: FloorPlan[]) => [...items].sort((a, b) => {
       let comparison = 0;
@@ -3354,9 +3354,15 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     () => defects.filter((d) => d.floorId === activeFloorId),
     [defects, activeFloorId],
   );
-  const floorRooms = React.useMemo(
-    () => roomProgressList.filter((r) => r.floorId === activeFloorId && isOperationalFloorRecord(r)),
+  // Keep the raw floor snapshot for historical Defect reconciliation. All
+  // operational displays and selections use the active room projection only.
+  const allFloorRooms = React.useMemo(
+    () => roomProgressList.filter((r) => r.floorId === activeFloorId),
     [roomProgressList, activeFloorId],
+  );
+  const floorRooms = React.useMemo(
+    () => allFloorRooms.filter(isOperationalFloorRecord),
+    [allFloorRooms],
   );
   const floorRoomById = React.useMemo(
     () => new Map<string, RoomProgressItem>(floorRooms.map((room) => [room.id, room] as const)),
@@ -4979,10 +4985,10 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   React.useEffect(() => {
     if (!isActive || !canEditDefects || !onUpdateDefect || floorDefects.length === 0) return;
     floorDefects.forEach((defect) => {
-      const repaired = reconcileDefectLinkage(defect, floorRooms, teams, { preserveValidRoomId: true });
+      const repaired = reconcileDefectLinkage(defect, allFloorRooms, teams, { preserveValidRoomId: true });
       if (repaired !== defect) onUpdateDefect(repaired);
     });
-  }, [isActive, canEditDefects, floorDefects, floorRooms, teams, onUpdateDefect]);
+  }, [isActive, canEditDefects, floorDefects, allFloorRooms, teams, onUpdateDefect]);
 
   const filteredDefects = React.useMemo(() => {
     const getRoomLabel = (defect: DefectItem) =>
@@ -7221,7 +7227,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
           {visibleFloorPlans.map((fp) => {
             const isSelected = selectedFloorId === fp.id || (!selectedFloorId && fp.id === activeFloor?.id);
             const defectCount = defects.filter((d) => d.floorId === fp.id && d.status !== 'Đã nghiệm thu').length;
-            const roomCount = roomProgressList.filter((r) => r.floorId === fp.id).length;
+            const roomCount = roomProgressList.filter((r) => r.floorId === fp.id && isOperationalFloorRecord(r)).length;
             const isEditingInline = inlineEditingFloorId === fp.id;
             const fpGroupId = normalizedStructureConfig.enabled ? resolveFloorStructureGroupId(fp, normalizedStructureConfig) : '__all__';
             const siblingFloors = normalizedStructureConfig.enabled ? getSavedFloorsForGroup(fpGroupId) : floorPlansInSavedOrder;
@@ -7320,6 +7326,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                 )}
 
                 <span
+                  data-hnl-active-floor-room-count={fp.id}
                   className={`text-[10px] px-1.5 py-0.2 rounded-full ${
                     isSelected ? 'bg-indigo-700 text-indigo-100 font-extrabold' : 'bg-slate-100 text-slate-600'
                   }`}
@@ -9955,7 +9962,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                   .map(([unit, value]) => `${formatDecimal(value)} ${unit}`)
                   .join(' + ');
                 return (
-                  <div key={stat.name} className="bg-indigo-50/70 p-2.5 rounded-2xl border border-indigo-200/80 shadow-2xs space-y-1.5 min-w-0">
+                  <div key={stat.name} data-hnl-active-floor-category-card={stat.name} className="bg-indigo-50/70 p-2.5 rounded-2xl border border-indigo-200/80 shadow-2xs space-y-1.5 min-w-0">
                     <div className="flex items-start justify-between gap-2">
                       <span className="font-extrabold text-indigo-950 text-[11px] leading-snug break-words">{stat.name}</span>
                       <span className="text-[10px] bg-white text-indigo-700 px-1.5 py-0.5 rounded-md font-black border border-indigo-200 shrink-0">{workPercent}%</span>
@@ -10160,6 +10167,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                   return (
                   <div
                     key={room.id}
+                    data-hnl-active-floor-room-card={room.id}
                     draggable={canManageStructure && roomSortBy === 'manual'}
                     onDragStart={(e) => {
                       if (roomSortBy !== 'manual') return;
@@ -12770,7 +12778,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
             <div className="space-y-2.5">
               {managementFloorPlans.map((fp, index) => {
                 const isSelected = selectedFloorId === fp.id;
-                const roomCount = roomProgressList.filter((r) => r.floorId === fp.id).length;
+                const roomCount = roomProgressList.filter((r) => r.floorId === fp.id && isOperationalFloorRecord(r)).length;
                 const defectCount = defects.filter((d) => d.floorId === fp.id).length;
                 const isEditingThis = editingFloorId === fp.id;
                 const currentGroupId = normalizedStructureConfig.enabled
@@ -13150,7 +13158,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                 Bạn có chắc chắn muốn xóa <span className="font-bold text-rose-600">"{deletingFloorTarget.name}"</span>?
               </p>
               <p className="text-[11px] text-slate-500 mt-2 bg-rose-50 border border-rose-100 rounded-lg p-2 leading-relaxed">
-                Sẽ xóa <strong>{roomProgressList.filter((r) => r.floorId === deletingFloorTarget.id).length}</strong> Căn / Phòng và bản vẽ của tầng này.{' '}
+                Sẽ xóa <strong>{roomProgressList.filter((r) => r.floorId === deletingFloorTarget.id && isOperationalFloorRecord(r)).length}</strong> Căn / Phòng và bản vẽ của tầng này.{' '}
                 <strong>{defects.filter((d) => d.floorId === deletingFloorTarget.id).length}</strong> Defect và{' '}
                 <strong>{checklistItems.filter((c) => c.floorId === deletingFloorTarget.id || c.floorName === deletingFloorTarget.name).length}</strong> Checklist được <strong>giữ làm lịch sử</strong> nhưng bỏ liên kết khỏi tầng đã xóa.
                 Khối lượng và nhật ký đội cũng được giữ lại và tự bỏ liên kết tới tầng.
