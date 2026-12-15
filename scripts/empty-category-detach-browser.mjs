@@ -21,8 +21,7 @@ try{
   assert.equal(await p.locator('[data-hnl-active-floor-category-card="Trần nổi kiểm thử"]').count(),0);
   await p.locator('[data-hnl-empty-category-links] summary').click();
   await p.locator('[data-hnl-empty-category-detach="C2"]').click();
-  const confirm=p.getByRole('button',{name:/^(Đồng ý|Xác nhận|OK|Tiếp tục)$/i});
-  if(await confirm.count())await confirm.last().click();
+  await p.getByRole('button',{name:'Đồng ý',exact:true}).click();
   await p.locator('[data-hnl-empty-category-links]').waitFor({state:'hidden'});
   const after=await p.evaluate(()=>window.redrawFixture.server());
   assert.deepEqual(after.categoryVolumes,{'Trần kiểm thử':25});

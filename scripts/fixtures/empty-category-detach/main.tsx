@@ -2,6 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { doc, setDoc, getDocFromServer, disableNetwork, enableNetwork } from 'firebase/firestore';
 import { APP_ENVIRONMENT, FIREBASE_EMULATOR_ENABLED, FIREBASE_EMULATOR_PROJECT_ID, db, auth, signInWithEmulatorTestAccount, queueProjectDiffsToFirestoreOffline, commitEmptyRoomCategoryDetach } from '../../../src/lib/firebaseBase';
+import { GlobalConfirmModal } from '../../../src/components/GlobalConfirmModal';
 import { FloorPlanDefectTab } from '../../../src/components/FloorPlanDefectTab';
 import type { FloorPlan, RoomProgressItem, WorkVolume } from '../../../src/types';
 import '../../../src/index.css';
@@ -42,7 +43,7 @@ function Fixture({seed}:{seed:RoomProgressItem}){
   pending.catch(e=>{document.body.dataset.fixtureError=String(e?.message||e)});
   writes++;setRoom(next);
  };
- return <FloorPlanDefectTab projectId={pid} isActive roleResolved userRole="ADMIN" floorPlans={[plan]} roomProgressList={[room]} defects={[]} workVolumes={[work,extra]} onDetachEmptyRoomCategory={async request=>{await commitEmptyRoomCategoryDetach(pid,request);setRoom((await getDocFromServer(roomRef)).data() as RoomProgressItem)}} onAddFloorPlan={forbidden} onUpdateFloorPlan={forbidden} onAddDefect={forbidden} onUpdateDefectStatus={forbidden} onDeleteDefect={forbidden} onSaveRoomProgress={save} onDeleteRoomProgress={forbidden}/>;
+ return <><GlobalConfirmModal/><FloorPlanDefectTab projectId={pid} isActive roleResolved userRole="ADMIN" floorPlans={[plan]} roomProgressList={[room]} defects={[]} workVolumes={[work,extra]} onDetachEmptyRoomCategory={async request=>{await commitEmptyRoomCategoryDetach(pid,request);setRoom((await getDocFromServer(roomRef)).data() as RoomProgressItem)}} onAddFloorPlan={forbidden} onUpdateFloorPlan={forbidden} onAddDefect={forbidden} onUpdateDefectStatus={forbidden} onDeleteDefect={forbidden} onSaveRoomProgress={save} onDeleteRoomProgress={forbidden}/></>;
 }
 Object.assign(window,{redrawFixture:{
  local:()=>({room:readCurrent(),writes}),
