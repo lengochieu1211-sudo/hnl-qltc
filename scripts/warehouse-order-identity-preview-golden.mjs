@@ -67,7 +67,7 @@ const sheet=readFileSync(new URL('../src/components/WarehouseOrderSheet.tsx',imp
 assert.match(src,/equipmentMaster\.filter\(row => row\.projectId === currentProjectId\), vouchers: inventory, draft: orderSync\.draft/);
 assert.match(src,/identityPreview=\{orderIdentityPreview\}/);
 assert.doesNotMatch(sheet,/data-hnl-order-identity-preview="true"|Dữ liệu đặt hàng đã giữ lại|Đối chiếu ID/);
-assert.match(sheet,/data-hnl-order-excluded-warning="true"/);
+assert.doesNotMatch(sheet,/data-hnl-order-excluded-warning="true"/);
 assert.match(sheet,/data-hnl-order-search-date="true"[^>]*grid-cols-1[^>]*min-\[960px\]:grid-cols-\[minmax\(0,1fr\)_auto\]/);
 assert.match(sheet,/const selected=useMemo\(\(\)=>items\.filter/);
 assert.match(sheet,/retainedOrderDrafts\(items,draft,'equipment'\)/);
@@ -110,3 +110,13 @@ console.log(`WAREHOUSE ORDER ID CUTOVER MODEL PASS: ${planCount}/${planCount} ca
 
 // Phase 1 raw inventory preflight is deliberately read-only.
 await import('./warehouse-order-raw-inventory-golden.mjs');
+
+// Actual production order columns must use the domain resolver, not a plain text cell.
+const orderTabSource=readFileSync(new URL('../src/components/WarehouseTab.tsx',import.meta.url),'utf8');
+const orderColumnSource=orderTabSource.slice(orderTabSource.indexOf("if (quickEditMode === 'order-material' || quickEditMode === 'order-equipment') return ["));
+for(const field of ['quantity','kgPerUnit']){
+  const start=orderColumnSource.indexOf("{ key: '"+field+"'");
+  const line=orderColumnSource.slice(start,orderColumnSource.indexOf('\n',start));
+  assert.ok(start>=0);
+  assert.ok(line.includes("type: 'number'")&&line.includes("allowExpression: true")&&line.includes("resolveExpression: value => evaluateWarehouseOrderInput(String(value ?? ''), '"+field+"')"));
+}

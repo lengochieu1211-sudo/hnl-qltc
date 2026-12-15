@@ -483,7 +483,7 @@ console.log('WAREHOUSE CATALOG DELETION regression PASS');
   const orderSheet=readFileSync('src/components/WarehouseOrderSheet.tsx','utf8');
   assert.match(orderSheet,/retainedMaterialOrderDrafts\(items,draft\)/);
   assert.doesNotMatch(orderSheet,/data-hnl-retained-material-order-drafts="true"/);
-  assert.match(orderSheet,/data-hnl-order-excluded-warning="true"/);
+  assert.doesNotMatch(orderSheet,/data-hnl-order-excluded-warning="true"/);
   assert.match(orderSheet,/warning:excludedOrderedCount>0/);
   assert.match(orderSheet,/const selected=useMemo\(\(\)=>items\.filter/);
   const snapshot={vouchers:[active],balances:[zero],incoming:[],orders:[]};
