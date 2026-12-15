@@ -1,0 +1,73 @@
+name: PROD material order read-only review browser
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/components/MaterialOrderReadOnlyReview.tsx'
+      - 'src/utils/materialOrderReadOnlyReview.ts'
+      - 'src/utils/warehouseOrderIdentityPreview.ts'
+      - 'scripts/fixtures/material-order-review/**'
+      - '.github/workflows/prod-material-order-review-browser.yml'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: |
+          npm install --no-save --package-lock=false playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Read-only review table desktop/mobile, synthetic fixture only
+        env:
+          VITE_APP_ENV: DEV
+          VITE_RUNTIME_BACKEND: firebase-only
+          VITE_USE_FIREBASE_EMULATORS: 'true'
+          VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {spawn} from 'node:child_process';
+          import {chromium} from 'playwright';
+          import {mkdirSync} from 'node:fs';
+          const url='http://127.0.0.1:4189/scripts/fixtures/material-order-review/index.html';
+          const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','4189','--strictPort'],{stdio:'inherit'});
+          let browser;
+          try{
+            let ready=false;for(let i=0;i<100;i++){try{if((await fetch(url)).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}
+            assert(ready);
+            browser=await chromium.launch();mkdirSync('review-evidence',{recursive:true});
+            for(const [w,h] of [[1280,800],[393,852],[360,640]]){
+              const page=await browser.newPage({viewport:{width:w,height:h},locale:'vi-VN'});
+              // Block external network and any method other than read-only static assets.
+              await page.route('**/*',route=>{const req=route.request();return req.url().startsWith('http://127.0.0.1:4189/')&&['GET','HEAD'].includes(req.method())?route.continue():route.abort();});
+              await page.goto(url);
+              const table=page.locator('[data-hnl-material-id-review-table]');
+              await table.waitFor({state:'visible'});
+              assert.equal(await table.locator('tbody tr').count(),1);
+              assert.match(await table.innerText(),/Chưa tìm thấy ID phù hợp/);
+              assert.match(await table.innerText(),/=12\*5\+8/);
+              await page.getByRole('checkbox').check();
+              assert.equal(await table.locator('tbody tr').count(),2);
+              assert.match(await table.innerText(),/MAT-LEGACY-aabbccdd/);
+              assert.equal(await table.locator('input,button,textarea').count(),0,'review table must not expose write controls');
+              assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'page overflow '+w);
+              await page.screenshot({path:'review-evidence/order-review-'+w+'.png'});
+              await page.close();console.log('PASS review '+w+'x'+h);
+            }
+          }finally{if(browser)await browser.close();server.kill();}
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HNL-QLTC-MATERIAL-ID-REVIEW-BROWSER
+          path: review-evidence
+          if-no-files-found: error
