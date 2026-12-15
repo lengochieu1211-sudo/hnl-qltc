@@ -1,0 +1,93 @@
+name: DEV actual order sheet layout browser (NO DEPLOY)
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'src/components/MaterialOrderReadOnlyReview.tsx'
+      - 'src/components/WarehouseOrderSheet.tsx'
+      - 'src/utils/materialOrderReadOnlyReview.ts'
+      - 'src/utils/warehouseOrderIdentityPreview.ts'
+      - 'scripts/fixtures/order-layout-dev/**'
+      - '.github/workflows/dev-order-layout-browser-20261215.yml'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: |
+          npm install --no-save --package-lock=false playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Read-only review table desktop/mobile, synthetic fixture only
+        env:
+          VITE_APP_ENV: DEV
+          VITE_RUNTIME_BACKEND: firebase-only
+          VITE_USE_FIREBASE_EMULATORS: 'true'
+          VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {spawn} from 'node:child_process';
+          import {chromium} from 'playwright';
+          import {mkdirSync} from 'node:fs';
+          const url='http://127.0.0.1:4189/scripts/fixtures/order-layout-dev/index.html';
+          const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','4189','--strictPort'],{stdio:'inherit'});
+          let browser;
+          try{
+            let ready=false;for(let i=0;i<100;i++){try{if((await fetch(url)).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}
+            assert(ready);
+            browser=await chromium.launch();mkdirSync('review-evidence',{recursive:true});
+            for(const [w,h] of [[1280,800],[393,852],[360,640]]){
+              const page=await browser.newPage({viewport:{width:w,height:h},locale:'vi-VN'});
+              // Block external network and any method other than read-only static assets.
+              await page.route('**/*',route=>{const req=route.request();return req.url().startsWith('http://127.0.0.1:4189/')&&['GET','HEAD'].includes(req.method())?route.continue():route.abort();});
+              await page.goto(url);
+              const sheet=page.locator('[data-hnl-warehouse-order]');
+              await sheet.waitFor({state:'visible'});
+              const search=sheet.locator('input[type="search"]');
+              const date=sheet.getByLabel('Ngày dự kiến hàng về',{exact:true});
+              const checkLayout=async()=>{
+                const a=await search.boundingBox(),b=await date.boundingBox();
+                assert(a&&b);
+                if(w>=960){
+                  assert(b.x>=a.x+a.width-1,'date must sit to right of search');
+                  assert(Math.abs((a.y+a.height/2)-(b.y+b.height/2))<12,'same desktop row');
+                }else assert(b.y>=a.y+a.height-1,'date must stack below search on mobile');
+                const bounds=await sheet.boundingBox();
+                assert(b.x+b.width<=bounds.x+bounds.width+1,'date fits sheet');
+              };
+              await checkLayout();
+              assert.equal(await sheet.locator('[data-hnl-retained-material-order-drafts],[data-hnl-material-id-review]').count(),0);
+              assert.equal(await sheet.getByText('Đối chiếu ID',{exact:true}).count(),0);
+              assert.match(await sheet.locator('[data-hnl-order-excluded-warning]').innerText(),/Còn 1 dòng/);
+              assert.match(await sheet.locator('[data-hnl-warehouse-order-summary]').innerText(),/24 kg/);
+              assert.equal(await sheet.getByText('Chỉ lưu tại máy',{exact:true}).count(),0);
+              await date.fill('2027-01-05');assert.equal(await date.inputValue(),'2027-01-05');
+              await search.fill('không tồn tại');
+              assert.match(await sheet.locator('[data-hnl-warehouse-order-table]').innerText(),/Không có vật tư/);
+              await search.fill('');
+              await sheet.getByRole('button',{name:'Thiết bị',exact:true}).click();
+              await checkLayout();assert.equal(await date.inputValue(),'2027-01-05');
+              assert.match(await sheet.locator('[data-hnl-warehouse-order-table]').innerText(),/Máy khoan/);
+              await sheet.getByRole('button',{name:'Vật tư',exact:true}).click();
+              assert.match(await sheet.locator('[data-hnl-warehouse-order-table]').innerText(),/Thanh thử mới/);
+              await page.screenshot({path:'review-evidence/order-sheet-'+w+'.png'});
+              await page.close();console.log('PASS actual DEV order sheet '+w+'x'+h);
+            }
+          }finally{if(browser)await browser.close();server.kill();}
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HNL-QLTC-DEV-ORDER-LAYOUT-BROWSER
+          path: review-evidence
+          if-no-files-found: error
