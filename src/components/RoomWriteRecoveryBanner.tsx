@@ -1,7 +1,7 @@
 import React,{useEffect,useState,useRef} from 'react';
 import {getCurrentRealFirebaseUser} from '../lib/firebase';
 import {listRoomWriteRecovery,ROOM_RECOVERY_CHANGED} from '../utils/roomWriteRecovery';
-export function RoomWriteRecoveryBanner({projectId,uid}:{projectId:string;uid:string}){
+export function RoomWriteRecoveryBanner({projectId,uid}:{projectId:string;uid:string;key?:string}){
   const [count,setCount]=useState(0);
   const [error,setError]=useState('');
   const live=useRef(true);
