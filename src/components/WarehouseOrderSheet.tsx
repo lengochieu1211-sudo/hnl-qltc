@@ -1,4 +1,3 @@
-import { MaterialOrderReadOnlyReview } from './MaterialOrderReadOnlyReview';
 import { retainedMaterialOrderDrafts } from '../utils/warehouseCatalogOrder';
 import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import React, {useEffect,useMemo,useRef,useState} from 'react';
@@ -67,7 +66,8 @@ export const WarehouseOrderSheet:React.FC<Props>=({open,onClose,projectId,projec
   useEffect(()=>{setKind(initialKind);setSearch('');},[projectId,initialKind]);
   const {draft,expectedDate,cloudError,saveError,pendingCount,conflicts,setValue,updateExpectedDate}=sync;
   const filtered=useMemo(()=>{const tokens=displaySearchTokens(search);return items.filter(x=>x.kind===kind && matchesDisplaySearch(tokens,x.name,x.category,x.unit)).sort(compareWarehouseOrderDisplayItems);},[items,kind,search]);
-  const retainedDrafts=useMemo(()=>retainedMaterialOrderDrafts(items,draft),[items,draft]);
+  // Preserve orphan drafts in storage; disclose only positive quantities excluded from export.
+  const excludedOrderedCount=useMemo(()=>retainedMaterialOrderDrafts(items,draft).filter(row=>row.values.quantity>0).length,[items,draft]);
   const selected=useMemo(()=>items.filter(x=>(draft[x.key]?.quantity||0)>0).sort(compareWarehouseOrderDisplayItems),[items,draft]);
   const summary=useMemo(()=>orderWeightSummary(selected.map(row=>draft[row.key]||empty)),[selected,draft]);
   // The visible table covers the active kind/search only; keep its total scoped
@@ -86,8 +86,8 @@ export const WarehouseOrderSheet:React.FC<Props>=({open,onClose,projectId,projec
     // Export the summary as a REAL table row (PNG/PDF/XLSX), not a note.
     totalRow:['TỔNG CỘNG KHỐI LƯỢNG'+(summary.complete?'':' (CHƯA ĐỦ)'),'','', '', '',summary.kilograms],
     orderWeightFormulas:true,
-    warning:summary.missing?`CẢNH BÁO tại thời điểm xuất: ${summary.missing} dòng chưa có kg/đơn vị. KHÔNG dùng tổng này để chốt tải trọng xe.`:'Khối lượng chỉ là ước tính hàng hóa, chưa gồm bao bì/pallet và tải trọng xe thực tế.',
-  }),[projectName,projectLocation,contractorName,selected,draft,summary,expectedDate]);
+    warning:excludedOrderedCount>0?`CẢNH BÁO: ${excludedOrderedCount} dòng còn số lượng đặt nhưng chưa khớp danh mục, không có trong đơn xuất. ${summary.missing?`Còn ${summary.missing} dòng thiếu kg/đơn vị. `:''}Tổng khối lượng chưa đầy đủ; không dùng để chốt tải trọng xe.`:summary.missing?`CẢNH BÁO tại thời điểm xuất: ${summary.missing} dòng chưa có kg/đơn vị. KHÔNG dùng tổng này để chốt tải trọng xe.`:'Khối lượng chỉ là ước tính hàng hóa, chưa gồm bao bì/pallet và tải trọng xe thực tế.',
+  }),[projectName,projectLocation,contractorName,selected,draft,summary,expectedDate,excludedOrderedCount]);
   return <SettingsFeatureSheet open={open} onClose={onClose} sheetKey="warehouse-order" icon={ClipboardList}
     title="Đặt hàng vật tư / thiết bị" description="Lập danh sách và ước tính khối lượng vận chuyển, không tự tạo phiếu nhập kho.">
     <div data-hnl-warehouse-order="cloud-synced-with-local-backup" className="space-y-3">
@@ -97,16 +97,18 @@ export const WarehouseOrderSheet:React.FC<Props>=({open,onClose,projectId,projec
           {tab==='material'?'Vật tư':'Thiết bị'}
         </button>)}
       </div>
-      <div className="relative"><Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400"/>
-        <input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Tìm vật tư, thiết bị…"
-          className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs" />
-      </div>
-      <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs" data-hnl-warehouse-order-sync="centralized">
-        <label className="flex min-w-0 flex-row items-center gap-2 font-semibold text-slate-700"><span className="shrink-0">Ngày dự kiến hàng về</span>
+      <div data-hnl-order-search-date="true" className="grid grid-cols-1 items-center gap-2 min-[960px]:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="relative min-w-0"><Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400"/>
+          <input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Tìm vật tư, thiết bị…"
+            className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs" />
+        </div>
+        <label className="flex min-w-0 min-h-11 flex-row flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-700"><span className="shrink-0">Ngày dự kiến hàng về</span>
           <input aria-label="Ngày dự kiến hàng về" type="date" value={expectedDate} disabled={!canEdit}
             onChange={e=>updateExpectedDate(e.target.value)}
-            className="h-10 min-w-0 w-[142px] sm:w-[166px] rounded-lg border border-slate-300 bg-white px-2 text-xs" />
+            className="h-9 min-w-0 w-[142px] sm:w-[166px] rounded-lg border border-slate-300 bg-white px-2 text-xs" />
         </label>
+      </div>
+      <div data-hnl-warehouse-order-sync="centralized" className={(conflicts.length>0||cloudError||pendingCount>0)?'rounded-xl border border-amber-200 bg-amber-50 p-2 text-xs':'hidden'}>
         {(conflicts.length>0 || cloudError || pendingCount>0) && <span role="status" aria-live="polite" className="text-amber-700 font-semibold">
           {conflicts.length>0?`${conflicts.length} dòng xung đột`:cloudError?'Lỗi đồng bộ':`Còn ${pendingCount} thay đổi chờ`} · Xử lý tại Kiểm tra dữ liệu → Trạng thái hệ thống & đồng bộ
         </span>}
@@ -132,14 +134,10 @@ export const WarehouseOrderSheet:React.FC<Props>=({open,onClose,projectId,projec
           </tfoot>
         </table>
       </div>
-      {kind==='material'&&(retainedDrafts.length>0||canEdit)&&<details key={projectId} data-hnl-retained-material-order-drafts="true" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs">
-        <summary className="cursor-pointer font-bold text-amber-900">Dữ liệu đặt hàng đã giữ lại ({retainedDrafts.length})</summary>
-        <p className="my-2 text-slate-700">Các dòng chưa khớp danh mục vẫn được lưu, không tính vào tổng hoặc đơn xuất. Đối chiếu ID chỉ để kiểm tra.</p>
-        <MaterialOrderReadOnlyReview projectId={projectId} canEdit={canEdit} retainedRows={retainedDrafts}/>
-      </details>}
       {saveError&&<p role="alert" className="rounded-lg bg-rose-50 p-2 text-xs text-rose-700">Thiết bị không lưu được bản nháp. Không nên đóng ứng dụng trước khi sao chép thông tin đặt hàng.</p>}
       <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-xs" data-hnl-warehouse-order-summary="true">
         <p className="font-bold text-slate-800">Đã chọn {summary.selected} vật tư / thiết bị trong cả hai nhóm. Tổng phiếu xuất: {vi(summary.kilograms)} kg ({vi(summary.tonnes)} tấn).</p>
+        {excludedOrderedCount>0&&<p role="alert" data-hnl-order-excluded-warning="true" className="mt-1 text-xs font-semibold text-amber-800">Còn {excludedOrderedCount} dòng có số lượng đặt chưa khớp danh mục, chưa tính vào đơn xuất.</p>}
         {summary.missing>0?<p role="alert" className="mt-1 text-xs font-semibold text-amber-800">Còn {summary.missing} dòng chưa khai báo kg/đơn vị. Tổng chưa đầy đủ, không dùng để chốt xe vận chuyển.</p>
         :<p className="mt-1 text-xs text-slate-600">Chưa bao gồm bao bì, pallet hoặc giới hạn tải trọng thực tế của xe.</p>}
       </div>

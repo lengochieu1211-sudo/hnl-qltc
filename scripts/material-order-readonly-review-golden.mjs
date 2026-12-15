@@ -26,8 +26,12 @@ assert.match(ui,/getDocsFromServer/);assert.match(ui,/generation\.current!==requ
 assert.match(ui,/metadata\.fromCache\|\|s\.metadata\.hasPendingWrites/);
 assert.doesNotMatch(ui+model,/\b(?:setDoc|updateDoc|deleteDoc|writeBatch|runTransaction|localStorage)\s*\(/);
 const sheet=readFileSync(new URL('../src/components/WarehouseOrderSheet.tsx',import.meta.url),'utf8');
-assert.equal((sheet.match(/<MaterialOrderReadOnlyReview\b/g)||[]).length,1);
-assert.match(sheet,/data-hnl-retained-material-order-drafts[\s\S]*?Dữ liệu đặt hàng đã giữ lại[\s\S]*?<MaterialOrderReadOnlyReview[^>]*retainedRows=\{retainedDrafts\}/);
+assert.doesNotMatch(sheet,/MaterialOrderReadOnlyReview|data-hnl-retained-material-order-drafts|Dữ liệu đặt hàng đã giữ lại/);
+assert.match(sheet,/retainedMaterialOrderDrafts\(items,draft\)\.filter\(row=>row.values.quantity>0\)/);
+assert.match(sheet,/data-hnl-order-excluded-warning="true"/);
+assert.match(sheet,/warning:excludedOrderedCount>0/);
+assert.match(sheet,/data-hnl-order-search-date="true"[^>]*grid-cols-1[^>]*min-\[960px\]:grid-cols-\[minmax\(0,1fr\)_auto\]/);
+assert.match(sheet,/data-hnl-order-search-date="true"[\s\S]*?type="search"[\s\S]*?type="date"/);
 assert.match(ui,/sameValues\(row.values,cloud.values\)/);
 assert.match(ui,/retainedRows.map\(row=>/);
 assert.match(ui,/Dữ liệu máy khác Cloud/);
