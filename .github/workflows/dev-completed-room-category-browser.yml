@@ -1,0 +1,46 @@
+name: DEV completed room category actual browser (NO DEPLOY)
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'src/utils/roomCategoryRebindGuard.ts'
+      - 'src/components/RoomHighlightModal.tsx'
+      - 'scripts/completed-room-category-browser.mjs'
+      - 'scripts/fixtures/room-unit-layout-dev/main.tsx'
+      - '.github/workflows/dev-completed-room-category-browser.yml'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      VITE_APP_ENV: DEV
+      VITE_RUNTIME_BACKEND: firebase-only
+      VITE_USE_FIREBASE_EMULATORS: 'true'
+      VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+      VITE_FIREBASE_EMULATOR_HOST: 127.0.0.1
+      VITE_HNL_AI_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/hnl-playwright" --no-save --package-lock=false playwright@1.55.0
+          if [ ! -e node_modules/playwright ]; then ln -s "$RUNNER_TEMP/hnl-playwright/node_modules/playwright" node_modules/playwright; fi
+          "$RUNNER_TEMP/hnl-playwright/node_modules/.bin/playwright" install --with-deps chromium
+      - run: npx --no-install tsx scripts/room-quantity-formula-golden.ts
+      - run: node scripts/completed-room-category-browser.mjs
+      - run: git diff --exit-code -- package.json package-lock.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: completed-category-browser-evidence
+          path: runtime-evidence/completed-category/
+          if-no-files-found: warn

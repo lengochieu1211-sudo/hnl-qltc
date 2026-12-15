@@ -120,6 +120,29 @@ function LayerFixture(){
   localStorage.setItem('fixture-layers',JSON.stringify(updates.highlightLayerOrder));setFloor({...floor,highlightLayerOrder:updates.highlightLayerOrder,revision:(floor.revision||0)+1});
  }}/>
 }
+function CompletedCategoryFixture(){
+ const source:WorkVolume={...work,id:'LEGACY-C1',workCategoryId:'FIXTURE-C1'};
+ const target:WorkVolume={...work,id:'FIXTURE-C3',workCategoryId:'FIXTURE-C3',title:'Trần mới kiểm thử'};
+ const key='fixture-completed-category';
+ const initial:RoomProgressItem={...room,revision:1,workCategoryId:source.workCategoryId,workVolume:7256.94,
+  categoryVolumes:{[source.title]:7256.94,[work2.title]:12},categoryVolumeUnits:{[source.title]:'m²',[work2.title]:'md'},
+  frameStatus:'Đã hoàn thành',boardStatus:'Chưa làm',subItems:[
+   {...room.subItems![0],name:'Ty trần',workCategoryId:source.id,status:'Đã hoàn thành',inspectionStatus:'Chưa nghiệm thu',volumeUnit:'Điểm',workVolume:5039.54,assignedTeam:'Đội kiểm thử'},
+   {id:'FIXTURE-S3',name:'Vách độc lập',category:work2.title,workCategoryId:work2.id,status:'Chưa làm',workVolume:12,volumeUnit:'md'}],
+  quantityFormulaSettings:{
+   'main:id:FIXTURE-C1':{expression:'7200+56.94',auto:false,categoryKey:'id:FIXTURE-C1',unit:'m²',value:7256.94},
+   'sub:FIXTURE-S1':{expression:'5000+39.54',auto:false,categoryKey:'id:LEGACY-C1',unit:'Điểm',value:5039.54},
+   'main:id:FIXTURE-C2':{expression:'6*2',auto:false,categoryKey:'id:FIXTURE-C2',unit:'md',value:12}
+  }};
+ const [saved,setSaved]=React.useState<RoomProgressItem>(()=>JSON.parse(localStorage.getItem(key)||'null')||initial);
+ const [open,setOpen]=React.useState(true);
+ return <><button type="button" onClick={()=>setOpen(true)}>Mở lại phòng fixture</button>
+  <RoomHighlightModal isOpen={open} onClose={()=>setOpen(false)} roomItem={saved} floorId={saved.floorId} floorName={saved.floorName}
+   workVolumes={[source,work2,target]} onDeleteRoom={forbidden} onSaveRoom={next=>{
+    const merged={...saved,...next,id:saved.id,revision:(saved.revision||0)+1,updatedAt:saved.updatedAt+1} as RoomProgressItem;
+    localStorage.setItem(key,JSON.stringify(merged));document.body.dataset.fixtureCompletedSaved='true';setSaved(merged);
+   }}/></>;
+}
 function EditorCategoryFixture(){
  const target:WorkVolume={...work,id:'FIXTURE-C3',workCategoryId:'FIXTURE-C3',title:'Trần mới kiểm thử'};
  // Same-name rows from another floor precede the authoritative current-floor rows.
@@ -203,4 +226,4 @@ function FormulaFixture(){
    localStorage.setItem(key,JSON.stringify(merged));document.body.dataset.fixtureFormulaSaved='true';setSaved(merged);
   }}/></>;
 }
-createRoot(document.getElementById('root')!).render(params.get('mode')==='quick-structure'?<QuickStructureFixture/>:params.get('mode')==='deleted-grid'?<DeletedQuickGridFixture/>:params.get('mode')==='large-grid'?<LargeQuickGridFixture/>:params.get('mode')==='editor-resize'?<EditorResizeFixture/>:params.get('mode')==='editor-category'?<EditorCategoryFixture/>:params.get('mode')==='category'?<CategoryFixture/>:params.get('mode')==='layers'?<LayerFixture/>:params.get('mode')==='formula'?<FormulaFixture/>:['grid','detach'].includes(params.get('mode')||'')?<GridFixture/>:<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={room.floorId} floorName={room.floorName} workVolumes={[work]} onSaveRoom={forbidden} onDeleteRoom={forbidden}/>);
+createRoot(document.getElementById('root')!).render(params.get('mode')==='quick-structure'?<QuickStructureFixture/>:params.get('mode')==='deleted-grid'?<DeletedQuickGridFixture/>:params.get('mode')==='large-grid'?<LargeQuickGridFixture/>:params.get('mode')==='editor-resize'?<EditorResizeFixture/>:params.get('mode')==='completed-category'?<CompletedCategoryFixture/>:params.get('mode')==='editor-category'?<EditorCategoryFixture/>:params.get('mode')==='category'?<CategoryFixture/>:params.get('mode')==='layers'?<LayerFixture/>:params.get('mode')==='formula'?<FormulaFixture/>:['grid','detach'].includes(params.get('mode')||'')?<GridFixture/>:<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={room.floorId} floorName={room.floorName} workVolumes={[work]} onSaveRoom={forbidden} onDeleteRoom={forbidden}/>);

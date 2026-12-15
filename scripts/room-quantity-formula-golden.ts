@@ -431,3 +431,30 @@ console.log('Room editor category formula rebind and whole category map merge Go
 
 // PR591 follow-up: geometry and preview regression.
 import './room-editor-category-resize-golden';
+
+import { prepareRoomCategoryRebind } from '../src/utils/roomCategoryRebindGuard';
+const completedStage={...sourceCategoryRoom.subItems![0],status:'Đã hoàn thành' as const,inspectionStatus:'Chưa nghiệm thu' as const,workCategoryId:'legacy-row'};
+const completedSource={...sourceCategoryRoom,subItems:[completedStage]};
+const completedCatalog=reclassCatalog.map(v=>(v.workCategoryId||v.id)==='cat1'?{...v,id:'legacy-row',workCategoryId:'cat1'}:v);
+const legacySettings={...editorBindings,'sub:sub1':{...editorBindings['sub:sub1'],categoryKey:'id:legacy-row'}};
+const completedArgs={sourceKey:'id:cat1',targetKey:'id:cat-wall',catalog:completedCatalog,floorId:sourceCategoryRoom.floorId,stages:[completedStage],affected:[completedStage],opened:completedSource,settings:legacySettings,sourceVolume:8,sourceUnit:'m²'};
+const completedChecked=prepareRoomCategoryRebind(completedArgs);
+assert.equal(completedChecked['sub:sub1'].categoryKey,'id:cat1');
+assert.equal(completedChecked['sub:sub1'].expression,legacySettings['sub:sub1'].expression);
+assert.equal(remapRoomCategoryFormulas(completedChecked,'id:cat1','id:cat-wall',['sub1'])['sub:sub1'].categoryKey,'id:cat-wall');
+assert.equal(completedChecked['main:id:independent'],editorBindings['main:id:independent']);
+assert.equal(legacySettings['sub:sub1'].categoryKey,'id:legacy-row');
+assert.throws(()=>prepareRoomCategoryRebind({...completedArgs,affected:[{...completedStage,inspectionStatus:'Đạt nghiệm thu'}]}),/nghiệm thu/);
+assert.throws(()=>prepareRoomCategoryRebind({...completedArgs,opened:{...completedSource,subItems:[{...completedStage,inspectionStatus:'Đạt nghiệm thu'}]}}),/nghiệm thu/);
+assert.throws(()=>prepareRoomCategoryRebind({...completedArgs,affected:[{...completedStage,workVolume:999}]}),/giữ nguyên/);
+assert.throws(()=>prepareRoomCategoryRebind({...completedArgs,affected:[{...completedStage,workCategoryId:'unknown'}]}),/không khớp/);
+assert.throws(()=>prepareRoomCategoryRebind({...completedArgs,stages:[completedStage,completedStage]}),/trùng ID/);
+assert.throws(()=>prepareRoomCategoryRebind({...completedArgs,settings:{...legacySettings,'sub:sub1':{...legacySettings['sub:sub1'],value:999}}}),/KL\/ĐVT/);
+const legacyMain={...legacySettings,'main:id:legacy-row':{...legacySettings['main:id:cat1'],categoryKey:'id:legacy-row'}};
+delete (legacyMain as Record<string,unknown>)['main:id:cat1'];
+const normalizedMain=prepareRoomCategoryRebind({...completedArgs,settings:legacyMain});
+assert.equal(normalizedMain['main:id:cat1'].expression,editorBindings['main:id:cat1'].expression);
+assert.equal(normalizedMain['main:id:legacy-row'],undefined);
+assert.equal(completedStage.status,'Đã hoàn thành');
+assert.equal(completedStage.workVolume,sourceCategoryRoom.subItems![0].workVolume);
+console.log('Completed unaccepted category rebind and legacy alias: 15 assertions PASS');
