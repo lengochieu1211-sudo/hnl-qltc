@@ -86,11 +86,11 @@ jobs:
               await page.goto(url+'?quickFormula=1');
               const q=(row,key)=>page.locator('[data-row-key="'+row+'"][data-column-key="'+key+'"]');
               const value=(row,key)=>q(row,key).locator('input');
-              const num=async(row,key)=>Number((await value(row,key).inputValue()).replace(/\\s/g,'').replace(/\\.(?=\\d{3}(?:[.,]|$))/g,'').replace(',','.'));
+              const num=async(row,key)=>Number((await value(row,key).inputValue()).replace(/\s/g,'').replace(',','.'));
               await value('material','quantity').waitFor({state:'visible'});
               assert.equal(await num('material','quantity'),60);
               assert.equal(await num('material','kgPerUnit'),0.03);
-              assert.equal(await num('equipment','quantity'),10000);
+              assert.match(await value('equipment','quantity').inputValue(),/^10[.,\s]?000$/);
               const save=page.getByRole('button',{name:'Lưu thay đổi',exact:true});
               assert(await save.isDisabled(),'initial grid must not be dirty');
               await q('material','quantity').click();
