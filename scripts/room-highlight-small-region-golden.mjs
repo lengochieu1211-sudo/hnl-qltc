@@ -53,3 +53,17 @@ assert.ok(!ui.includes('if (finalH < 2) finalH = 15'), 'Old 15% fallback must be
 assert.ok(!ui.includes('const w = Math.max(4, maxX - minX)'), 'Freehand region must not be inflated');
 assert.ok(ui.includes('dx * dx + dy * dy >= MIN_ROOM_HIGHLIGHT_PERCENT * MIN_ROOM_HIGHLIGHT_PERCENT'), 'Freehand point sampling must retain tiny shapes');
 console.log('ROOM HIGHLIGHT SMALL REGION GOLDEN PASS — 0.1%, reversed corners, border, no fake fallback, polygon ID/points, resize gate');
+
+const redrawCommit = ui.split('const commitRedrawnRoom =')[1]?.split('// Download excel template')[0];
+assert.ok(redrawCommit?.includes('points: geometry.points ?? []') && redrawCommit.includes('isPolyline: geometry.isPolyline === true'), 'Explicitly overwrite stale polygon and polyline fields');
+assert.ok(redrawCommit.includes('current.revision !== redrawingRoomTarget.revision') && redrawCommit.includes('current.updatedAt !== redrawingRoomTarget.updatedAt'), 'Stale redraw must be rejected');
+assert.ok(redrawCommit.includes('...current, ...geometry'), 'Preserve current room fields rather than writing captured snapshot');
+assert.equal((ui.match(/commitRedrawnRoom\(\{/g)||[]).length,4,'All redraw completion paths use the same guarded persistence');
+const rectangleWrites=[...ui.matchAll(/commitRedrawnRoom\(\{\s*x: finalX,[\s\S]*?\}\);/g)];
+assert.equal(rectangleWrites.length,2);
+for(const [body] of rectangleWrites)assert.match(body,/points: \[\],\s*isPolyline: false/);
+const oldShape={points:[{x:1,y:1},{x:3,y:1},{x:3,y:3}],isPolyline:true,x:1,y:1,width:2,height:2};
+const nextShape={points:[],isPolyline:false,x:8,y:8,width:4,height:4};
+const serialized=JSON.parse(JSON.stringify(nextShape));
+assert.deepEqual({...oldShape,...serialized},nextShape,'Firestore merge must replace old polygon with rectangle');
+console.log('ROOM REDRAW PERSISTENCE PASS — four paths, stale revision guard, explicit array/flag clear, merge roundtrip');

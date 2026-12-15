@@ -5,6 +5,8 @@ import { assertBasicQuantityDraftCurrent } from '../utils/roomQuantityFormula';
 import { FloorMetricCalibration } from './FloorMetricCalibration';
 import type { FloorMetricCalibration as FloorMetricCalibrationData } from '../types';
 import { DesktopWorkspaceMetrics } from './DesktopWorkspaceMetrics';
+import { FIREBASE_ONLY_RUNTIME } from '../config/runtimeArchitecture';
+import { isOperationalFloorRecord, buildOperationalFloorCategoryCatalog, resolveOperationalFloorCategory, resolveOperationalRoomCategoryKey, resolveOperationalFloorSubCategory } from '../utils/operationalFloorCategories';
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { assertSafeExcelImportFile } from '../utils/excelImportUtils';
@@ -1775,7 +1777,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     const ids = selectedFloors.map((floor) => floor.id);
     const idSet = new Set(ids);
     const nameSet = new Set(selectedFloors.map((floor) => floor.floorName));
-    const roomCount = roomProgressList.filter((room) => idSet.has(room.floorId)).length;
+    const roomCount = roomProgressList.filter((room) => idSet.has(room.floorId) && isOperationalFloorRecord(room)).length;
     const defectCount = defects.filter((defect) => idSet.has(defect.floorId) || nameSet.has(defect.floorName)).length;
     const checklistCount = checklistItems.filter((item) => idSet.has(item.floorId || '') || nameSet.has(item.floorName)).length;
 
@@ -1856,7 +1858,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   };
 
   const applyFloorQuickSortWithinGroups = (key: 'name' | 'rooms' | 'defects', order: 'asc' | 'desc') => {
-    const roomCount = (floorId: string) => roomProgressList.filter((room) => room.floorId === floorId).length;
+    const roomCount = (floorId: string) => roomProgressList.filter((room) => room.floorId === floorId && isOperationalFloorRecord(room)).length;
     const defectCount = (floorId: string) => defects.filter((defect) => defect.floorId === floorId).length;
     const sortFloors = (items: FloorPlan[]) => [...items].sort((a, b) => {
       let comparison = 0;
@@ -2329,6 +2331,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       return;
     }
     setRedrawingRoomTarget(room);
+    if (viewMode === 'defect') setViewMode('highlight');
     setDrawTool(tool);
     setDrawStartPos(null);
     setDrawHoverPos(null);
@@ -2336,6 +2339,25 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     if (imageContainerRef.current) {
       imageContainerRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
+  };
+
+  // Use the current record rather than the snapshot captured when the editor
+  // opened. A redraw changes geometry only; empty points explicitly clear the
+  // former polygon in Firestore merge writes (undefined is stripped).
+  const commitRedrawnRoom = (geometry: Pick<RoomProgressItem, 'x' | 'y' | 'width' | 'height' | 'points' | 'isPolyline'>) => {
+    if (!redrawingRoomTarget || !canManageStructure) return;
+    const current = roomProgressList.find(item => item.id === redrawingRoomTarget.id);
+    if (!current || current.deletedAt != null || (current as RoomProgressItem & { deleted?: boolean }).deleted === true ||
+        current.floorId !== activeFloor?.id || current.floorId !== redrawingRoomTarget.floorId ||
+        current.positionLocked || lockedRoomIds.has(current.id) ||
+        current.revision !== redrawingRoomTarget.revision || current.updatedAt !== redrawingRoomTarget.updatedAt) {
+      setCopyNotification('Không lưu hình mới: phòng đã thay đổi, bị xóa, khóa hoặc chuyển tầng. Hãy mở lại phòng để vẽ.');
+      window.setTimeout(() => setCopyNotification(null), 3500);
+      return;
+    }
+    onSaveRoomProgress({ ...current, ...geometry, points: geometry.points ?? [], isPolyline: geometry.isPolyline === true });
+    setCopyNotification('Đã gửi yêu cầu lưu hình dạng. Kiểm tra trạng thái đồng bộ để xác nhận lưu Cloud.');
+    window.setTimeout(() => setCopyNotification(null), 2500);
   };
 
   // Download excel template or current room data for Room Highlights
@@ -3234,9 +3256,15 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     () => defects.filter((d) => d.floorId === activeFloorId),
     [defects, activeFloorId],
   );
-  const floorRooms = React.useMemo(
+  // Keep the raw floor snapshot for historical Defect reconciliation. All
+  // operational displays and selections use the active room projection only.
+  const allFloorRooms = React.useMemo(
     () => roomProgressList.filter((r) => r.floorId === activeFloorId),
     [roomProgressList, activeFloorId],
+  );
+  const floorRooms = React.useMemo(
+    () => allFloorRooms.filter(isOperationalFloorRecord),
+    [allFloorRooms],
   );
   const floorRoomById = React.useMemo(
     () => new Map<string, RoomProgressItem>(floorRooms.map((room) => [room.id, room] as const)),
@@ -4611,10 +4639,10 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   React.useEffect(() => {
     if (!isActive || !canEditDefects || !onUpdateDefect || floorDefects.length === 0) return;
     floorDefects.forEach((defect) => {
-      const repaired = reconcileDefectLinkage(defect, floorRooms, teams, { preserveValidRoomId: true });
+      const repaired = reconcileDefectLinkage(defect, allFloorRooms, teams, { preserveValidRoomId: true });
       if (repaired !== defect) onUpdateDefect(repaired);
     });
-  }, [isActive, canEditDefects, floorDefects, floorRooms, teams, onUpdateDefect]);
+  }, [isActive, canEditDefects, floorDefects, allFloorRooms, teams, onUpdateDefect]);
 
   const filteredDefects = React.useMemo(() => {
     const getRoomLabel = (defect: DefectItem) =>
@@ -4820,31 +4848,26 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   // Operational category catalog. WorkVolume is the project source of truth for
   // active categories. Historical room metadata is intentionally preserved for audit/
   // recovery, but deleted categories must not reappear in the Mặt bằng dashboard.
-  const operationalWorkCategoryCatalog = React.useMemo(() => {
-    const byId = new Map<string, string>();
-    const byName = new Map<string, string>();
-    workVolumes.forEach((item) => {
-      const title = String(item.title || '').trim();
-      if (!title) return;
-      byName.set(title.toLocaleLowerCase('vi-VN'), title);
-      [item.id, item.workCategoryId].filter(Boolean).forEach((id) => byId.set(String(id), title));
-    });
-    return { byId, byName, hasCatalog: byName.size > 0 };
-  }, [workVolumes]);
-
-  const resolveOperationalCategoryName = React.useCallback((rawName?: string | null, rawId?: string | null): string | null => {
-    const id = String(rawId || '').trim();
-    if (id && operationalWorkCategoryCatalog.byId.has(id)) return operationalWorkCategoryCatalog.byId.get(id)!;
-    const raw = String(rawName || '').trim();
-    if (!raw) return null;
-    if (!operationalWorkCategoryCatalog.hasCatalog) return raw; // legacy project without a master catalog
-    if (operationalWorkCategoryCatalog.byId.has(raw)) return operationalWorkCategoryCatalog.byId.get(raw)!;
-    return operationalWorkCategoryCatalog.byName.get(raw.toLocaleLowerCase('vi-VN')) || null;
-  }, [operationalWorkCategoryCatalog]);
-
-  const getOperationalRoomSubItems = React.useCallback((room: RoomProgressItem): RoomSubItem[] => {
-    return (room.subItems || []).filter((sub) => Boolean(resolveOperationalCategoryName(sub.category || room.workCategory, sub.workCategoryId)));
-  }, [resolveOperationalCategoryName]);
+  const operationalWorkCategoryCatalog = React.useMemo(() =>
+    buildOperationalFloorCategoryCatalog(workVolumes, activeFloorId, activeFloor?.floorName, !FIREBASE_ONLY_RUNTIME),
+    [workVolumes, activeFloorId, activeFloor?.floorName],
+  );
+  const resolveOperationalCategoryName = React.useCallback((rawName?: string | null, rawId?: string | null): string | null =>
+    resolveOperationalFloorCategory(operationalWorkCategoryCatalog, rawName, rawId),
+    [operationalWorkCategoryCatalog],
+  );
+  const resolveOperationalCategoryKey = React.useCallback((room: RoomProgressItem, key: string): string | null =>
+    resolveOperationalRoomCategoryKey(operationalWorkCategoryCatalog, room, key),
+    [operationalWorkCategoryCatalog],
+  );
+  const resolveOperationalSubCategory = React.useCallback((room: RoomProgressItem, sub: RoomSubItem): string | null =>
+    resolveOperationalFloorSubCategory(operationalWorkCategoryCatalog, room, sub),
+    [operationalWorkCategoryCatalog],
+  );
+  const getOperationalRoomSubItems = React.useCallback((room: RoomProgressItem): RoomSubItem[] =>
+    (room.subItems || []).filter((sub) => Boolean(resolveOperationalSubCategory(room, sub))),
+    [resolveOperationalSubCategory],
+  );
 
   // Dynamic summary by active work categories configured in Khối lượng. Deleted
   // categories can remain in old room records for history but are excluded here.
@@ -4864,11 +4887,11 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     floorRooms.forEach((room) => {
       const categoryNames = new Set<string>();
       Object.keys(room.categoryVolumes || {}).forEach((rawKey) => {
-        const resolved = resolveOperationalCategoryName(rawKey);
+        const resolved = resolveOperationalCategoryKey(room, rawKey);
         if (resolved) categoryNames.add(resolved);
       });
       (room.subItems || []).forEach((sub) => {
-        const resolved = resolveOperationalCategoryName(sub.category || room.workCategory, sub.workCategoryId);
+        const resolved = resolveOperationalSubCategory(room, sub);
         if (resolved) categoryNames.add(resolved);
       });
       const primaryResolved = resolveOperationalCategoryName(room.workCategory, room.workCategoryId);
@@ -4893,7 +4916,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         let categoryVolume = 0;
         let categoryVolumeUnit = room.volumeUnit || 'm²';
         Object.entries(room.categoryVolumes || {}).forEach(([rawKey, rawValue]) => {
-          if (resolveOperationalCategoryName(rawKey) !== categoryName) return;
+          if (resolveOperationalCategoryKey(room, rawKey) !== categoryName) return;
           // Same legacy category can exist under both ID and title. Use the largest
           // value instead of double-counting the same room quantity.
           categoryVolume = Math.max(categoryVolume, Number(rawValue) || 0);
@@ -4907,7 +4930,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         }
 
         const categorySubs = (room.subItems || []).filter((sub) =>
-          resolveOperationalCategoryName(sub.category || room.workCategory, sub.workCategoryId) === categoryName
+          resolveOperationalSubCategory(room, sub) === categoryName
         );
         if (categorySubs.length > 0) {
           stat.totalSteps += categorySubs.length;
@@ -4925,7 +4948,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     });
 
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name, 'vi', { numeric: true, sensitivity: 'base' }));
-  }, [floorRooms, resolveOperationalCategoryName]);
+  }, [floorRooms, resolveOperationalCategoryName, resolveOperationalCategoryKey, resolveOperationalSubCategory]);
 
   const choosePdfPageNumber = (pageCount: number): number | null => {
     if (pageCount <= 1) return 1;
@@ -5556,15 +5579,16 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         const { x: finalX, y: finalY, width: finalW, height: finalH } = smallRect;
 
         if (redrawingRoomTarget) {
-          onSaveRoomProgress({
-            ...redrawingRoomTarget,
+          commitRedrawnRoom({
             x: finalX,
             y: finalY,
             width: finalW,
             height: finalH,
-            points: undefined,
+            points: [],
+            isPolyline: false,
           });
           setRedrawingRoomTarget(null);
+          setDrawTool('none');
           setDrawStartPos(null);
           setDrawHoverPos(null);
         } else {
@@ -5610,8 +5634,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         }
 
         if (redrawingRoomTarget) {
-          onSaveRoomProgress({
-            ...redrawingRoomTarget,
+          commitRedrawnRoom({
             x: minX,
             y: minY,
             width: w,
@@ -5693,8 +5716,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     const h = Math.max(MIN_ROOM_HIGHLIGHT_PERCENT, actualH);
 
     if (redrawingRoomTarget) {
-      onSaveRoomProgress({
-        ...redrawingRoomTarget,
+      commitRedrawnRoom({
         x: minX,
         y: minY,
         width: w,
@@ -5831,15 +5853,16 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       const { x: finalX, y: finalY, width: finalW, height: finalH } = smallRect;
 
       if (redrawingRoomTarget) {
-        onSaveRoomProgress({
-          ...redrawingRoomTarget,
+        commitRedrawnRoom({
           x: finalX,
           y: finalY,
           width: finalW,
           height: finalH,
-          points: undefined,
+          points: [],
+          isPolyline: false,
         });
         setRedrawingRoomTarget(null);
+        setDrawTool('none');
         setDrawStartPos(null);
         setDrawHoverPos(null);
       } else {
@@ -6869,7 +6892,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
           {visibleFloorPlans.map((fp) => {
             const isSelected = selectedFloorId === fp.id || (!selectedFloorId && fp.id === activeFloor?.id);
             const defectCount = defects.filter((d) => d.floorId === fp.id && d.status !== 'Đã nghiệm thu').length;
-            const roomCount = roomProgressList.filter((r) => r.floorId === fp.id).length;
+            const roomCount = roomProgressList.filter((r) => r.floorId === fp.id && isOperationalFloorRecord(r)).length;
             const isEditingInline = inlineEditingFloorId === fp.id;
             const fpGroupId = normalizedStructureConfig.enabled ? resolveFloorStructureGroupId(fp, normalizedStructureConfig) : '__all__';
             const siblingFloors = normalizedStructureConfig.enabled ? getSavedFloorsForGroup(fpGroupId) : floorPlansInSavedOrder;
@@ -6968,6 +6991,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                 )}
 
                 <span
+                  data-hnl-active-floor-room-count={fp.id}
                   className={`text-[10px] px-1.5 py-0.2 rounded-full ${
                     isSelected ? 'bg-indigo-700 text-indigo-100 font-extrabold' : 'bg-slate-100 text-slate-600'
                   }`}
@@ -8372,6 +8396,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
               >
                   <div
                     ref={imageContainerRef}
+                    data-hnl-redraw-canvas="true"
                     onPointerDown={handlePointerDownImage}
                     onPointerMove={handlePointerMoveImage}
                     onPointerUp={handlePointerUpImage}
@@ -9293,7 +9318,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                   .map(([unit, value]) => `${formatDecimal(value)} ${unit}`)
                   .join(' + ');
                 return (
-                  <div key={stat.name} className="bg-indigo-50/70 p-2.5 rounded-2xl border border-indigo-200/80 shadow-2xs space-y-1.5 min-w-0">
+                  <div key={stat.name} data-hnl-active-floor-category-card={stat.name} className="bg-indigo-50/70 p-2.5 rounded-2xl border border-indigo-200/80 shadow-2xs space-y-1.5 min-w-0">
                     <div className="flex items-start justify-between gap-2">
                       <span className="font-extrabold text-indigo-950 text-[11px] leading-snug break-words">{stat.name}</span>
                       <span className="text-[10px] bg-white text-indigo-700 px-1.5 py-0.5 rounded-md font-black border border-indigo-200 shrink-0">{workPercent}%</span>
@@ -9316,6 +9341,8 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                 );
               })}
             </div>
+          ) : operationalWorkCategoryCatalog.hasCatalog ? (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-500" data-hnl-empty-active-floor-categories="true">Không có hạng mục chính đang hoạt động trên tầng này.</div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
               <div className="bg-emerald-50/90 p-2.5 rounded-2xl border border-emerald-200/90 shadow-2xs space-y-1">
@@ -9454,11 +9481,11 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                   const roomSubItemCount = operationalSubItems.length;
                   const roomCategoryNames = new Set<string>();
                   Object.keys(room.categoryVolumes || {}).forEach((rawName) => {
-                    const resolved = resolveOperationalCategoryName(rawName);
+                    const resolved = resolveOperationalCategoryKey(room, rawName);
                     if (resolved) roomCategoryNames.add(resolved);
                   });
                   operationalSubItems.forEach((sub) => {
-                    const resolved = resolveOperationalCategoryName(sub.category || room.workCategory, sub.workCategoryId);
+                    const resolved = resolveOperationalSubCategory(room, sub);
                     if (resolved) roomCategoryNames.add(resolved);
                   });
                   const primaryResolvedCategory = resolveOperationalCategoryName(room.workCategory, room.workCategoryId);
@@ -9467,7 +9494,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                   const roomVolumeByUnit: Record<string, number> = {};
                   const categoryUnitMax = new Map<string, { value: number; unit: string }>();
                   Object.entries(room.categoryVolumes || {}).forEach(([rawCategoryName, value]) => {
-                    const resolved = resolveOperationalCategoryName(rawCategoryName);
+                    const resolved = resolveOperationalCategoryKey(room, rawCategoryName);
                     if (!resolved) return;
                     const unit = room.categoryVolumeUnits?.[rawCategoryName] || room.volumeUnit || 'm²';
                     const previous = categoryUnitMax.get(resolved);
@@ -9488,6 +9515,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                   return (
                   <div
                     key={room.id}
+                    data-hnl-active-floor-room-card={room.id}
                     draggable={canManageStructure && roomSortBy === 'manual'}
                     onDragStart={(e) => {
                       if (roomSortBy !== 'manual') return;
@@ -9626,7 +9654,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                       <div className="space-y-3">
                         {Object.entries(
                           operationalSubItems.reduce((acc: Record<string, RoomSubItem[]>, sub) => {
-                            const catName = resolveOperationalCategoryName(sub.category || room.workCategory, sub.workCategoryId);
+                            const catName = resolveOperationalSubCategory(room, sub);
                             if (!catName) return acc;
                             if (!acc[catName]) acc[catName] = [];
                             acc[catName].push(sub);
@@ -11942,7 +11970,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
             <div className="space-y-2.5">
               {managementFloorPlans.map((fp, index) => {
                 const isSelected = selectedFloorId === fp.id;
-                const roomCount = roomProgressList.filter((r) => r.floorId === fp.id).length;
+                const roomCount = roomProgressList.filter((r) => r.floorId === fp.id && isOperationalFloorRecord(r)).length;
                 const defectCount = defects.filter((d) => d.floorId === fp.id).length;
                 const isEditingThis = editingFloorId === fp.id;
                 const currentGroupId = normalizedStructureConfig.enabled
@@ -12321,7 +12349,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                 Bạn có chắc chắn muốn xóa <span className="font-bold text-rose-600">"{deletingFloorTarget.name}"</span>?
               </p>
               <p className="text-[11px] text-slate-500 mt-2 bg-rose-50 border border-rose-100 rounded-lg p-2 leading-relaxed">
-                Sẽ xóa <strong>{roomProgressList.filter((r) => r.floorId === deletingFloorTarget.id).length}</strong> Căn / Phòng và bản vẽ của tầng này.{' '}
+                Sẽ xóa <strong>{roomProgressList.filter((r) => r.floorId === deletingFloorTarget.id && isOperationalFloorRecord(r)).length}</strong> Căn / Phòng và bản vẽ của tầng này.{' '}
                 <strong>{defects.filter((d) => d.floorId === deletingFloorTarget.id).length}</strong> Defect và{' '}
                 <strong>{checklistItems.filter((c) => c.floorId === deletingFloorTarget.id || c.floorName === deletingFloorTarget.name).length}</strong> Checklist được <strong>giữ làm lịch sử</strong> nhưng bỏ liên kết khỏi tầng đã xóa.
                 Khối lượng và nhật ký đội cũng được giữ lại và tự bỏ liên kết tới tầng.
