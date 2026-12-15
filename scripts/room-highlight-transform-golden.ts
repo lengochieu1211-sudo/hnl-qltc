@@ -1,3 +1,4 @@
+import './prod-room-formula-transfer-golden';
 import fs from 'node:fs';
 import {captureScopedUndoStep,applyScopedUndoStep} from '../src/utils/undoRedoScoped';
 import {resolveHighlightLayerOrder, moveHighlightLayers, validateHighlightLayerOrder, highlightLayerToken, hitHighlightLayer,remapDuplicatedHighlightOrder} from '../src/utils/highlightLayerOrder';
