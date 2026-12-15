@@ -1,4 +1,4 @@
-import { evaluateWarehouseOrderInput, type WarehouseOrderValues } from './warehouseCatalogOrder';
+import { evaluateWarehouseOrderInput, type WarehouseOrderValues } from './warehouseCatalogOrder.ts';
 
 /** Distinct key: cannot collide with any JSON tuple returned by warehouseOrderKey. */
 // Firestore reserves document IDs that match /^__.*__$/; use a safe stable key.
