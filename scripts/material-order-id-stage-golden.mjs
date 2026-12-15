@@ -21,7 +21,7 @@ function fixture(){
 }
 test('existing material ID reused exactly',()=>assert.deepEqual(JSON.parse(key('MAT-A')),['material-id','MAT-A']));
 test('ID case distinct, no silent normalization',()=>assert.notEqual(key('MAT-A'),key('mat-a')));
-test('arbitrary imported ID reversible',()=>assert.deepEqual(JSON.parse(key('Mã/Vật tư 01')),['material-id','Mã/Vật tư 01']));
+test('noncanonical imported ID blocks cutover, never reissues it',()=>assert.equal(key('Mã/Vật tư 01'),null));
 test('no overlap with old row key or delivery date',()=>{assert.notEqual(key('MAT-A'),old);assert.notEqual(key('MAT-A'),date);});
 test('reject absent/synthetic/whitespace/oversize/control/invalid surrogate ID',()=>{for(const id of ['', 'MAT-LEGACY-xyz',' MAT-A','ắ'.repeat(450),'A\u0000B','\ud800'])assert.equal(key(id),null,id);});
 test('one existing ID multiple norm categories gives one row',()=>{const result=catalog([norm('Thanh'),norm('Thanh','MAT-A','Cây',{category:'Khung'})]);assert.equal(result.rows.length,1);assert.equal(result.rows[0].count,2);});
