@@ -590,6 +590,72 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // DEV proof only: protect a room after an explicit atomic category change.
+      // Reuse append-only audit records; no new room fields or global project flag.
+      function roomCategoryFenceId(roomId) {
+        return 'room-category-fence-' + roomId;
+      }
+      function roomProtectedReceiptId(roomId, revision) {
+        return 'room-category-write-' + roomId + '-' + string(revision);
+      }
+      function roomCategoryFencePath(projectId, roomId) {
+        let id = roomCategoryFenceId(roomId);
+        return /databases/$(database)/documents/projects/$(projectId)/activityLogs/$(id);
+      }
+      function roomProtectedReceiptPath(projectId, roomId, revision) {
+        let id = roomProtectedReceiptId(roomId, revision);
+        return /databases/$(database)/documents/projects/$(projectId)/activityLogs/$(id);
+      }
+      function roomCategorySensitiveChanges(before, after) {
+        return after.diff(before).affectedKeys().hasAny([
+          'workCategory', 'workCategoryId', 'categoryVolumes', 'categoryVolumeUnits',
+          'quantityFormulaSettings', 'subItems', 'workVolume', 'volumeUnit'
+        ]);
+      }
+      function roomCategoryReceiptMatches(d, roomId, before, after) {
+        return d.module == 'rooms' && d.recordId == roomId && d.action == 'UPDATE'
+          && d.description == 'HNL_ROOM_WRITE_BASE:' + string(before.revision)
+          && d.userUid == request.auth.uid && d.clientTimestamp == after.updatedAt
+          && before.revision is int && after.revision == before.revision + 1;
+      }
+      function roomProtectedWriteAllowed(projectId, roomId) {
+        let before = resource.data;
+        let after = request.resource.data;
+        let fence = roomCategoryFencePath(projectId, roomId);
+        return !roomCategorySensitiveChanges(before, after)
+          || !existsAfter(fence)
+          || (before.revision is int && after.revision == before.revision + 1
+            && roomProtectedWriteHasReceipt(projectId, roomId, before, after));
+      }
+      function roomProtectedWriteHasReceipt(projectId, roomId, before, after) {
+        let receipt = roomProtectedReceiptPath(projectId, roomId, after.revision);
+        return !exists(receipt) && existsAfter(receipt)
+          && roomCategoryReceiptMatches(getAfter(receipt).data, roomId, before, after);
+      }
+      function roomCategorySpecialAuditValid(projectId, logId) {
+        let d = request.resource.data;
+        return (!logId.matches('^room-category-(fence|write)-.*'))
+          || (d.get('recordId', '') is string && d.get('recordId', '') != ''
+            && roomCategorySpecialAuditBound(projectId, logId, d));
+      }
+      function roomCategorySpecialAuditBound(projectId, logId, d) {
+        let roomId = d.recordId;
+        let room = /databases/$(database)/documents/projects/$(projectId)/rooms/$(roomId);
+        let before = get(room).data;
+        let after = getAfter(room).data;
+        return d.get('module', '') == 'rooms' && d.action == 'UPDATE'
+          && before.revision is int && after.revision == before.revision + 1
+          && d.clientTimestamp == after.updatedAt && roomCategorySensitiveChanges(before, after)
+          && ((logId == roomCategoryFenceId(roomId)
+              && canAdminOperate(projectId)
+              && d.get('description', '') == 'HNL_ROOM_CATEGORY_FENCE'
+              && before.get('workCategoryId', '') != after.get('workCategoryId', '')
+              && roomProtectedWriteHasReceipt(projectId, roomId, before, after))
+            || (logId == roomProtectedReceiptId(roomId, after.revision)
+              && existsAfter(roomCategoryFencePath(projectId, roomId))
+              && roomCategoryReceiptMatches(d, roomId, before, after)));
+      }
+
       // Append-only, identity-bound audit stream. This path is intentionally
       // excluded from the generic project-data rule below.
       match /activityLogs/{logId} {
@@ -601,7 +667,8 @@ service cloud.firestore {
           && request.resource.data.userEmail.lower() == signedInEmail()
           && request.resource.data.deviceId is string
           && request.resource.data.action is string
-          && request.resource.data.clientTimestamp is number;
+          && request.resource.data.clientTimestamp is number
+          && roomCategorySpecialAuditValid(projectId, logId);
         allow update, delete: if false;
       }
 
@@ -875,7 +942,8 @@ service cloud.firestore {
               || (collectionName != 'crew_records' && isEditorOperationalCollection(collectionName) && editorKeepsActiveLifecycle())
             ))
           )
-          && (!isCoreBusinessCollection(collectionName) || (coreIdentityUpdateIsValid(recordId) && lifecycleUpdateIsMonotonic()));
+          && (!isCoreBusinessCollection(collectionName) || (coreIdentityUpdateIsValid(recordId) && lifecycleUpdateIsMonotonic()))
+          && (collectionName != 'rooms' || roomProtectedWriteAllowed(projectId, recordId));
         allow delete: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts'
           && canAdminOperate(projectId)
           && !isCoreBusinessCollection(collectionName);
