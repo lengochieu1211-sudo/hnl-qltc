@@ -5,6 +5,13 @@ import type {WarehouseOrderSync} from '../hooks/useWarehouseOrderSync';
 /** Inline inside the existing Health Center > System & Sync status; no extra sync surface. */
 export const WarehouseOrderSyncPanel:React.FC<{sync:WarehouseOrderSync;canEdit:boolean}>=({sync,canEdit})=>{
   const {cloudState,pendingCount,conflicts,cloudError,saveError,eligibleLegacyCount}=sync;
+  const [recoveryText,setRecoveryText]=React.useState('');
+  const heldCount=sync.heldMaterialCount||0;
+  const showRecovery=()=>{
+    // Local-only copy. Do not send data to any service or alter the pending queue.
+    setRecoveryText(JSON.stringify(sync.getHeldMaterialChanges(),null,2));
+  };
+  React.useEffect(()=>{setRecoveryText('');},[sync.materialMode,heldCount]);
   // A failed local queue write is never reported as synced, even if Firestore is online.
   const phase=saveError?'Không lưu được bản nháp':cloudError||cloudState==='error'?'Lỗi đồng bộ':
     conflicts.length?'Có xung đột':cloudState==='offline'?'Ngoại tuyến':
@@ -18,6 +25,11 @@ export const WarehouseOrderSyncPanel:React.FC<{sync:WarehouseOrderSync;canEdit:b
       <span role="status" aria-live="polite" className={`${statusColor} font-semibold`}>{phase}</span>
     </div>
     <p className="text-slate-600 text-[11px]">{pendingCount} thay đổi chờ · {conflicts.length} dòng xung đột</p>
+    {heldCount>0&&<div data-hnl-held-material-orders="true" className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-2">
+      <p role="alert" className="text-amber-800 font-semibold">Giữ {heldCount} thay đổi không còn khớp chế độ đặt vật tư. Không tự chuyển ID, không xóa bản máy.</p>
+      <button type="button" onClick={showRecovery} className="min-h-10 rounded-lg border border-amber-300 bg-white px-3 font-semibold">Xem bản sao khôi phục</button>
+      {recoveryText&&<textarea aria-label="Bản sao khôi phục đặt vật tư" readOnly value={recoveryText} rows={5} className="w-full rounded border border-slate-300 bg-white p-2 text-xs" onFocus={e=>e.target.select()}/>}
+    </div>}
     {(cloudError||saveError)&&<p role="alert" className="text-rose-700">{cloudError||'Không lưu được hàng chờ trên thiết bị; cần kiểm tra bộ nhớ.'}</p>}
     {conflicts.length>0&&<p role="alert" className="text-amber-800 flex items-start gap-1"><AlertTriangle size={14} className="shrink-0"/>Dữ liệu máy được giữ nguyên, không tự ghi đè từ Cloud.</p>}
     {canEdit&&(pendingCount>0||conflicts.length>0||eligibleLegacyCount>0)&&<div className="flex flex-wrap gap-2">
