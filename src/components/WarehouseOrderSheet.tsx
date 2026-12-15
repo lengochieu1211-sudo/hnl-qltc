@@ -18,6 +18,7 @@ type Props={
   open:boolean;onClose:()=>void;projectId:string;projectName:string;projectLocation:string;contractorName:string;
   items:WarehouseOrderItem[];canEdit:boolean;initialKind:WarehouseOrderKind;sync:WarehouseOrderSync;
   identityPreview?: Readonly<Record<string, OrderIdentityPreview>>;
+  materialCatalogIssueCount?: number;
 };
 const vi=(n:number)=>formatAdaptiveDecimal(n);
 const empty:WarehouseOrderValues={quantity:0,kgPerUnit:null};
@@ -67,12 +68,15 @@ const NumberField:React.FC<{
     {error&&<p role="alert" className="text-[10px] text-rose-600">Số/công thức không hợp lệ</p>}
   </div>;
 };
-export const WarehouseOrderSheet:React.FC<Props>=({open,onClose,projectId,projectName,projectLocation,contractorName,items,canEdit,initialKind,sync,identityPreview})=>{
+export const WarehouseOrderSheet:React.FC<Props>=({open,onClose,projectId,projectName,projectLocation,contractorName,items,canEdit,initialKind,sync,identityPreview,materialCatalogIssueCount=0})=>{
   useFormatSettings();
   const [kind,setKind]=useState<WarehouseOrderKind>(initialKind);
   const [search,setSearch]=useState('');
   useEffect(()=>{setKind(initialKind);setSearch('');},[projectId,initialKind]);
-  const {draft,expectedDate,cloudError,saveError,pendingCount,conflicts,setValue,updateExpectedDate}=sync;
+  const {draft,expectedDate,cloudError,saveError,pendingCount,conflicts,setValue,updateExpectedDate,materialMode,heldMaterialCount}=sync;
+  const materialReady=(materialMode==='legacy'||materialMode==='id')&&materialCatalogIssueCount===0;
+  const rowEditable=canEdit&&(kind==='equipment'||materialReady);
+  const exportAllowed=materialReady&&heldMaterialCount===0;
   const filtered=useMemo(()=>{const tokens=displaySearchTokens(search);return items.filter(x=>x.kind===kind && matchesDisplaySearch(tokens,x.name,x.category,x.unit)).sort(compareWarehouseOrderDisplayItems);},[items,kind,search]);
   const retainedMaterialDrafts=useMemo(()=>retainedMaterialOrderDrafts(items,draft),[items,draft]);
   const retainedEquipmentDrafts=useMemo(()=>retainedOrderDrafts(items,draft,'equipment'),[items,draft]);
@@ -106,6 +110,7 @@ export const WarehouseOrderSheet:React.FC<Props>=({open,onClose,projectId,projec
           {tab==='material'?'Vật tư':'Thiết bị'}
         </button>)}
       </div>
+      {(!materialReady||heldMaterialCount>0)&&<p role="alert" data-hnl-material-order-mode-warning="true" className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">{materialMode==='frozen'?'Vật tư đang khóa chuyển đổi ID. Thiết bị và ngày giao hàng vẫn dùng được.':materialMode==='unknown'?'Chưa xác minh chế độ đặt vật tư.':materialCatalogIssueCount>0?'Có ID/ĐVT vật tư cần đối chiếu. Chưa được xuất đơn.':''} {heldMaterialCount>0?`Giữ ${heldMaterialCount} thay đổi cũ tại máy. Kiểm tra và sao lưu tại Trạng thái hệ thống & đồng bộ.`:''}</p>}
       <div className="relative"><Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400"/>
         <input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Tìm vật tư, thiết bị…"
           className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs" />
@@ -131,8 +136,8 @@ export const WarehouseOrderSheet:React.FC<Props>=({open,onClose,projectId,projec
             return <tr key={item.key} className="border-b border-slate-100 hover:bg-slate-50">
               <td className="min-w-[170px] max-w-[330px] px-2 py-2 font-semibold text-slate-800"><span className="block whitespace-normal break-words">{item.name}</span><span className="text-[10px] font-normal text-slate-500">{item.category}</span></td>
               <td className="px-2 py-2 text-slate-600">{item.unit}</td>
-              <td className="px-2 py-2"><NumberField editable={canEdit} value={values.quantity} expression={values.quantityExpression} emptyAsBlank field="quantity" parseValue={parseOrderQuantity} label={`Số lượng đặt ${item.name}`} onCommit={(value,expression)=>setValue(item.key,'quantity',value,expression)}/></td>
-              <td className="px-2 py-2"><NumberField editable={canEdit} positive field="kgPerUnit" parseValue={parseOrderWeight} value={mass} expression={values.kgPerUnitExpression} label={`Khối lượng mỗi ${item.unit} của ${item.name}`} onCommit={(value,expression)=>{
+              <td className="px-2 py-2"><NumberField editable={rowEditable} value={values.quantity} expression={values.quantityExpression} emptyAsBlank field="quantity" parseValue={parseOrderQuantity} label={`Số lượng đặt ${item.name}`} onCommit={(value,expression)=>setValue(item.key,'quantity',value,expression)}/></td>
+              <td className="px-2 py-2"><NumberField editable={rowEditable} positive field="kgPerUnit" parseValue={parseOrderWeight} value={mass} expression={values.kgPerUnitExpression} label={`Khối lượng mỗi ${item.unit} của ${item.name}`} onCommit={(value,expression)=>{
                 if (fromCatalog && value===mass && !expression) return; // Browsing a derived value must not create a Cloud override.
                 setValue(item.key,'kgPerUnit',value,expression);
               }}/>{fromCatalog&&<span className="text-[10px] text-emerald-700">Tự lấy từ danh mục</span>}</td>
@@ -173,7 +178,7 @@ export const WarehouseOrderSheet:React.FC<Props>=({open,onClose,projectId,projec
         :<p className="mt-1 text-xs text-slate-600">Chưa bao gồm bao bì, pallet hoặc giới hạn tải trọng thực tế của xe.</p>}
       </div>
       <p className="text-xs font-bold text-slate-700">Xuất / chia sẻ đơn đặt hàng</p>
-      <WarehouseReportActions report={report} disabled={!selected.length}/>
+      <WarehouseReportActions report={report} disabled={!selected.length||!exportAllowed}/>
     </div>
   </SettingsFeatureSheet>;
 };
