@@ -4,9 +4,14 @@ import {
   cloudOrderRecord, normalizedDraftValue, type CloudOrderEntry, type DraftValue,
 } from '../utils/warehouseOrderSyncCore';
 
+import {MATERIAL_ORDER_MODE_KEY,materialOrderModeFromMarker,orderKeyAllowedInMode} from '../utils/materialOrderMode';
+
 const PATH = 'warehouse_order_drafts';
 export class WarehouseOrderRevisionConflict extends Error {
   constructor(){ super('Dòng đặt hàng đã được sửa trên thiết bị khác. Đang giữ bản nhập của máy này để đối chiếu.'); this.name='WarehouseOrderRevisionConflict'; }
+}
+export class WarehouseOrderModeConflict extends Error {
+  constructor(){super('Dự án đã thay đổi chế độ đặt vật tư. Giữ bản nháp tại máy để đối chiếu, không tự ghi sang ID khác.');this.name='WarehouseOrderModeConflict';}
 }
 export function subscribeWarehouseOrderCloud(
   projectId:string,
@@ -20,6 +25,14 @@ export function subscribeWarehouseOrderCloud(
     snapshot.forEach(item=>{
       const row=cloudOrderRecord(item.data(),item.id,projectId);
       if(!row || rows[row.itemKey]){ invalid=true; return; }
+      // Validate the reserved control document before normalization can conceal
+      // malformed formulas or a corrupted marker.
+      if(item.id===MATERIAL_ORDER_MODE_KEY){
+        const raw=item.data();
+        if(raw.itemKey!==MATERIAL_ORDER_MODE_KEY||raw.quantity!==0||raw.kgPerUnit!==null||
+          raw.quantityExpression!==''||raw.kgPerUnitExpression!==''||raw.expectedDeliveryDate!==''||
+          materialOrderModeFromMarker(row)==='unknown'){invalid=true;return;}
+      }
       rows[row.itemKey]=row;
     });
     // Fail closed for malformed/duplicate Cloud IDs instead of showing a partial order.
@@ -43,6 +56,13 @@ export async function saveWarehouseOrderCloudRow(
   if(typeof navigator!=='undefined'&&navigator.onLine===false)throw new Error('Đang offline; thay đổi vẫn giữ trên máy.');
   const ref=doc(db,'projects',projectId,PATH,encodeURIComponent(itemKey));
   await runTransaction(db,async tx=>{
+    // Re-read the current server fence in the SAME transaction. A stale
+    // snapshot or queued edit cannot write a different identity after cutover.
+    const markerRef=doc(db,'projects',projectId,PATH,MATERIAL_ORDER_MODE_KEY);
+    const markerSnapshot=await tx.get(markerRef);
+    const marker=markerSnapshot.exists()?cloudOrderRecord(markerSnapshot.data(),markerSnapshot.id,projectId):undefined;
+    const mode=markerSnapshot.exists()&&!marker?'unknown':materialOrderModeFromMarker(marker??undefined);
+    if(!orderKeyAllowedInMode(mode,itemKey))throw new WarehouseOrderModeConflict();
     const snapshot=await tx.get(ref);
     const revision=snapshot.exists()?Number(snapshot.data().revision):null;
     if(revision!==baseRevision)throw new WarehouseOrderRevisionConflict();
