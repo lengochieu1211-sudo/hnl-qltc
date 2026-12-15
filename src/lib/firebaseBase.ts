@@ -47,7 +47,7 @@ import { clearRememberedVerifiedAuthIdentity } from '../utils/offlineAccess';
 import { assertP21DemoFullProjectSaveBoundary, assertP21DemoWriterBoundary } from '../utils/p21DemoWriterBoundary';
 import type { ProjectStructureConfig } from '../utils/structureGroupUtils';
 import type { CrewRecord, TeamInfo, FloorPlan, FloorMetricCalibration, RoomProgressItem, WorkVolume } from '../types';
-import { validateRoomMainCategoryChange, type RoomMainCategoryChangeRequest } from '../utils/roomMainCategoryChange';
+import { validateRoomMainCategoryChange, MAX_ATOMIC_CATEGORY_CHANGE_ROOMS, type RoomMainCategoryChangeRequest } from '../utils/roomMainCategoryChange';
 import { buildProtectedRoomReceipt, markRoomWriteSubmitted, selectProtectedRoomWriteGroup } from '../utils/roomWriteOrigin';
 import { destinationRoomPayload, assertOrdinaryFullRoomSaveSafe, assertRestoreRoomBase, planFencedBackupRoomRestore } from '../utils/roomBackupRestoreGuard';
 import { applyFloorMetricCalibration } from '../utils/floorMetricCalibration';
@@ -2122,8 +2122,8 @@ export async function commitRoomMainCategoryChanges(projectId:string,requests:Ro
   const user=getCurrentRealFirebaseUser();
   if(!projectId||!user||(typeof navigator!=='undefined'&&!navigator.onLine))throw Error('Cần đăng nhập và online để đổi hạng mục.');
   const roomIds=requests.map(r=>r.roomId);
-  if(!requests.length||requests.length>20||new Set(roomIds).size!==roomIds.length||
-    [projectId,...requests.flatMap(r=>[r.roomId,r.floorId,r.sourceCatalogId,r.targetCatalogId])].some(id=>!id||id.includes('/')))throw Error('Mỗi lần đổi tối đa 20 phòng, ID phải duy nhất và hợp lệ.');
+  if(!requests.length||requests.length>MAX_ATOMIC_CATEGORY_CHANGE_ROOMS||new Set(roomIds).size!==roomIds.length||
+    [projectId,...requests.flatMap(r=>[r.roomId,r.floorId,r.sourceCatalogId,r.targetCatalogId])].some(id=>!id||id.includes('/')))throw Error('Mỗi lần đổi tối đa '+MAX_ATOMIC_CATEGORY_CHANGE_ROOMS+' phòng, ID phải duy nhất và hợp lệ.');
   const role=await fetchProjectUserRoleFromCloud(projectId,user);
   if(role.verification!=='verified'||!role.allowed||role.role!=='ADMIN')throw Error('Chỉ ADMIN đã xác minh được đổi hạng mục.');
   const root=(name:string)=>collection(db,'projects',projectId,name);

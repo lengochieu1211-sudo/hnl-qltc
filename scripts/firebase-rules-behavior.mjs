@@ -657,6 +657,57 @@ try {
       await expectDenied('PR613 old client cannot change restored fenced category',()=>updateDoc(categoryRoomRef,{
         ...correction,revision:13,updatedAt:categoryTime+13}));
       console.log('PASS PR613 fenced Trash lifecycle and ADMIN exact-map backup restore; stale and EDITOR denied');
+      // Two-room correction is one transaction; no partial success or formula loss.
+      const multiIds=['PR613-BULK-R1','PR613-BULK-R2'];
+      const multiRefs=multiIds.map(id=>doc(db,'projects',pid,'rooms',id));
+      const multiFenceRefs=multiIds.map(id=>doc(db,'projects',pid,'activityLogs','room-category-fence-'+id));
+      for(let i=0;i<multiIds.length;i++)await setDoc(multiRefs[i],{...originalCategoryRoom,id:multiIds[i]});
+      const multiAudit=(id,base,time,kind,baseTime)=>({...roomAudit(auth.currentUser,'HNL_ROOM_WRITE_BASE:'+base,time,baseTime,kind),recordId:id});
+      await expectAllowed('PR613 two room category correction atomic',()=>runTransaction(db,async tx=>{
+        const rows=await Promise.all(multiRefs.map(ref=>tx.get(ref)));
+        for(let i=0;i<rows.length;i++){
+          assert.equal(rows[i].data().revision,1);
+          tx.update(multiRefs[i],correction);
+          tx.set(multiFenceRefs[i],multiAudit(multiIds[i],1,categoryTime+1,'category',categoryTime));
+        }
+      }));
+      for(const ref of multiRefs){
+        const row=(await getDocFromServer(ref)).data();
+        assert.deepEqual(row.quantityFormulaSettings,nextFormula);
+        assert.equal(row.workCategoryId,'B');
+      }
+      const multiLinked=doc(db,'projects',pid,'inventory','PR613-BULK-LINKED');
+      const multiGroup=(stale,revision=3)=>{
+        const b=writeBatch(db);
+        for(let i=0;i<multiIds.length;i++){
+          const payload={revision,updatedAt:categoryTime+revision,
+            subItems:[{...correction.subItems[0],status:'Đang làm'}]};
+          b.set(multiRefs[i],payload,{mergeFields:Object.keys(payload)});
+          b.set(doc(db,'projects',pid,'activityLogs','room-category-write-'+multiIds[i]+'-'+revision),
+            multiAudit(multiIds[i],stale&&i===1?1:2,categoryTime+revision,'ordinary',categoryTime+1));
+        }
+        b.set(multiLinked,{id:'PR613-BULK-LINKED',sourceRoomId:multiIds[0],sourceType:'room-auto',quantity:1,
+          revision:1,updatedAt:categoryTime+revision,deleted:false,deletedAt:null},{merge:true});
+        return b.commit();
+      };
+      await expectDenied('PR613 stale second room rejects both room writes and ledger',()=>multiGroup(true,4));
+      assert.equal((await getDocFromServer(multiLinked)).exists(),false);
+      for(const ref of multiRefs)assert.equal((await getDocFromServer(ref)).data().revision,2);
+      await disableNetwork(db);
+      try{
+        const pending=multiGroup(false).then(()=>({allowed:true}),error=>({allowed:false,error}));
+        await enableNetwork(db);
+        const result=await pending;
+        assert.equal(result.allowed,true,String(result.error?.message||'two-room offline batch must pass'));
+      }finally{await enableNetwork(db);}
+      for(const ref of multiRefs){
+        const row=(await getDocFromServer(ref)).data();
+        assert.equal(row.revision,3);
+        assert.deepEqual(row.quantityFormulaSettings,nextFormula);
+        assert.equal(row.subItems[0].id,'S1');
+      }
+      assert.equal((await getDocFromServer(multiLinked)).data().sourceRoomId,multiIds[0]);
+      console.log('PASS PR613 two-room atomic correction and offline group, stale second room leaves no partial room/ledger');
       console.log('PASS PR613 immutable marker, exact base timestamp/device and note receipt');
       console.log('PASS PR612 coalesced offline receipt proof; stale base and wrong actor denied, formulas retained');
       console.log('PASS PR597 atomic room protection proof; all legitimate writer paths still require integration');

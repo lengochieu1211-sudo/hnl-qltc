@@ -66,7 +66,7 @@ import {
   ArrowUpDown,
   GripVertical
 } from 'lucide-react';
-import { canChangeRoomMainCategory, planRoomMainCategoryChange, type RoomMainCategoryChangeRequest } from '../utils/roomMainCategoryChange';
+import { canChangeRoomMainCategory, planRoomMainCategoryChange, MAX_ATOMIC_CATEGORY_CHANGE_ROOMS, type RoomMainCategoryChangeRequest } from '../utils/roomMainCategoryChange';
 import { FloorPlan, DefectItem, DefectCategory, DefectSeverity, DefectStatus, RoomProgressItem, RoomSubItem, Point2D, ChecklistItem, TeamInfo, MaterialNorm, InventoryItem, WorkVolume, AcceptanceStatus, RoomInspectionResult } from '../types';
 import {
   getFloorStructureGroupName,
@@ -3483,7 +3483,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         if(targets[0]!==room.workCategory)requests.push(planRoomMainCategoryChange(room,workVolumes,targets[0]).request);
       }
       if(!requests.length)return true;
-      if(requests.length>20)throw Error('Mỗi lần đổi tối đa 20 phòng.');
+      if(requests.length>MAX_ATOMIC_CATEGORY_CHANGE_ROOMS)throw Error('Mỗi lần đổi tối đa '+MAX_ATOMIC_CATEGORY_CHANGE_ROOMS+' phòng.');
       if(!await confirmAsync('Đổi hạng mục chính cho '+requests.length+' phòng? Giữ nguyên công thức, khối lượng, ID và Highlight.'))return false;
       await onChangeRoomMainCategories(requests);
       return true;

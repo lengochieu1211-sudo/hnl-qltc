@@ -55,6 +55,8 @@ assert.equal(observedRoomWriteBase(local3)?.revision,4);
 assert.equal(buildProtectedRoomReceipt(local3,{...local3,updatedByDeviceId:'DEVICE-B'},'P',actor).baseDeviceId,'DEVICE-B');
 assert.equal(selectProtectedRoomWriteGroup({addedOrModified:{rooms:[local3]},deletedIds:{}},false)?.[0].item,local3);
 assert.equal(selectProtectedRoomWriteGroup({addedOrModified:{rooms:[local3],inventory:[{id:'I'}]},deletedIds:{}},false)?.length,2);
+assert.equal(selectProtectedRoomWriteGroup({addedOrModified:{rooms:[local3,{...local3,id:'R2'}],inventory:[{id:'I'}]},deletedIds:{}},false)?.length,3);
+assert.throws(()=>selectProtectedRoomWriteGroup({addedOrModified:{rooms:[local3,{...local3,id:'R2'},{...local3,id:'R3'}]},deletedIds:{}},false));
 assert.equal(selectProtectedRoomWriteGroup({addedOrModified:{rooms:[local3]},deletedIds:{checklist:['C']}},false)?.length,2);
 assert.throws(()=>selectProtectedRoomWriteGroup({addedOrModified:{rooms:[local3],work_volumes:[{id:'W'}]},deletedIds:{}},false));
 assert.throws(()=>selectProtectedRoomWriteGroup({addedOrModified:{rooms:[local3],inventory:[{id:'I'},{id:'I'}]},deletedIds:{}},false));

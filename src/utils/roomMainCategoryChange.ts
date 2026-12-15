@@ -13,6 +13,8 @@ export function resolveQuickCategoryRecord(catalog:WorkVolume[],floorId:string,t
   const eligible=scoped.length?scoped:matches.filter(globalRow);
   return eligible.length===1?eligible[0]:undefined;
 }
+// Bounded release candidate; a larger atomic group needs a separate rule-budget proof.
+export const MAX_ATOMIC_CATEGORY_CHANGE_ROOMS=2;
 export type RoomMainCategoryChangeRequest={
   roomId:string; floorId:string; sourceCatalogId:string; targetCatalogId:string;
   expectedRevision:number; expectedUpdatedAt:number; sourceTitle:string; targetTitle:string;

@@ -147,7 +147,7 @@ function restoreLocalOmittedImages(cloudItem: any, localItem: any): any {
   }
   return merged;
 }
-import { validateRoomMainCategoryChange, type RoomMainCategoryChangeRequest } from './utils/roomMainCategoryChange';
+import { validateRoomMainCategoryChange, MAX_ATOMIC_CATEGORY_CHANGE_ROOMS, type RoomMainCategoryChangeRequest } from './utils/roomMainCategoryChange';
 import { captureRoomWriteOrigin, carryRoomWriteOrigin } from './utils/roomWriteOrigin';
 import { cloneRoomQuantityLinks } from './utils/roomCloneQuantityLinks';
 import { subscribeToProjectRealtime, saveProjectDiffsToCloud, commitRoomMainCategoryChanges, commitNewCrewTeamAndLog, commitFloorMetricCalibration, queueProjectDiffsToFirestoreOffline, saveProjectToCloud, getCloudPayload, getCurrentRealFirebaseUser, onAuthUserChanged, fetchProjectUserRoleFromCloud, subscribeProjectUserRoleRealtime, subscribeCurrentUserPinResetRealtime, signOutGoogle, fetchCurrentUserProjectsFromCloud, subscribeCurrentUserProjectsRealtime, subscribeProjectSharedSettings, fetchProjectSharedSettingsSnapshot, saveProjectSharedSettings, saveProjectAuditLog, loadProjectFromFirestoreCache, fetchProjectFromCloud, updateProjectPresence } from './lib/firebase';
@@ -7551,7 +7551,7 @@ function AuthenticatedApp() {
     const pending = () => (['roomProgressList','workVolumes','inventory','defects','checklist'] as const)
       .some(key=>Number(localDirtyRevisionRef.current[key] || 0)>0);
     if(pending())throw Error('Còn dữ liệu liên quan chờ đồng bộ. Hãy đồng bộ xong trước khi đổi.');
-    if(!requests.length||requests.length>20||new Set(requests.map(r=>r.roomId)).size!==requests.length)throw Error('Mỗi lần đổi tối đa 20 phòng.');
+    if(!requests.length||requests.length>MAX_ATOMIC_CATEGORY_CHANGE_ROOMS||new Set(requests.map(r=>r.roomId)).size!==requests.length)throw Error('Mỗi lần đổi tối đa '+MAX_ATOMIC_CATEGORY_CHANGE_ROOMS+' phòng.');
     const ids=new Set(requests.map(r=>r.roomId));
     if(present.inventory.some(v=>v.sourceRoomId&&ids.has(v.sourceRoomId))||
        present.defects.some(v=>v.roomId&&ids.has(v.roomId))||

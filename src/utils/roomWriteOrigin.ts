@@ -50,11 +50,11 @@ export function selectProtectedRoomWriteGroup(diffs:{addedOrModified:Record<stri
   for(const [collection,rows] of Object.entries(diffs.deletedIds)){
     for(const item of rows)entries.push({collection,id:typeof item==='string'?item:String(item?.id||''),item,deleted:true,protectedRoom:false});
   }
-  // This bounded candidate has proven one protected room per atomic group.
-  // Financial, structural, and large bulk operations must use a separately
-  // verified path; never silently split a coupled room + linked mutation.
+  // Bounded candidate: two protected rooms and at most four business records.
+  // Financial/structural groups remain excluded. Never silently split a
+  // coupled room + linked mutation or change a second room after partial success.
   const allowed=new Set(['rooms','inventory','defects','checklist']);
-  if(rooms.length!==1||entries.length>4||touchMetadata||
+  if(rooms.length>2||entries.length>4||touchMetadata||
     entries.some(e=>!allowed.has(e.collection)||!e.id||e.id.includes('/'))||
     new Set(entries.map(e=>e.collection+'/'+e.id)).size!==entries.length)
     throw Error('Nhóm phòng được bảo vệ vượt phạm vi lưu nguyên tử đã kiểm chứng. Chưa gửi thay đổi.');
