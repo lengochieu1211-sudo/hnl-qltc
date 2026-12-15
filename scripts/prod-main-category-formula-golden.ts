@@ -2,6 +2,7 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {planRoomMainCategoryChange,validateRoomMainCategoryChange} from '../src/utils/roomMainCategoryChange';
 import type {RoomProgressItem,WorkVolume} from '../src/types';
+import {cloneRoomQuantityLinks} from '../src/utils/roomCloneQuantityLinks';
 import {destinationRoomPayload,assertOrdinaryFullRoomSaveSafe,assertRestoreRoomBase,planFencedBackupRoomRestore} from '../src/utils/roomBackupRestoreGuard';
 import {captureRoomWriteOrigin,carryRoomWriteOrigin,observedRoomWriteBase,markRoomWriteSubmitted,buildProtectedRoomReceipt,selectProtectedRoomWriteGroup,assertProtectedRoomDraftCurrent} from '../src/utils/roomWriteOrigin';
 const catalog=[{id:'A',title:'Trần A',unit:'m²',floorId:'F1',revision:1},{id:'B',title:'Trần B',unit:'m²',floorId:'F1',revision:1}] as WorkVolume[];
@@ -96,3 +97,16 @@ console.log('PR613 authoritative room backup restore guard + portable marker tes
 console.log('PR613 local origin + bounded atomic linked online/offline writer wiring PASS; large/multi-fenced operations and old clients remain blockers');
 console.log('PR597 app category transaction receipt wiring PASS; other legitimate writer paths not yet integrated');
 console.log('PROD isolated main category formula retention PASS');
+
+const copiedLinks=cloneRoomQuantityLinks(cloud,()=> 'S2');
+assert.equal(copiedLinks.subItems?.[0].id,'S2');
+assert.deepEqual(copiedLinks.quantityFormulaSettings,{'main:id:B':cloud.quantityFormulaSettings!['main:id:B'],'sub:S2':cloud.quantityFormulaSettings!['sub:S1']});
+assert.notEqual(copiedLinks.quantityFormulaSettings!['sub:S2'],cloud.quantityFormulaSettings!['sub:S1']);
+assert.equal(cloud.subItems?.[0].id,'S1');
+assert.throws(()=>cloneRoomQuantityLinks(cloud,()=> 'S1'));
+assert.throws(()=>cloneRoomQuantityLinks({...cloud,subItems:[]},()=> 'S2'));
+assert.equal(cloneRoomQuantityLinks({...room,quantityFormulaSettings:undefined},()=> 'S2').quantityFormulaSettings,undefined);
+assert.match(appSource,/delete cloned\.categoryWriteFenceRevision;[\s\S]*?cloneRoomQuantityLinks\(cloned,[\s\S]*?quantityFormulaSettings: linked\.quantityFormulaSettings/);
+const floorUi=readFileSync(new URL('../src/components/FloorPlanDefectTab.tsx',import.meta.url),'utf8');
+assert.match(floorUi,/const plannedRooms: RoomProgressItem\[\] = \[\];[\s\S]*?cloneRoomQuantityLinks\(room,[\s\S]*?plannedRooms\.push\(newRoom\);[\s\S]*?onCreateMultipleRoomProgress\(plannedRooms\)/);
+console.log('PR613 duplicate floor / paste remap child formula keys, preserve source and destination fence isolation PASS');

@@ -3,6 +3,7 @@ import { resolveHighlightLayerOrder, moveHighlightLayers, highlightLayerToken, h
 import { measureBasicRoomQuantity } from '../utils/basicRoomMetric';
 import { assertBasicQuantityDraftCurrent } from '../utils/roomQuantityFormula';
 import { assertProtectedRoomDraftCurrent } from '../utils/roomWriteOrigin';
+import { cloneRoomQuantityLinks } from '../utils/roomCloneQuantityLinks';
 import { FloorMetricCalibration } from './FloorMetricCalibration';
 import type { FloorMetricCalibration as FloorMetricCalibrationData } from '../types';
 import { DesktopWorkspaceMetrics } from './DesktopWorkspaceMetrics';
@@ -1930,7 +1931,9 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     const dy = targetY - centerY;
 
     const newPastedIds: string[] = [];
-
+    const plannedRooms: RoomProgressItem[] = [];
+    // Preflight all destinations and formula keys before applying any local write.
+    try {
     copiedRoomsState.forEach((room) => {
       let newX = Math.min(100 - (room.width || 20), Math.max(0, room.x + dx));
       let newY = Math.min(100 - (room.height || 15), Math.max(0, room.y + dy));
@@ -1974,7 +1977,11 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         ? floorRooms.find((r) => r.roomName.trim().toLowerCase() === room.roomName.trim().toLowerCase())
         : undefined;
 
+      if(existingRoom&&(existingRoom.categoryWriteFenceRevision||Object.keys(existingRoom.quantityFormulaSettings||{}).length||Object.keys(room.quantityFormulaSettings||{}).length))
+        throw Error('Không dán đè phòng có công thức hoặc đã được bảo vệ. Hãy dán thành phòng mới.');
       const generatedId = existingRoom ? existingRoom.id : createEntityId('ROOM');
+      if(newPastedIds.includes(generatedId))throw Error('Có nhiều phòng trùng đích dán.');
+      const linked=cloneRoomQuantityLinks(room,()=>createEntityId('sub-custom'));
       newPastedIds.push(generatedId);
 
       const newRoom: RoomProgressItem = {
@@ -1997,13 +2004,11 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         targetBoardDate: room.targetBoardDate,
         points: newPoints,
         workCategory: room.workCategory,
+        workCategoryId: room.workCategoryId,
         categoryVolumes: room.categoryVolumes ? { ...room.categoryVolumes } : undefined,
-        subItems: room.subItems
-          ? room.subItems.map((subItem) => ({
-              ...subItem,
-              id: createEntityId('sub-custom'),
-            }))
-          : undefined,
+        categoryVolumeUnits: room.categoryVolumeUnits ? { ...room.categoryVolumeUnits } : undefined,
+        quantityFormulaSettings: linked.quantityFormulaSettings,
+        subItems: linked.subItems,
         workVolume: room.workVolume,
         volumeUnit: room.volumeUnit,
         isPolyline: room.isPolyline,
@@ -2011,8 +2016,14 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         updatedAt: Date.now()
       };
       
-      onSaveRoomProgress(newRoom);
+      plannedRooms.push(newRoom);
     });
+    } catch(error){
+      alert(error instanceof Error?error.message:'Không thể dán phòng.');
+      return;
+    }
+    if(!overwrite&&onCreateMultipleRoomProgress)onCreateMultipleRoomProgress(plannedRooms);
+    else plannedRooms.forEach(onSaveRoomProgress);
 
     if (newPastedIds.length > 0) {
       const lastId = newPastedIds[newPastedIds.length - 1];

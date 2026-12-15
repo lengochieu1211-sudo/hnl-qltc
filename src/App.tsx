@@ -149,6 +149,7 @@ function restoreLocalOmittedImages(cloudItem: any, localItem: any): any {
 }
 import { validateRoomMainCategoryChange, type RoomMainCategoryChangeRequest } from './utils/roomMainCategoryChange';
 import { captureRoomWriteOrigin, carryRoomWriteOrigin } from './utils/roomWriteOrigin';
+import { cloneRoomQuantityLinks } from './utils/roomCloneQuantityLinks';
 import { subscribeToProjectRealtime, saveProjectDiffsToCloud, commitRoomMainCategoryChanges, commitNewCrewTeamAndLog, commitFloorMetricCalibration, queueProjectDiffsToFirestoreOffline, saveProjectToCloud, getCloudPayload, getCurrentRealFirebaseUser, onAuthUserChanged, fetchProjectUserRoleFromCloud, subscribeProjectUserRoleRealtime, subscribeCurrentUserPinResetRealtime, signOutGoogle, fetchCurrentUserProjectsFromCloud, subscribeCurrentUserProjectsRealtime, subscribeProjectSharedSettings, fetchProjectSharedSettingsSnapshot, saveProjectSharedSettings, saveProjectAuditLog, loadProjectFromFirestoreCache, fetchProjectFromCloud, updateProjectPresence } from './lib/firebase';
 import { REALTIME_STATE_KEYS, STATE_KEY_TO_CLOUD_NAME } from './config/realtimeCollections';
 import { hasPendingChatOutboxForCurrentUser } from './lib/chatService';
@@ -7331,8 +7332,12 @@ function AuthenticatedApp() {
       // inherit completed work or Defects from the source floor.
       const sourceRooms = prev.roomProgressList.filter((r) => r.floorId === id || (!r.floorId && r.floorName === sourcePlan.floorName));
       const roomIdMap: Record<string, string> = {};
-      const clonedRooms: RoomProgressItem[] = sourceRooms.map((r) => {
+      let clonedRooms: RoomProgressItem[];
+      try {
+      clonedRooms = sourceRooms.map((r) => {
         const cloned = JSON.parse(JSON.stringify(r)) as RoomProgressItem;
+        delete cloned.categoryWriteFenceRevision;
+        const linked = cloneRoomQuantityLinks(cloned, () => createEntityId('sub'));
         const newRoomId = createEntityId('ROOM');
         roomIdMap[r.id] = newRoomId;
         return {
@@ -7349,9 +7354,9 @@ function AuthenticatedApp() {
           notes: '',
           targetFrameDate: '',
           targetBoardDate: '',
-          subItems: cloned.subItems?.map((sub) => ({
+          quantityFormulaSettings: linked.quantityFormulaSettings,
+          subItems: linked.subItems?.map((sub) => ({
             ...sub,
-            id: createEntityId('sub'),
             status: 'Chưa làm',
             inspectionStatus: 'Chưa nghiệm thu',
             targetDate: '',
@@ -7360,6 +7365,10 @@ function AuthenticatedApp() {
           updatedAt: now,
         };
       });
+      } catch (error) {
+        window.setTimeout(()=>alert(error instanceof Error?error.message:'Không thể nhân bản công thức.'),0);
+        return prev;
+      }
 
       const copiedLayerOrder = remapDuplicatedHighlightOrder(sourceRooms, sourcePlan.highlightLayerOrder, roomIdMap);
       if (copiedLayerOrder !== undefined) newPlan.highlightLayerOrder = copiedLayerOrder;
