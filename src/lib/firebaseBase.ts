@@ -48,7 +48,7 @@ import { assertP21DemoFullProjectSaveBoundary, assertP21DemoWriterBoundary } fro
 import type { ProjectStructureConfig } from '../utils/structureGroupUtils';
 import type { CrewRecord, TeamInfo, FloorPlan, FloorMetricCalibration, RoomProgressItem, WorkVolume } from '../types';
 import { validateRoomMainCategoryChange, type RoomMainCategoryChangeRequest } from '../utils/roomMainCategoryChange';
-import { buildProtectedRoomReceipt, markRoomWriteSubmitted, selectIsolatedFencedRoom } from '../utils/roomWriteOrigin';
+import { buildProtectedRoomReceipt, markRoomWriteSubmitted, selectProtectedRoomWriteGroup } from '../utils/roomWriteOrigin';
 import { applyFloorMetricCalibration } from '../utils/floorMetricCalibration';
 import { crewAutoTeamId, normalizeTeamDirectoryName } from '../utils/teamDirectoryIntegrity';
 import { commitCrewAutoTeamPair } from './crewAutoTeamCloud';
@@ -2814,31 +2814,34 @@ function buildAuditChangedFields(before: any, after: any): Record<string, { befo
  * Rules still validate role/revision when connectivity returns; stale writes are rejected
  * and the realtime/cache listener reconciles the authoritative server state.
  */
-/** PR613 isolated integration: one fenced room, one atomic SDK batch.
- * Mixed linked changes remain a release blocker, never commit half a mutation. */
-function prepareIsolatedFencedRoomWrite(projectId:string,diffs:{
+/** Candidate-only bounded group: room + related records are one atomic commit. */
+function prepareProtectedRoomWriteGroup(projectId:string,diffs:{
   addedOrModified:Record<string,any[]>;deletedIds:Record<string,any[]>;
 },touchMetadata:boolean){
-  const item=selectIsolatedFencedRoom(diffs,touchMetadata);
-  if(!item)return null;
+  const entries=selectProtectedRoomWriteGroup(diffs,touchMetadata);
+  if(!entries)return null;
   const user=getCurrentAppUser();
   if(!user?.uid)throw Error('Cần tài khoản đã xác minh để lưu phòng được bảo vệ.');
-  const payload={
-    ...sanitizeSubcollectionItemForCloud('rooms',item),
-    id:String(item.id),deleted:false,deletedAt:null,deletedByUid:null,deletedBy:null,
-    revision:Number(item.revision),updatedAt:Number(item.updatedAt),
-    updatedByUid:user.uid,updatedByEmail:normalizeEmail(user.email),
-    updatedByDeviceId:getDeviceId(),updatedByDeviceName:getDeviceName(),
-  };
-  const receipt=buildProtectedRoomReceipt(item,payload,projectId,{
-    uid:user.uid,email:normalizeEmail(user.email),deviceId:getDeviceId(),deviceName:getDeviceName()
+  const actor={uid:user.uid,email:normalizeEmail(user.email),deviceId:getDeviceId(),deviceName:getDeviceName()};
+  const identity={updatedByUid:actor.uid,updatedByEmail:actor.email,updatedByDeviceId:actor.deviceId,updatedByDeviceName:actor.deviceName};
+  const writes=entries.map(entry=>{
+    const item=entry.item;
+    const payload:Record<string,any>=entry.deleted?{
+      id:entry.id,deleted:true,deletedAt:typeof item==='string'?Date.now():Number(item.deletedAt||Date.now()),
+      deletedByUid:actor.uid,deletedBy:actor.uid,revision:typeof item==='string'?1:Math.max(Number(item.revision||0),1),...identity
+    }:{
+      ...sanitizeSubcollectionItemForCloud(entry.collection,item),id:entry.id,deleted:false,deletedAt:null,
+      deletedByUid:null,deletedBy:null,revision:Math.max(Number(item.revision||0),1),
+      updatedAt:Number(item.updatedAt||Date.now()),...identity
+    };
+    if(entry.deleted)payload.updatedAt=payload.deletedAt;
+    const receipt=entry.protectedRoom?buildProtectedRoomReceipt(item,payload,projectId,actor):null;
+    return {...entry,payload,receipt,ref:doc(db,'projects',projectId,entry.collection,entry.id)};
   });
-  const b=writeBatch(db);
-  // Top-level mergeFields replaces the formula/volume maps, never recursively
-  // merges old category keys back into the new maps.
-  b.set(doc(db,'projects',projectId,'rooms',String(item.id)),payload,{mergeFields:Object.keys(payload)});
-  b.set(doc(db,'projects',projectId,'activityLogs',receipt.id),receipt);
-  return {batch:b,item,payload};
+  return {writes,actor};
+}
+function acknowledgeProtectedRoomGroup(group:NonNullable<ReturnType<typeof prepareProtectedRoomWriteGroup>>){
+  for(const row of group.writes)if(row.receipt)markRoomWriteSubmitted(row.item,row.payload);
 }
 
 export function queueProjectDiffsToFirestoreOffline(
@@ -2856,14 +2859,21 @@ export function queueProjectDiffsToFirestoreOffline(
   if (!projectId) return { queuedRecords: 0, commitPromises: [] };
   // Fail before enqueueing ANY batch (including unrelated collections).
   assertP21DemoWriterBoundary(diffs, p21DemoWriterGates);
-  const protectedWrite=prepareIsolatedFencedRoomWrite(projectId,diffs,options.touchProjectMetadata===true);
-  if(protectedWrite){
-    const pending=protectedWrite.batch.commit();
-    // The SDK queue preserves ordering; a later receipt cannot succeed if its
-    // predecessor was rejected because its exact base version will not exist.
-    markRoomWriteSubmitted(protectedWrite.item,protectedWrite.payload);
-    pending.catch(err=>console.warn('[Firestore offline queue] protected room rejected:',err));
-    return {queuedRecords:1,commitPromises:[pending]};
+  const protectedGroup=prepareProtectedRoomWriteGroup(projectId,diffs,options.touchProjectMetadata===true);
+  if(protectedGroup){
+    const protectedBatch=writeBatch(db);
+    for(const row of protectedGroup.writes){
+      if(row.receipt){
+        protectedBatch.set(row.ref,row.payload,{mergeFields:Object.keys(row.payload)});
+        protectedBatch.set(doc(db,'projects',projectId,'activityLogs',row.receipt.id),row.receipt);
+      }else protectedBatch.set(row.ref,row.payload,{merge:true});
+    }
+    const pending=protectedBatch.commit();
+    // Queue exactly one atomic business group. If the predecessor is denied,
+    // any dependent receipt's observed base cannot match the server.
+    acknowledgeProtectedRoomGroup(protectedGroup);
+    pending.catch(err=>console.warn('[Firestore offline queue] protected group rejected:',err));
+    return {queuedRecords:protectedGroup.writes.length,commitPromises:[pending]};
   }
   const currentUser = getCurrentAppUser();
   let batch = writeBatch(db);
@@ -2990,10 +3000,45 @@ export async function saveProjectDiffsToCloud(
     // Fail before root-metadata writes or the first partial 400-record commit.
     assertP21DemoWriterBoundary(diffs, p21DemoWriterGates);
     await ensureAuth();
-    const protectedWrite=prepareIsolatedFencedRoomWrite(projectId,diffs,options.touchProjectMetadata===true);
-    if(protectedWrite){
-      await protectedWrite.batch.commit();
-      markRoomWriteSubmitted(protectedWrite.item,protectedWrite.payload);
+    const protectedGroup=prepareProtectedRoomWriteGroup(projectId,diffs,options.touchProjectMetadata===true);
+    if(protectedGroup){
+      // Read all records before writing. Never rebase the protected receipt
+      // onto a newer server room; retry only if its original base still matches.
+      const evidence=await runTransaction(db,async tx=>{
+        const before=await Promise.all(protectedGroup.writes.map(row=>tx.get(row.ref)));
+        const result=protectedGroup.writes.map((row,index)=>{
+          const current=before[index].exists()?before[index].data():null;
+          const payload={...row.payload};
+          if(row.receipt){
+            if(!current||row.receipt.description!=='HNL_ROOM_WRITE_BASE:'+String(current.revision)||
+              row.receipt.baseUpdatedAt!==current.updatedAt||row.receipt.baseDeviceId!==String(current.updatedByDeviceId||''))
+              throw Error('Phòng đã thay đổi trên Cloud. Chưa gửi nhóm dữ liệu liên kết.');
+          }else if(!row.deleted&&row.collection==='inventory'&&payload.sourceType==='room-auto'){
+            // Same monotonic room-auto ledger logic as the existing online writer.
+            payload.quantity=Math.max(Number(current?.quantity||0),Number(payload.quantity||0));
+            payload.revision=Math.max(Number(current?.revision||0)+1,Number(payload.revision||0),1);
+            payload.updatedAt=Math.max(Number(current?.updatedAt||0)+1,Number(payload.updatedAt||0));
+          }else if(!current&&!row.deleted)payload.createdByUid=protectedGroup.actor.uid;
+          return {row,current,payload};
+        });
+        for(const {row,payload} of result){
+          if(row.receipt){
+            tx.set(row.ref,payload,{mergeFields:Object.keys(payload)});
+            tx.set(doc(db,'projects',projectId,'activityLogs',row.receipt.id),row.receipt);
+          }else tx.set(row.ref,payload,{merge:true});
+        }
+        return result;
+      },{maxAttempts:3});
+      acknowledgeProtectedRoomGroup(protectedGroup);
+      // Keep normal audit history for the linked business rows after server ACK.
+      const auditUser=getCurrentRealFirebaseUser();
+      const roleInfo=auditUser?await fetchProjectUserRoleFromCloud(projectId,auditUser).catch(()=>null):null;
+      await Promise.all(evidence.map(({row,current,payload})=>saveProjectAuditLog(projectId,{
+        module:row.collection,recordId:row.id,action:row.deleted?'DELETE':current?'UPDATE':'CREATE',
+        description:'Đồng bộ nhóm phòng được bảo vệ · '+row.id,actorRole:roleInfo?.role||'VIEWER',
+        changedFields:buildAuditChangedFields(current||{},payload),
+        ...(current?{beforeData:auditSafeValue(current)}:{}),afterData:auditSafeValue(payload),
+      }).catch(err=>console.warn('Protected group activity log warning:',err))));
       return;
     }
 

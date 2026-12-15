@@ -2,6 +2,7 @@ import { createPortal } from 'react-dom';
 import { resolveHighlightLayerOrder, moveHighlightLayers, highlightLayerToken, hitHighlightLayer, type HighlightLayerMove } from '../utils/highlightLayerOrder';
 import { measureBasicRoomQuantity } from '../utils/basicRoomMetric';
 import { assertBasicQuantityDraftCurrent } from '../utils/roomQuantityFormula';
+import { assertProtectedRoomDraftCurrent } from '../utils/roomWriteOrigin';
 import { FloorMetricCalibration } from './FloorMetricCalibration';
 import type { FloorMetricCalibration as FloorMetricCalibrationData } from '../types';
 import { DesktopWorkspaceMetrics } from './DesktopWorkspaceMetrics';
@@ -3329,6 +3330,8 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       __recordId: room.id,
       __categoryRevision: room.revision,
       __categoryUpdatedAt: room.updatedAt,
+      __categoryFenceRevision: room.categoryWriteFenceRevision,
+      __categoryDeviceId: String((room as RoomProgressItem & {updatedByDeviceId?:string}).updatedByDeviceId||''),
       __originalCategory: room.workCategory || '',
       __canChangeAssignedCategory: !!onChangeRoomMainCategories && !lockedRoomIds.has(room.id) && canChangeRoomMainCategory(room),
       __groupKey: room.id,
@@ -3448,6 +3451,12 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     if (!canManageStructure) return;
     const dirtyRowKeys = new Set(Array.from(dirtyCellKeys).map((key) => key.split('::')[0]));
     const dirtyRows = rows.filter((row) => dirtyRowKeys.has(row.__rowKey));
+    for(const row of dirtyRows){
+      const latest=quickRoomById.get(String(row.__recordId));
+      assertProtectedRoomDraftCurrent({id:String(row.__recordId),revision:row.__categoryRevision,
+        updatedAt:row.__categoryUpdatedAt,categoryWriteFenceRevision:row.__categoryFenceRevision,
+        updatedByDeviceId:row.__categoryDeviceId},latest);
+    }
 
     const categoryRows=dirtyRows.filter(row=>dirtyCellKeys.has(row.__rowKey+'::mainCategory'));
     const assigned=categoryRows.some(row=>Boolean(row.__originalCategory)||Boolean(quickRoomById.get(String(row.__recordId))?.workCategory));
@@ -10284,8 +10293,11 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         onSaveRoom={room => {
           const opened = selectedRoomForEdit;
           const latest = opened?.id ? roomProgressList.find(item => item.id === opened.id) : undefined;
+          assertProtectedRoomDraftCurrent(opened,latest);
           assertBasicQuantityDraftCurrent(opened, latest, room);
-          return onSaveRoomProgress(room);
+          return onSaveRoomProgress(opened?.categoryWriteFenceRevision?{
+            ...room,revision:opened.revision,categoryWriteFenceRevision:opened.categoryWriteFenceRevision
+          }:room);
         }}
         onMeasureBasicRoom={(room, source) => {
           const liveRoom=roomProgressList.find(item=>item.id===room.id&&!item.deletedAt);

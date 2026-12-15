@@ -39,13 +39,34 @@ export function markRoomWriteSubmitted(item:object,payload:object):void{
   const v=version(payload);
   if(node&&v)node.submitted=v;
 }
-export function selectIsolatedFencedRoom(diffs:{addedOrModified:Record<string,any[]>;deletedIds:Record<string,any[]>},touchMetadata:boolean):any|null{
+export type ProtectedRoomGroupEntry={collection:string;id:string;item:any;deleted:boolean;protectedRoom:boolean};
+export function selectProtectedRoomWriteGroup(diffs:{addedOrModified:Record<string,any[]>;deletedIds:Record<string,any[]>},touchMetadata:boolean):ProtectedRoomGroupEntry[]|null{
   const rooms=(diffs.addedOrModified.rooms||[]).filter(r=>Number(r?.categoryWriteFenceRevision||0)>0);
   if(!rooms.length)return null;
-  const added=Object.values(diffs.addedOrModified).reduce((sum,rows)=>sum+rows.length,0);
-  const deleted=Object.values(diffs.deletedIds).reduce((sum,rows)=>sum+rows.length,0);
-  if(rooms.length!==1||added!==1||deleted||touchMetadata)throw Error('Phòng được bảo vệ: chưa hỗ trợ lưu chung với dữ liệu liên kết. Không gửi một phần thay đổi.');
-  return rooms[0];
+  const entries:ProtectedRoomGroupEntry[]=[];
+  for(const [collection,rows] of Object.entries(diffs.addedOrModified)){
+    for(const item of rows)entries.push({collection,id:String(item?.id||''),item,deleted:false,protectedRoom:collection==='rooms'&&Number(item?.categoryWriteFenceRevision||0)>0});
+  }
+  for(const [collection,rows] of Object.entries(diffs.deletedIds)){
+    for(const item of rows)entries.push({collection,id:typeof item==='string'?item:String(item?.id||''),item,deleted:true,protectedRoom:false});
+  }
+  // This bounded candidate has proven one protected room per atomic group.
+  // Financial, structural, and large bulk operations must use a separately
+  // verified path; never silently split a coupled room + linked mutation.
+  const allowed=new Set(['rooms','inventory','defects','checklist']);
+  if(rooms.length!==1||entries.length>4||touchMetadata||
+    entries.some(e=>!allowed.has(e.collection)||!e.id||e.id.includes('/'))||
+    new Set(entries.map(e=>e.collection+'/'+e.id)).size!==entries.length)
+    throw Error('Nhóm phòng được bảo vệ vượt phạm vi lưu nguyên tử đã kiểm chứng. Chưa gửi thay đổi.');
+  return entries;
+}
+export function assertProtectedRoomDraftCurrent(opened:any,latest:any):void{
+  if(!opened?.categoryWriteFenceRevision&&!latest?.categoryWriteFenceRevision)return;
+  if(!opened||!latest||opened.id!==latest.id||latest.deletedAt!=null||
+    opened.categoryWriteFenceRevision!==latest.categoryWriteFenceRevision||
+    opened.revision!==latest.revision||opened.updatedAt!==latest.updatedAt||
+    String(opened.updatedByDeviceId||'')!==String(latest.updatedByDeviceId||''))
+    throw Error('Phòng đã thay đổi trên thiết bị khác. Mở lại trước khi lưu.');
 }
 export function buildProtectedRoomReceipt(item:object,payload:object,projectId:string,actor:{uid:string;email:string;deviceId:string;deviceName:string}){
   const base=observedRoomWriteBase(item),next=version(payload);

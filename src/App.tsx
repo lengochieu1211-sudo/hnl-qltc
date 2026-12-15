@@ -7567,6 +7567,11 @@ function AuthenticatedApp() {
     updateAppData((prev) => {
       const existing = room.id ? prev.roomProgressList.find((r) => r.id === room.id) : undefined;
       if (existing) {
+        if(existing.categoryWriteFenceRevision&&
+          (room.revision!==existing.revision||room.categoryWriteFenceRevision!==existing.categoryWriteFenceRevision)){
+          window.setTimeout(()=>alert('Phòng đã thay đổi. Mở lại trước khi lưu.'),0);
+          return prev;
+        }
         const candidate = canManageFloorPlanStructure(currentUserRole)
           ? { ...existing, ...room, id: existing.id, createdAt: existing.createdAt || updatedAt, updatedAt }
           : { ...applyEditorRoomOperationalUpdate(existing, room), updatedAt };
@@ -7591,9 +7596,15 @@ function AuthenticatedApp() {
     if (!rooms || rooms.length === 0) return;
     const updatedAt = Date.now();
     const roomMap = new Map(rooms.map((r) => [r.id, r]));
-    updateAppData((prev) => ({
-      ...prev,
-      roomProgressList: prev.roomProgressList.map((r) => {
+    updateAppData((prev) => {
+      if(prev.roomProgressList.some(r=>{
+        const incoming=roomMap.get(r.id);
+        return !!(incoming&&r.categoryWriteFenceRevision&&(incoming.revision!==r.revision||incoming.categoryWriteFenceRevision!==r.categoryWriteFenceRevision));
+      })){
+        window.setTimeout(()=>alert('Có phòng đã thay đổi. Mở lại bảng trước khi lưu.'),0);
+        return prev;
+      }
+      return {...prev,roomProgressList: prev.roomProgressList.map((r) => {
         const updated = roomMap.get(r.id);
         if (!updated) return r;
         const candidate = canManageFloorPlanStructure(currentUserRole)
@@ -7602,8 +7613,8 @@ function AuthenticatedApp() {
         return canManageFloorPlanStructure(currentUserRole)
           ? recalculateRoomAfterHighlightChange(r, candidate, prev.floorPlans.find(fp => fp.id === candidate.floorId), prev.workVolumes)
           : candidate;
-      }),
-    }));
+      })};
+    });
   };
 
   const handleApplyRoomExcelImport = (rooms: RoomProgressItem[], deleteIds: string[]) => {

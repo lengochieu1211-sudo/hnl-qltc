@@ -74,3 +74,35 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Archive exact PR613 source only (no deploy)
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'test/pr612-room-receipt-coalesced-20261215'
+        env:
+          CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$BASE_SHA" = '18054950fd3396b87a4fa0d584e4071c72991c0d'
+          git fetch --no-tags --depth=1 origin "$CANDIDATE_SHA" "$BASE_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$CANDIDATE_SHA^{tree}")"
+          OUT="$RUNNER_TEMP/pr613-candidate-source"
+          mkdir -p "$OUT"
+          git archive --format=zip -o "$OUT/FULL_SOURCE.zip" "$CANDIDATE_SHA"
+          git diff --name-only --diff-filter=ACMR "$BASE_SHA" "$CANDIDATE_SHA" > "$OUT/changed-files.txt"
+          git diff --name-only --diff-filter=D "$BASE_SHA" "$CANDIDATE_SHA" > "$OUT/deleted-files.txt"
+          mapfile -t PATHS < "$OUT/changed-files.txt"
+          test "${#PATHS[@]}" -gt 0
+          git archive --format=zip -o "$OUT/PATCH.zip" "$CANDIDATE_SHA" "${PATHS[@]}"
+          unzip -tq "$OUT/FULL_SOURCE.zip"
+          unzip -tq "$OUT/PATCH.zip"
+          printf '%s\n' 'PR613 TEST ONLY – NOT RELEASE READY' "SOURCE_SHA=$CANDIDATE_SHA" "BASE_SHA=$BASE_SHA" "BUILD_RUN=$GITHUB_RUN_ID" 'GATES=regression, typecheck, lint, Firebase emulator, security audit, build PASS' 'BLOCKERS=restore/trash, large/multiple fenced groups, old-client compatibility, linked-history race, authenticated live Golden' 'NO_DEPLOY; no production data writes' > "$OUT/REPORT.txt"
+          (cd "$OUT" && sha256sum FULL_SOURCE.zip PATCH.zip REPORT.txt changed-files.txt deleted-files.txt > SHA256SUMS.txt)
+      - name: Upload exact PR613 candidate archives
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'test/pr612-room-receipt-coalesced-20261215'
+        uses: actions/upload-artifact@v4
+        with:
+          name: HNL-QLTC-PR613-TEST-SOURCE-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/pr613-candidate-source/*
+          if-no-files-found: error
+          retention-days: 30

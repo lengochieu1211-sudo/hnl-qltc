@@ -583,6 +583,31 @@ try {
       noteBatch.set(categoryReceipt(db,8),roomAudit(auth.currentUser,'HNL_ROOM_WRITE_BASE:7',categoryTime+8,categoryTime+7));
       await expectAllowed('PR613 ordinary note receipt accepted atomically',()=>noteBatch.commit());
       assert.equal((await getDocFromServer(categoryRoomRef)).data().categoryWriteFenceRevision,2);
+      const linked=doc(db,'projects',pid,'inventory','PR613-LINKED-ROOM-AUTO');
+      const linkedGroup=(baseRevision,baseTime,nextRevision,time)=>{
+        const b=writeBatch(db);
+        const payload={subItems:[{...fresh.subItems[0],status:'Đã hoàn thành'}],revision:nextRevision,updatedAt:time};
+        b.set(categoryRoomRef,payload,{mergeFields:Object.keys(payload)});
+        b.set(categoryReceipt(db,nextRevision),roomAudit(auth.currentUser,'HNL_ROOM_WRITE_BASE:'+baseRevision,time,baseTime));
+        b.set(linked,{id:'PR613-LINKED-ROOM-AUTO',sourceRoomId:categoryId,sourceType:'room-auto',quantity:1,
+          revision:1,updatedAt:time,deleted:false,deletedAt:null},{merge:true});
+        return b.commit();
+      };
+      await expectDenied('PR613 stale room receipt rejects linked inventory atomically',()=>linkedGroup(7,categoryTime+7,10,categoryTime+10));
+      assert.equal((await getDocFromServer(linked)).exists(),false);
+      await disableNetwork(db);
+      try {
+        const pending=linkedGroup(8,categoryTime+8,9,categoryTime+9).then(()=>({allowed:true}),error=>({allowed:false,error}));
+        await enableNetwork(db);
+        const outcome=await pending;
+        assert.equal(outcome.allowed,true,String(outcome.error?.message||'atomic linked offline group must pass'));
+      }finally{await enableNetwork(db);}
+      assert.equal((await getDocFromServer(linked)).data().sourceRoomId,categoryId);
+      const afterGroup=(await getDocFromServer(categoryRoomRef)).data();
+      assert.equal(afterGroup.revision,9);
+      assert.deepEqual(afterGroup.quantityFormulaSettings,nextFormula);
+      assert.equal(afterGroup.subItems[0].status,'Đã hoàn thành');
+      console.log('PASS PR613 linked inventory and protected room offline atomic group, stale group leaves no orphan');
       console.log('PASS PR613 immutable marker, exact base timestamp/device and note receipt');
       console.log('PASS PR612 coalesced offline receipt proof; stale base and wrong actor denied, formulas retained');
       console.log('PASS PR597 atomic room protection proof; all legitimate writer paths still require integration');
