@@ -390,6 +390,16 @@ try {
   await expectDenied('ID fence: VIEWER cannot freeze',()=>setDoc(orderIdRef(fenceKey),marker()));
   await signIn(ownerEmail);
   await expectDenied('ID fence: cannot skip freeze',()=>setDoc(orderIdRef(fenceKey),{...marker(),revision:2}));
+  // Cancel a frozen marker before any ID copy. No order record may be deleted.
+  await expectAllowed('ID fence: ADMIN starts cancelable freeze',()=>setDoc(orderIdRef(fenceKey),marker()));
+  await signIn(editorEmail);
+  await expectDenied('ID fence: EDITOR cannot cancel freeze',()=>deleteDoc(orderIdRef(fenceKey)));
+  await signIn(ownerEmail);
+  await expectDenied('ID fence: ADMIN cannot delete actual legacy draft during freeze',()=>deleteDoc(orderIdRef(oldKey)));
+  await expectAllowed('ID fence: ADMIN cancels empty unactivated freeze',()=>deleteDoc(orderIdRef(fenceKey)));
+  const cancelProbeKey=JSON.stringify(['material','cancel-probe-empty','cây']);
+  await expectAllowed('ID fence: legacy writer restored after cancel',()=>setDoc(orderIdRef(cancelProbeKey),row(cancelProbeKey,{quantity:0,kgPerUnit:null,quantityExpression:'',kgPerUnitExpression:''})));
+  await expectDenied('ID fence: ID writer still denied after cancel',()=>setDoc(orderIdRef(newKey),row(newKey)));
   const orderOfflineApp=initializeApp({apiKey:'demo-key',authDomain:projectId+'.firebaseapp.com',projectId},'order-offline-'+nonce);
   const orderOfflineAuth=getAuth(orderOfflineApp),orderOfflineDb=getFirestore(orderOfflineApp);
   connectAuthEmulator(orderOfflineAuth,'http://127.0.0.1:9099',{disableWarnings:true});
