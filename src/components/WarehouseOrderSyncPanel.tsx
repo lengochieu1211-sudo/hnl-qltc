@@ -5,13 +5,14 @@ import type {WarehouseOrderSync} from '../hooks/useWarehouseOrderSync';
 /** Inline inside the existing Health Center > System & Sync status; no extra sync surface. */
 export const WarehouseOrderSyncPanel:React.FC<{sync:WarehouseOrderSync;canEdit:boolean}>=({sync,canEdit})=>{
   const {cloudState,pendingCount,conflicts,cloudError,saveError,eligibleLegacyCount}=sync;
-  const [recoveryText,setRecoveryText]=React.useState('');
+  const [recovery,setRecovery]=React.useState<{scope:string;text:string}|null>(null);
+  const recoveryText=recovery?.scope===sync.recoveryScope?recovery?.text||'':'';
   const heldCount=sync.heldMaterialCount||0;
   const showRecovery=()=>{
     // Local-only copy. Do not send data to any service or alter the pending queue.
-    setRecoveryText(JSON.stringify(sync.getHeldMaterialChanges(),null,2));
+    setRecovery({scope:sync.recoveryScope,text:JSON.stringify(sync.getHeldMaterialChanges(),null,2)});
   };
-  React.useEffect(()=>{setRecoveryText('');},[sync.materialMode,heldCount]);
+  React.useEffect(()=>{setRecovery(null);},[sync.recoveryScope,sync.materialMode,heldCount]);
   // A failed local queue write is never reported as synced, even if Firestore is online.
   const phase=saveError?'Không lưu được bản nháp':cloudError||cloudState==='error'?'Lỗi đồng bộ':
     conflicts.length?'Có xung đột':cloudState==='offline'?'Ngoại tuyến':
