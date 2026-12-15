@@ -1,6 +1,7 @@
 import type { RoomProgressItem, RoomQuantityFormulaSetting, RoomSubItem, WorkVolume } from '../types';
 import { basicFormulaIdentity } from './basicRoomFormulaPersistence.ts';
 import { areSameUnit } from './unitUtils.ts';
+import { prepareRoomCategoryRebind } from './roomCategoryRebindGuard.ts';
 
 /** Stages are cloned in original sequence. A missing/duplicate old ID is ambiguous:
  * do not attach its expression to a different stage by guessing.
@@ -102,7 +103,7 @@ export function planRoomFormulaCategorySwap(args: {
   settings: Record<string, RoomQuantityFormulaSetting>;
   activeCategories: string[];
 }) {
-  const { opened, floorId, primary, source, target, catalog, stages, volumes, units, settings, activeCategories } = args;
+  const { opened, floorId, primary, source, target, catalog, stages, volumes, units, settings:originalSettings, activeCategories } = args;
   const own = (obj: object, key: string) => Object.prototype.hasOwnProperty.call(obj, key);
   const norm = (v: string) => v.trim().toLocaleLowerCase('vi-VN');
   const from = basicFormulaIdentity(source, catalog, floorId);
@@ -118,13 +119,11 @@ export function planRoomFormulaCategorySwap(args: {
   if (opened?.positionLocked || opened?.inspectionStatus === 'Đạt nghiệm thu' || opened?.subItemProgressMigrated || opened?.deletedAt) {
     throw Error('Phòng đã khóa, nghiệm thu hoặc chuyển cấu trúc. Chưa chuyển công thức.');
   }
-  if (opened?.workCategory && norm(opened.workCategory) === norm(source) && opened.workCategoryId && 'id:' + opened.workCategoryId !== from.categoryKey) {
+  if (opened?.workCategory && norm(opened.workCategory) === norm(source) && opened.workCategoryId && 'id:' + opened.workCategoryId !== from.categoryKey && !catalog.some(v=>!v.deletedAt && v.id===opened.workCategoryId && 'id:'+(v.workCategoryId||v.id)===from.categoryKey && (v.floorId===floorId||v.floorIds?.includes(floorId)||(!v.floorId&&!v.floorIds?.length)))) {
     throw Error('ID hạng mục chính cũ chưa khớp.');
   }
   const affected = stages.filter(stage => norm(stage.category || primary) === norm(source));
-  if (new Set(stages.map(stage => stage.id)).size !== stages.length || affected.some(stage => !stage.id || stage.status === 'Đã hoàn thành' || stage.inspectionStatus === 'Đạt nghiệm thu' || opened?.subItems?.some(old => old.id === stage.id && old.inspectionStatus === 'Đạt nghiệm thu') || (stage.workCategoryId && 'id:' + stage.workCategoryId !== from.categoryKey))) {
-    throw Error('Công đoạn đã chốt hoặc ID không rõ. Chưa chuyển công thức.');
-  }
+  const settings=prepareRoomCategoryRebind({sourceKey:from.categoryKey,targetKey:to.categoryKey,catalog,floorId,stages,affected,opened,settings:originalSettings,sourceVolume:volumes[source],sourceUnit:from.unit});
   const aliases = (name: string, key: string) => new Set([norm(name), norm(key.slice(3)), ...catalog.filter(v => 'id:' + (v.workCategoryId || v.id) === key).flatMap(v => [norm(v.id),norm(v.title || '')])]);
   const oldAliases = aliases(source, from.categoryKey), newAliases = aliases(target, to.categoryKey);
   if (!own(volumes, source) || !Number.isFinite(volumes[source]) || Object.keys(volumes).some(k => k !== source && (oldAliases.has(norm(k)) || newAliases.has(norm(k)))) || Object.keys(units).some(k => k !== source && (oldAliases.has(norm(k)) || newAliases.has(norm(k)))) || activeCategories.some(name => name !== source && newAliases.has(norm(name)))) {
