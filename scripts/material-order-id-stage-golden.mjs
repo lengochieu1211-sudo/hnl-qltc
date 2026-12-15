@@ -38,4 +38,27 @@ blocked('stale review revision',f=>f.inventory.snapshot.docs[0].data.revision=8,
 blocked('duplicate existing identity evidence',f=>f.catalog.vouchers.push(norm('Thanh cũ','MAT-B')),'UNRESOLVED_IDENTITY');
 blocked('invalid master ID prevents staging',f=>f.catalog.norms.push(norm('Khác','MAT-LEGACY-xxx')),'INVALID_ACTIVE_MATERIAL_ID_OR_METADATA');
 blocked('existing new-key document prevents blind second staging',f=>f.inventory.snapshot.docs.push(doc(row(key('MAT-A')))),'SOURCE_ID_OR_REVISION_INVALID');
+test('persisted historical ID is encoded exactly but fallback catalog is rejected',()=>{
+  const id='MAT-LEGACY-aabbccdd';
+  assert.deepEqual(JSON.parse(key(id)),['material-id',id]);
+  assert.equal(catalog([norm('Thanh',id)]).rows.length,0);
+  assert.equal(catalog([norm('Thanh',id)],true).rows[0].materialId,id);
+});
+test('raw persisted historical evidence maps a renamed row, preserves formula, never reissues ID',()=>{
+  const f=fixture(),id='MAT-LEGACY-aabbccdd';
+  f.catalog.norms=[norm('Thanh mới',id)];f.catalog.vouchers=[norm('Thanh cũ',id)];
+  f.catalog.persistedMaterialIdsVerified=true;
+  const preview=inspectWarehouseOrderIdentity({...f.catalog,draft:{[old]:values}})[old];
+  assert.equal(preview.status,'candidate');assert.equal(preview.candidate.id,id);
+  f.reviewed={[old]:orderIdentityReviewFingerprint(f.inventory.snapshot.docs[0].data,preview.candidate)};
+  const p=stage(f);
+  assert.deepEqual(p.blockers,[]);assert.equal(p.rows[0].materialId,id);assert.deepEqual(p.rows[0].values,values);
+  f.catalog.persistedMaterialIdsVerified=false;
+  assert.ok(stage(f).blockers.includes('INVALID_ACTIVE_MATERIAL_ID_OR_METADATA'));
+});
+test('historical hash collision across distinct active metadata still blocks',()=>{
+  const id='MAT-LEGACY-aabbccdd';
+  const p=catalog([norm('Thanh A',id),norm('Thanh B',id)],true);
+  assert.equal(p.rows.length,0);assert.ok(p.issues.some(i=>i.code==='CONFLICTING_ACTIVE_MATERIAL_METADATA'));
+});
 console.log('MATERIAL ORDER ID STAGING MODEL: '+count+'/'+count+' PASS; no writer or migration');
