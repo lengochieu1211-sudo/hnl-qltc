@@ -147,7 +147,8 @@ function restoreLocalOmittedImages(cloudItem: any, localItem: any): any {
   }
   return merged;
 }
-import { subscribeToProjectRealtime, saveProjectDiffsToCloud, commitNewCrewTeamAndLog, commitFloorMetricCalibration, queueProjectDiffsToFirestoreOffline, saveProjectToCloud, getCloudPayload, getCurrentRealFirebaseUser, onAuthUserChanged, fetchProjectUserRoleFromCloud, subscribeProjectUserRoleRealtime, subscribeCurrentUserPinResetRealtime, signOutGoogle, fetchCurrentUserProjectsFromCloud, subscribeCurrentUserProjectsRealtime, subscribeProjectSharedSettings, fetchProjectSharedSettingsSnapshot, saveProjectSharedSettings, saveProjectAuditLog, loadProjectFromFirestoreCache, fetchProjectFromCloud, updateProjectPresence } from './lib/firebase';
+import { validateRoomMainCategoryChange, type RoomMainCategoryChangeRequest } from './utils/roomMainCategoryChange';
+import { subscribeToProjectRealtime, saveProjectDiffsToCloud, commitRoomMainCategoryChanges, commitNewCrewTeamAndLog, commitFloorMetricCalibration, queueProjectDiffsToFirestoreOffline, saveProjectToCloud, getCloudPayload, getCurrentRealFirebaseUser, onAuthUserChanged, fetchProjectUserRoleFromCloud, subscribeProjectUserRoleRealtime, subscribeCurrentUserPinResetRealtime, signOutGoogle, fetchCurrentUserProjectsFromCloud, subscribeCurrentUserProjectsRealtime, subscribeProjectSharedSettings, fetchProjectSharedSettingsSnapshot, saveProjectSharedSettings, saveProjectAuditLog, loadProjectFromFirestoreCache, fetchProjectFromCloud, updateProjectPresence } from './lib/firebase';
 import { REALTIME_STATE_KEYS, STATE_KEY_TO_CLOUD_NAME } from './config/realtimeCollections';
 import { hasPendingChatOutboxForCurrentUser } from './lib/chatService';
 import { FIREBASE_ONLY_RUNTIME, LEGACY_LOCAL_BUSINESS_CACHE_WRITE_ENABLED, LEGACY_LOCAL_IMPORT_ENABLED } from './config/runtimeArchitecture';
@@ -7552,6 +7553,34 @@ function AuthenticatedApp() {
     return next;
   };
 
+  const handleChangeRoomMainCategories = async (requests: RoomMainCategoryChangeRequest[]): Promise<void> => {
+    if (!isProjectRoleResolved || !canManageFloorPlanStructure(currentUserRole) ||
+        !FIREBASE_ONLY_RUNTIME || !isOnline || !cloudInitialReady || projectRoleSource !== 'cloud' ||
+        !projectRoleAllowed || businessDataSource !== 'cloud' ||
+        activeProjectIdRef.current !== activeProjectId || switchingProjectRef.current) {
+      throw Error('Cần ADMIN đã xác minh, online và tải xong Firestore để đổi hạng mục.');
+    }
+    const pending = () => (['roomProgressList','workVolumes','inventory','defects','checklist'] as const)
+      .some(key=>Number(localDirtyRevisionRef.current[key] || 0)>0);
+    if(pending())throw Error('Còn dữ liệu liên quan chờ đồng bộ. Hãy đồng bộ xong trước khi đổi.');
+    if(!requests.length||requests.length>20||new Set(requests.map(r=>r.roomId)).size!==requests.length)throw Error('Mỗi lần đổi tối đa 20 phòng.');
+    const ids=new Set(requests.map(r=>r.roomId));
+    if(present.inventory.some(v=>v.sourceRoomId&&ids.has(v.sourceRoomId))||
+       present.defects.some(v=>v.roomId&&ids.has(v.roomId))||
+       present.checklist.some(v=>v.roomId&&ids.has(v.roomId)))throw Error('Phòng có lịch sử Kho/Defect/Checklist. Chưa đổi.');
+    requests.forEach(request=>{
+      const room=present.roomProgressList.find(r=>r.id===request.roomId);
+      if(!room)throw Error('Phòng không tồn tại.');
+      validateRoomMainCategoryChange(room,present.workVolumes,request);
+    });
+    const projectId=activeProjectId;
+    await queueCloudSave(async()=>{
+      if(activeProjectIdRef.current!==projectId||switchingProjectRef.current||pending())throw Error('Dự án hoặc dữ liệu chờ lưu đã thay đổi. Chưa đổi.');
+      await commitRoomMainCategoryChanges(projectId,requests);
+    });
+    if(activeProjectIdRef.current!==projectId)throw Error('Đã chuyển dự án. Mở lại dự án nguồn để kiểm tra kết quả.');
+  };
+
   const handleSaveRoomProgress = (
     room: Omit<RoomProgressItem, 'id' | 'updatedAt'> & { id?: string }
   ) => {
@@ -8573,6 +8602,7 @@ function AuthenticatedApp() {
               onDeleteMultipleDefects={handleDeleteMultipleDefects}
               onSaveRoomProgress={handleSaveRoomProgress}
               onBatchSaveRooms={handleBatchSaveRooms}
+              onChangeRoomMainCategories={handleChangeRoomMainCategories}
               onApplyRoomExcelImport={handleApplyRoomExcelImport}
               onCreateMultipleRoomProgress={handleCreateMultipleRoomProgress}
               onDeleteRoomProgress={handleDeleteRoomProgress}
