@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { RoomProgressItem, WorkVolume } from '../src/types';
-import { isOperationalFloorRecord, buildOperationalFloorCategoryCatalog as build, resolveOperationalFloorCategory as resolve, resolveOperationalRoomCategoryKey as key, resolveOperationalFloorSubCategory as sub } from '../src/utils/operationalFloorCategories';
+import { isOperationalFloorRecord, buildOperationalFloorCategoryCatalog as build, resolveOperationalFloorCategory as resolve, resolveOperationalRoomCategoryKey as key, resolveOperationalFloorSubCategory as sub, mergeOperationalFloorRoomOrder as reorder } from '../src/utils/operationalFloorCategories';
 const row=(id:string,title:string,extra:Partial<WorkVolume>={}):WorkVolume=>({id,workCategoryId:id,title,floor:'Tầng 1',floorId:'F1',category:'Trần',unit:'m²',planned:100,actual:0,unitPrice:0,status:'Chưa thi công',...extra});
 const live=row('LIVE','Giàn treo');
 const removed=row('OLD','Trần nổi',{deletedAt:2});
@@ -32,3 +32,18 @@ assert.equal(isOperationalFloorRecord({deletedAt:null,deleted:true} as {deletedA
 assert.equal(isOperationalFloorRecord({deletedAt:null}),true);
 assert.equal(JSON.stringify(room),before);
 console.log('PASS operational floor categories: deleted records, old IDs, legacy title-key, empty catalog, floor scope, zero assignment, no mutation');
+
+const first={...room,id:'R1',roomName:'Current A',deletedAt:null};
+const second={...room,id:'R2',roomName:'Current B',deletedAt:null};
+const deleted={...room,id:'T1',deletedAt:4};
+const deletedLegacy={...room,id:'T2',deleted:true} as RoomProgressItem;
+const anotherFloor={...room,id:'R3',floorId:'F2'};
+const original=[first,deleted,anotherFloor,second,deletedLegacy];
+const next=reorder(original,[{...second,roomName:'Stale B'}, {...first,roomName:'Stale A'}]);
+assert.deepEqual(next.map(r=>r.id),['R2','T1','R3','R1','T2']);
+assert.equal(next[0],second);assert.equal(next[1],deleted);assert.equal(next[2],anotherFloor);assert.equal(next[3],first);assert.equal(next[4],deletedLegacy);
+assert.equal(reorder(original,[first]),original,'concurrent membership change blocked');
+assert.equal(reorder(original,[first,first]),original,'duplicate IDs blocked');
+assert.equal(reorder(original,[first,deleted]),original,'deleted row cannot be reactivated');
+assert.equal(reorder(original,[first,second]),original,'no-op order preserves identity');
+console.log('PASS active-only reorder preserves every current and historical record');
