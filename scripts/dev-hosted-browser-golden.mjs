@@ -995,7 +995,20 @@ async function verifyPcCenterButtonWidths(page) {
       if (!shell || !tabBar) return null;
       const a = shell.getBoundingClientRect();
       const b = tabBar.getBoundingClientRect();
+      const row = tabBar.parentElement;
+      const account = center === 'security-center' ? tabBar.previousElementSibling : null;
+      const rowBox = row?.getBoundingClientRect();
+      const accountBox = account?.getBoundingClientRect();
+      const accountButton = account?.querySelector('button')?.getBoundingClientRect();
+      const buttonBoxes = Array.from(tabBar.querySelectorAll(':scope > button'), node => node.getBoundingClientRect());
       return {
+        rowDisplay: row ? getComputedStyle(row).display : '',
+        rowLeft: rowBox?.left, rowRight: rowBox?.right,
+        tabLeft: b.left, tabRight: b.right,
+        accountLeft: accountBox?.left, accountRight: accountBox?.right,
+        accountButtonLeft: accountButton?.left, accountButtonRight: accountButton?.right,
+        verticalOffset: accountBox ? Math.abs((accountBox.top + accountBox.bottom - b.top - b.bottom) / 2) : null,
+        buttonsFit: buttonBoxes.every((box, i) => box.left >= b.left - 1 && box.right <= b.right + 1 && (i === 0 || box.left >= buttonBoxes[i - 1].right - 1)),
         modalWidth: a.width, display: getComputedStyle(tabBar).display,
         tabWidths: Array.from(tabBar.querySelectorAll(':scope > button'), node => node.getBoundingClientRect().width),
         centerOffset: Math.abs((a.left + a.right - b.left - b.right) / 2),
@@ -1006,9 +1019,23 @@ async function verifyPcCenterButtonWidths(page) {
     assert(result.modalWidth > 750 && result.modalWidth <= 1152, label + ': modal width changed: ' + JSON.stringify(result));
     assert(result.display === 'flex', label + ': tabs not centered with flex: ' + JSON.stringify(result));
     assert(result.tabWidths.every(width => within(width, 180)), label + ': stretched tabs: ' + JSON.stringify(result));
-    assert(result.centerOffset <= 20, label + ': tabs not centered: ' + JSON.stringify(result));
+    assert(result.buttonsFit, label + ': tab buttons overlap or clip: ' + JSON.stringify(result));
+    // SecurityModal intentionally places the account card and compact tabs in one
+    // desktop row (74bdaa0 / ed59696). Check that newer layout, not the obsolete
+    // full-modal horizontal centering contract. Notification remains centered.
+    if (center === 'security-center') {
+      assert(result.rowDisplay === 'flex' && Number.isFinite(result.accountRight), label + ': account/tab row not rendered');
+      assert(result.accountRight <= result.tabLeft + 1 && result.tabLeft - result.accountRight >= 4 &&
+        result.tabLeft - result.accountRight <= 24 && Math.abs(result.rowRight - result.tabRight) <= 20 &&
+        Math.abs(result.rowLeft - result.accountLeft) <= 2 && result.verticalOffset <= 20,
+        label + ': account and tabs not aligned or overlap: ' + JSON.stringify(result));
+      assert(Number.isFinite(result.accountButtonLeft) && result.accountButtonLeft >= result.accountLeft - 1 &&
+        result.accountButtonRight <= result.accountRight + 1, label + ': account action clipped: ' + JSON.stringify(result));
+    } else {
+      assert(result.centerOffset <= 20, label + ': tabs not centered: ' + JSON.stringify(result));
+    }
     assert(result.overflow <= 12, label + ': horizontal overflow: ' + JSON.stringify(result));
-    pass('live PC ' + label + ' width and tabs', Math.round(result.modalWidth) + 'px modal, tabs 180px centered');
+    pass('live PC ' + label + ' width and tabs', Math.round(result.modalWidth) + 'px modal, tabs 180px ' + (center === 'security-center' ? 'aligned beside account' : 'centered'));
   };
 
   const securityOpen = page.locator('.hnl-pc-heading-actions button').filter({ hasText: /Bảo mật/ }).first();
