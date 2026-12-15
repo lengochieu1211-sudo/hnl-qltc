@@ -13,7 +13,8 @@ try{
  for(const [width,height] of [[1280,800],[393,852]]){
   const ctx=await browser.newContext({viewport:{width,height},locale:'vi-VN',isMobile:width<500,hasTouch:width<500});
   await ctx.route('**/*',route=>['127.0.0.1','localhost'].includes(new URL(route.request().url()).hostname)?route.continue():route.abort());
-  const p=await ctx.newPage();p.setDefaultTimeout(20000);p.on('dialog',d=>d.accept());
+  const p=await ctx.newPage();p.setDefaultTimeout(20000);const errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>{if(m.type()==='error')errors.push(m.text())});p.on('dialog',d=>{errors.push(d.message());void d.accept()});
+  try{
   const go=async()=>{await p.goto(url+'?id='+width,{waitUntil:'domcontentloaded'});await p.locator('[data-hnl-active-floor-room-card="R1"]').waitFor({state:'visible'});};
   await go();
   const before=await p.evaluate(()=>window.redrawFixture.server());
@@ -32,7 +33,8 @@ try{
   await go();assert.equal(await p.locator('[data-hnl-empty-category-links]').count(),0);
   assert.equal(await p.locator('[data-hnl-active-floor-category-card]').count(),1);
   assert.deepEqual((await p.evaluate(()=>window.redrawFixture.server())).categoryVolumes,after.categoryVolumes);
-  await p.screenshot({path:out+'/'+width+'.png',fullPage:true});report.push({width,detached:true,readback:true,reload:true,staleRejected:true,preserved:true});await ctx.close();
+  await p.screenshot({path:out+'/'+width+'.png',fullPage:true});report.push({width,detached:true,readback:true,reload:true,staleRejected:true,preserved:true});assert.deepEqual(errors,[]);
+  }catch(e){await p.screenshot({path:out+'/'+width+'-failure.png',fullPage:true}).catch(()=>{});const diagnostics=await p.evaluate(()=>({fixtureError:document.body.dataset.fixtureError,body:document.body.innerText})).catch(()=>({}));fs.writeFileSync(out+'/'+width+'-failure.json',JSON.stringify({error:String(e?.stack||e),errors,diagnostics},null,2));console.error('Detach browser failure',JSON.stringify({errors,diagnostics}));throw e;}finally{await ctx.close()}
  }
  fs.writeFileSync(out+'/report.json',JSON.stringify(report,null,2));
  console.log('PASS empty category actual component + Firestore transaction PC/mobile');
