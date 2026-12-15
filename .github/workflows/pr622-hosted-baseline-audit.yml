@@ -1,0 +1,67 @@
+name: PR622 read-only hosted layout baseline audit
+on:
+  push:
+    branches: [audit/pr622-hosted-baseline-20261215]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Compare exact pre-fix and current DEV Hosting
+        env:
+          PROD_FIREBASE_PROJECT_ID: com-example-qlct-61329
+          PROD_R2_URL: https://hnl-qltc-r2-gateway.lengochieu1211.workers.dev
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/hnl-playwright" --no-save --package-lock=false playwright@1.55.0
+          ln -s "$RUNNER_TEMP/hnl-playwright/node_modules" node_modules
+          "$RUNNER_TEMP/hnl-playwright/node_modules/.bin/playwright" install --with-deps chromium
+          mkdir -p comparison
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('scripts/dev-hosted-browser-golden.mjs')
+          s=p.read_text()
+          old="if (!hostingUrl.includes('hnl-qltc-dev.web.app'))"
+          new="if (!['https://hnl-qltc-dev.web.app','https://hnl-qltc-dev--hnl-auto-backup-49512890866-1-ik6mm2x6.web.app'].includes(hostingUrl))"
+          assert s.count(old)==1
+          p.write_text(s.replace(old,new))
+          PY
+          for label in baseline current; do
+            if [ "$label" = baseline ]; then
+              export DEV_HOSTING_URL=https://hnl-qltc-dev--hnl-auto-backup-49512890866-1-ik6mm2x6.web.app
+              export VITE_GIT_COMMIT=396d7961185b339e4a3bacb3fb36c0f50e1415f9
+            else
+              export DEV_HOSTING_URL=https://hnl-qltc-dev.web.app
+              export VITE_GIT_COMMIT=363f1a430b93535fe5527f07eb82dbc10085501e
+            fi
+            curl -fsS "$DEV_HOSTING_URL/hnl-dev-release.json" > "comparison/$label-manifest.json"
+            node -e 'const m=require("./comparison/"+process.argv[1]+"-manifest.json");if(m.gitCommit!==process.env.VITE_GIT_COMMIT||m.environment!=="DEV")process.exit(1)' "$label"
+            set +e
+            node scripts/dev-hosted-browser-golden.mjs > "comparison/$label.log" 2>&1
+            result=$?
+            set -e
+            echo "$label test exit=$result"
+            tail -12 "comparison/$label.log"
+            mv runtime-evidence "comparison/$label"
+          done
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const load=n=>JSON.parse(fs.readFileSync('comparison/'+n+'/hosted-browser-report.json','utf8'));
+          const a=load('baseline'),b=load('current');
+          const first=s=>String(s||'').split('\n')[0];
+          const same=first(a.error)===first(b.error)&&first(b.error).includes('Security Center: tabs not centered')&&JSON.stringify(a.checks.map(x=>x.name))===JSON.stringify(b.checks.map(x=>x.name))&&a.forbiddenRequests.length===0&&b.forbiddenRequests.length===0&&a.pageErrors.length===0&&b.pageErrors.length===0;
+          const summary={baseline:{status:a.status,error:first(a.error),checks:a.checks.length},current:{status:b.status,error:first(b.error),checks:b.checks.length},sameExistingFailure:same,scope:'Read-only comparison; does not certify entire hosted suite or alter application code.'};
+          fs.writeFileSync('comparison/summary.json',JSON.stringify(summary,null,2));console.log(JSON.stringify(summary));
+          if(!same)process.exit(1);
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: PR622-hosted-readonly-baseline-comparison
+          path: comparison/
