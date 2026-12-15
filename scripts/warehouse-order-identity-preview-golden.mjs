@@ -66,7 +66,9 @@ const src=readFileSync(new URL('../src/components/WarehouseTab.tsx',import.meta.
 const sheet=readFileSync(new URL('../src/components/WarehouseOrderSheet.tsx',import.meta.url),'utf8');
 assert.match(src,/equipmentMaster\.filter\(row => row\.projectId === currentProjectId\), vouchers: inventory, draft: orderSync\.draft/);
 assert.match(src,/identityPreview=\{orderIdentityPreview\}/);
-assert.match(sheet,/data-hnl-order-identity-preview="true"/);
+assert.doesNotMatch(sheet,/data-hnl-order-identity-preview="true"|Dữ liệu đặt hàng đã giữ lại|Đối chiếu ID/);
+assert.match(sheet,/data-hnl-order-excluded-warning="true"/);
+assert.match(sheet,/data-hnl-order-search-date="true"[^>]*grid-cols-1[^>]*min-\[960px\]:grid-cols-\[minmax\(0,1fr\)_auto\]/);
 assert.match(sheet,/const selected=useMemo\(\(\)=>items\.filter/);
 assert.match(sheet,/retainedOrderDrafts\(items,draft,'equipment'\)/);
 assert.doesNotMatch(readFileSync(new URL('../src/utils/warehouseOrderIdentityPreview.ts',import.meta.url),'utf8'),/\b(?:setDoc|updateDoc|deleteDoc|runTransaction|localStorage|fetch)\s*\(/); count++;
