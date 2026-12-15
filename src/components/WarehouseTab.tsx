@@ -56,7 +56,7 @@ import { WarehouseVoucherShareSheet } from './WarehouseVoucherShareSheet';
 import { WarehouseReportActions } from './WarehouseReportActions';
 import { WarehouseOrderSheet } from './WarehouseOrderSheet';
 import type {WarehouseOrderSync} from '../hooks/useWarehouseOrderSync';
-import { warehouseOrderKey, evaluateWarehouseOrderInput, isWarehouseOrderExpression, type WarehouseOrderItem } from '../utils/warehouseCatalogOrder';
+import { warehouseOrderKey, evaluateWarehouseOrderInput, formatWarehouseOrderEditableNumber, isWarehouseOrderExpression, type WarehouseOrderItem } from '../utils/warehouseCatalogOrder';
 import type { WarehouseReport } from '../utils/warehouseCatalogReport';
 import { buildWarehouseIssueScope } from '../utils/warehouseIssueScope';
 import { PhotoAttachmentPicker } from './PhotoAttachmentPicker';
@@ -2056,8 +2056,8 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         materialName: item.name,
         category: item.category,
         unit: item.unit,
-        quantity: current.quantityExpression || (current.quantity ? String(current.quantity) : ''),
-        kgPerUnit: current.kgPerUnitExpression || (current.kgPerUnit === null ? '' : String(current.kgPerUnit)),
+        quantity: current.quantityExpression || (current.quantity ? formatWarehouseOrderEditableNumber(current.quantity, 'quantity') : ''),
+        kgPerUnit: current.kgPerUnitExpression || formatWarehouseOrderEditableNumber(current.kgPerUnit, 'kgPerUnit'),
         totalKg: current.kgPerUnit !== null && current.kgPerUnit > 0 ? current.quantity * current.kgPerUnit : '',
       };
     });
@@ -2069,12 +2069,12 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
       { key: 'materialName', label: 'Vật tư / Thiết bị 🔒', editable: false, width: 240 },
       { key: 'category', label: 'Chủng loại 🔒', editable: false, width: 180 },
       { key: 'unit', label: 'ĐVT 🔒', editable: false, width: 100 },
-      { key: 'quantity', label: 'Số lượng đặt', editable: hasEditAccess && orderSync.canEdit, width: 145,
+      { key: 'quantity', label: 'Số lượng đặt', editable: hasEditAccess && orderSync.canEdit, type: 'number', allowExpression: true, resolveExpression: value => evaluateWarehouseOrderInput(String(value ?? ''), 'quantity'), width: 145,
         validate: (value) => {
           const raw = String(value ?? '').trim();
           return raw && evaluateWarehouseOrderInput(raw, 'quantity') === null ? 'Số lượng/công thức không hợp lệ' : null;
         } },
-      { key: 'kgPerUnit', label: 'KL/đơn vị (kg)', editable: hasEditAccess && orderSync.canEdit, width: 165,
+      { key: 'kgPerUnit', label: 'KL/đơn vị (kg)', editable: hasEditAccess && orderSync.canEdit, type: 'number', allowExpression: true, resolveExpression: value => evaluateWarehouseOrderInput(String(value ?? ''), 'kgPerUnit'), width: 165,
         validate: (value) => {
           const raw = String(value ?? '').trim();
           if (!raw) return null;
