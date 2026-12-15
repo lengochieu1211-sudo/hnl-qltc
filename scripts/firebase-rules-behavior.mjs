@@ -364,6 +364,92 @@ try {
   }));
   await expectDenied('ADMIN cannot hard-delete order draft', () => deleteDoc(orderRef));
 
+  // Isolated project: never activate a fence on the ordinary legacy fixture.
+  const idFencePid=pid+'-material-id';
+  const idFenceProject=doc(db,'projects',idFencePid);
+  await expectAllowed('ID fence project fixture',()=>setDoc(idFenceProject,{id:idFencePid,name:'ID fence fixture',ownerUid,ownerEmail,createdAt:Date.now(),updatedAt:Date.now()}));
+  for(const [email,role] of [[editorEmail,'EDITOR'],[viewerEmail,'VIEWER']])
+    await expectAllowed('ID fence member '+role,()=>setDoc(doc(db,'projects',idFencePid,'members',email),{email,role,active:true,assignedAt:Date.now()}));
+  const orderIdRef=key=>doc(db,'projects',idFencePid,'warehouse_order_drafts',encodeURIComponent(key));
+  const oldKey=JSON.stringify(['material','id-race-old-name','cây']);
+  const newKey=JSON.stringify(['material-id','MAT-ID-RACE-FIXTURE']);
+  const equipKey=JSON.stringify(['equipment','máy khoan','cái']);
+  const freshOldKey=JSON.stringify(['material','id-race-renamed','cây']);
+  const freshIdKey=JSON.stringify(['material-id','MAT-NEW-FIXTURE']);
+  const fenceKey='hnl-warehouse-order-material-id-mode';
+  const row=(itemKey,extra={})=>({...orderFixture,projectId:idFencePid,itemKey,updatedAt:Date.now(),updatedByUid:auth.currentUser.uid,...extra});
+  const marker=()=>row(fenceKey,{quantity:0,kgPerUnit:null,quantityExpression:'',kgPerUnitExpression:''});
+  const bump=(revision,extra={})=>({revision,updatedAt:Date.now(),updatedByUid:auth.currentUser.uid,...extra});
+  await expectAllowed('ID fence: legacy row before opt-in',()=>setDoc(orderIdRef(oldKey),row(oldKey)));
+  await expectAllowed('ID fence: equipment before opt-in',()=>setDoc(orderIdRef(equipKey),row(equipKey)));
+  await expectDenied('ID fence: ID row before opt-in denied',()=>setDoc(orderIdRef(newKey),row(newKey)));
+  await expectDenied('ID fence: spoof physical namespace denied',()=>setDoc(orderIdRef(newKey),row(oldKey)));
+  await signIn(editorEmail);
+  await expectDenied('ID fence: EDITOR cannot freeze',()=>setDoc(orderIdRef(fenceKey),marker()));
+  await signIn(viewerEmail);
+  await expectDenied('ID fence: VIEWER cannot freeze',()=>setDoc(orderIdRef(fenceKey),marker()));
+  await signIn(ownerEmail);
+  await expectDenied('ID fence: cannot skip freeze',()=>setDoc(orderIdRef(fenceKey),{...marker(),revision:2}));
+  const orderOfflineApp=initializeApp({apiKey:'demo-key',authDomain:projectId+'.firebaseapp.com',projectId},'order-offline-'+nonce);
+  const orderOfflineAuth=getAuth(orderOfflineApp),orderOfflineDb=getFirestore(orderOfflineApp);
+  connectAuthEmulator(orderOfflineAuth,'http://127.0.0.1:9099',{disableWarnings:true});
+  connectFirestoreEmulator(orderOfflineDb,'127.0.0.1',8080);
+  try {
+    await signInWithEmailAndPassword(orderOfflineAuth,editorEmail,password);
+    const staleRef=doc(orderOfflineDb,'projects',idFencePid,'warehouse_order_drafts',encodeURIComponent(oldKey));
+    assert.equal((await getDocFromServer(staleRef)).data().revision,1);
+    await disableNetwork(orderOfflineDb);
+    const stale=updateDoc(staleRef,{quantity:99,quantityExpression:'',revision:2,updatedAt:Date.now(),updatedByUid:orderOfflineAuth.currentUser.uid})
+      .then(()=>({allowed:true}),error=>({allowed:false,error}));
+  await expectAllowed('ID fence: ADMIN freezes material writes only',()=>setDoc(orderIdRef(fenceKey),marker()));
+  await expectDenied('ID fence: old existing row frozen',()=>updateDoc(orderIdRef(oldKey),bump(2,{quantity:36,quantityExpression:'=12*3'})));
+  await expectDenied('ID fence: old new-name row frozen',()=>setDoc(orderIdRef(freshOldKey),row(freshOldKey)));
+  await expectDenied('ID fence: ID row before atomic activation denied',()=>setDoc(orderIdRef(newKey),row(newKey)));
+  await expectAllowed('ID fence: equipment remains editable during freeze',()=>updateDoc(orderIdRef(equipKey),bump(2,{quantity:25,quantityExpression:''})));
+  await expectAllowed('ID fence: delivery date remains writable',()=>setDoc(orderIdRef(orderDateKey),row(orderDateKey,{quantity:0,kgPerUnit:null,quantityExpression:'',kgPerUnitExpression:'',expectedDeliveryDate:'2026-12-31'})));
+  await expectAllowed('ID fence: old source readable',()=>getDocFromServer(orderIdRef(oldKey)));
+  // Proof of atomic activation for ONE synthetic row, not a migration service.
+  await expectAllowed('ID fence: atomic ADMIN activation with exact preserved row',()=>runTransaction(db,async tx=>{
+    const old=await tx.get(orderIdRef(oldKey));
+    const fence=await tx.get(orderIdRef(fenceKey));
+    const target=await tx.get(orderIdRef(newKey));
+    assert.equal(fence.data().revision,1);assert.equal(target.exists(),false);
+    const d=old.data();
+    tx.set(orderIdRef(newKey),row(newKey,{quantity:d.quantity,kgPerUnit:d.kgPerUnit,quantityExpression:d.quantityExpression,kgPerUnitExpression:d.kgPerUnitExpression}));
+    tx.update(orderIdRef(fenceKey),bump(2));
+  }));
+    await enableNetwork(orderOfflineDb);
+    const staleResult=await stale;
+    assert.equal(staleResult.allowed,false,'queued legacy writer must be denied after activation');
+    assert.match(String(staleResult.error?.code||staleResult.error?.message),/permission/i);
+    console.log('PASS ID fence: real second offline client reconnect denied');
+  } finally {
+    await enableNetwork(orderOfflineDb).catch(()=>{});
+    await terminate(orderOfflineDb).catch(()=>{});
+    await deleteApp(orderOfflineApp).catch(()=>{});
+  }
+  const migrated=(await getDocFromServer(orderIdRef(newKey))).data();
+  const retained=(await getDocFromServer(orderIdRef(oldKey))).data();
+  for(const k of ['quantity','kgPerUnit','quantityExpression','kgPerUnitExpression'])assert.equal(migrated[k],retained[k]);
+  await expectDenied('ID fence: old ADMIN reconnect update denied',()=>updateDoc(orderIdRef(oldKey),bump(2,{quantity:36,quantityExpression:'=12*3'})));
+  await expectDenied('ID fence: new legacy row after activation denied',()=>setDoc(orderIdRef(freshOldKey),row(freshOldKey)));
+  await expectDenied('ID fence: cannot reopen or delete marker',()=>updateDoc(orderIdRef(fenceKey),bump(3)));
+  await expectDenied('ID fence: cannot delete marker',()=>deleteDoc(orderIdRef(fenceKey)));
+  await expectDenied('ID fence: physical mismatch denied',()=>setDoc(orderIdRef(freshIdKey),row(newKey)));
+  const fakeId=JSON.stringify(['material-id','MAT-LEGACY-fake']);
+  await expectDenied('ID fence: synthetic ID denied',()=>setDoc(orderIdRef(fakeId),row(fakeId)));
+  await signIn(editorEmail);
+  await expectDenied('ID fence: EDITOR old writer denied',()=>updateDoc(orderIdRef(oldKey),bump(2,{quantity:99,quantityExpression:''})));
+  await expectAllowed('ID fence: EDITOR ID writer allowed',()=>updateDoc(orderIdRef(newKey),bump(2,{quantity:30,quantityExpression:'=15*2'})));
+  await expectAllowed('ID fence: EDITOR new canonical row allowed',()=>setDoc(orderIdRef(freshIdKey),row(freshIdKey)));
+  await signIn(viewerEmail);
+  await expectAllowed('ID fence: VIEWER reads ID row',()=>getDocFromServer(orderIdRef(newKey)));
+  await expectDenied('ID fence: VIEWER cannot modify ID row',()=>updateDoc(orderIdRef(newKey),bump(3,{quantity:40,quantityExpression:''})));
+  await signIn(ownerEmail);
+  assert.equal((await getDocFromServer(orderIdRef(oldKey))).data().quantity,24);
+  assert.equal((await getDocFromServer(orderIdRef(newKey))).data().quantity,30);
+  console.log('ORDER ID FENCE PROOF PASS: synthetic project only; production migration NOT authorized by this test');
+
   await signIn(editorEmail);
   const editorUid = auth.currentUser.uid;
 
