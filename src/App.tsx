@@ -173,6 +173,8 @@ import { validateHighlightLayerOrder } from './utils/highlightLayerOrder';
 import { remapDuplicatedHighlightOrder, remapDuplicatedRoomFormulaSettings } from './utils/floorPlanDuplicateMetadata';
 import { GoogleAuthHeader } from './components/GoogleAuthHeader';
 import { OfflineSyncBanner } from './components/OfflineSyncBanner';
+import { RoomWriteRecoveryBanner } from './components/RoomWriteRecoveryBanner';
+import { hasRoomRecoveryDiff, queueRoomWriteWithRecovery } from './utils/roomWriteRecovery';
 import { ProjectManagerModal } from './components/ProjectManagerModal';
 import { MultiProjectOverview } from './components/MultiProjectOverview';
 import { HomeDashboard } from './components/HomeDashboard';
@@ -1323,6 +1325,8 @@ function AuthenticatedApp() {
   };
 
   const cloudSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const roomRecoveryEnqueueBusyRef=useRef(false);
+  const roomRecoveryRescheduleRef=useRef(false);
   const queueCloudSave = (job: () => Promise<void>) => {
     const next = cloudSaveQueueRef.current.catch(() => {}).then(job);
     cloudSaveQueueRef.current = next.catch((err) => console.warn('[CLOUD SAVE QUEUE ERROR]', err));
@@ -5461,7 +5465,9 @@ function AuthenticatedApp() {
       setDataCloudStatus({ phase: 'syncing', message: 'Đang đồng bộ thay đổi quan trọng...' });
     }
 
-    const timer = setTimeout(() => {
+    let roomRecoveryEffectDisposed=false;
+    const timer = setTimeout(async () => {
+      if(roomRecoveryEnqueueBusyRef.current){roomRecoveryRescheduleRef.current=true;return;}
       if (!syncLockRef.current && !switchingProjectRef.current && !undoCloudBusyRef.current && !crewAutoTeamCloudBusyRef.current && crewAutoTeamEpochAtSchedule===crewAutoTeamCloudEpochRef.current && activeProjectIdRef.current === projectIdForThisSave) {
         if (!FIREBASE_ONLY_RUNTIME && autoSyncEnabled && googleServerBackendAvailable) {
           handleDriveSyncUp().catch(err => console.warn('Auto drive sync warning:', err));
@@ -5545,13 +5551,30 @@ function AuthenticatedApp() {
             const snapshotForSave = present;
 
             if (canQueueOfflineFirestoreWrite) {
-              const queued = queueProjectDiffsToFirestoreOffline(activeId, projectName, contractorName, inspectorName, projectLocation, {
+              const enqueue=()=>queueProjectDiffsToFirestoreOffline(activeId, projectName, contractorName, inspectorName, projectLocation, {
                 addedOrModified,
                 deletedIds
               }, {
                 touchProjectMetadata: currentUserRole === 'ADMIN' && (metadataChanged || !lastSyncedPresentRef.current),
                 allowFinancialWrites: currentUserRole === 'ADMIN',
               });
+              let queued:ReturnType<typeof enqueue>;
+              if(hasRoomRecoveryDiff({addedOrModified,deletedIds})){
+                const uid=getCurrentRealFirebaseUser()?.uid;
+                const sameScope=()=>!!uid&&cloudUserKey.split(':')[0]===uid&&getCurrentRealFirebaseUser()?.uid===uid&&activeProjectIdRef.current===activeId&&!switchingProjectRef.current;
+                const stillCurrent=()=>sameScope()&&!roomRecoveryEffectDisposed&&!syncLockRef.current&&!undoCloudBusyRef.current&&!crewAutoTeamCloudBusyRef.current&&crewAutoTeamEpochAtSchedule===crewAutoTeamCloudEpochRef.current;
+                if(!uid||!sameScope())throw Error('Chưa xác minh đúng tài khoản lưu bản phục hồi.');
+                roomRecoveryEnqueueBusyRef.current=true;
+                try{
+                  queued=await queueRoomWriteWithRecovery({projectId:activeId,uid},{
+                    diffs:{addedOrModified,deletedIds},context:{projectName,contractorName,inspectorName,projectLocation,touchMetadata:metadataChanged}
+                  },stillCurrent,enqueue);
+                }finally{
+                  roomRecoveryEnqueueBusyRef.current=false;
+                  if(roomRecoveryRescheduleRef.current){roomRecoveryRescheduleRef.current=false;setCloudDataRetryTick(tick=>tick+1);}
+                }
+                if(!sameScope())return;
+              }else queued=enqueue();
 
               if (queued.queuedRecords > 0 || metadataChanged) {
                 // Advance the local diff baseline after the SDK accepts the mutations into
@@ -5643,11 +5666,13 @@ function AuthenticatedApp() {
           }
         } catch (e) {
           console.warn('Cloud auto save exception:', e);
+          if(!roomRecoveryEffectDisposed&&activeProjectIdRef.current===projectIdForThisSave&&!switchingProjectRef.current)
+            setDataCloudStatus({phase:'error',message:e instanceof Error?e.message:'Không thể đưa thay đổi vào hàng chờ.'});
         }
       }
     }, cloudSaveDelayMs); // V6.2.25: Defect/crew priority flush 300ms; other edits retain 6s batching.
 
-    return () => clearTimeout(timer);
+    return () => {roomRecoveryEffectDisposed=true;clearTimeout(timer);};
   }, [present, projectName, contractorName, inspectorName, projectLocation, autoSyncEnabled, isHydrated, isLoadingProject, isRestoring, isInitializing, activeProjectId, cloudUserKey, cloudInitialReady, currentUserRole, isProjectRoleResolved, cloudDataRetryTick, isOnline, projectRoleSource, projectRoleAllowed, businessDataSource]);
 
   // A rejected stale revision is expected to be resolved by the realtime listener.
@@ -8495,6 +8520,10 @@ function AuthenticatedApp() {
 
         {/* Offline & Sync Status Banner */}
         <OfflineSyncBanner onAutoSync={!FIREBASE_ONLY_RUNTIME && googleServerBackendAvailable ? handleSyncAll : undefined} isSyncing={isSyncing} userRole={currentUserRole} roleResolved={isProjectRoleResolved} roleSource={projectRoleSource} firestorePendingWriteCount={firestorePendingWriteCount} firebaseOnly={FIREBASE_ONLY_RUNTIME} verifiedSnapshotFallback={businessDataSource === 'verified-offline-snapshot'} />
+
+        {FIREBASE_ONLY_RUNTIME&&isProjectRoleResolved&&projectRoleAllowed&&canEditProjectData(currentUserRole)&&getCurrentRealFirebaseUser()?.uid&&(
+          <RoomWriteRecoveryBanner key={activeProjectId+':'+cloudUserKey} projectId={activeProjectId} uid={getCurrentRealFirebaseUser()!.uid}/>
+        )}
 
         {/* Contextual return is shown only after following a link, never on primary-tab navigation. */}
         {contextReturnFrames.length > 0 && contextReturnFrames[contextReturnFrames.length - 1].projectId === activeProjectId
