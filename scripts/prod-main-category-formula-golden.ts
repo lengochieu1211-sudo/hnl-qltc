@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {planRoomMainCategoryChange,validateRoomMainCategoryChange} from '../src/utils/roomMainCategoryChange';
 import type {RoomProgressItem,WorkVolume} from '../src/types';
@@ -17,4 +18,16 @@ assert.throws(()=>planRoomMainCategoryChange({...room,categoryVolumes:{'Trần A
 assert.throws(()=>planRoomMainCategoryChange({...room,quantityFormulaSettings:{...room.quantityFormulaSettings!,'sub:unknown':room.quantityFormulaSettings!['sub:S1']}},catalog,'Trần B'));
 assert.throws(()=>planRoomMainCategoryChange(room,[catalog[0],{...catalog[1],floorId:'F2'}],'Trần B'));
 assert.throws(()=>planRoomMainCategoryChange(room,[...catalog,{...catalog[1],id:'C'}],'Trần B'));
+const source=readFileSync(new URL('../src/lib/firebaseBase.ts',import.meta.url),'utf8');
+const start=source.indexOf('export async function commitRoomMainCategoryChanges(');
+const end=source.indexOf('export interface ProjectSharedSettings',start);
+const writer=source.slice(start,end);
+assert.ok(start>=0&&end>start);
+assert.match(writer,/fenceRefs[\s\S]*?await runTransaction[\s\S]*?fenceReads=await Promise\.all/);
+assert.match(writer,/tx\.update\(roomRefs\[i\],[\s\S]*?tx\.set\(receiptRef,/);
+assert.match(writer,/description:'HNL_ROOM_WRITE_BASE:'\+String\(room\.revision\)/);
+assert.match(writer,/clientTimestamp:updatedAt/);
+assert.match(writer,/room-category-fence-/);
+assert.match(writer,/room-category-write-/);
+console.log('PR597 app category transaction receipt wiring PASS; other legitimate writer paths not yet integrated');
 console.log('PROD isolated main category formula retention PASS');
