@@ -12,11 +12,11 @@ const own = (object: object, key: string) => Object.prototype.hasOwnProperty.cal
  * Preserve primary/legacy-only rooms, ambiguous identities, locked records,
  * other categories and all history. No network or mutation here. */
 export function planEmptyRoomCategoryDetach(room: RoomProgressItem | undefined, catalog: WorkVolume[], category: string) {
-  if (!room || room.deletedAt != null || room.positionLocked || room.inspectionStatus === 'Đạt nghiệm thu' ||
+  if (!room || room.deletedAt != null || (room as RoomProgressItem & {deleted?: boolean}).deleted === true || room.positionLocked || room.inspectionStatus === 'Đạt nghiệm thu' ||
       !room.id || !room.floorId || !Number.isSafeInteger(room.revision) || Number(room.revision) < 1 ||
       !Number.isSafeInteger(room.updatedAt) || room.updatedAt < 1 || !norm(room.workCategory) ||
       !Array.isArray(room.subItems) || room.subItems.length === 0 || !room.categoryVolumes) return null;
-  const active = catalog.filter(v => v.deletedAt == null);
+  const active = catalog.filter(v => v.deletedAt == null && (v as WorkVolume & {deleted?: boolean}).deleted !== true);
   const matches = active.filter(v => norm(v.title) === norm(category));
   if (matches.length !== 1) return null;
   const item = matches[0];

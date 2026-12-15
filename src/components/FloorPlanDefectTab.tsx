@@ -5254,6 +5254,22 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     }
   };
 
+  const emptyCategoryLinks = React.useMemo(() => {
+    return floorRooms.flatMap(room => {
+      const candidates = new Set<string>();
+      Object.keys(room.categoryVolumes || {}).forEach(key => {
+        const name = resolveOperationalCategoryKey(room, key);
+        if (name) candidates.add(name);
+      });
+      return [...candidates].flatMap(name => {
+        const plan = planEmptyRoomCategoryDetach(room, workVolumes, name);
+        return plan ? [{room, request: plan.request}] : [];
+      });
+    });
+  }, [floorRooms, workVolumes, resolveOperationalCategoryKey]);
+  const emptyCategoryLinkKeys = React.useMemo(() => new Set(emptyCategoryLinks.map(({room, request}) => JSON.stringify([room.id, request.category]))), [emptyCategoryLinks]);
+  const isEmptyCategoryLink = React.useCallback((room: RoomProgressItem, name: string) => emptyCategoryLinkKeys.has(JSON.stringify([room.id, name])), [emptyCategoryLinkKeys]);
+
   const floorCategorySummary = React.useMemo(() => {
     type CategoryStat = {
       name: string;
@@ -5271,7 +5287,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       const categoryNames = new Set<string>();
       Object.keys(room.categoryVolumes || {}).forEach((rawKey) => {
         const resolved = resolveOperationalCategoryKey(room, rawKey);
-        if (resolved) categoryNames.add(resolved);
+        if (resolved && !isEmptyCategoryLink(room, resolved)) categoryNames.add(resolved);
       });
       (room.subItems || []).forEach((sub) => {
         const resolved = resolveOperationalSubCategory(room, sub);
@@ -5331,7 +5347,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     });
 
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name, 'vi', { numeric: true, sensitivity: 'base' }));
-  }, [floorRooms, resolveOperationalCategoryName, resolveOperationalCategoryKey, resolveOperationalSubCategory]);
+  }, [floorRooms, resolveOperationalCategoryName, resolveOperationalCategoryKey, resolveOperationalSubCategory, isEmptyCategoryLink]);
 
   const choosePdfPageNumber = (pageCount: number): number | null => {
     if (pageCount <= 1) return 1;
@@ -9971,12 +9987,22 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       {/* SECTION FOR HIGHLIGHT MODE: ROOM PROGRESS DASHBOARD & LIST */}
       {(viewMode === 'highlight' || viewMode === 'all') && (
         <div className="space-y-3">
+          {emptyCategoryLinks.length > 0 && (
+            <details data-hnl-empty-category-links="true" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              <summary className="cursor-pointer font-bold">Liên kết chưa sử dụng ({emptyCategoryLinks.length}) · KL 0, không có công đoạn</summary>
+              <p className="mt-1">Tách khỏi thống kê thi công; chưa xóa dữ liệu. ADMIN có thể gỡ từng liên kết sau khi kiểm tra.</p>
+              {emptyCategoryLinks.map(({room, request}) => (
+                <div key={JSON.stringify([room.id,request.catalogId])} className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                  <span>{room.roomName} · {request.category}</span>
+                  {canManageStructure && onDetachEmptyRoomCategory && <button type="button" data-hnl-empty-category-detach={request.catalogId} disabled={detachingEmptyCategory} onClick={() => void detachEmptyCategory(request, room.roomName)} className="rounded-md px-2 py-1 font-bold text-rose-700 border border-rose-200 bg-white disabled:opacity-50">Gỡ khỏi phòng</button>}
+                </div>
+              ))}
+            </details>
+          )}
           {/* Progress summary: prefer real dynamic work categories; keep legacy Khung/Tấm only for old records. */}
           {floorCategorySummary.length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
               {floorCategorySummary.map((stat) => {
-                const emptyLinks = canManageStructure && onDetachEmptyRoomCategory && stat.totalSteps === 0
-                  ? floorRooms.flatMap(room => { const plan = planEmptyRoomCategoryDetach(room, workVolumes, stat.name); return plan ? [{room, request: plan.request}] : []; }) : [];
                 const workPercent = stat.roomCount > 0 ? Math.round((stat.workDoneCount / stat.roomCount) * 100) : 0;
                 const inspectionPercent = stat.roomCount > 0 ? Math.round((stat.inspectedCount / stat.roomCount) * 100) : 0;
                 const volumeText = (Object.entries(stat.volumeByUnit) as Array<[string, number]>)
@@ -10002,14 +10028,6 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                     {stat.totalSteps > 0 && (
                       <div className="text-[9.5px] text-slate-500 font-medium">Công đoạn: {stat.doneSteps}/{stat.totalSteps} xong · {stat.inspectedSteps}/{stat.totalSteps} đạt NT</div>
                     )}
-                    {emptyLinks.map(({room, request}) => (
-                      <div key={room.id} className="flex flex-wrap items-center justify-between gap-1 rounded-lg border border-amber-200 bg-amber-50 p-1.5 text-[10px] text-amber-900">
-                        <span className="min-w-0 break-words">{room.roomName}: KL 0 · không có công đoạn</span>
-                        <button type="button" data-hnl-empty-category-detach={request.catalogId} disabled={detachingEmptyCategory}
-                          onClick={() => void detachEmptyCategory(request, room.roomName)}
-                          className="rounded-md px-2 py-1 font-bold text-rose-700 border border-rose-200 bg-white disabled:opacity-50">Gỡ khỏi phòng</button>
-                      </div>
-                    ))}
                   </div>
                 );
               })}
@@ -10155,7 +10173,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                   const roomCategoryNames = new Set<string>();
                   Object.keys(room.categoryVolumes || {}).forEach((rawName) => {
                     const resolved = resolveOperationalCategoryKey(room, rawName);
-                    if (resolved) roomCategoryNames.add(resolved);
+                    if (resolved && !isEmptyCategoryLink(room, resolved)) roomCategoryNames.add(resolved);
                   });
                   operationalSubItems.forEach((sub) => {
                     const resolved = resolveOperationalSubCategory(room, sub);
@@ -10168,7 +10186,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                   const categoryUnitMax = new Map<string, { value: number; unit: string }>();
                   Object.entries(room.categoryVolumes || {}).forEach(([rawCategoryName, value]) => {
                     const resolved = resolveOperationalCategoryKey(room, rawCategoryName);
-                    if (!resolved) return;
+                    if (!resolved || isEmptyCategoryLink(room, resolved)) return;
                     const unit = room.categoryVolumeUnits?.[rawCategoryName] || room.volumeUnit || 'm²';
                     const previous = categoryUnitMax.get(resolved);
                     const nextValue = Number(value) || 0;
