@@ -41,6 +41,7 @@ import { evaluateRoomQuantityFormula, hasLinkedQuantityVariables, type QuantityV
 import { RoomQuantityCalculator } from './RoomQuantityCalculator';
 import { roomFormulaCategoryKey, roomCategoryIdForSave } from '../utils/roomQuantityAutoUpdate';
 import { inspectRoomFormula, storeRoomFormulaDraft, remapRoomCategoryFormulas } from '../utils/roomFormulaRetention';
+import { prepareRoomCategoryRebind } from '../utils/roomCategoryRebindGuard';
 import type { MetricMeasure } from '../utils/highlightMetricGeometry';
 import { buildMaterialAliasMap, getMaterialIdentityKey, resolveNormMaterialId, normalizeMaterialNameKey } from '../utils/inventoryUtils';
 import { computeMaterialNeeds } from '../utils/materialNeedEngine';
@@ -1429,7 +1430,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
       const previousStage=roomItem?.subItems?.find(item=>item.id===s.id);
       const subWorkCategoryId = roomCategoryIdForSave(sCat,workVolumes,floorId,previousStage?{
         category:previousStage.category||roomItem?.workCategory,id:previousStage.workCategoryId,
-        frozen:quantityLocked||previousStage.status==='Đã hoàn thành'||previousStage.inspectionStatus==='Đạt nghiệm thu',
+        frozen:quantityLocked||previousStage.inspectionStatus==='Đạt nghiệm thu'||(previousStage.status==='Đã hoàn thành' && !(sCat!==(previousStage.category||roomItem?.workCategory||'') && s.workCategoryId && s.workCategoryId===roomCategoryIdForSave(sCat,workVolumes,floorId))),
       }:undefined);
 
       const sTeam = s.assignedTeam || '';
@@ -1958,13 +1959,11 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                             const affected=subItems.filter(item=>(item.category||workCategory||'Chưa phân nhóm')===catName);
                             const settings=remappedFormulaSettings ?? roomItem?.quantityFormulaSettings ?? {};
                             const hasBindings=[oldId,...affected.map(item=>'sub:'+item.id)].some(id=>settings[id] || quantityDrafts[id]);
-                            if(quantityLocked || affected.some(item=>item.status==='Đã hoàn thành'||item.inspectionStatus==='Đạt nghiệm thu')){
-                              alert('Hạng mục đã khóa hoặc đã chốt. Không đổi liên kết khối lượng.');return;
-                            }
+                            if(quantityLocked){alert('Phòng đã khóa hoặc đã nghiệm thu. Không đổi liên kết khối lượng.');return;}
                             if(activeCategories.includes(newCat) || (oldCategoryKey!==newCategoryKey && quantityDrafts[newId])){
                               alert('Hạng mục đích đã có dữ liệu. Không tự ghi đè.');return;
                             }
-                            if(hasBindings && !areSameUnit(getCategorySourceUnit(catName),getCategorySourceUnit(newCat))){
+                            if((hasBindings || affected.some(item=>item.status==='Đã hoàn thành') || Object.keys(settings).length) && !areSameUnit(getCategorySourceUnit(catName),getCategorySourceUnit(newCat))){
                               alert('Hạng mục mới khác đơn vị. Cần đối chiếu công thức và đơn vị trước khi chuyển.');return;
                             }
                             // Resolve the old storage alias; refuse duplicate aliases instead of
@@ -1976,8 +1975,9 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                               alert('Có khóa khối lượng trùng hoặc chưa rõ. Đối chiếu trước khi đổi.');return;
                             }
                             try {
+                              const checked=prepareRoomCategoryRebind({sourceKey:oldCategoryKey,targetKey:newCategoryKey,catalog:workVolumes,floorId,stages:subItems,affected,opened:roomItem,settings,sourceVolume:categoryVolumes[oldKey],sourceUnit:getCategorySourceUnit(catName)});
                               if(hasBindings || Object.keys(settings).length){
-                                setRemappedFormulaSettings(remapRoomCategoryFormulas(settings,oldCategoryKey,newCategoryKey,affected.map(item=>item.id)));
+                                setRemappedFormulaSettings(remapRoomCategoryFormulas(checked,oldCategoryKey,newCategoryKey,affected.map(item=>item.id)));
                               }
                             } catch(error) {alert(error instanceof Error?error.message:'Không thể chuyển công thức.');return;}
                             if(oldId!==newId) setQuantityDrafts(prev=>{
@@ -1996,7 +1996,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                             setSubItems(prev => prev.map(item => {
                               const itemCat = item.category || workCategory || 'Chưa phân nhóm';
                               if (itemCat === catName) {
-                                return { ...item, category: newCat };
+                                return { ...item, category: newCat, workCategoryId:newCategoryKey.slice(3) };
                               }
                               return item;
                             }));
