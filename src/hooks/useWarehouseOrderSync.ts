@@ -193,9 +193,9 @@ export function useWarehouseOrderSync(projectId:string,actorUid:string,canEdit:b
       Boolean(row) && orderKeyAllowedInMode(materialMode,key) && !remoteRef.current[key] && !pendingRef.current[key] && (row.quantity>0||row.kgPerUnit!==null)).length;
   },[projectId,draft,pendingCount,cloudState,accessAllowed,materialMode]);
   // Keep the exact pending payload and base revision for manual recovery/export.
-  const getHeldMaterialChanges=()=>heldOrderChanges(materialModeRef.current,pendingRef.current);
+  const getHeldMaterialChanges=()=>accessAllowed?heldOrderChanges(materialModeRef.current,pendingRef.current):[];
   const heldMaterialCount=getHeldMaterialChanges().length;
-  return {draft,expectedDate,cloudState,cloudError,saveError,pendingCount,conflicts,eligibleLegacyCount,canEdit,materialMode,heldMaterialCount,getHeldMaterialChanges,
+  return {draft,expectedDate,cloudState,cloudError,saveError,pendingCount,conflicts,eligibleLegacyCount,canEdit,materialMode,heldMaterialCount,getHeldMaterialChanges,recoveryScope:JSON.stringify([projectId,actorUid]),
     setValue,updateExpectedDate,flushPending,importLocalDraft,acceptCloudConflicts};
 }
 
