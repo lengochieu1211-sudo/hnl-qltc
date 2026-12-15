@@ -1,3 +1,4 @@
+import { MaterialOrderReadOnlyReview } from './MaterialOrderReadOnlyReview';
 import { retainedMaterialOrderDrafts } from '../utils/warehouseCatalogOrder';
 import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import React, {useEffect,useMemo,useRef,useState} from 'react';
@@ -96,6 +97,7 @@ export const WarehouseOrderSheet:React.FC<Props>=({open,onClose,projectId,projec
           {tab==='material'?'Vật tư':'Thiết bị'}
         </button>)}
       </div>
+      {kind==='material'&&<MaterialOrderReadOnlyReview projectId={projectId} canEdit={canEdit}/>}
       <div className="relative"><Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400"/>
         <input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Tìm vật tư, thiết bị…"
           className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs" />
