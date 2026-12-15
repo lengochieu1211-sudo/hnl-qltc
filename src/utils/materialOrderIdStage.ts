@@ -1,7 +1,7 @@
 import { normalizeUnit } from './unitUtils.ts';
 import { warehouseOrderKey, type WarehouseOrderValues } from './warehouseCatalogOrder.ts';
 import { inspectWarehouseOrderRawInventory, type OrderInventoryInput } from './warehouseOrderInventoryPreflight.ts';
-import { planWarehouseOrderIdentityCutover, type OrderIdentitySourceRow } from './warehouseOrderIdentityPreview.ts';
+import { planWarehouseOrderIdentityCutover, isPersistedLegacyIdFormat, type OrderIdentitySourceRow } from './warehouseOrderIdentityPreview.ts';
 
 /**
  * DEV staging contract, not a writer. Reuse exact existing materialId; never
@@ -11,7 +11,7 @@ import { planWarehouseOrderIdentityCutover, type OrderIdentitySourceRow } from '
  */
 export function materialOrderStorageKey(materialId: string): string | null {
   if (typeof materialId !== 'string' || !materialId || materialId.trim() !== materialId ||
-      /^MAT-LEGACY-/i.test(materialId) || /[\u0000-\u001f\u007f]/.test(materialId)) return null;
+      (/^MAT-LEGACY-/i.test(materialId) && !isPersistedLegacyIdFormat(materialId)) || /[\u0000-\u001f\u007f]/.test(materialId)) return null;
   try {
     // Reject invalid UTF-16 before JSON escaping can conceal it.
     encodeURIComponent(materialId);
@@ -24,15 +24,15 @@ export function materialOrderStorageKey(materialId: string): string | null {
   } catch { return null; }
 }
 type Norm = Parameters<typeof planWarehouseOrderIdentityCutover>[0]['norms'][number];
-type Catalog = Pick<Parameters<typeof planWarehouseOrderIdentityCutover>[0], 'items'|'norms'|'equipment'|'vouchers'>;
-export function inspectMaterialOrderIdCatalog(norms: readonly Norm[]) {
+type Catalog = Pick<Parameters<typeof planWarehouseOrderIdentityCutover>[0], 'items'|'norms'|'equipment'|'vouchers'|'persistedMaterialIdsVerified'>;
+export function inspectMaterialOrderIdCatalog(norms: readonly Norm[], persistedIdsVerified=false) {
   const byId = new Map<string, { materialId:string; key:string; name:string; unit:string; count:number }>();
   const issues: {code:string; materialId?:string}[] = [];
   const blocked = new Set<string>();
   for (const norm of norms) {
     if (norm.deletedAt != null || norm.deleted === true) continue;
     const id = norm.materialId;
-    const key = id ? materialOrderStorageKey(id) : null;
+    const key = id && (!isPersistedLegacyIdFormat(id) || persistedIdsVerified) ? materialOrderStorageKey(id) : null;
     const name = norm.materialName?.trim();
     const unit = normalizeUnit(norm.unit || '') || norm.unit?.trim();
     if (!id || !key || !name || !unit) { issues.push({code:'INVALID_ACTIVE_MATERIAL_ID_OR_METADATA',materialId:id}); continue; }
@@ -54,7 +54,7 @@ function isMaterialLegacyKey(key:string):boolean {
 export function prepareMaterialOrderIdStage(input: StageInput): {blockers:string[];rows:StageRow[]} {
   const raw=inspectWarehouseOrderRawInventory(input.inventory);
   if (!raw.ok) return {blockers:[...new Set(raw.issues.map(issue=>issue.code))],rows:[]};
-  const catalog=inspectMaterialOrderIdCatalog(input.catalog.norms);
+  const catalog=inspectMaterialOrderIdCatalog(input.catalog.norms, input.catalog.persistedMaterialIdsVerified === true);
   if(catalog.issues.length) return {blockers:[...new Set(catalog.issues.map(issue=>issue.code))],rows:[]};
   const localDraft=Object.fromEntries(Object.entries(input.inventory.local.rows as Record<string,WarehouseOrderValues>).filter(([key])=>isMaterialLegacyKey(key)));
   const sourceRows=input.inventory.snapshot.docs.map(doc=>doc.data as OrderIdentitySourceRow).filter(row=>isMaterialLegacyKey(row.itemKey));
