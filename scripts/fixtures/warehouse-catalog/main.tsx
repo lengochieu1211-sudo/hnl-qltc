@@ -17,7 +17,7 @@ const inventory:InventoryItem[]=[
 // Fixture must supply the same centralized order-sync contract as the real App.
 // Never construct a second Firebase watcher or change Cloud rows during browser tests.
 const orderSyncFixture = {
-  draft: {}, expectedDate: '', cloudState: 'ready', cloudError: '', saveError: '',
+  draft: {}, expectedDate: '', cloudState: 'ready',materialMode:'legacy',heldMaterialCount:0,getHeldMaterialChanges:()=>[],recoveryScope:'fixture', cloudError: '', saveError: '',
   pendingCount: 0, conflicts: [], eligibleLegacyCount: 0, canEdit: false,
   setValue: () => {}, updateExpectedDate: () => {}, flushPending: () => {},
   importLocalDraft: () => {}, acceptCloudConflicts: () => {},

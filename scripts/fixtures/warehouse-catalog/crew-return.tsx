@@ -15,7 +15,7 @@ const inventory:InventoryItem[]=[
  {id:'FLOW-OUT-EQUIP-002',itemKind:'equipment',type:'out',materialName:'Máy bắn vít Golden Return',unit:'Cái',quantity:2,date:'2026-11-18',location:'Tầng 2',handler:'Người xuất',sourceTeamId:team.id,issuePurpose:'project-work'},
 ];
 const orderSync={
- draft:{},expectedDate:'',cloudState:'ready',cloudError:'',saveError:'',pendingCount:0,conflicts:[],eligibleLegacyCount:0,canEdit:false,
+ draft:{},expectedDate:'',cloudState:'ready',materialMode:'legacy',heldMaterialCount:0,getHeldMaterialChanges:()=>[],recoveryScope:'fixture',cloudError:'',saveError:'',pendingCount:0,conflicts:[],eligibleLegacyCount:0,canEdit:false,
  setValue:()=>{},updateExpectedDate:()=>{},flushPending:()=>{},importLocalDraft:()=>{},acceptCloudConflicts:()=>{},
 } as unknown as WarehouseOrderSync;
 const forbidden=()=>{throw new Error('Fixture is read-only: no stock or crew writes permitted');};

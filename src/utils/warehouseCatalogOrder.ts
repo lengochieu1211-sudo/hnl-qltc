@@ -190,6 +190,10 @@ export function retainedOrderDrafts(items: readonly WarehouseOrderItem[], draft:
         !values.quantityExpression && !values.kgPerUnitExpression)) return [];
     try {
       const tuple: unknown = JSON.parse(key);
+      // A deleted/unavailable material ID must remain visible as a retained row.
+      // Do not infer a name or unit that is no longer in the current catalog.
+      if(kind==='material'&&Array.isArray(tuple)&&tuple.length===2&&tuple[0]==='material-id'&&typeof tuple[1]==='string'&&tuple[1])
+        return [{key,name:'ID: '+tuple[1],unit:'—',values}];
       if (!Array.isArray(tuple) || tuple.length !== 3 || tuple[0] !== kind ||
           typeof tuple[1] !== 'string' || !tuple[1] || typeof tuple[2] !== 'string' || !tuple[2]) return [];
       return [{ key, name: tuple[1], unit: tuple[2], values }];
