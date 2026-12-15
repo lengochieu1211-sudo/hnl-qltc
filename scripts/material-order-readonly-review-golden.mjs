@@ -25,4 +25,10 @@ const model=readFileSync(new URL('../src/utils/materialOrderReadOnlyReview.ts',i
 assert.match(ui,/getDocsFromServer/);assert.match(ui,/generation\.current!==request/);
 assert.match(ui,/metadata\.fromCache\|\|s\.metadata\.hasPendingWrites/);
 assert.doesNotMatch(ui+model,/\b(?:setDoc|updateDoc|deleteDoc|writeBatch|runTransaction|localStorage)\s*\(/);
+const sheet=readFileSync(new URL('../src/components/WarehouseOrderSheet.tsx',import.meta.url),'utf8');
+assert.equal((sheet.match(/<MaterialOrderReadOnlyReview\b/g)||[]).length,1);
+assert.match(sheet,/data-hnl-retained-material-order-drafts[\s\S]*?Dữ liệu đặt hàng đã giữ lại[\s\S]*?<MaterialOrderReadOnlyReview[^>]*retainedRows=\{retainedDrafts\}/);
+assert.match(ui,/sameValues\(row.values,cloud.values\)/);
+assert.match(ui,/retainedRows.map\(row=>/);
+assert.match(ui,/Dữ liệu máy khác Cloud/);
 console.log('MATERIAL ORDER READ-ONLY REVIEW '+count+'/'+count+' PASS; source guard PASS; no writes');
