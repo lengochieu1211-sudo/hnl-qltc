@@ -2370,6 +2370,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       return;
     }
     setRedrawingRoomTarget(room);
+    setViewMode('highlight');
     setDrawTool(tool);
     setDrawStartPos(null);
     setDrawHoverPos(null);
@@ -2377,6 +2378,25 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     if (imageContainerRef.current) {
       imageContainerRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
+  };
+
+  // Use the current record rather than the snapshot captured when the editor
+  // opened. A redraw changes geometry only; empty points explicitly clear the
+  // former polygon in Firestore merge writes (undefined is stripped).
+  const commitRedrawnRoom = (geometry: Pick<RoomProgressItem, 'x' | 'y' | 'width' | 'height' | 'points' | 'isPolyline'>) => {
+    if (!redrawingRoomTarget || !canManageStructure) return;
+    const current = roomProgressList.find(item => item.id === redrawingRoomTarget.id);
+    if (!current || current.deletedAt != null || (current as RoomProgressItem & { deleted?: boolean }).deleted === true ||
+        current.floorId !== activeFloor?.id || current.floorId !== redrawingRoomTarget.floorId ||
+        current.positionLocked || lockedRoomIds.has(current.id) ||
+        current.revision !== redrawingRoomTarget.revision || current.updatedAt !== redrawingRoomTarget.updatedAt) {
+      setCopyNotification('Không lưu hình mới: phòng đã thay đổi, bị xóa, khóa hoặc chuyển tầng. Hãy mở lại phòng để vẽ.');
+      window.setTimeout(() => setCopyNotification(null), 3500);
+      return;
+    }
+    onSaveRoomProgress({ ...current, ...geometry, points: geometry.points ?? [], isPolyline: geometry.isPolyline === true });
+    setCopyNotification('Đã cập nhật hình dạng trên máy. Kiểm tra trạng thái đồng bộ để xác nhận lưu Cloud.');
+    window.setTimeout(() => setCopyNotification(null), 2500);
   };
 
   // Download excel template or current room data for Room Highlights
@@ -5933,15 +5953,16 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         const { x: finalX, y: finalY, width: finalW, height: finalH } = smallRect;
 
         if (redrawingRoomTarget) {
-          onSaveRoomProgress({
-            ...redrawingRoomTarget,
+          commitRedrawnRoom({
             x: finalX,
             y: finalY,
             width: finalW,
             height: finalH,
-            points: undefined,
+            points: [],
+            isPolyline: false,
           });
           setRedrawingRoomTarget(null);
+          setDrawTool('none');
           setDrawStartPos(null);
           setDrawHoverPos(null);
         } else {
@@ -5987,8 +6008,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         }
 
         if (redrawingRoomTarget) {
-          onSaveRoomProgress({
-            ...redrawingRoomTarget,
+          commitRedrawnRoom({
             x: minX,
             y: minY,
             width: w,
@@ -6071,8 +6091,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     const h = Math.max(MIN_ROOM_HIGHLIGHT_PERCENT, actualH);
 
     if (redrawingRoomTarget) {
-      onSaveRoomProgress({
-        ...redrawingRoomTarget,
+      commitRedrawnRoom({
         x: minX,
         y: minY,
         width: w,
@@ -6211,15 +6230,16 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       const { x: finalX, y: finalY, width: finalW, height: finalH } = smallRect;
 
       if (redrawingRoomTarget) {
-        onSaveRoomProgress({
-          ...redrawingRoomTarget,
+        commitRedrawnRoom({
           x: finalX,
           y: finalY,
           width: finalW,
           height: finalH,
-          points: undefined,
+          points: [],
+          isPolyline: false,
         });
         setRedrawingRoomTarget(null);
+        setDrawTool('none');
         setDrawStartPos(null);
         setDrawHoverPos(null);
       } else {
