@@ -97,16 +97,18 @@ export const WarehouseOrderSheet:React.FC<Props>=({open,onClose,projectId,projec
           {tab==='material'?'Vật tư':'Thiết bị'}
         </button>)}
       </div>
-      <div className="relative"><Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400"/>
-        <input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Tìm vật tư, thiết bị…"
-          className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs" />
-      </div>
-      <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs" data-hnl-warehouse-order-sync="centralized">
-        <label className="flex min-w-0 flex-row items-center gap-2 font-semibold text-slate-700"><span className="shrink-0">Ngày dự kiến hàng về</span>
+      <div data-hnl-order-search-date="true" className="grid grid-cols-1 items-center gap-2 min-[960px]:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="relative min-w-0"><Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400"/>
+          <input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Tìm vật tư, thiết bị…"
+            className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs" />
+        </div>
+        <label className="flex min-w-0 min-h-11 flex-row flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-700"><span className="shrink-0">Ngày dự kiến hàng về</span>
           <input aria-label="Ngày dự kiến hàng về" type="date" value={expectedDate} disabled={!canEdit}
             onChange={e=>updateExpectedDate(e.target.value)}
-            className="h-10 min-w-0 w-[142px] sm:w-[166px] rounded-lg border border-slate-300 bg-white px-2 text-xs" />
+            className="h-9 min-w-0 w-[142px] sm:w-[166px] rounded-lg border border-slate-300 bg-white px-2 text-xs" />
         </label>
+      </div>
+      <div data-hnl-warehouse-order-sync="centralized" className={(conflicts.length>0||cloudError||pendingCount>0)?'rounded-xl border border-amber-200 bg-amber-50 p-2 text-xs':'hidden'}>
         {(conflicts.length>0 || cloudError || pendingCount>0) && <span role="status" aria-live="polite" className="text-amber-700 font-semibold">
           {conflicts.length>0?`${conflicts.length} dòng xung đột`:cloudError?'Lỗi đồng bộ':`Còn ${pendingCount} thay đổi chờ`} · Xử lý tại Kiểm tra dữ liệu → Trạng thái hệ thống & đồng bộ
         </span>}
