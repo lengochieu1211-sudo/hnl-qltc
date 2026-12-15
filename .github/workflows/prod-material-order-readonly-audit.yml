@@ -1,0 +1,32 @@
+name: HNL QLTC PROD order inventory read-only aggregate
+on:
+  push:
+    branches: [audit/prod-material-order-readonly-20261215]
+    paths: [.github/workflows/prod-material-order-readonly-audit.yml]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact scope (no deployment)
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = lengochieu1211-sudo/hnl-qltc
+          test "$GITHUB_REF" = refs/heads/audit/prod-material-order-readonly-20261215
+          test "$(git rev-parse HEAD^)" = b867b3e3d744b29670b89a1445173318c77d46a2
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/prod-material-order-readonly-audit.yml
+          node --check scripts/prod-material-order-readonly-audit.mjs
+      - name: Count current order rows and identity blockers; never write data
+        env:
+          HNL_READONLY_PROJECT: com-example-qlct-61329
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_COM_EXAMPLE_QLCT_61329 }}
+        run: node --experimental-strip-types scripts/prod-material-order-readonly-audit.mjs
