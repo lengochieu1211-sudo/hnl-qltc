@@ -12,11 +12,11 @@ const own = (object: object, key: string) => Object.prototype.hasOwnProperty.cal
  * Preserve primary/legacy-only rooms, ambiguous identities, locked records,
  * other categories and all history. No network or mutation here. */
 export function planEmptyRoomCategoryDetach(room: RoomProgressItem | undefined, catalog: WorkVolume[], category: string) {
-  if (!room || room.deletedAt != null || room.positionLocked || room.inspectionStatus === 'Đạt nghiệm thu' ||
+  if (!room || room.deletedAt != null || (room as RoomProgressItem & {deleted?: boolean}).deleted === true || room.positionLocked || room.inspectionStatus === 'Đạt nghiệm thu' ||
       !room.id || !room.floorId || !Number.isSafeInteger(room.revision) || Number(room.revision) < 1 ||
       !Number.isSafeInteger(room.updatedAt) || room.updatedAt < 1 || !norm(room.workCategory) ||
       !Array.isArray(room.subItems) || room.subItems.length === 0 || !room.categoryVolumes) return null;
-  const active = catalog.filter(v => v.deletedAt == null);
+  const active = catalog.filter(v => v.deletedAt == null && (v as WorkVolume & {deleted?: boolean}).deleted !== true);
   const matches = active.filter(v => norm(v.title) === norm(category));
   if (matches.length !== 1) return null;
   const item = matches[0];
@@ -27,11 +27,13 @@ export function planEmptyRoomCategoryDetach(room: RoomProgressItem | undefined, 
   if (isTarget(room.workCategory) || isTarget(room.workCategoryId)) return null;
   if (room.subItems.some(s => isTarget(s.category || room.workCategory) || isTarget(s.workCategoryId))) return null;
   // Never detach if target has advanced geometry, independent totals, auto-mode or a saved formula.
-  const protectedMaps = [room.categoryHighlightRegions, room.categoryHighlightTotalVolumes,
-    room.categoryHighlightTotalShapes, room.categoryHighlightShapes, room.categoryHighlightAutoMode];
-  if (protectedMaps.some(map => map && Object.keys(map).some(isTarget))) return null;
+  // Read optional fields from persisted records without importing DEV-only schema into PROD.
+  const rawRoom = room as unknown as Record<string, unknown>;
+  const targetKey = (key: string) => /^(id:|legacy:)/.test(key) ? isTarget(key.slice(key.indexOf(':') + 1)) : isTarget(key);
+  const protectedMaps = ['categoryHighlightRegions', 'categoryHighlightTotalVolumes',
+    'categoryHighlightTotalShapes', 'categoryHighlightShapes', 'categoryHighlightAutoMode'].map(key => rawRoom[key]);
+  if (protectedMaps.some(map => map != null && (typeof map !== 'object' || Array.isArray(map) || Object.keys(map).some(targetKey)))) return null;
   if (Object.entries(room.quantityFormulaSettings || {}).some(([id, s]) => {
-    const targetKey = (key: string) => key.startsWith('id:') || key.startsWith('legacy:') ? isTarget(key.slice(key.indexOf(':')+1)) : isTarget(key);
     return targetKey(String(s?.categoryKey || '')) || (id.startsWith('main:') && targetKey(id.slice(5)));
   })) return null;
   const volumeKeys = Object.keys(room.categoryVolumes).filter(isTarget).sort();
