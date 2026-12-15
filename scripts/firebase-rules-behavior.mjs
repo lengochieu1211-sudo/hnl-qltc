@@ -491,7 +491,7 @@ try {
     const categoryFence=doc(secondDb,'projects',pid,'activityLogs','room-category-fence-'+categoryId);
     const categoryReceipt=(client,rev)=>doc(client,'projects',pid,'activityLogs','room-category-write-'+categoryId+'-'+rev);
     const roomAudit=(actor,description,time)=>({projectId:pid,userUid:actor.uid,userEmail:actor.email,deviceId:'RULES-TEST',module:'rooms',recordId:categoryId,action:'UPDATE',description,clientTimestamp:time});
-    await expectDenied('PR597 cannot pre-create fence outside room transaction',()=>setDoc(categoryFence,roomAudit(secondAuth.currentUser,'HNL_ROOM_CATEGORY_FENCE',categoryTime+1)));
+    await expectDenied('PR597 cannot pre-create fence outside room transaction',()=>setDoc(categoryFence,roomAudit(secondAuth.currentUser,'HNL_ROOM_WRITE_BASE:1',categoryTime+1)));
     await disableNetwork(db);
     try{
       // Same snapshot as the released old client, with two local edits and a
@@ -501,8 +501,7 @@ try {
       await expectAllowed('PR597 second ADMIN category transaction',()=>runTransaction(secondDb,async tx=>{
         const current=await tx.get(remoteCategoryRoomRef);assert.equal(current.data().revision,1);
         tx.update(remoteCategoryRoomRef,correction);
-        tx.set(categoryFence,roomAudit(secondAuth.currentUser,'HNL_ROOM_CATEGORY_FENCE',correction.updatedAt));
-        tx.set(categoryReceipt(secondDb,2),roomAudit(secondAuth.currentUser,'HNL_ROOM_WRITE_BASE:1',correction.updatedAt));
+        tx.set(categoryFence,roomAudit(secondAuth.currentUser,'HNL_ROOM_WRITE_BASE:1',correction.updatedAt));
       }));
       const changed=(await getDocFromServer(remoteCategoryRoomRef)).data();
       assert.deepEqual(changed.quantityFormulaSettings,nextFormula);
