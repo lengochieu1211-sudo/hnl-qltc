@@ -49,6 +49,7 @@ import type { ProjectStructureConfig } from '../utils/structureGroupUtils';
 import type { CrewRecord, TeamInfo, FloorPlan, FloorMetricCalibration, RoomProgressItem, WorkVolume } from '../types';
 import { validateRoomMainCategoryChange, type RoomMainCategoryChangeRequest } from '../utils/roomMainCategoryChange';
 import { buildProtectedRoomReceipt, markRoomWriteSubmitted, selectProtectedRoomWriteGroup } from '../utils/roomWriteOrigin';
+import { destinationRoomPayload, assertOrdinaryFullRoomSaveSafe, assertRestoreRoomBase, planFencedBackupRoomRestore } from '../utils/roomBackupRestoreGuard';
 import { applyFloorMetricCalibration } from '../utils/floorMetricCalibration';
 import { crewAutoTeamId, normalizeTeamDirectoryName } from '../utils/teamDirectoryIntegrity';
 import { commitCrewAutoTeamPair } from './crewAutoTeamCloud';
@@ -2453,6 +2454,19 @@ export async function saveProjectToCloud(project: { id: string; name: string; sy
       payloadData = copy;
     }
 
+    // Preflight existing room fences before any metadata or business writes.
+    // An ordinary full save must not rebase stale edits onto a fresh server revision.
+    const roomPreflightRoot=await getDocFromServer(doc(db,'projects',project.id));
+    const roomPreflight=new Map<string,any>();
+    if(roomPreflightRoot.exists()){
+      const snap=await getDocsFromServer(collection(db,'projects',project.id,'rooms'));
+      snap.docs.forEach(row=>roomPreflight.set(row.id,row.data()));
+    }
+    if(!authoritativeBackupRestore){
+      for(const item of (Array.isArray(payloadData.roomProgressList)?payloadData.roomProgressList:[])){
+        if(item?.id)assertOrdinaryFullRoomSaveSafe(item,roomPreflight.get(String(item.id)));
+      }
+    }
     const syncCode = project.syncCode || project.id.slice(0, 8).toUpperCase();
     
     // Save metadata with ownerUid and ownerEmail immutability
@@ -2532,7 +2546,9 @@ export async function saveProjectToCloud(project: { id: string; name: string; sy
     const existingCloudByCollection = new Map<string, Map<string, any>>();
     const preflightReads = await Promise.all(subNames.map(async ({ cloudName }) => {
       try {
-        const existingSnap = await getDocs(collection(db, 'projects', project.id, cloudName));
+        const existingSnap = cloudName==='rooms'
+          ? await getDocsFromServer(collection(db,'projects',project.id,cloudName))
+          : await getDocs(collection(db, 'projects', project.id, cloudName));
         return { cloudName, existingSnap, error: null as any };
       } catch (error: any) {
         return { cloudName, existingSnap: null as any, error };
@@ -2548,6 +2564,24 @@ export async function saveProjectToCloud(project: { id: string; name: string; sy
         const wrapped = new Error(`Firestore restore failed reading current ${cloudName}: ${String(error?.code || error?.message || error)}`);
         (wrapped as any).code = error?.code || 'restore-read-failed';
         throw wrapped;
+      }
+    }
+
+    // Recheck the room set against the before-metadata preflight. Do not bless a
+    // newly changed room or fence with an authoritative restore receipt.
+    const currentRoomRows=existingCloudByCollection.get('rooms')||new Map<string,any>();
+    for(const [id,oldRoom] of roomPreflight){
+      const fresh=currentRoomRows.get(id);
+      if(oldRoom.categoryWriteFenceRevision||fresh?.categoryWriteFenceRevision)
+        assertRestoreRoomBase(oldRoom,fresh);
+    }
+    for(const [id,fresh] of currentRoomRows){
+      if(fresh.categoryWriteFenceRevision&&!roomPreflight.has(id))
+        throw Error('Có phòng được bảo vệ mới phát sinh. Dừng và kiểm tra bản sao lưu.');
+    }
+    if(!authoritativeBackupRestore){
+      for(const item of (Array.isArray(payloadData.roomProgressList)?payloadData.roomProgressList:[])){
+        if(item?.id)assertOrdinaryFullRoomSaveSafe(item,currentRoomRows.get(String(item.id)));
       }
     }
 
@@ -2570,8 +2604,9 @@ export async function saveProjectToCloud(project: { id: string; name: string; sy
         for (const item of list) {
           if (!item || !item.id) continue;
           const docRef = doc(db, 'projects', project.id, cloudName, item.id);
-          const sanitized = sanitizeSubcollectionItemForCloud(cloudName, item);
           const currentCloud = cloudById.get(String(item.id));
+          const sanitized = sanitizeSubcollectionItemForCloud(cloudName,
+            cloudName==='rooms'?destinationRoomPayload(item,currentCloud):item);
           const localUpdatedAt = Number(item.updatedAt || 0);
           const cloudUpdatedAt = Number(currentCloud?.updatedAt || 0);
           // A full/import snapshot is never allowed to overwrite a newer Cloud record.
@@ -2610,6 +2645,25 @@ export async function saveProjectToCloud(project: { id: string; name: string; sy
             }
           }
           const nextRevision = Math.max(Number(item.revision || 0), Number(currentCloud?.revision || 0) + 1, 1);
+
+          if(cloudName==='rooms'&&Number(currentCloud?.categoryWriteFenceRevision||0)>0){
+            if(!authoritativeBackupRestore||!authoritativeRestoreActor?.email)
+              throw Error('Không thể ghi phòng được bảo vệ bằng bản lưu thông thường.');
+            await commitBatch('before fenced room restore');
+            const actor={uid:authoritativeRestoreActor.uid,email:normalizeEmail(authoritativeRestoreActor.email),
+              deviceId:getDeviceId(),deviceName:getDeviceName()};
+            const planned=planFencedBackupRoomRestore(sanitized,currentCloud,project.id,actor,now);
+            await runTransaction(db,async tx=>{
+              const snap=await tx.get(docRef);
+              assertRestoreRoomBase(currentCloud,snap.exists()?snap.data():null);
+              if(getCurrentRealFirebaseUser()?.uid!==actor.uid)throw Error('Tài khoản đã thay đổi.');
+              const restored:Record<string,any>={...planned.payload};
+              for(const field of planned.remove)restored[field]=deleteField();
+              tx.set(docRef,restored,{mergeFields:Object.keys(restored)});
+              tx.set(doc(db,'projects',project.id,'activityLogs',planned.receipt.id),planned.receipt);
+            },{maxAttempts:3});
+            continue;
+          }
 
           if (cloudName === 'inventory' && sanitized.sourceType === 'room-auto') {
             // Deterministic room-auto records are monotonic. Two devices may calculate

@@ -621,7 +621,9 @@ service cloud.firestore {
           && ((d.roomWriteKind == 'category' && before.get('workCategoryId', '') != after.get('workCategoryId', ''))
             || (d.roomWriteKind == 'ordinary'
               && before.get('workCategoryId', '') == after.get('workCategoryId', '')
-              && before.get('workCategory', '') == after.get('workCategory', '')))
+              && before.get('workCategory', '') == after.get('workCategory', ''))
+            || (d.roomWriteKind == 'restore'
+              && before.get('categoryWriteFenceRevision', 0) > 0))
           && before.revision is int && after.revision is int && after.revision > before.revision;
       }
       function roomProtectedWriteAllowed(projectId, roomId) {
@@ -655,6 +657,7 @@ service cloud.firestore {
         // room update by the same auth actor. Its existing RBAC is authoritative:
         // changing workCategoryId is ADMIN-only. No independent audit privilege.
         return roomCategoryReceiptMatches(d, roomId, before, after)
+          && (d.roomWriteKind != 'restore' || canAdminOperate(projectId))
           && ((logId == roomCategoryFenceId(roomId)
               && d.roomWriteKind == 'category'
               && before.get('categoryWriteFenceRevision', 0) == 0

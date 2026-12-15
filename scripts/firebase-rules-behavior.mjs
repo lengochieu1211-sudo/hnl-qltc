@@ -608,6 +608,55 @@ try {
       assert.deepEqual(afterGroup.quantityFormulaSettings,nextFormula);
       assert.equal(afterGroup.subItems[0].status,'Đã hoàn thành');
       console.log('PASS PR613 linked inventory and protected room offline atomic group, stale group leaves no orphan');
+      // Trash restores only the current server tombstone lifecycle: never copy a stale
+      // category from the Trash snapshot. The marker and both formulas survive.
+      const trashRef=doc(db,'projects',pid,'trash','PR613-ROOM-TRASH');
+      const removeBatch=writeBatch(db);
+      removeBatch.update(categoryRoomRef,{deleted:true,deletedAt:categoryTime+10,deletedByUid:auth.currentUser.uid,
+        revision:10,updatedAt:categoryTime+10});
+      removeBatch.set(trashRef,{id:'PR613-ROOM-TRASH',projectId:pid,deletedAt:categoryTime+10,
+        deletedByUid:auth.currentUser.uid,deletedItems:[{collection:'roomProgressList',entityId:categoryId,snapshot:originalCategoryRoom}]});
+      await expectAllowed('PR613 fenced room tombstone plus trash receipt',()=>removeBatch.commit());
+      await expectAllowed('PR613 Trash restore current fenced tombstone, not stale snapshot',()=>runTransaction(db,async tx=>{
+        const op=await tx.get(trashRef);const snap=await tx.get(categoryRoomRef);
+        assert.equal(op.exists(),true);assert.equal(snap.data().deleted,true);
+        tx.update(categoryRoomRef,{deleted:false,deletedAt:null,deletedByUid:null,deletedBy:null,
+          revision:11,updatedAt:categoryTime+11,updatedByUid:auth.currentUser.uid});
+        tx.delete(trashRef);
+      }));
+      const restoredTrash=(await getDocFromServer(categoryRoomRef)).data();
+      assert.deepEqual(restoredTrash.quantityFormulaSettings,nextFormula);
+      assert.equal(restoredTrash.categoryWriteFenceRevision,2);
+      assert.equal(restoredTrash.workCategoryId,'B');
+      assert.equal((await getDocFromServer(trashRef)).exists(),false);
+      // Explicit ADMIN full backup restore is distinct from a stale ordinary
+      // client merge; it may deliberately restore the original category/maps.
+      const restoreBatch=(client,actor,baseRev,baseTime,nextRev,time,patch)=>{
+        const b=writeBatch(client);
+        const payload={...patch,revision:nextRev,updatedAt:time};
+        b.set(doc(client,'projects',pid,'rooms',categoryId),payload,{mergeFields:Object.keys(payload)});
+        b.set(categoryReceipt(client,nextRev),roomAudit(actor,'HNL_ROOM_WRITE_BASE:'+baseRev,time,baseTime,'restore'));
+        return b.commit();
+      };
+      const olderBackup={workCategory:originalCategoryRoom.workCategory,workCategoryId:'A',
+        categoryVolumes:originalCategoryRoom.categoryVolumes,categoryVolumeUnits:originalCategoryRoom.categoryVolumeUnits,
+        quantityFormulaSettings:originalFormula,subItems:originalCategoryRoom.subItems};
+      await expectDenied('PR613 stale authoritative restore receipt rejects whole write',()=>restoreBatch(db,auth.currentUser,10,categoryTime+10,12,categoryTime+12,olderBackup));
+      await signIn(editorEmail);
+      try {
+        await expectDenied('PR613 EDITOR cannot use authoritative restore even for operational subItems',()=>restoreBatch(db,auth.currentUser,11,categoryTime+11,12,categoryTime+12,
+          {subItems:[{...restoredTrash.subItems[0],status:'Chưa làm'}]}));
+      }finally{await signIn(ownerEmail);}
+      await expectAllowed('PR613 explicit ADMIN backup restore replaces protected maps',()=>restoreBatch(db,auth.currentUser,11,categoryTime+11,12,categoryTime+12,olderBackup));
+      const restoredBackup=(await getDocFromServer(categoryRoomRef)).data();
+      assert.deepEqual(restoredBackup.quantityFormulaSettings,originalFormula);
+      assert.deepEqual(restoredBackup.categoryVolumes,originalCategoryRoom.categoryVolumes);
+      assert.equal(restoredBackup.categoryWriteFenceRevision,2);
+      assert.equal(restoredBackup.subItems[0].id,'S1');
+      assert.equal(restoredBackup.x,originalCategoryRoom.x);
+      await expectDenied('PR613 old client cannot change restored fenced category',()=>updateDoc(categoryRoomRef,{
+        ...correction,revision:13,updatedAt:categoryTime+13}));
+      console.log('PASS PR613 fenced Trash lifecycle and ADMIN exact-map backup restore; stale and EDITOR denied');
       console.log('PASS PR613 immutable marker, exact base timestamp/device and note receipt');
       console.log('PASS PR612 coalesced offline receipt proof; stale base and wrong actor denied, formulas retained');
       console.log('PASS PR597 atomic room protection proof; all legitimate writer paths still require integration');
