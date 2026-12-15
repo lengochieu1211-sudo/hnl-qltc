@@ -10,7 +10,7 @@ const rows: InventoryItem[] = Array.from({length:59},(_,i)=>({
  id:'PAGE-'+String(i+1).padStart(4,'0'),itemKind:'material',materialId:i<19?'M-A':'M-B',
  type:'in',materialName:'Tấm nhóm '+(i<19?'A':'B'),unit:'Tấm',quantity:1,date:'2026-11-29',location:'Kho A',handler:'Fixture',
 }));
-const orderSync = {draft:{},expectedDate:'',cloudState:'ready',cloudError:'',saveError:'',pendingCount:0,conflicts:[],eligibleLegacyCount:0,canEdit:false,
+const orderSync = {draft:{},expectedDate:'',cloudState:'ready',materialMode:'legacy',heldMaterialCount:0,getHeldMaterialChanges:()=>[],recoveryScope:'fixture',cloudError:'',saveError:'',pendingCount:0,conflicts:[],eligibleLegacyCount:0,canEdit:false,
  setValue:()=>{},updateExpectedDate:()=>{},flushPending:()=>{},importLocalDraft:()=>{},acceptCloudConflicts:()=>{}} as unknown as WarehouseOrderSync;
 const unexpectedWrite=()=>{document.body.dataset.unexpectedWrite='true';throw Error('Read-only fixture')};
 function Fixture(){
