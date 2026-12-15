@@ -63,7 +63,7 @@ for (const field of ['quantity', 'kgPerUnit']) {
 assert.match(norm, /setKgPerUnitText\(formatWarehouseOrderEditableNumber\(norm\.kgPerUnit, 'kgPerUnit'\)\)/);
 assert.match(equipment, /setKgPerUnitText\(formatWarehouseOrderEditableNumber\(item\.kgPerUnit, 'kgPerUnit'\)\)/);
 assert.match(warehouse, /kgPerUnit: formatWarehouseOrderEditableNumber\(norm\.kgPerUnit, 'kgPerUnit'\)/);
-assert.match(warehouse, /quantity: current\.quantityExpression \|\| \(current\.quantity \? formatWarehouseOrderEditableNumber\(current\.quantity, 'quantity'\)/);
+assert.match(warehouse, /quantity: current\.quantityExpression \|\| \(current\.quantity \? formatWarehouseOrderEditableNumber\(current\.quantity, 'quantity', orderEditDecimalSeparator\)/);
 assert.equal(parseOrderQuantity('20,000'),20000);
 assert.equal(parseOrderWeight('0.030'),0.03);
 assert.equal(isWarehouseOrderExpression('12*5+8'),true);
