@@ -113,6 +113,8 @@ import { resolveRoomQuantityGroup, readRoomQuantityRaw, readRoomQuantityFormula,
 import type { QuantityVariables } from '../utils/roomQuantityFormula';
 import { assertRoomFormulaSnapshotCurrent } from '../utils/roomFormulaRetention';
 import { canChangeRoomMainCategory, planRoomMainCategoryChange, resolveQuickCategoryRecord, type RoomMainCategoryChangeRequest } from '../utils/roomMainCategoryChange';
+import { prepareRoomPasteFormulaFields } from '../utils/floorPlanDuplicateMetadata';
+import { recalculateLinkedRoomQuantities, resolveRoomFormulaCategoryId } from '../utils/roomQuantityAutoUpdate';
 const LazyQuickEditGridModal = React.lazy(() => import('./QuickEditGridModal').then((m) => ({ default: m.QuickEditGridModal })));
 import { UserRole, canManageFloorPlanStructure, canEditDefectData, canDeleteBusinessData } from '../utils/securityUtils';
 import { appendRuntimeDiagnostic } from '../lib/runtimeDiagnostics';
@@ -1974,7 +1976,8 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
 
     const newPastedIds: string[] = [];
 
-    copiedRoomsState.forEach((room) => {
+    const pendingRooms: RoomProgressItem[] = [];
+    const planPaste = () => copiedRoomsState.forEach((room) => {
       let newX = Math.min(100 - (room.width || 20), Math.max(0, room.x + dx));
       let newY = Math.min(100 - (room.height || 15), Math.max(0, room.y + dy));
       let newPoints = undefined;
@@ -2018,7 +2021,11 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         : undefined;
 
       const generatedId = existingRoom ? existingRoom.id : createEntityId('ROOM');
+      if (newPastedIds.includes(generatedId)) throw Error('Nhiều căn trùng đích dán đè. Chưa lưu căn nào.');
       newPastedIds.push(generatedId);
+      const clonedStages = room.subItems?.map(subItem => ({ ...subItem, id: createEntityId('sub-custom') }));
+      const formulaFields = prepareRoomPasteFormulaFields(room, clonedStages, existingRoom, activeFloor.id,
+        (category, floorId) => resolveRoomFormulaCategoryId(category, workVolumes, floorId));
 
       const newRoom: RoomProgressItem = {
         id: generatedId,
@@ -2041,12 +2048,8 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         points: newPoints,
         workCategory: room.workCategory,
         categoryVolumes: room.categoryVolumes ? { ...room.categoryVolumes } : undefined,
-        subItems: room.subItems
-          ? room.subItems.map((subItem) => ({
-              ...subItem,
-              id: createEntityId('sub-custom'),
-            }))
-          : undefined,
+        subItems: clonedStages,
+        ...formulaFields,
         workVolume: room.workVolume,
         volumeUnit: room.volumeUnit,
         isPolyline: room.isPolyline,
@@ -2054,8 +2057,17 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         updatedAt: Date.now()
       };
       
-      onSaveRoomProgress(newRoom);
+      pendingRooms.push(formulaFields.quantityFormulaSettings
+        ? recalculateLinkedRoomQuantities(newRoom, activeFloor, workVolumes) : newRoom);
     });
+    try {
+      planPaste();
+    } catch (error) {
+      alert(error instanceof Error ? error.message : String(error));
+      return;
+    }
+    // Plan every room before writing any room: a rejected formula must not leave a partial paste.
+    pendingRooms.forEach(room => onSaveRoomProgress(room));
 
     if (newPastedIds.length > 0) {
       const lastId = newPastedIds[newPastedIds.length - 1];
