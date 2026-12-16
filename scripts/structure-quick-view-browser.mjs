@@ -95,6 +95,9 @@ try{
     assert.equal(await page.locator('[data-hnl-room-view-detail-table]').count(),mode==='details'?6:0);
     assert.equal(await page.locator('[data-hnl-defect-view-detail-table]').count(),mode==='details'?6:0);
     assert.equal(await page.locator('[data-hnl-defect-view-photo-strips]').count(),mode==='large'?6:0);
+    assert.equal(await page.locator('[data-hnl-defect-list-created-at]').count(),mode==='details'?0:6);
+    assert.equal(await page.locator('[data-hnl-defect-table-created-at]').count(),mode==='details'?6:0);
+    if(mode==='details')assert((await page.locator('[data-hnl-defect-table-created-at]').allTextContents()).every(value=>value.includes('16/12/2026')),'Detail table must retain the original creation date');
     const roomTable=page.getByRole('table',{name:'Bảng chi tiết Căn / Phòng',exact:true}),defectTable=page.getByRole('table',{name:'Bảng chi tiết Defect',exact:true});
     assert.equal(await roomTable.count(),mode==='details'?1:0);assert.equal(await defectTable.count(),mode==='details'?1:0);
     if(mode==='details'){
