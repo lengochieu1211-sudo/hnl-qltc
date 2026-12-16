@@ -63,6 +63,19 @@ try{
   assert.equal(await cards.first().getAttribute('data-hnl-warehouse-voucher-id'),'PAGE-0059');
   await search.fill('');
   const view=page.getByLabel('Kiểu hiển thị nhật ký kho',{exact:true});
+  // Compare actual rendered typography with the visible QuickSort controls.
+  const viewToolbar=page.locator('[data-hnl-quick-view-sort-toolbar]').filter({has:view});
+  const typography=await viewToolbar.evaluate(root=>{
+    const visible=el=>el.getClientRects().length>0&&getComputedStyle(el).visibility!=='hidden';
+    const read=el=>{if(!el)throw Error('Missing typography target');const s=getComputedStyle(el);return {fontSize:s.fontSize,fontWeight:s.fontWeight};};
+    const sort=root.querySelector('[data-hnl-quick-view-sort-controls]');
+    const sortLabel=[...sort.querySelectorAll('span')].find(el=>visible(el)&&/^Sắp xếp(?: nhanh)?:$/.test(el.textContent.trim()));
+    const sortControl=[...sort.querySelectorAll('select,button[title^="Sắp xếp theo"]')].find(visible);
+    return {label:read(root.querySelector('[data-hnl-quick-view-label]')),select:read(root.querySelector('[data-hnl-quick-view-bar] select')),sortLabel:read(sortLabel),sortControl:read(sortControl)};
+  });
+  assert.equal(typography.label.fontSize,'11px');assert.equal(typography.select.fontSize,'11px');
+  assert.deepEqual(typography.label,typography.sortLabel,'View label must match QuickSort typography');
+  assert.deepEqual(typography.select,typography.sortControl,'View selection must match QuickSort typography');
   const table=page.getByRole('table',{name:'Bảng chi tiết nhật ký nhập xuất kho',exact:true});
   const rows=page.locator('[data-hnl-warehouse-journal-detail-row]');
   assert.equal(await view.inputValue(),'list');assert.equal(await table.count(),0);
@@ -91,7 +104,7 @@ try{
   assert.equal(await view.inputValue(),'details');assert.equal(await rows.count(),30);
   await page.locator('[data-page-viewer]').click();assert.equal(await all.count(),0);assert.equal(await page.getByRole('button',{name:/^Xóa phiếu/}).count(),0);assert.equal(await rows.locator('input[type=checkbox]').count(),0);
   assert.equal(await page.locator('body').getAttribute('data-unexpected-write'),null);assert.deepEqual(errors,[]);assert.deepEqual(blocked,[]);
-  results.push({width,dark,focus,topGeometry,geometry,paging:'PASS',selection:'PASS',search:'PASS',detailTable:'PASS',stableSelectionAndPage:'PASS',localPreference:'PASS',viewer:'PASS',businessWrites:0});await context.close();
+  results.push({width,dark,focus,topGeometry,geometry,paging:'PASS',selection:'PASS',search:'PASS',typography,detailTable:'PASS',stableSelectionAndPage:'PASS',localPreference:'PASS',viewer:'PASS',businessWrites:0});await context.close();
  }
  console.log('WAREHOUSE COMPACT PAGINATION GOLDEN PASS '+JSON.stringify(results));
 }finally{fs.writeFileSync('runtime-evidence/warehouse-pagination/results.json',JSON.stringify({head:process.env.GITHUB_SHA||'',results},null,2));await browser?.close();server.kill();}
