@@ -13,7 +13,8 @@ import { saveBlobToDownloads } from '../utils/fileExport';
 import { collectLibraryRows, searchLibraryRows, librarySourceLabel, safeLibraryFileName, imageFileExtension, makePhotoLibraryZip, libraryCsv, LIBRARY_BATCH_LIMIT, LIBRARY_BYTES_LIMIT, type LibraryParents, type LibraryRow, libraryPage, libraryViewLabels, sortLibraryRows, type LibraryViewMode, type LibraryPageSize, type LibrarySort } from '../utils/projectPhotoLibrary';
 
 interface Props extends LibraryParents { projectId:string; accessUid:string; projectName:string; }
-const VIEW_PREF='hnl:photo-library:view-mode:v1';
+// v2 resets the old implicit large-icon preference once; later user choices persist.
+const VIEW_PREF='hnl:photo-library:view-mode:v2';
 // The library intentionally offers view and sorting even for one image.
 const LIBRARY_VIEW_MIN_ITEMS=0;
 const navButton='min-h-9 shrink-0 rounded-lg border border-slate-200 bg-white px-2 text-slate-700 disabled:opacity-40 focus-visible:outline-offset-[-2px] sm:focus-visible:outline-offset-2';
@@ -21,6 +22,71 @@ const actionButton='inline-flex min-h-9 shrink-0 items-center justify-center gap
 const iconGrid: Record<'extra-large'|'large'|'medium'|'small',string> = {'extra-large':'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3',large:'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4',medium:'grid-cols-2 sm:grid-cols-4 lg:grid-cols-5',small:'grid-cols-2 sm:grid-cols-5 lg:grid-cols-7'};
 const safeMime = (mime:string) => ['image/jpeg','image/png','image/webp','image/gif','image/bmp','image/avif','image/heic'].includes(mime);
 const isCurrentUser = (uid:string) => Boolean(uid && getCurrentRealFirebaseUser()?.uid===uid && navigator.onLine);
+const THUMB_MAX_BYTES=25*1024*1024, THUMB_MAX_SIDE=384, THUMB_CACHE_LIMIT=48;
+// In-memory previews only. The existing authorized binary reader remains the sole read path.
+async function makeLibraryThumbnail(blob:Blob,active:()=>boolean):Promise<Blob>{
+  if(!active()||blob.size>THUMB_MAX_BYTES)throw Error('Preview unavailable');
+  const source=URL.createObjectURL(blob);
+  try{
+    const image=new Image();
+    await new Promise<void>((resolve,reject)=>{image.onload=()=>resolve();image.onerror=()=>reject(Error('Unsupported image'));image.src=source;});
+    if(!active()||!image.naturalWidth||!image.naturalHeight||image.naturalWidth*image.naturalHeight>40_000_000)throw Error('Preview unavailable');
+    const scale=Math.min(1,THUMB_MAX_SIDE/Math.max(image.naturalWidth,image.naturalHeight));
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+    const ctx=canvas.getContext('2d');if(!ctx)throw Error('Preview unavailable');
+    ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height);
+    return await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('Preview unavailable')),'image/jpeg',0.78));
+  }finally{URL.revokeObjectURL(source);}
+}
+class LibraryThumbnailPool{
+  private running=0;
+  private queue:Array<()=>void>=[];
+  private cache=new Map<string,Blob>();
+  clear(){this.cache.clear();}
+  private pump(){while(this.running<2&&this.queue.length)this.queue.shift()?.();}
+  request(key:string,load:(active:()=>boolean)=>Promise<Blob>,allowed:()=>boolean,done:(blob:Blob|null)=>void){
+    let cancelled=false;
+    const active=()=>!cancelled&&allowed();
+    const start=()=>{
+      if(!active())return;
+      const existing=this.cache.get(key);
+      if(existing){this.cache.delete(key);this.cache.set(key,existing);done(existing);return;}
+      this.running++;
+      void (async()=>{
+        try{const thumb=await load(active);if(!active())return;
+          this.cache.set(key,thumb);while(this.cache.size>THUMB_CACHE_LIMIT){const oldest=this.cache.keys().next().value;if(oldest===undefined)break;this.cache.delete(oldest);}
+          done(thumb);
+        }catch{if(active())done(null);}
+        finally{this.running--;this.pump();}
+      })();
+    };
+    this.queue.push(start);this.pump();
+    return()=>{cancelled=true;const i=this.queue.indexOf(start);if(i>=0)this.queue.splice(i,1);};
+  }
+}
+function LibraryThumbnail({rowKey,pool,load,allowed,fallback}:{rowKey:string;pool:LibraryThumbnailPool;load:(active:()=>boolean)=>Promise<Blob>;allowed:()=>boolean;fallback:React.ReactNode}){
+  const target=useRef<HTMLDivElement>(null);
+  const [visible,setVisible]=useState(false),[url,setUrl]=useState(''),[failed,setFailed]=useState(false);
+  const latest=useRef({load,allowed});latest.current={load,allowed};
+  useEffect(()=>{
+    if(!target.current||typeof IntersectionObserver==='undefined')return;
+    const observer=new IntersectionObserver(entries=>setVisible(entries.some(e=>e.isIntersecting)),{threshold:0});
+    observer.observe(target.current);return()=>observer.disconnect();
+  },[]);
+  useEffect(()=>{
+    setUrl('');setFailed(false);if(!visible)return;
+    let objectUrl='';
+    const cancel=pool.request(rowKey,active=>latest.current.load(active),()=>latest.current.allowed(),blob=>{
+      if(!blob){setFailed(true);return;}
+      objectUrl=URL.createObjectURL(blob);setUrl(objectUrl);
+    });
+    return()=>{cancel();if(objectUrl)URL.revokeObjectURL(objectUrl);};
+  },[pool,rowKey,visible]);
+  return <div ref={target} className="absolute inset-0 flex items-center justify-center" data-hnl-library-thumbnail={rowKey}>
+    {visible&&url&&!failed?<img src={url} alt="" decoding="async" data-hnl-library-thumbnail-image="true" onError={()=>setFailed(true)} className="h-full w-full object-contain"/>:fallback}
+  </div>;
+}
 function assertPhotoScope(photo:PhotoAttachment, row:LibraryRow, projectId:string) {
   if(photo.id!==row.photo.id || photo.projectId!==projectId || photo.entityId!==row.photo.entityId || photo.entityType!==row.source || photo.category!==row.photo.category || photo.deleted || photo.deletedAt || photo.binaryUploadState==='deleted' || !isPhotoSharedCloudReady(photo)) throw Error('Ảnh không còn thuộc phạm vi được xem.');
 }
@@ -40,12 +106,17 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
   },[openFilter]);
   const [page,setPage]=useState(1),[selected,setSelected]=useState<string[]>([]);
   const [pageSize,setPageSize]=useState<LibraryPageSize>(30),[sort,setSort]=useState<LibrarySort>('date'),[descending,setDescending]=useState(true);
-  const [mode,setMode]=useViewPreferences<LibraryViewMode>(VIEW_PREF,libraryViewLabels,'large');
+  const [mode,setMode]=useViewPreferences<LibraryViewMode>(VIEW_PREF,libraryViewLabels,'list');
   const [loading,setLoading]=useState(true),[message,setMessage]=useState(''),[refresh,setRefresh]=useState(0),[busy,setBusy]=useState(false);
   const [view,setView]=useState<{id:string;url:string}|null>(null),[viewLoading,setViewLoading]=useState(false);
   const alive=useRef(false),generation=useRef(0),viewGeneration=useRef(0),viewUrl=useRef(''),busyRef=useRef(false);
   const rows=useMemo(()=>collectLibraryRows(projectId,photos,{crewRecords,defects,inventory,floorPlans},listVerified ? floorPlans.filter(isFloorPlanCloudBinaryReady) : []),[projectId,photos,crewRecords,defects,inventory,floorPlans,listVerified]);
   const rowRef=useRef(rows);rowRef.current=rows;
+  const thumbnailPool=useMemo(()=>new LibraryThumbnailPool(),[projectId,accessUid,refresh]);
+  const thumbnailScope=JSON.stringify([projectId,accessUid,refresh]);
+  const thumbnailScopeRef=useRef(thumbnailScope);thumbnailScopeRef.current=thumbnailScope;
+  const thumbnailKey=(r:LibraryRow)=>JSON.stringify([r.key,r.photo.entityId,r.photo.updatedAt,r.photo.revision,r.source==='floorPlan'?floorPlans.find(f=>f.id===r.photo.id)?.imageRevision:null]);
+  const activeThumbnailKeys=useRef(new Set<string>());activeThumbnailKeys.current=new Set(rows.map(thumbnailKey));
   const allowed=()=>alive.current && isCurrentUser(accessUid);
   const ensure=()=>{if(!allowed())throw Error('Phiên truy cập dự án đã thay đổi hoặc mất mạng.');};
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;generation.current++;viewGeneration.current++;if(viewUrl.current)URL.revokeObjectURL(viewUrl.current);};},[projectId,accessUid]);
@@ -72,30 +143,39 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
   useEffect(()=>{setPage(1);},[source,query,floor,team,sort,descending,pageSize]);
   useEffect(()=>{if(page!==actualPage)setPage(actualPage);},[page,actualPage]);
   useEffect(()=>{setSelected(old=>old.filter(id=>rows.some(r=>r.key===id)));if(view&&!rows.some(r=>r.key===view.id)){setView(null);viewGeneration.current++;if(viewUrl.current){URL.revokeObjectURL(viewUrl.current);viewUrl.current='';}}},[rows,view]);
-  async function readPhoto(row:LibraryRow):Promise<Blob>{
-    ensure();
+  async function readPhoto(row:LibraryRow,active:()=>boolean=()=>true):Promise<Blob>{
+    const verify=()=>{ensure();if(!active())throw Error('Preview cancelled');};
+    verify();
     if(row.source==='floorPlan'){
-      const latest=await getDocFromServer(doc(db,'projects',projectId,'floor_plans',row.photo.entityId));ensure();
+      const latest=await getDocFromServer(doc(db,'projects',projectId,'floor_plans',row.photo.entityId));verify();
       if(!latest.exists()||latest.metadata.hasPendingWrites)throw Error('Mặt bằng không còn sẵn sàng.');
       const data=latest.data();const plan={...data,id:latest.id} as FloorPlan;
       if((data.id && data.id!==latest.id)||data.deleted||plan.deletedAt!=null||!isFloorPlanCloudBinaryReady(plan)||!rowRef.current.some(r=>r.key===row.key))throw Error('Mặt bằng không còn hiệu lực hoặc chưa đồng bộ ảnh.');
       // Existing cloud binary reader, no remote URL, local/stale cache or image transformation.
-      const result=await downloadFloorPlanBlobFromCloud(projectId,plan);ensure();
+      const result=await downloadFloorPlanBlobFromCloud(projectId,plan);verify();
       if(!rowRef.current.some(r=>r.key===row.key)||!result?.blob.size||!safeMime(result.blob.type))throw Error('Không tải được ảnh mặt bằng.');
       return result.blob;
     }
-    const latest=await getDocFromServer(doc(db,'projects',projectId,'photos',row.photo.id));ensure();
+    const latest=await getDocFromServer(doc(db,'projects',projectId,'photos',row.photo.id));verify();
     if(!latest.exists()||latest.metadata.hasPendingWrites)throw Error('Ảnh không còn sẵn sàng.');
     const meta={...latest.data(),id:latest.id} as PhotoAttachment;
     assertPhotoScope(meta,row,projectId);
     if(!rowRef.current.some(r=>r.key===row.key && r.photo.entityId===row.photo.entityId))throw Error('Bản ghi gốc không còn hiệu lực.');
     const parentCollection = {crewRecord:'crew_records',defect:'defects',inventory:'inventory'}[row.source];
-    const parent = await getDocFromServer(doc(db,'projects',projectId,parentCollection,meta.entityId));ensure();
+    const parent = await getDocFromServer(doc(db,'projects',projectId,parentCollection,meta.entityId));verify();
     if(!parent.exists() || parent.metadata.hasPendingWrites || parent.data().deleted || parent.data().deletedAt != null)throw Error('Bản ghi gốc không còn hiệu lực.');
     const blob=await downloadPhotoBlobFromCloud(projectId,meta.id,meta.mimeType);
-    ensure();if(!rowRef.current.some(r=>r.key===row.key && r.photo.entityId===row.photo.entityId))throw Error('Bản ghi gốc đã thay đổi.');
+    verify();if(!rowRef.current.some(r=>r.key===row.key && r.photo.entityId===row.photo.entityId))throw Error('Bản ghi gốc đã thay đổi.');
     if(!blob?.size || !safeMime(blob.type))throw Error('Ảnh không tải được hoặc định dạng chưa hỗ trợ.');
     return blob;
+  }
+  const mayPreview=(key:string)=>thumbnailScopeRef.current===thumbnailScope && allowed() && activeThumbnailKeys.current.has(key);
+  async function readThumbnail(row:LibraryRow,key:string,active:()=>boolean){
+    const token=generation.current;
+    const valid=()=>active()&&token===generation.current&&mayPreview(key);
+    if(!valid()||(row.photo.fileSize||0)>THUMB_MAX_BYTES)throw Error('Preview unavailable');
+    const blob=await readPhoto(row,valid);
+    return makeLibraryThumbnail(blob,valid);
   }
   const previewRef=useRef<HTMLDivElement>(null);
   useEffect(()=>{if(view)previewRef.current?.scrollIntoView({block:'nearest'});},[view]);
@@ -164,7 +244,7 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
   const downloadButton=(r:LibraryRow)=><button type="button" disabled={busy} onClick={()=>void download([r.key])} aria-label="Tải ảnh" className={actionButton}><Download className="h-4 w-4" aria-hidden="true"/>Tải ảnh</button>;
   if(!isCurrentUser(accessUid))return <p>Thư viện ảnh cần kết nối và quyền dự án đã xác minh.</p>;
   return <div data-hnl-project-photo-library="true" className="min-w-0 space-y-3 text-xs text-slate-700">
-    <p className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] leading-5 text-slate-600">Ảnh đã đồng bộ từ Mặt bằng, Quân số, Defect và Kho vật tư. Mọi kiểu hiển thị chỉ tải nội dung ảnh khi nhấn Xem hoặc Tải ảnh.</p>
+    <p className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] leading-5 text-slate-600">Ảnh đã đồng bộ từ Mặt bằng, Quân số, Defect và Kho vật tư. Danh sách và Chi tiết chỉ đọc thông tin. Các kiểu biểu tượng tự tải ảnh thu nhỏ khi cuộn đến; nhấn Xem hoặc Tải ảnh để lấy ảnh gốc.</p>
     <div data-hnl-library-filters="true" className="min-w-0 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
       <div ref={filterRoot} data-hnl-library-filter-row="true" className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[repeat(3,minmax(0,1fr))_auto]">
         {renderFilter('source','Nguồn ảnh','Tất cả nguồn',Object.entries(librarySourceLabel).map(([value,label])=>({value,label})),source,setSource)}
@@ -204,7 +284,7 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
       <div data-hnl-library-icon-grid={mode} className={'grid min-w-0 gap-2.5 '+iconGrid[mode]}>
       {visible.map(r=><article key={r.key} data-hnl-library-row={r.key} className={'flex min-w-0 flex-col gap-2 rounded-xl border bg-white p-2.5 shadow-sm transition-colors '+(selected.includes(r.key)?'border-indigo-300 ring-1 ring-indigo-200':'border-slate-200')}>
         <button type="button" data-hnl-library-manual-view={r.key} disabled={viewLoading} onClick={()=>void openPhoto(r)} aria-label={'Xem '+r.label} className={'relative flex w-full items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-50 font-semibold text-indigo-600 hover:bg-indigo-50 disabled:opacity-50 '+(mode==='extra-large'?'aspect-[4/3]':mode==='large'?'aspect-square':mode==='medium'?'aspect-square':'aspect-square')}>
-          <div className="flex flex-col items-center gap-1 p-2 text-center"><ImageIcon className={mode==='extra-large'?'h-12 w-12':mode==='large'?'h-8 w-8':mode==='medium'?'h-6 w-6':'h-4 w-4'} aria-hidden="true"/><span className="text-[10px]">Nhấn để xem</span></div>
+          <LibraryThumbnail key={thumbnailScope+thumbnailKey(r)} rowKey={thumbnailKey(r)} pool={thumbnailPool} allowed={()=>mayPreview(thumbnailKey(r))} load={active=>readThumbnail(r,thumbnailKey(r),active)} fallback={<div className="flex flex-col items-center gap-1 p-2 text-center"><ImageIcon className={mode==='extra-large'?'h-12 w-12':mode==='large'?'h-8 w-8':mode==='medium'?'h-6 w-6':'h-4 w-4'} aria-hidden="true"/><span className="text-[10px]">Nhấn để xem</span></div>}/>
         </button>
         <label className="flex min-h-7 items-center gap-2 text-[11px] font-semibold text-slate-700">{checkbox(r)}Chọn ảnh</label>
         <p className="break-words font-bold text-slate-800">{librarySourceLabel[r.source]} · {r.label}</p>
