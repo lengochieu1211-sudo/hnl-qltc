@@ -60,6 +60,22 @@ try{
   assert.equal(await page.locator('[data-hnl-library-pagination]').count(),1,'No duplicate bottom pagination on a single page');
   assert.equal(await page.locator('[data-hnl-library-pagination="top"] [data-hnl-library-selection-actions]').count(),1,'Pagination and selection share one toolbar');
   assert.equal(await page.getByText('1–4 / 4 ảnh · Đã chọn 0/30',{exact:true}).count(),1);
+  const filterLayout=await page.locator('[data-hnl-library-filters]').evaluate(el=>{
+    const row=el.querySelector('[data-hnl-library-filter-row]');
+    const boxes=Array.from(row.children).map(c=>c.getBoundingClientRect());
+    const search=el.querySelector('input[aria-label="Tìm ảnh"]').getBoundingClientRect();
+    const bounds=row.getBoundingClientRect();
+    return {tops:boxes.map(b=>Math.round(b.top)),heights:boxes.map(b=>b.height),filterBottom:bounds.bottom,searchTop:search.top,searchWidth:search.width,rowWidth:bounds.width,fits:el.scrollWidth<=el.clientWidth+1,labels:Array.from(row.children).map(c=>c.getAttribute('aria-label')||c.textContent.trim())};
+  });
+  assert.deepEqual(filterLayout.labels,['Nguồn ảnh','Tải lại','Lọc tầng','Lọc đội']);
+  assert(filterLayout.fits&&filterLayout.searchTop>=filterLayout.filterBottom&&Math.abs(filterLayout.searchWidth-filterLayout.rowWidth)<=1,'Search full width below filters');
+  assert(filterLayout.heights.every(h=>h>=40),'Filter touch targets');
+  assert.equal(new Set(filterLayout.tops).size,width>=640?1:2,'Four filters one desktop row, two rows on narrow mobile');
+  await page.getByLabel('Lọc tầng').selectOption('Tầng 1');assert.equal(await page.locator('[data-hnl-library-row]').count(),3);
+  await page.getByLabel('Lọc tầng').selectOption('');
+  await page.getByLabel('Lọc đội').selectOption('Đội 1');assert.equal(await page.locator('[data-hnl-library-row]').count(),1);
+  await page.getByLabel('Lọc đội').selectOption('');assert.equal(await page.locator('[data-hnl-library-row]').count(),4);
+  await page.screenshot({path:out+'/'+profile+'-filter-search-layout.png',fullPage:true});
   const layout=await page.locator('[data-hnl-quick-view-sort-toolbar]').evaluate(el=>{
     const view=el.querySelector('select[aria-label="Kiểu hiển thị ảnh"]').getBoundingClientRect();
     const sort=el.querySelector('[data-hnl-quick-view-sort-controls]').getBoundingClientRect();
