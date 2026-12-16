@@ -1,9 +1,12 @@
 import type { PhotoAttachment } from './photoStorage';
 import type { CrewRecord, DefectItem, InventoryItem, FloorPlan } from '../types';
 
-export type LibrarySource = 'crewRecord' | 'defect' | 'inventory';
+export type LibrarySource = 'crewRecord' | 'defect' | 'inventory' | 'floorPlan';
+// UI-only projection: never persisted as a PhotoAttachment.
+type LibraryPhoto = Omit<PhotoAttachment, 'entityType'> & { entityType: PhotoAttachment['entityType'] | 'floorPlan' };
 export interface LibraryRow {
-  photo: PhotoAttachment;
+  key: string;
+  photo: LibraryPhoto;
   source: LibrarySource;
   label: string;
   parentNote: string;
@@ -18,7 +21,7 @@ export interface LibraryParents {
   floorPlans: readonly FloorPlan[];
 }
 const active = (v: {deletedAt?: number | null}) => v.deletedAt == null && !(v as {deleted?: boolean}).deleted;
-export function collectLibraryRows(projectId: string, photos: readonly PhotoAttachment[], parents: LibraryParents): LibraryRow[] {
+export function collectLibraryRows(projectId: string, photos: readonly PhotoAttachment[], parents: LibraryParents, readyFloorPlans: readonly FloorPlan[] = []): LibraryRow[] {
   const crews = new Map(parents.crewRecords.filter(active).map(v => [v.id,v]));
   const defects = new Map(parents.defects.filter(active).map(v => [v.id,v]));
   const inventory = new Map(parents.inventory.filter(active).map(v => [v.id,v]));
@@ -30,19 +33,26 @@ export function collectLibraryRows(projectId: string, photos: readonly PhotoAtta
     const source = photo.entityType;
     if (source === 'crewRecord' && photo.category === 'crew_progress') {
       const parent = crews.get(photo.entityId); if (!parent) continue;
-      out.push({photo,source,label:parent.taskDescription || 'Báo quân số',parentNote:parent.notes || '',floor:floors.get(photo.floorId || parent.floorId || '') || parent.floorName || '',team:parent.teamName || '',date:parent.date || ''});
+      out.push({key:'photo:'+photo.id,photo,source,label:parent.taskDescription || 'Báo quân số',parentNote:parent.notes || '',floor:floors.get(photo.floorId || parent.floorId || '') || parent.floorName || '',team:parent.teamName || '',date:parent.date || ''});
     } else if (source === 'defect' && (photo.category === 'defect_before' || photo.category === 'defect_after')) {
       const parent = defects.get(photo.entityId); if (!parent) continue;
-      out.push({photo,source,label:(photo.category === 'defect_before' ? 'Trước khi sửa: ' : 'Sau khi sửa: ') + (parent.description || 'Defect'),parentNote:parent.description || '',floor:floors.get(photo.floorId || parent.floorId || '') || '',team:parent.assignedTo || '',date:parent.createdAt || ''});
+      out.push({key:'photo:'+photo.id,photo,source,label:(photo.category === 'defect_before' ? 'Trước khi sửa: ' : 'Sau khi sửa: ') + (parent.description || 'Defect'),parentNote:parent.description || '',floor:floors.get(photo.floorId || parent.floorId || '') || '',team:parent.assignedTo || '',date:parent.createdAt || ''});
     } else if (source === 'inventory' && photo.category === 'warehouse_receipt') {
       const parent = inventory.get(photo.entityId); if (!parent) continue;
-      out.push({photo,source,label:(parent.type === 'in' ? 'Nhập kho: ' : 'Xuất kho: ') + parent.materialName,parentNote:parent.notes || '',floor:floors.get(photo.floorId || parent.sourceFloorId || '') || '',team:'',date:parent.date || ''});
+      out.push({key:'photo:'+photo.id,photo,source,label:(parent.type === 'in' ? 'Nhập kho: ' : 'Xuất kho: ') + parent.materialName,parentNote:parent.notes || '',floor:floors.get(photo.floorId || parent.sourceFloorId || '') || '',team:'',date:parent.date || ''});
     } else continue;
     seen.add(photo.id);
   }
-  return out.sort((a,b) => (Number(b.photo.takenAt || b.photo.createdAt) || 0) - (Number(a.photo.takenAt || a.photo.createdAt) || 0) || a.photo.id.localeCompare(b.photo.id));
+  const listedFloors = new Set<string>();
+  for (const plan of readyFloorPlans) {
+    if (!plan.id || !active(plan) || !floors.has(plan.id) || listedFloors.has(plan.id)) continue;
+    listedFloors.add(plan.id);
+    const photo: LibraryPhoto = {id:plan.id,projectId,entityType:'floorPlan',entityId:plan.id,fileName:plan.floorName || plan.id,mimeType:plan.imageMimeType || '',fileSize:plan.imageFileSize,createdAt:Number(plan.createdAt || Date.parse(plan.uploadedAt) || 0),updatedAt:Number(plan.updatedAt || 0),revision:plan.revision};
+    out.push({key:'floor:'+plan.id,photo,source:'floorPlan',label:plan.floorName || 'Mặt bằng',parentNote:'',floor:plan.floorName || '',team:'',date:plan.uploadedAt || ''});
+  }
+  return out.sort((a,b) => (Number(b.photo.takenAt || b.photo.createdAt) || 0) - (Number(a.photo.takenAt || a.photo.createdAt) || 0) || a.key.localeCompare(b.key));
 }
-export const librarySourceLabel: Record<LibrarySource,string> = {crewRecord:'Quân số',defect:'Defect',inventory:'Kho vật tư'};
+export const librarySourceLabel: Record<LibrarySource,string> = {crewRecord:'Quân số',defect:'Defect',inventory:'Kho vật tư',floorPlan:'Mặt bằng'};
 export function searchLibraryRows(rows: readonly LibraryRow[], source: string, query: string, floor = '', team = ''): LibraryRow[] {
   const q = query.trim().normalize('NFC').toLocaleLowerCase('vi-VN');
   return rows.filter(r => (source === 'all' || r.source === source) && (!floor || r.floor === floor) && (!team || r.team === team) &&
