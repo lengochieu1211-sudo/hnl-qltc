@@ -60,6 +60,28 @@ const defectBusinessDayNumber = (value: string): number | null => {
   return Math.floor(utc / DEFECT_DAY_MS);
 };
 
+/** Display only: a new defect is "new" for its Vietnam creation day.
+ * Missing or invalid creation dates cannot be assumed to be today.
+ * Persisted status remains authoritative for filtering, permissions and sync.
+ */
+export function getDefectStatusLabel(defect: Pick<DefectItem, 'status' | 'createdAt'>, now: Date = new Date()): string {
+  if (defect.status !== 'Mới phát hiện') return defect.status;
+  if (!defect.createdAt || !Number.isFinite(now.getTime())) return 'Chưa xử lý';
+  const raw = String(defect.createdAt).trim();
+  const ymd = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:$|[T\s]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$)/i.exec(raw);
+  const dmy = /^(?:\d{1,2}:\d{2}(?::\d{2})?\s+)?(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?$/.exec(raw);
+  if (ymd || dmy) {
+    const [year, month, day] = ymd ? ymd.slice(1).map(Number) : [Number(dmy![3]), Number(dmy![2]), Number(dmy![1])];
+    const check = new Date(Date.UTC(year, month - 1, day));
+    if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) return 'Chưa xử lý';
+  } else if (!/^\d{12,14}$/.test(raw)) {
+    return 'Chưa xử lý';
+  }
+  const created = defectBusinessDayNumber(raw);
+  const today = defectBusinessDayNumber(toLocalDateInputValue(now));
+  return created !== null && created === today ? 'Mới phát hiện' : 'Chưa xử lý';
+}
+
 export function getDefectOverdueInfo(defect: DefectItem, now: Date = new Date()): DefectOverdueInfo {
   const isFinished = defect.status === 'Đã khắc phục' || defect.status === 'Đã nghiệm thu';
 

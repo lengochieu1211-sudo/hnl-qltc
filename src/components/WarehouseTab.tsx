@@ -49,6 +49,8 @@ import { listWarehouseMaterialCategories, resolveWarehouseMaterialCategory } fro
 import { canonicalWorkCategoryId, normalizeLinkText } from '../utils/linkageIntegrity';
 import { assertSafeExcelImportFile, parseExcelNumberRecord, parseExcelStringArray, parseExcelStringRecord, readExcelFormulaByHeaders, sameStringSet } from '../utils/excelImportUtils';
 import { QuickSortBar } from './QuickSortBar';
+import { QuickViewBar, QuickViewSortToolbar } from './QuickViewSortToolbar';
+import { useViewPreferences } from '../hooks/useViewPreferences';
 import { compareMaterialGroupPriority, compareWarehouseOrderDisplayItems } from '../utils/catalogDisplayOrder';
 import { equipmentIdentityKey, EquipmentUnitMigrationRequiredError, saveEquipmentCatalogBatch, subscribeEquipmentCatalog, type EquipmentCatalogRecord, type EquipmentCatalogInput } from '../lib/equipmentCatalog';
 import type { WarehouseUnitRenameInput } from '../lib/warehouseUnitMigration';
@@ -215,6 +217,16 @@ const WarehouseVoucherPhotoDraft: React.FC<{ files: File[]; onChange: (files: Fi
   );
 };
 
+const JOURNAL_VIEW_LABELS = { list: 'Danh sách', details: 'Chi tiết' } as const;
+function WarehouseJournalLayout({details,children}:{details:boolean;children:React.ReactNode}){
+  if(!details)return <div data-hnl-pc-v3-inner="warehouse-voucher-card-grid" className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">{children}</div>;
+  return <div data-hnl-pc-v3-inner="warehouse-voucher-card-grid" className="max-w-full min-w-0 overflow-x-auto rounded-xl border border-slate-200 bg-white">
+    <table aria-label="Bảng chi tiết nhật ký nhập xuất kho" className="w-full min-w-[1080px] text-left text-[11px]">
+      <thead className="bg-slate-50 text-slate-700"><tr>{['Chọn','STT','Mã phiếu','Loại phiếu / hàng','Vật tư / Thiết bị','Số lượng / ĐVT','Vị trí / Tầng','Ngày','Người thực hiện','Ghi chú / Điều chuyển','Thao tác'].map(label=><th key={label} scope="col" className="px-2 py-2 whitespace-nowrap">{label}</th>)}</tr></thead>
+      <tbody>{children}</tbody>
+    </table>
+  </div>;
+}
 export const WarehouseTab: React.FC<WarehouseTabProps> = ({
   readCache,
   isActive = true,
@@ -272,6 +284,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
   const [inventorySortBy, setInventorySortBy] = useState<'date' | 'material' | 'location' | 'handler'>('date');
   const [inventorySortOrder, setInventorySortOrder] = useState<'asc' | 'desc'>('desc');
   const [journalPageSize, setJournalPageSize] = useState<30 | 50 | 100>(30);
+  const [journalView, setJournalView] = useViewPreferences<keyof typeof JOURNAL_VIEW_LABELS>('hnl:warehouse-journal:view-mode:v1', JOURNAL_VIEW_LABELS, 'list');
   const [journalPagination, setJournalPagination] = useState({ scope: '', page: 1 });
   const [showAddForm, setShowAddForm] = useState(false);
   const [destinationProjectId, setDestinationProjectId] = useState('');
@@ -4078,7 +4091,9 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         </div>
 
         <div className="min-w-0 lg:flex-1" data-hnl-warehouse-sort-controls="true">
-        <QuickSortBar
+        <QuickViewSortToolbar itemCount={filteredInventory.length}
+          view={<QuickViewBar labels={JOURNAL_VIEW_LABELS} value={journalView} onChange={setJournalView} ariaLabel="Kiểu hiển thị nhật ký kho"/>}
+          sort={<QuickSortBar
           itemCount={filteredInventory.length}
           options={[
             { key: 'date', label: 'Ngày', kind: 'date', defaultOrder: 'desc' },
@@ -4091,7 +4106,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
           onChange={(key, order) => { setInventorySortBy(key); setInventorySortOrder(order); }}
           onToggleOrder={() => setInventorySortOrder((order) => order === 'asc' ? 'desc' : 'asc')}
           onReset={() => { setInventorySortBy('date'); setInventorySortOrder('desc'); }}
-        />
+        />}/>
         </div>
         </div>
       </div>
@@ -4179,20 +4194,11 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
             Không tìm thấy lịch sử giao dịch kho phù hợp
           </div>
         ) : (
-          <div data-hnl-pc-v3-inner="warehouse-voucher-card-grid" className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
-          {visibleInventory.map((item) => (
-            <div
-              key={item.id}
-              className={`bg-white rounded-2xl p-3.5 border transition-all duration-150 space-y-2 hover:border-slate-300 ${
-                selectedInventoryIds.has(item.id)
-                  ? 'border-indigo-300 bg-indigo-50/10 shadow-xs'
-                  : expandedInventoryId === item.id
-                    ? 'border-indigo-400 ring-1 ring-indigo-200 shadow-sm'
-                    : 'border-slate-200 shadow-sm'
-              }`}
-            >
-              <div className="flex items-start gap-2.5">
-                {hasDeleteAccess && !item.warehouseTransferId && <input
+          <WarehouseJournalLayout details={journalView==='details'}>
+          {visibleInventory.map((item) => {
+            // The visible page is bounded to 100 records; numbering follows its existing order.
+            const index = journalView === 'details' ? visibleInventory.indexOf(item) : 0;
+            const selection = hasDeleteAccess && !item.warehouseTransferId && <input
                   type="checkbox"
                   checked={selectedInventoryIds.has(item.id)}
                   onChange={(e) => {
@@ -4203,27 +4209,8 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
                     }
                   }}
                   className="mt-1 w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer shrink-0"
-                />}
-
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex min-w-0 flex-1 items-start gap-2">
-                      <span
-                        className={`p-1.5 rounded-lg shrink-0 ${
-                          item.type === 'in'
-                            ? 'bg-emerald-100 text-emerald-700'
-                            : 'bg-amber-100 text-amber-700'
-                        }`}
-                      >
-                        {item.type === 'in' ? (
-                          <ArrowDownLeft className="w-4 h-4" />
-                        ) : (
-                          <ArrowUpRight className="w-4 h-4" />
-                        )}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                          <button
+                />;
+            const voucherIdentity = <><button
                             type="button"
                             data-hnl-warehouse-voucher-id={item.id}
                             title={`Mã phiếu: ${item.id}`}
@@ -4254,7 +4241,98 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
                             >
                               {copiedInventoryId === item.id ? 'Đã sao chép' : 'Sao chép'}
                             </button>
-                          )}
+                          )}</>;
+            const transferNotice = item.warehouseTransferId && (
+                    <div className="text-[11px] font-semibold text-blue-800 rounded-lg bg-blue-50 px-2 py-1.5"
+                      title={`Mã liên kết: ${item.warehouseTransferId}`}>
+                      Điều chuyển: {transferProjectName(item.type === 'out' ? currentProjectId : item.transferFromProjectId)}
+                      {' → '}{transferProjectName(item.type === 'out' ? item.transferToProjectId : currentProjectId)}
+                      <span className="ml-1 font-normal text-slate-600">· Chỉ sửa đồng bộ cả hai dự án</span>
+                    </div>
+                  );
+            const voucherActions = (<div className="flex flex-wrap justify-end gap-3 pt-1">
+                    {currentProjectId && roleResolved && (
+                      <div data-hnl-warehouse-photo-voucher={item.id} data-hnl-warehouse-photo-status={item.id} className="mr-auto min-w-0 max-w-full">
+                        {/* Keep the existing read-only full-screen viewer; defer offscreen reads. */}
+                        <WarehouseJournalPhotoGate key={`${currentProjectId}:${item.id}`}>
+                          <PhotoAttachmentPicker
+                            key={`${currentProjectId}:${item.id}`}
+                            projectId={currentProjectId} entityType="inventory" entityId={item.id}
+                            category="warehouse_receipt" label="Ảnh giao nhận" maxPhotos={10}
+                            readOnly compactViewerButton
+                          />
+                        </WarehouseJournalPhotoGate>
+                      </div>
+                    )}
+                    {hasEditAccess && onUpdateInventory && (!item.warehouseTransferId || canAmendTransfer(item)) && (
+                      <button
+                        type="button"
+                        onClick={() => openEditInventory(item)}
+                        className="text-[11px] text-indigo-600 hover:text-indigo-800 flex items-center gap-1 font-semibold"
+                        title={`Sửa phiếu ${item.type === 'in' ? 'nhập kho' : 'xuất kho'}`}
+                        aria-label={`${item.warehouseTransferId ? 'Điều chỉnh' : 'Sửa'} phiếu ${item.type === 'in' ? 'nhập kho' : 'xuất kho'}: ${displayNames.forItem(item)}`}
+                      >
+                        <Edit2 className="w-3 h-3" /> {item.warehouseTransferId ? 'Điều chỉnh' : 'Sửa'}
+                      </button>
+                    )}
+                    {hasDeleteAccess && !item.warehouseTransferId && (
+                      <button
+                        type="button"
+                        onClick={() => setDeletingInventoryTarget(item)}
+                        className="text-[11px] text-rose-500 hover:text-rose-700 flex items-center gap-1 font-semibold"
+                        title={`Xóa phiếu ${item.type === 'in' ? 'nhập kho' : 'xuất kho'}`}
+                        aria-label={`Xóa phiếu ${item.type === 'in' ? 'nhập kho' : 'xuất kho'}: ${displayNames.forItem(item)}`}
+                      >
+                        <Trash2 className="w-3 h-3" /> Xóa
+                      </button>
+                    )}
+                  </div>);
+            if(journalView==='details')return <tr key={item.id} data-hnl-warehouse-journal-detail-row={item.id} className={`border-t border-slate-200 text-slate-700 ${selectedInventoryIds.has(item.id)?'bg-indigo-50':expandedInventoryId===item.id?'bg-indigo-50/50':'hover:bg-slate-50'}`}>
+              <td className="px-2 py-2">{selection}</td>
+              <td className="px-2 py-2 text-center tabular-nums text-slate-500">{journalStart+index+1}</td>
+              <td className="px-2 py-2 min-w-[116px] max-w-[200px]">{voucherIdentity}</td>
+              <td className="px-2 py-2 whitespace-nowrap"><span className={item.type==='in'?'font-semibold text-emerald-700':'font-semibold text-amber-700'}>{item.type==='in'?'Nhập kho':'Xuất kho'}</span><div>{item.itemKind==='equipment'?'Thiết bị':'Vật tư'}</div></td>
+              <td className="px-2 py-2 min-w-[160px] font-bold break-words text-slate-900">{displayNames.forItem(item)}</td>
+              <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums font-bold">{item.type==='in'?'+':'-'}{formatDecimal(item.quantity)} <span className="font-medium">{item.unit}</span></td>
+              <td className="px-2 py-2 min-w-[100px] break-words">{item.location}</td>
+              <td className="px-2 py-2 whitespace-nowrap">{formatDateDDMMYYYY(item.date)}</td>
+              <td className="px-2 py-2 min-w-[100px] break-words">{item.handler}</td>
+              <td className="px-2 py-2 min-w-[160px] break-words">{item.notes?readableWarehouseTransferNotes(item.notes):'—'}{transferNotice}</td>
+              <td className="px-2 py-2 min-w-[130px]">{voucherActions}</td>
+            </tr>;
+            return (
+            <div
+              key={item.id}
+              className={`bg-white rounded-2xl p-3.5 border transition-all duration-150 space-y-2 hover:border-slate-300 ${
+                selectedInventoryIds.has(item.id)
+                  ? 'border-indigo-300 bg-indigo-50/10 shadow-xs'
+                  : expandedInventoryId === item.id
+                    ? 'border-indigo-400 ring-1 ring-indigo-200 shadow-sm'
+                    : 'border-slate-200 shadow-sm'
+              }`}
+            >
+              <div className="flex items-start gap-2.5">
+                {selection}
+
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 flex-1 items-start gap-2">
+                      <span
+                        className={`p-1.5 rounded-lg shrink-0 ${
+                          item.type === 'in'
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : 'bg-amber-100 text-amber-700'
+                        }`}
+                      >
+                        {item.type === 'in' ? (
+                          <ArrowDownLeft className="w-4 h-4" />
+                        ) : (
+                          <ArrowUpRight className="w-4 h-4" />
+                        )}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                          {voucherIdentity}
                           <span
                             className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
                             item.type === 'in'
@@ -4301,56 +4379,13 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
                     </div>
                   </div>
 
-                  {item.warehouseTransferId && (
-                    <div className="text-[11px] font-semibold text-blue-800 rounded-lg bg-blue-50 px-2 py-1.5"
-                      title={`Mã liên kết: ${item.warehouseTransferId}`}>
-                      Điều chuyển: {transferProjectName(item.type === 'out' ? currentProjectId : item.transferFromProjectId)}
-                      {' → '}{transferProjectName(item.type === 'out' ? item.transferToProjectId : currentProjectId)}
-                      <span className="ml-1 font-normal text-slate-600">· Chỉ sửa đồng bộ cả hai dự án</span>
-                    </div>
-                  )}
-                  <div className="flex flex-wrap justify-end gap-3 pt-1">
-                    {currentProjectId && roleResolved && (
-                      <div data-hnl-warehouse-photo-voucher={item.id} data-hnl-warehouse-photo-status={item.id} className="mr-auto min-w-0 max-w-full">
-                        {/* Keep the existing read-only full-screen viewer; defer offscreen reads. */}
-                        <WarehouseJournalPhotoGate key={`${currentProjectId}:${item.id}`}>
-                          <PhotoAttachmentPicker
-                            key={`${currentProjectId}:${item.id}`}
-                            projectId={currentProjectId} entityType="inventory" entityId={item.id}
-                            category="warehouse_receipt" label="Ảnh giao nhận" maxPhotos={10}
-                            readOnly compactViewerButton
-                          />
-                        </WarehouseJournalPhotoGate>
-                      </div>
-                    )}
-                    {hasEditAccess && onUpdateInventory && (!item.warehouseTransferId || canAmendTransfer(item)) && (
-                      <button
-                        type="button"
-                        onClick={() => openEditInventory(item)}
-                        className="text-[11px] text-indigo-600 hover:text-indigo-800 flex items-center gap-1 font-semibold"
-                        title={`Sửa phiếu ${item.type === 'in' ? 'nhập kho' : 'xuất kho'}`}
-                        aria-label={`${item.warehouseTransferId ? 'Điều chỉnh' : 'Sửa'} phiếu ${item.type === 'in' ? 'nhập kho' : 'xuất kho'}: ${displayNames.forItem(item)}`}
-                      >
-                        <Edit2 className="w-3 h-3" /> {item.warehouseTransferId ? 'Điều chỉnh' : 'Sửa'}
-                      </button>
-                    )}
-                    {hasDeleteAccess && !item.warehouseTransferId && (
-                      <button
-                        type="button"
-                        onClick={() => setDeletingInventoryTarget(item)}
-                        className="text-[11px] text-rose-500 hover:text-rose-700 flex items-center gap-1 font-semibold"
-                        title={`Xóa phiếu ${item.type === 'in' ? 'nhập kho' : 'xuất kho'}`}
-                        aria-label={`Xóa phiếu ${item.type === 'in' ? 'nhập kho' : 'xuất kho'}: ${displayNames.forItem(item)}`}
-                      >
-                        <Trash2 className="w-3 h-3" /> Xóa
-                      </button>
-                    )}
-                  </div>
+                  {transferNotice}
+                  {voucherActions}
                 </div>
               </div>
             </div>
-          ))}
-          </div>
+          );})}
+          </WarehouseJournalLayout>
         )}
         {journalPageCount > 1 && renderJournalNavigation('bottom')}
       </div>

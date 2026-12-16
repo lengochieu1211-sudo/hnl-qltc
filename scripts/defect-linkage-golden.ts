@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { getDefectStatusLabel } from '../src/utils/defectUtils';
 import { findRoomForDefectPoint, reconcileDefectLinkage, resolveDefectLinkageFromSelection } from '../src/utils/defectLinkageUtils';
 import type { DefectItem, RoomProgressItem, TeamInfo } from '../src/types';
 
@@ -122,3 +123,19 @@ assert.doesNotMatch(floorPlanSource, /Đội Defect đang chọn:/, 'Defect form
 assert.doesNotMatch(floorPlanSource, />Căn này chưa có đội</, 'ambiguous legacy room-team warning must not hide a valid Defect team selection');
 
 console.log('Defect Linkage Golden: PASS');
+
+const vnMidnight = new Date('2026-12-16T17:00:00Z');
+const justBefore = new Date('2026-12-16T16:59:59Z');
+const sameDay = {...base, createdAt: '2026-12-16T02:00:00Z'};
+assert.equal(getDefectStatusLabel(sameDay, justBefore), 'Mới phát hiện');
+assert.equal(getDefectStatusLabel(sameDay, vnMidnight), 'Chưa xử lý');
+assert.equal(getDefectStatusLabel({...base, createdAt:'2026-12-16T17:00:00Z'}, vnMidnight), 'Mới phát hiện');
+assert.equal(getDefectStatusLabel({...base, createdAt:'15/08/2026'}, vnMidnight), 'Chưa xử lý');
+assert.equal(getDefectStatusLabel({...base, createdAt:''}, vnMidnight), 'Chưa xử lý');
+assert.equal(getDefectStatusLabel({...base, createdAt:'2026-02-30'}, new Date('2026-03-02T00:00:00Z')), 'Chưa xử lý');
+assert.equal(getDefectStatusLabel({...base, createdAt:'2026-02-30T02:00:00Z'}, new Date('2026-03-02T00:00:00Z')), 'Chưa xử lý');
+assert.equal(getDefectStatusLabel({...sameDay, status:'Đang sửa'}, vnMidnight), 'Đang sửa');
+assert.equal(getDefectStatusLabel({...sameDay, status:'Đã khắc phục'}, vnMidnight), 'Đã khắc phục');
+assert.equal(getDefectStatusLabel({...sameDay, status:'Đã nghiệm thu'}, vnMidnight), 'Đã nghiệm thu');
+assert.equal(sameDay.status, 'Mới phát hiện', 'Display must never mutate persisted status');
+console.log('Defect Vietnam day display: PASS');

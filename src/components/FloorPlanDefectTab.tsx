@@ -85,7 +85,7 @@ import { resolveDirectHighlightLaunchCategory } from '../utils/floorHighlightDir
 import { getRoomColorStyle, ROOM_COLOR_PALETTE } from '../utils/colorPalette';
 import { buildFloorHighlightColorLegend, mainHighlightColorKey, childHighlightColorKey } from '../utils/highlightCategoryColors';
 import { getRoomMapStageLabels, getRoomMapConstructionIcon, getRoomMapInspectionIcon } from '../utils/roomMapStageLabels';
-import { getDefectOverdueInfo, getDefectShortCode } from '../utils/defectUtils';
+import { getDefectOverdueInfo, getDefectShortCode, getDefectStatusLabel } from '../utils/defectUtils';
 import { addLocalCalendarDaysToDateInput, formatDateDDMMYYYY, parseLegacyTimestamp, toLocalDateInputValue } from '../utils/dateFormatter';
 import { useFormatSettings, parseExcelNumber, formatDecimal } from '../utils/numberUtils';
 import { createEntityId } from '../utils/idUtils';
@@ -105,7 +105,7 @@ import type { DxfFloorPlanRenderResult, DxfRoomCandidate, DxfRoomDetectionResult
 import { buildCadLayerComparison, supportedCadMetrics, exportCadLayerComparisonCsv, type CadLayerMappings, type CadQuantityMetric } from '../utils/cadLayerMapping';
 import { QuickSortBar } from './QuickSortBar';
 import { QuickViewBar, QuickViewSortToolbar } from './QuickViewSortToolbar';
-import { useViewPreferences } from '../hooks/useViewPreferences';
+import { useScopedViewPreferences } from '../hooks/useViewPreferences';
 import { MoveOrderControls } from './MoveOrderControls';
 import { DataManagementMenu } from './DataManagementMenu';
 import type { QuickGridColumn, QuickGridRow } from './QuickEditGridModal';
@@ -958,6 +958,22 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   }, [defects, currentProjectId]);
 
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  // Refresh display-only Defect labels when the Vietnam business day rolls over.
+  const [defectDisplayDay, setDefectDisplayDay] = useState(() => toLocalDateInputValue(new Date()));
+  useEffect(() => {
+    if (!isActive) return;
+    const refresh = () => setDefectDisplayDay(toLocalDateInputValue(new Date()));
+    refresh();
+    const timer = window.setInterval(refresh, 30_000);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [isActive]);
+  const defectDisplayNow = React.useMemo(() => new Date(defectDisplayDay + 'T00:00:00+07:00'), [defectDisplayDay]);
   const [defectSortBy, setDefectSortBy] = useState<DefectSortBy>('createdAt');
   const [defectSortOrder, setDefectSortOrder] = useState<SortOrder>('desc');
   const [isUploadingPlan, setIsUploadingPlan] = useState(false);
@@ -969,8 +985,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
 
   // Floor Customization & Management State
   const [showManageFloorsModal, setShowManageFloorsModal] = useState(false);
-  const [roomListView, setRoomListView] = useViewPreferences<OperationalViewMode>('hnl:floor-rooms:view-mode:v2', ROOM_VIEW_LABELS, 'list');
-  const [defectListView, setDefectListView] = useViewPreferences<OperationalViewMode>('hnl:floor-defects:view-mode:v2', DEFECT_VIEW_LABELS, 'list');
+
   const [groupSortBy, setGroupSortBy] = useState<'none' | 'name' | 'floors'>('none');
   const [groupSortOrder, setGroupSortOrder] = useState<'asc' | 'desc'>('asc');
   const [floorSortBy, setFloorSortBy] = useState<'none' | 'name' | 'rooms' | 'defects'>('none');
@@ -3298,6 +3313,10 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     || visibleFloorPlans[0]
     || (!normalizedStructureConfig.enabled || selectedStructureGroupId === 'all' ? floorPlans[0] : undefined);
 
+  // Scope presentation to the actual visible floor and project, not the global module.
+  const floorViewScope = JSON.stringify([currentProjectId, activeFloor?.id || '']);
+  const [roomListView, setRoomListView] = useScopedViewPreferences<OperationalViewMode>('hnl:floor-rooms:view-mode:v3:' + floorViewScope, ROOM_VIEW_LABELS, 'list');
+  const [defectListView, setDefectListView] = useScopedViewPreferences<OperationalViewMode>('hnl:floor-defects:view-mode:v3:' + floorViewScope, DEFECT_VIEW_LABELS, 'list');
   const [reuseFloorPlanSourceId, setReuseFloorPlanSourceId] = useState('');
   const [reuseFloorPlanBusy, setReuseFloorPlanBusy] = useState(false);
 
@@ -7298,6 +7317,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
             return (
               <div
                 key={fp.id}
+                data-hnl-floor-view-switch={fp.id}
                 onClick={async () => {
                   if (isSelectingMultipleFloors) {
                     setSelectedFloorIdsForBulk(prev => {
@@ -10109,7 +10129,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
               <>
                 {/* Quick Sort Controls */}
                 {/* Presentation only: sorting, selection and expansion keep their existing state. */}
-                <QuickViewSortToolbar itemCount={floorRooms.length} className="mb-2.5"
+                <QuickViewSortToolbar itemCount={floorRooms.length} viewMinItems={1} className="mb-2.5"
                   view={<QuickViewBar labels={ROOM_VIEW_LABELS} value={roomListView} onChange={setRoomListView} ariaLabel="Kiểu hiển thị Căn / Phòng"/>}
                   sort={<QuickSortBar
                   itemCount={floorRooms.length}
@@ -10267,7 +10287,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                         }
                       }
                     }}
-                    className={`min-w-0 bg-white rounded-2xl border border-slate-200/90 shadow-2xs hover:border-slate-300 transition-all ${roomListView === 'large' ? 'p-3.5 space-y-2.5' : 'p-2 space-y-1.5'} ${
+                    className={`min-w-0 bg-white rounded-2xl border border-slate-200/90 shadow-2xs hover:border-slate-300 transition-colors ${roomListView === 'large' ? 'p-3.5 space-y-2.5' : 'p-2 space-y-1.5'} ${
                       roomSortBy === 'manual' ? 'hover:bg-slate-50/40 select-none' : ''
                     }`}
                   >
@@ -10615,14 +10635,14 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                   title="Lọc Defect theo trạng thái"
                 >
                   <option value="all">Tất cả trạng thái</option>
-                  <option value="Mới phát hiện">Mới phát hiện</option>
+                  <option value="Mới phát hiện">Mới phát hiện / Chưa xử lý</option>
                   <option value="Đang sửa">Đang sửa</option>
                   <option value="Đã khắc phục">Đã khắc phục</option>
                   <option value="Đã nghiệm thu">Đã nghiệm thu</option>
                 </select>
               </div>
 
-              <QuickViewSortToolbar itemCount={filteredDefects.length}
+              <QuickViewSortToolbar itemCount={filteredDefects.length} viewMinItems={1}
                 view={<QuickViewBar labels={DEFECT_VIEW_LABELS} value={defectListView} onChange={setDefectListView} ariaLabel="Kiểu hiển thị Defect"/>}
                 sort={<QuickSortBar
                 itemCount={filteredDefects.length}
@@ -10694,7 +10714,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
             </div>
           ) : (
             <div data-hnl-defect-list-view={defectListView} className={defectListView === 'large' ? 'grid grid-cols-1 lg:grid-cols-2 gap-3 items-start' : 'grid min-w-0 grid-cols-1 gap-1.5 items-start'}>
-            <OperationalViewRows details={defectListView==='details'} label="Bảng chi tiết Defect" columns={['Chọn','STT','Nội dung','Căn / Phòng','Trạng thái','Phụ trách','Ngày tạo','Hạn sửa','Hoàn thành','Thao tác']}>
+            <OperationalViewRows details={defectListView==='details'} label="Bảng chi tiết Defect" columns={['Chọn','STT','Nội dung','Căn / Phòng','Trạng thái','Phụ trách','Ngày tạo','Hạn sửa','Hoàn thành']}>
             {filteredDefects.map((defect, index) => {
               const overdueInfo = getDefectOverdueInfo(defect);
               const contactTeam = resolveDefectTeam(defect, teams);
@@ -10702,20 +10722,21 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                 ? floorRoomById.get(defect.roomId)?.roomName || ''
                 : '';
               const defectShareText = buildDefectShareText(defect, defectRoomName);
-              if(defectListView==='details')return <tbody key={defect.id} data-hnl-defect-view-detail-table={defect.id} className="border-t border-slate-200"><tr data-hnl-defect-list-card={defect.id} className={selectedDefectIds.includes(defect.id)?'bg-indigo-50':'hover:bg-slate-50'}>
-                <td className="px-2 py-2">{canDeleteDefects&&<input type="checkbox" aria-label={`Chọn Defect ${getDefectShortCode(defect.id)}`} checked={selectedDefectIds.includes(defect.id)} onChange={e=>setSelectedDefectIds(prev=>e.target.checked?Array.from(new Set([...prev,defect.id])):prev.filter(id=>id!==defect.id))}/>}</td>
+              if(defectListView==='details')return <tbody key={defect.id} data-hnl-defect-view-detail-table={defect.id} className="border-t border-slate-200"><tr data-hnl-defect-list-card={defect.id} tabIndex={0} onClick={()=>setActiveDefectDetail(defect)} onKeyDown={event=>{if(event.target===event.currentTarget&&(event.key==='Enter'||event.key===' ')){event.preventDefault();setActiveDefectDetail(defect);}}} className={`cursor-pointer focus-visible:outline-2 focus-visible:outline-indigo-500 ${selectedDefectIds.includes(defect.id)?'bg-indigo-50':'hover:bg-slate-50'}`}>
+                <td className="px-2 py-2">{canDeleteDefects&&<input type="checkbox" aria-label={`Chọn Defect ${getDefectShortCode(defect.id)}`} checked={selectedDefectIds.includes(defect.id)} onClick={event=>event.stopPropagation()} onChange={e=>setSelectedDefectIds(prev=>e.target.checked?Array.from(new Set([...prev,defect.id])):prev.filter(id=>id!==defect.id))}/>}</td>
                 <td className="px-2 py-2 tabular-nums text-slate-500">{index+1}</td><td className="px-2 py-2 min-w-[160px] break-words"><b>{defect.category}</b><p>{defect.description}</p></td>
-                <td className="px-2 py-2">{defectRoomName||'—'}</td><td className="px-2 py-2">{defect.status}<p className="font-semibold">{overdueInfo.shortText}</p></td>
+                <td className="px-2 py-2">{defectRoomName||'—'}</td><td className="px-2 py-2"><span data-hnl-defect-status-label="true">{getDefectStatusLabel(defect, defectDisplayNow)}</span><p className="font-semibold">{overdueInfo.shortText}</p></td>
                 <td className="px-2 py-2">{defect.assignedTo||'—'}</td><td data-hnl-defect-table-created-at="true" className="px-2 py-2 whitespace-nowrap">{defect.createdAt ? formatDateDDMMYYYY(defect.createdAt) : 'Chưa ghi nhận'}</td>
                 <td className="px-2 py-2 whitespace-nowrap">{defect.dueDate?formatDateDDMMYYYY(defect.dueDate):'—'}</td><td className="px-2 py-2 whitespace-nowrap">{defect.completedAt?formatDateDDMMYYYY(defect.completedAt):'—'}</td>
-                <td className="px-2 py-2"><button type="button" onClick={()=>setActiveDefectDetail(defect)} className="min-h-8 rounded-lg border border-slate-200 bg-white px-2 font-semibold text-indigo-700">Xem chi tiết Defect</button></td>
               </tr></tbody>;
               return (
                 <div
                   key={defect.id}
                   data-hnl-defect-list-card={defect.id}
+                  tabIndex={0}
                   onClick={() => setActiveDefectDetail(defect)}
-                  className={`min-w-0 rounded-2xl border transition-all duration-150 hover:border-indigo-300 hover:shadow-md cursor-pointer ${defectListView === 'large' ? 'p-3.5 space-y-2.5' : 'p-2 space-y-1.5'} ${
+                  onKeyDown={event=>{if(event.target===event.currentTarget&&(event.key==='Enter'||event.key===' ')){event.preventDefault();setActiveDefectDetail(defect);}}}
+                  className={`min-w-0 rounded-2xl border transition-[border-color,box-shadow] duration-150 hover:border-indigo-300 hover:shadow-md cursor-pointer ${defectListView === 'large' ? 'p-3.5 space-y-2.5' : 'p-2 space-y-1.5'} ${
                     selectedDefectIds.includes(defect.id)
                       ? 'border-indigo-300 bg-indigo-50/10 shadow-xs'
                       : 'border-slate-200 bg-white shadow-xs'
@@ -10772,7 +10793,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                                 : 'bg-rose-100 text-rose-800'
                             }`}
                           >
-                            {defect.status}
+                            <span data-hnl-defect-status-label="true">{getDefectStatusLabel(defect, defectDisplayNow)}</span>
                           </span>
                         </div>
                       </div>
@@ -10846,7 +10867,6 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                       onOpen={(images, initialIndex) => setViewingImageSet({ images, initialIndex })}
                     />
                   </div>}
-                  <button type="button" className="min-h-8 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-semibold text-indigo-700" onClick={(event)=>{event.stopPropagation();setActiveDefectDetail(defect);}}>Xem chi tiết Defect</button>
                     </div>
                   </div>
                 </div>
@@ -11980,7 +12000,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                 <div className="flex items-center gap-2.5">
                   <div>
                     <p className="font-black text-xs uppercase tracking-wide">{overdueInfo.statusText}</p>
-                    <p className="text-[10px] opacity-80 font-medium">Trạng thái: {activeDefectDetail.status}</p>
+                    <p className="text-[10px] opacity-80 font-medium">Trạng thái: {getDefectStatusLabel(activeDefectDetail, defectDisplayNow)}</p>
                   </div>
                 </div>
                 {overdueInfo.isOverdue && (
@@ -12175,7 +12195,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                         activeDefectDetail.status === 'Mới phát hiện' ? 'bg-rose-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                       }`}
                     >
-                      🔴 Mới Báo
+                      🔴 {getDefectStatusLabel({...activeDefectDetail, status: 'Mới phát hiện'}, defectDisplayNow)}
                     </button>
 
                     <button
