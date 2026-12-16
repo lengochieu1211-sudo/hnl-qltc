@@ -58,7 +58,9 @@ try{
     await page.waitForTimeout(350);
     assert.deepEqual(await cached(),[false,false,false],'No automatic binary downloads in '+mode);
   }
-  assert.equal(await page.getByText('Ảnh/trang',{exact:true}).count(),1);
+  assert.equal(await page.getByText(width<640?'Ảnh/tr':'Ảnh/trang',{exact:true}).filter({visible:true}).count(),1);
+  assert.equal(await page.getByText(width<640?'Ảnh/trang':'Ảnh/tr',{exact:true}).filter({visible:true}).count(),0);
+  assert.equal(await page.getByLabel('Số ảnh mỗi trang').count(),1);
   assert.equal(await page.locator('[data-hnl-library-pagination]').count(),1,'No duplicate bottom pagination on a single page');
   assert.equal(await page.locator('[data-hnl-library-pagination="top"] [data-hnl-library-selection-actions]').count(),1,'Pagination and selection share one toolbar');
   assert.equal(await page.getByText('1–4 / 4 ảnh · Đã chọn 0/30',{exact:true}).count(),1);
