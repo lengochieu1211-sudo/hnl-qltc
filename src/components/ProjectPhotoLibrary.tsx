@@ -135,7 +135,7 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
       <button type="button" aria-label={label} aria-expanded={openFilter===kind} onClick={()=>setOpenFilter(v=>v===kind?null:kind)} className="flex min-h-10 w-full min-w-0 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-xs font-semibold text-slate-700">
         <span className="truncate">{summary}</span><ChevronDown data-open={openFilter===kind} className="hnl-disclosure-chevron h-4 w-4 shrink-0 text-slate-500" aria-hidden="true"/>
       </button>
-      {openFilter===kind&&<div role="group" aria-label={'Chọn '+label.toLocaleLowerCase('vi')} className="absolute left-0 right-0 z-30 mt-1 max-h-52 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-lg">
+      {openFilter===kind&&<div role="group" aria-label={'Chọn '+label.toLocaleLowerCase('vi')} className="relative z-30 mt-1 max-h-52 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-lg sm:absolute sm:left-0 sm:right-0">
         <label className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg p-2 text-xs font-bold hover:bg-slate-50"><input type="checkbox" checked={values.length===0} onChange={()=>setValues([])}/>{allLabel}</label>
         {options.map(o=><label key={o.value} className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg p-2 text-xs hover:bg-slate-50"><input type="checkbox" checked={values.includes(o.value)} onChange={()=>setValues(old=>old.includes(o.value)?old.filter(v=>v!==o.value):[...old,o.value])}/><span className="min-w-0 break-words">{o.label}</span></label>)}
       </div>}
