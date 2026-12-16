@@ -10706,7 +10706,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                 <td className="px-2 py-2">{canDeleteDefects&&<input type="checkbox" aria-label={`Chọn Defect ${getDefectShortCode(defect.id)}`} checked={selectedDefectIds.includes(defect.id)} onChange={e=>setSelectedDefectIds(prev=>e.target.checked?Array.from(new Set([...prev,defect.id])):prev.filter(id=>id!==defect.id))}/>}</td>
                 <td className="px-2 py-2 tabular-nums text-slate-500">{index+1}</td><td className="px-2 py-2 min-w-[160px] break-words"><b>{defect.category}</b><p>{defect.description}</p></td>
                 <td className="px-2 py-2">{defectRoomName||'—'}</td><td className="px-2 py-2">{defect.status}<p className="font-semibold">{overdueInfo.shortText}</p></td>
-                <td className="px-2 py-2">{defect.assignedTo||'—'}</td><td data-hnl-defect-list-created-at="true" className="px-2 py-2 whitespace-nowrap">{defect.createdAt?formatDateDDMMYYYY(defect.createdAt):'—'}</td>
+                <td className="px-2 py-2">{defect.assignedTo||'—'}</td><td data-hnl-defect-table-created-at="true" className="px-2 py-2 whitespace-nowrap">{defect.createdAt ? formatDateDDMMYYYY(defect.createdAt) : 'Chưa ghi nhận'}</td>
                 <td className="px-2 py-2 whitespace-nowrap">{defect.dueDate?formatDateDDMMYYYY(defect.dueDate):'—'}</td><td className="px-2 py-2 whitespace-nowrap">{defect.completedAt?formatDateDDMMYYYY(defect.completedAt):'—'}</td>
                 <td className="px-2 py-2"><button type="button" onClick={()=>setActiveDefectDetail(defect)} className="min-h-8 rounded-lg border border-slate-200 bg-white px-2 font-semibold text-indigo-700">Xem chi tiết Defect</button></td>
               </tr></tbody>;
