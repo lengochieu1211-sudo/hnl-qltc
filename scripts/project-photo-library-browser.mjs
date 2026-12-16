@@ -80,6 +80,39 @@ try{
   assert(filterLayout.tops.every((top,i)=>i===0||top>filterLayout.tops[i-1]||filterLayout.lefts[i]>=filterLayout.rights[i-1]),'Filters in order without overlap');
   assert(filterLayout.heights.every(h=>h>=40),'Filter touch targets');
   assert.equal(new Set(filterLayout.tops).size,width>=1024?1:4,'Desktop row, mobile stacked filters');
+  // Opening the suggestions must not change the position of any following control.
+  // Use coordinates relative to the library root so scrolling is not a layout shift.
+  const filterGeometry=()=>page.locator('[data-hnl-project-photo-library]').evaluate(root=>{
+    const origin=root.getBoundingClientRect();
+    return [...root.querySelectorAll('[data-hnl-library-filter-row] > *, input[aria-label="Tìm ảnh"], [data-hnl-quick-view-sort-toolbar], [data-hnl-library-pagination="top"]')].map(el=>{
+      const r=el.getBoundingClientRect();return [r.x-origin.x,r.y-origin.y,r.width,r.height];
+    });
+  });
+  for(const kind of ['source','floor','team']){
+    const wrapper=page.locator('[data-hnl-library-filter="'+kind+'"]');
+    const trigger=wrapper.locator('button[aria-expanded]');
+    await trigger.scrollIntoViewIfNeeded();
+    const before=await filterGeometry();
+    await trigger.click();
+    const menu=wrapper.locator('[data-hnl-library-filter-menu]');
+    await menu.waitFor();
+    const after=await filterGeometry();
+    assert.equal(after.length,before.length);
+    assert(after.every((rect,i)=>rect.every((v,j)=>Math.abs(v-before[i][j])<=1)),profile+' '+kind+' menu must not shift neighboring controls');
+    const geometry=await menu.evaluate(el=>{
+      const r=el.getBoundingClientRect(),b=el.parentElement.querySelector('button').getBoundingClientRect();
+      return {position:getComputedStyle(el).position,zIndex:Number(getComputedStyle(el).zIndex),top:r.top,bottom:b.bottom,left:r.left,triggerLeft:b.left,right:r.right,triggerRight:b.right,scroll:getComputedStyle(el).overflowY,height:r.height};
+    });
+    assert.equal(geometry.position,'absolute');
+    assert(geometry.zIndex>=40&&geometry.top>=geometry.bottom&&geometry.top-geometry.bottom<=8&&Math.abs(geometry.left-geometry.triggerLeft)<=1&&Math.abs(geometry.right-geometry.triggerRight)<=1&&geometry.height<=208&&geometry.scroll==='auto',profile+' '+kind+' anchored overlay '+JSON.stringify(geometry));
+    const checkbox=menu.getByRole('checkbox').first();
+    await checkbox.scrollIntoViewIfNeeded();
+    assert(await checkbox.evaluate(el=>{const r=el.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===el;}),profile+' '+kind+' overlay must receive pointer input');
+    if(dark)await assertDarkReadable(menu.locator('label'),profile+' '+kind+' overlay');
+    await page.screenshot({path:out+'/'+profile+'-filter-'+kind+'-overlay.png',fullPage:true});
+    await page.keyboard.press('Escape');
+    assert.equal(await menu.count(),0);assert.equal(await trigger.getAttribute('aria-expanded'),'false');
+  }
   const choose=async(kind,values)=>{
     const wrapper=page.locator('[data-hnl-library-filter="'+kind+'"]');
     await wrapper.locator('button[aria-expanded]').click();
@@ -97,12 +130,16 @@ try{
   assert.equal(await page.locator('[data-hnl-library-row]').count(),1,'Apply selection immediately while dropdown stays open');
   await sourcePicker.getByRole('checkbox',{name:'Mặt bằng',exact:true}).check();
   assert.equal(await page.locator('[data-hnl-library-row]').count(),2);
-  await floorPicker.locator('button[aria-expanded]').click();
+  // On stacked mobile controls the floating source menu deliberately covers lower triggers.
+  // Keyboard switching still closes the previous menu; desktop supports direct click.
+  if(width<640){await floorPicker.locator('button[aria-expanded]').focus();await page.keyboard.press('Enter');}
+  else await floorPicker.locator('button[aria-expanded]').click();
   assert.equal(await sourcePicker.locator('button[aria-expanded]').getAttribute('aria-expanded'),'false');
   await page.keyboard.press('Escape');
   assert.equal(await floorPicker.locator('button[aria-expanded]').getAttribute('aria-expanded'),'false');
   await sourcePicker.locator('button[aria-expanded]').click();
-  await page.getByLabel('Tìm ảnh').click();
+  // Click outside the overlay rather than on a potentially covered mobile search field.
+  await page.locator('[data-hnl-project-photo-library] > p').first().click();
   assert.equal(await sourcePicker.locator('button[aria-expanded]').getAttribute('aria-expanded'),'false');
   await page.getByRole('button',{name:'Đặt lại bộ lọc',exact:true}).click();
   await choose('floor',['Tầng 1']);assert.equal(await page.locator('[data-hnl-library-row]').count(),2);
