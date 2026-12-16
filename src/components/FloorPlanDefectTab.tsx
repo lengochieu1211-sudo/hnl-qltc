@@ -10721,7 +10721,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
               if(defectListView==='details')return <tbody key={defect.id} data-hnl-defect-view-detail-table={defect.id} className="border-t border-slate-200"><tr data-hnl-defect-list-card={defect.id} tabIndex={0} onClick={()=>setActiveDefectDetail(defect)} onKeyDown={event=>{if(event.target===event.currentTarget&&(event.key==='Enter'||event.key===' ')){event.preventDefault();setActiveDefectDetail(defect);}}} className={`cursor-pointer focus-visible:outline-2 focus-visible:outline-indigo-500 ${selectedDefectIds.includes(defect.id)?'bg-indigo-50':'hover:bg-slate-50'}`}>
                 <td className="px-2 py-2">{canDeleteDefects&&<input type="checkbox" aria-label={`Chọn Defect ${getDefectShortCode(defect.id)}`} checked={selectedDefectIds.includes(defect.id)} onClick={event=>event.stopPropagation()} onChange={e=>setSelectedDefectIds(prev=>e.target.checked?Array.from(new Set([...prev,defect.id])):prev.filter(id=>id!==defect.id))}/>}</td>
                 <td className="px-2 py-2 tabular-nums text-slate-500">{index+1}</td><td className="px-2 py-2 min-w-[160px] break-words"><b>{defect.category}</b><p>{defect.description}</p></td>
-                <td className="px-2 py-2">{defectRoomName||'—'}</td><td className="px-2 py-2">{getDefectStatusLabel(defect, defectDisplayNow)}<p className="font-semibold">{overdueInfo.shortText}</p></td>
+                <td className="px-2 py-2">{defectRoomName||'—'}</td><td className="px-2 py-2"><span data-hnl-defect-status-label="true">{getDefectStatusLabel(defect, defectDisplayNow)}</span><p className="font-semibold">{overdueInfo.shortText}</p></td>
                 <td className="px-2 py-2">{defect.assignedTo||'—'}</td><td data-hnl-defect-table-created-at="true" className="px-2 py-2 whitespace-nowrap">{defect.createdAt ? formatDateDDMMYYYY(defect.createdAt) : 'Chưa ghi nhận'}</td>
                 <td className="px-2 py-2 whitespace-nowrap">{defect.dueDate?formatDateDDMMYYYY(defect.dueDate):'—'}</td><td className="px-2 py-2 whitespace-nowrap">{defect.completedAt?formatDateDDMMYYYY(defect.completedAt):'—'}</td>
               </tr></tbody>;
@@ -10789,7 +10789,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                                 : 'bg-rose-100 text-rose-800'
                             }`}
                           >
-                            {getDefectStatusLabel(defect, defectDisplayNow)}
+                            <span data-hnl-defect-status-label="true">{getDefectStatusLabel(defect, defectDisplayNow)}</span>
                           </span>
                         </div>
                       </div>

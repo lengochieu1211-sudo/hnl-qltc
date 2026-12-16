@@ -103,7 +103,9 @@ try{
       const today=Number(id.slice(2))%2===0;
       const date=record.locator(mode==='details'?'[data-hnl-defect-table-created-at]':'[data-hnl-defect-list-created-at]');
       assert((await date.innerText()).includes(today?'16/12/2026':'15/08/2026'),'Original creation date retained');
-      assert.equal(await record.getByText(today?'Mới phát hiện':'Chưa xử lý',{exact:true}).count(),1,'Status matches Vietnam creation day');
+      const label=record.locator('[data-hnl-defect-status-label]');
+      assert.equal(await label.count(),1,'One status label per defect');
+      assert.equal((await label.innerText()).trim(),today?'Mới phát hiện':'Chưa xử lý',profile+' '+mode+' '+id+': status matches Vietnam creation day');
     }
     const roomTable=page.getByRole('table',{name:'Bảng chi tiết Căn / Phòng',exact:true}),defectTable=page.getByRole('table',{name:'Bảng chi tiết Defect',exact:true});
     assert.equal(await roomTable.count(),mode==='details'?1:0);assert.equal(await defectTable.count(),mode==='details'?1:0);
