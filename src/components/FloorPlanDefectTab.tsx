@@ -103,6 +103,8 @@ import { detectPdfRoomCandidatesFromDocument, DEFAULT_PDF_ROOM_NAME_PATTERN, Pdf
 import type { DxfFloorPlanRenderResult, DxfRoomCandidate, DxfRoomDetectionResult, DxfQuantityTakeoffResult } from '../utils/dxfRoomDetection';
 import { buildCadLayerComparison, supportedCadMetrics, exportCadLayerComparisonCsv, type CadLayerMappings, type CadQuantityMetric } from '../utils/cadLayerMapping';
 import { QuickSortBar } from './QuickSortBar';
+import { QuickViewBar, QuickViewSortToolbar } from './QuickViewSortToolbar';
+import { useViewPreferences } from '../hooks/useViewPreferences';
 import { MoveOrderControls } from './MoveOrderControls';
 import { DataManagementMenu } from './DataManagementMenu';
 import type { QuickGridColumn, QuickGridRow } from './QuickEditGridModal';
@@ -677,6 +679,9 @@ const DefectPhotoStrip: React.FC<DefectPhotoStripProps> = ({
   );
 };
 
+const STRUCTURE_VIEW_LABELS = { large: 'Thẻ lớn', medium: 'Thẻ vừa', list: 'Danh sách gọn' } as const;
+type StructureViewMode = keyof typeof STRUCTURE_VIEW_LABELS;
+
 export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   projectId,
   floorPlans,
@@ -958,6 +963,8 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
 
   // Floor Customization & Management State
   const [showManageFloorsModal, setShowManageFloorsModal] = useState(false);
+  const [groupViewMode, setGroupViewMode] = useViewPreferences<StructureViewMode>('hnl:structure-groups:view-mode:v1', STRUCTURE_VIEW_LABELS, 'large');
+  const [floorViewMode, setFloorViewMode] = useViewPreferences<StructureViewMode>('hnl:managed-floors:view-mode:v1', STRUCTURE_VIEW_LABELS, 'large');
   const [groupSortBy, setGroupSortBy] = useState<'none' | 'name' | 'floors'>('none');
   const [groupSortOrder, setGroupSortOrder] = useState<'asc' | 'desc'>('asc');
   const [floorSortBy, setFloorSortBy] = useState<'none' | 'name' | 'rooms' | 'defects'>('none');
@@ -12368,7 +12375,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       {/* MANAGE FLOORS MODAL (Tùy Chỉnh, Đổi Tên, Nhân bản, Xóa tầng) */}
       {canManageStructure && showManageFloorsModal && (
         <div className="hnl-cross-device-safe-overlay fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-[200] flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
-          <div className="hnl-cross-device-safe-dialog bg-white w-full sm:w-[92vw] lg:w-[90vw] max-w-[1360px] rounded-t-3xl sm:rounded-2xl p-4 sm:p-5 space-y-4 max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] overflow-hidden flex flex-col shadow-2xl">
+          <div data-hnl-structure-manager="true" className="hnl-cross-device-safe-dialog bg-white w-full sm:w-[92vw] lg:w-[90vw] max-w-[1360px] rounded-t-3xl sm:rounded-2xl p-4 sm:p-5 space-y-4 max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] overflow-hidden flex flex-col shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
@@ -12479,7 +12486,9 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                   {normalizedStructureConfig.groups.length >= 6 && (
                     <div className="space-y-1">
                       <div className="text-[10px] font-extrabold uppercase tracking-wide text-indigo-800">Sắp xếp Khu/Khối</div>
-                      <QuickSortBar
+                      <QuickViewSortToolbar itemCount={normalizedStructureConfig.groups.length} stacked
+                        view={<QuickViewBar labels={STRUCTURE_VIEW_LABELS} value={groupViewMode} onChange={setGroupViewMode} ariaLabel="Kiểu hiển thị Khu/Khối"/>}
+                        sort={<QuickSortBar
                         itemCount={normalizedStructureConfig.groups.length}
                         options={[
                           { key: 'name', label: 'Tên Khu/Khối', kind: 'alpha' },
@@ -12494,17 +12503,17 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                         }}
                         onReset={() => { setGroupSortBy('none'); setGroupSortOrder('asc'); }}
                         resetLabel="Thứ tự đã lưu"
-                      />
+                      />}/>
                     </div>
                   )}
 
-                  <div className="space-y-2">
+                  <div data-hnl-structure-group-view={groupViewMode} className={groupViewMode === 'large' ? 'space-y-2' : 'space-y-1.5'}>
                     {normalizedStructureConfig.groups.map((group, groupIndex) => {
                       const count = floorPlans.filter((floor) => resolveFloorStructureGroupId(floor, normalizedStructureConfig) === group.id).length;
                       const isEditingGroup = editingStructureGroupId === group.id;
                       return (
-                        <div key={group.id} className="rounded-xl border border-slate-200 bg-white p-2 space-y-2">
-                          <div className="flex items-center gap-2">
+                        <div key={group.id} data-hnl-structure-group-card={group.id} className={`rounded-xl border border-slate-200 bg-white min-w-0 ${groupViewMode === 'large' ? 'p-2 space-y-2' : groupViewMode === 'medium' || isEditingGroup ? 'p-1.5 space-y-1' : 'p-1.5 flex flex-wrap items-center justify-between gap-1.5'}`}>
+                          <div className={`flex min-w-0 items-center gap-2 ${groupViewMode === 'list' && !isEditingGroup ? 'flex-1 basis-32' : ''}`}>
                             {isEditingGroup ? (
                               <>
                                 <input
@@ -12767,7 +12776,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
               </div>
             </div>
 
-            {/* Quick Sort Floors Controls */}
+            {/* Quick View and Sort Floors Controls */}
             {(normalizedStructureConfig.enabled
               ? Math.max(0, ...normalizedStructureConfig.groups.map((group) =>
                   floorPlans.filter((floor) => resolveFloorStructureGroupId(floor, normalizedStructureConfig) === group.id).length
@@ -12777,7 +12786,14 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                 <div className="text-[10px] font-extrabold uppercase tracking-wide text-indigo-800">
                   Sắp xếp Tầng trong từng Khu/Khối
                 </div>
-                <QuickSortBar
+                <QuickViewSortToolbar
+                  itemCount={normalizedStructureConfig.enabled
+                    ? Math.max(0, ...normalizedStructureConfig.groups.map((group) =>
+                        floorPlans.filter((floor) => resolveFloorStructureGroupId(floor, normalizedStructureConfig) === group.id).length
+                      ))
+                    : floorPlans.length}
+                  view={<QuickViewBar labels={STRUCTURE_VIEW_LABELS} value={floorViewMode} onChange={setFloorViewMode} ariaLabel="Kiểu hiển thị tầng"/>}
+                  sort={<QuickSortBar
                   itemCount={normalizedStructureConfig.enabled
                     ? Math.max(0, ...normalizedStructureConfig.groups.map((group) =>
                         floorPlans.filter((floor) => resolveFloorStructureGroupId(floor, normalizedStructureConfig) === group.id).length
@@ -12797,7 +12813,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                   }}
                   onReset={() => { setFloorSortBy('none'); setFloorSortOrder('asc'); }}
                   resetLabel="Thứ tự đã lưu"
-                />
+                />}/>
               </div>
             )}
 
@@ -12826,7 +12842,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
             )}
 
             {/* List of Floor Plans */}
-            <div className="space-y-2.5">
+            <div data-hnl-managed-floor-view={floorViewMode} className={floorViewMode === 'large' ? 'space-y-2.5' : 'space-y-1.5'}>
               {managementFloorPlans.map((fp, index) => {
                 const isSelected = selectedFloorId === fp.id;
                 const roomCount = roomProgressList.filter((r) => r.floorId === fp.id && isOperationalFloorRecord(r)).length;
@@ -12847,7 +12863,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                 if (isCurrentGroupCollapsed && !showGroupHeader) return null;
 
                 return (
-                  <div key={fp.id} className="space-y-2.5">
+                  <div key={fp.id} className={floorViewMode === 'large' ? 'space-y-2.5' : 'space-y-1.5'}>
                     {showGroupHeader && (
                       <div className="flex items-center justify-between rounded-xl border border-indigo-100 bg-indigo-50/70 px-3 py-2">
                         <div className="min-w-0 flex items-center gap-2">
@@ -12885,7 +12901,8 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                     )}
                   {!isCurrentGroupCollapsed && (
                   <div
-                    className={`p-3 rounded-2xl border transition-all grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2.5 min-w-0 ${
+                    data-hnl-managed-floor-card={fp.id}
+                    className={`rounded-2xl border transition-all grid grid-cols-[minmax(0,1fr)_auto] items-start min-w-0 ${floorViewMode === 'large' ? 'p-3 gap-2.5' : floorViewMode === 'medium' ? 'p-2 gap-2' : 'p-1.5 gap-1.5'} ${
                       isSelected
                         ? 'bg-indigo-50/50 border-indigo-300 ring-1 ring-indigo-200'
                         : 'bg-white border-slate-200 hover:border-slate-300'
@@ -12924,10 +12941,10 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                           className="h-4 w-4 shrink-0 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                           aria-label={`Chọn ${fp.floorName}`}
                         />
-                      <div className="w-12 h-12 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden shrink-0 relative group">
+                      <div className={`rounded-xl bg-slate-100 border border-slate-200 overflow-hidden shrink-0 relative group ${floorViewMode === 'large' ? 'w-12 h-12' : floorViewMode === 'medium' ? 'w-10 h-10' : 'w-8 h-8'}`}>
                         <div className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 text-[9px] text-slate-400 font-bold bg-slate-100">
                           <ImageIcon className="w-4 h-4" />
-                          <span>Mặt bằng</span>
+                          {floorViewMode !== 'list' && <span>Mặt bằng</span>}
                         </div>
                         {fp.imageUrl && (
                           <img
@@ -12948,7 +12965,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                               type="text"
                               value={editingFloorName}
                               onChange={(e) => setEditingFloorName(e.target.value)}
-                              className="border border-indigo-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                              className="min-w-0 flex-1 border border-indigo-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                               autoFocus
                             />
                             <button
@@ -13049,7 +13066,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                       </div>
                     </details>
 
-                    <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2">
+                    <div className={`col-span-2 flex min-w-0 flex-wrap items-center gap-1.5 border-t border-slate-100 ${floorViewMode === 'large' ? 'pt-2' : 'pt-1'}`}>
                       {normalizedStructureConfig.enabled && (
                         <select
                           value={resolveFloorStructureGroupId(fp, normalizedStructureConfig)}
