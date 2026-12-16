@@ -4091,7 +4091,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         </div>
 
         <div className="min-w-0 lg:flex-1" data-hnl-warehouse-sort-controls="true">
-        <QuickViewSortToolbar itemCount={filteredInventory.length}
+        <QuickViewSortToolbar itemCount={filteredInventory.length} viewMinItems={1}
           view={<QuickViewBar labels={JOURNAL_VIEW_LABELS} value={journalView} onChange={setJournalView} ariaLabel="Kiểu hiển thị nhật ký kho"/>}
           sort={<QuickSortBar
           itemCount={filteredInventory.length}

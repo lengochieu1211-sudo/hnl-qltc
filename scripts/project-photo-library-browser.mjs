@@ -138,6 +138,8 @@ try{
   await page.keyboard.press('Escape');
   assert.equal(await floorPicker.locator('button[aria-expanded]').getAttribute('aria-expanded'),'false');
   await sourcePicker.locator('button[aria-expanded]').click();
+  await page.getByLabel('Tìm ảnh').focus();assert.equal(await sourcePicker.locator('button[aria-expanded]').getAttribute('aria-expanded'),'false','Keyboard focus outside dismisses the menu');
+  await sourcePicker.locator('button[aria-expanded]').click();
   // Click outside the overlay rather than on a potentially covered mobile search field.
   await page.locator('[data-hnl-project-photo-library] > p').first().click();
   assert.equal(await sourcePicker.locator('button[aria-expanded]').getAttribute('aria-expanded'),'false');
@@ -197,7 +199,34 @@ try{
   }
   await page.getByLabel('Kiểu hiển thị ảnh').selectOption('list');assert.equal(await page.locator('[data-hnl-library-thumbnail]').count(),0);
   await page.screenshot({path:out+'/'+profile+'.png',fullPage:true});
+  // Interrupt actual async preview/download handlers synchronously before their first
+  // awaited server read completes. The event intentionally does not change navigator
+  // connectivity, so stale callbacks must still be rejected after reconnect.
+  let interruptedDownloads=0;const countInterrupted=()=>{interruptedDownloads++;};
+  page.on('download',countInterrupted);
+  for(const action of ['Xem ','Tải ảnh']){
+    await page.evaluate(action=>{
+      const button=[...document.querySelectorAll('[data-hnl-library-row] button')].find(b=>b.getAttribute('aria-label')?.startsWith(action));
+      if(!button)throw Error('Missing interruption target '+action);
+      button.click();window.dispatchEvent(new Event('offline'));
+    },action);
+    await page.getByText('Thư viện ảnh cần kết nối và quyền dự án đã xác minh.',{exact:true}).waitFor();
+    await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+    const refresh=page.getByRole('button',{name:'Tải lại',exact:true});
+    await refresh.waitFor();assert.equal(await refresh.isEnabled(),true,'Reconnect must not leave the library busy');
+    await refresh.click();await page.getByText('1–4 / 4 ảnh · Đã chọn 0/30',{exact:true}).waitFor();
+    assert.equal(await page.locator('[data-hnl-library-full-preview]').count(),0);
+    assert.equal(await page.getByText('Đang tải ảnh đầy đủ...',{exact:true}).count(),0);
+    assert.equal(await page.getByRole('button',{name:'Tải ảnh',exact:true}).first().isEnabled(),true);
+  }
   await ctx.setOffline(true);await page.waitForFunction(()=>!document.querySelector('article'));await ctx.setOffline(false);
+  const refresh=page.getByRole('button',{name:'Tải lại',exact:true});await refresh.waitFor();assert.equal(await refresh.isEnabled(),true);
+  await refresh.click();await page.getByText('1–4 / 4 ảnh · Đã chọn 0/30',{exact:true}).waitFor();
+  assert.equal(interruptedDownloads,0,'Cancelled operations must never export stale data');
+  page.off('download',countInterrupted);
+  const resumed=page.waitForEvent('download');await page.getByRole('button',{name:'Tải ảnh',exact:true}).first().click();
+  const resumedFile=await resumed;await resumedFile.saveAs(out+'/'+profile+'-after-reconnect.png');
+  assert.equal(readFileSync(out+'/'+profile+'-after-reconnect.png').toString('base64'),png);
   assert.deepEqual(errors,[]);report.push({width,height,dark,defaultList:true,listDetailsMetadataOnly:true,fourIconModesLazyThumbnail:true,multiFilter:true,quickSort:true,compactToolbar:true,mergedNotes:true,standardBorders:true,floorPlan:true,viewer:true,scope:true,filter:true,fullPreview:true,singleExactBytes:true,zip:true,offlineHide:true});
   await ctx.close();
  }

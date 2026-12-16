@@ -98,7 +98,11 @@ try{
   assert.equal(tableFit.overflow,'auto');assert(tableFit.inside,'table scroll wrapper must fit viewport');
   if(width<500)assert(tableFit.scrollWidth>tableFit.clientWidth,'mobile detail table must scroll horizontally');
   await page.screenshot({path:'runtime-evidence/warehouse-pagination/detail-'+width+(dark?'-dark':'')+'.png',fullPage:true});
-  await search.fill('PAGE-0059');assert.equal(await view.count(),0);assert.equal(await rows.count(),1);assert.equal(await cards.first().getAttribute('data-hnl-warehouse-voucher-id'),'PAGE-0059');
+  await search.fill('PAGE-0059');assert.equal(await view.count(),1);assert.equal(await rows.count(),1);assert.equal(await cards.first().getAttribute('data-hnl-warehouse-voucher-id'),'PAGE-0059');
+  assert.equal(await viewToolbar.locator('[data-hnl-quick-view-sort-controls]').count(),0,'Short result still hides quick sort');
+  await view.selectOption('list');assert.equal(await table.count(),0);assert.equal(await cards.first().getAttribute('data-hnl-warehouse-voucher-id'),'PAGE-0059');
+  await view.selectOption('details');assert.equal(await rows.count(),1);assert.equal((await rows.first().locator('td').nth(1).innerText()).trim(),'1');
+  await search.fill('khong-co-vat-tu-zzzz');assert.equal(await view.count(),0);assert.equal(await rows.count(),0);
   await search.fill('');await view.waitFor();assert.equal(await view.inputValue(),'details');
   await page.reload({waitUntil:'domcontentloaded'});if(dark)await page.evaluate(()=>document.documentElement.dataset.hnlTheme='dark');await view.waitFor({timeout:60000});
   assert.equal(await view.inputValue(),'details');assert.equal(await rows.count(),30);
