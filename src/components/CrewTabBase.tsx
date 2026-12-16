@@ -4604,13 +4604,15 @@ export const CrewTab: React.FC<CrewTabProps> = ({
               {/* Footer */}
               <div className="bg-white border-t border-slate-200 p-3 grid grid-cols-2 gap-2 sm:flex sm:items-center sm:justify-between shrink-0">
                 <button
+                  type="button"
+                  data-hnl-team-statistics-excel="true"
                   onClick={() => handleExportTeamStats(team.name)}
-                  className="w-full sm:w-auto min-h-10 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 transition shadow-2xs active:scale-95 whitespace-nowrap"
+                  className="inline-flex min-h-11 w-full sm:w-28 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-bold text-white disabled:opacity-40 bg-green-600 hover:bg-green-700"
                   title="Tải báo cáo Excel thống kê chi tiết cho đội thi công này"
+                  aria-label="Excel – xuất thống kê đội này"
                 >
-                  <Download className="w-4 h-4 shrink-0" />
-                  <span className="sm:hidden">Xuất Excel</span>
-                  <span className="hidden sm:inline">Xuất Excel Đội Này</span>
+                  <FileSpreadsheet className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  Excel
                 </button>
                 <button
                   onClick={() => setSelectedTeamForDetail(null)}

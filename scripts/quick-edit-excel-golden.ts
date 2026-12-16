@@ -246,11 +246,12 @@ assert.match(excelExport, /'06-Vật tư đối chiếu'/, 'All-team statistics 
 assert.match(excelExport, /'Đội Thi Công': team\.name/, 'All-team detail sheets must identify the source team on each row');
 
 assert.doesNotMatch(crew, /bg-emerald-600[\s\S]{0,220}Báo cáo chi tiết tất cả đội/, 'All-team statistics must not remain as a standalone toolbar button');
-assert.match(crew, /Xuất Excel Đội Này/, 'Single-team report export must remain available');
+const singleTeamExcelAction = crew.match(/<button\s+type="button"\s+data-hnl-team-statistics-excel="true"[\s\S]*?<\/button>/)?.[0] || '';
+assert.ok(singleTeamExcelAction.includes('onClick={() => handleExportTeamStats(team.name)}'), 'Single-team report export must retain its exact team-scoped handler');
 assert.match(crew, /grid grid-cols-2 gap-2 sm:flex sm:items-center sm:justify-between/, 'Team-detail footer must use two balanced mobile columns');
-assert.match(crew, /sm:hidden">Xuất Excel</, 'Team-detail Excel action must use a compact mobile label');
+assert.match(singleTeamExcelAction, /\bExcel\s*<\/button>/, 'Team-detail Excel action uses the same compact Excel label on PC and mobile');
 assert.match(crew, /sm:hidden">Đóng</, 'Team-detail close action must use a compact mobile label');
-assert.match(crew, /w-full sm:w-auto min-h-10 bg-emerald-600/, 'Team-detail Excel action must fill its mobile column');
+assert.ok(singleTeamExcelAction.includes('min-h-11 w-full sm:w-28') && singleTeamExcelAction.includes('bg-green-600 hover:bg-green-700'), 'Team-detail Excel fills its mobile column and matches the report format palette and 112x44 desktop size');
 assert.match(crew, /selectedLogStructureGroupId/, 'Crew entry must expose an explicit Khu/Khối selection state');
 assert.match(crew, /Danh sách Tầng bên dưới chỉ hiện trong/, 'Crew entry must explain that floor choices are filtered by Khu/Khối');
 assert.match(crew, /key: 'structureGroup'/, 'Crew quick edit must include a Khu/Khối column');
