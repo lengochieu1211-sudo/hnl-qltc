@@ -10287,7 +10287,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                         }
                       }
                     }}
-                    className={`min-w-0 bg-white rounded-2xl border border-slate-200/90 shadow-2xs hover:border-slate-300 transition-all ${roomListView === 'large' ? 'p-3.5 space-y-2.5' : 'p-2 space-y-1.5'} ${
+                    className={`min-w-0 bg-white rounded-2xl border border-slate-200/90 shadow-2xs hover:border-slate-300 transition-colors ${roomListView === 'large' ? 'p-3.5 space-y-2.5' : 'p-2 space-y-1.5'} ${
                       roomSortBy === 'manual' ? 'hover:bg-slate-50/40 select-none' : ''
                     }`}
                   >
@@ -10736,7 +10736,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                   tabIndex={0}
                   onClick={() => setActiveDefectDetail(defect)}
                   onKeyDown={event=>{if(event.target===event.currentTarget&&(event.key==='Enter'||event.key===' ')){event.preventDefault();setActiveDefectDetail(defect);}}}
-                  className={`min-w-0 rounded-2xl border transition-all duration-150 hover:border-indigo-300 hover:shadow-md cursor-pointer ${defectListView === 'large' ? 'p-3.5 space-y-2.5' : 'p-2 space-y-1.5'} ${
+                  className={`min-w-0 rounded-2xl border transition-[border-color,box-shadow] duration-150 hover:border-indigo-300 hover:shadow-md cursor-pointer ${defectListView === 'large' ? 'p-3.5 space-y-2.5' : 'p-2 space-y-1.5'} ${
                     selectedDefectIds.includes(defect.id)
                       ? 'border-indigo-300 bg-indigo-50/10 shadow-xs'
                       : 'border-slate-200 bg-white shadow-xs'

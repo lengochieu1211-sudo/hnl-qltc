@@ -77,7 +77,13 @@ try{
   await rooms.first().getByRole('checkbox').check();await defects.first().getByRole('checkbox').check();
   const roomExpand=rooms.first().locator('button[aria-expanded]').first();
   const expansion=await roomExpand.getAttribute('aria-expanded');
-  const padding=loc=>loc.first().evaluate(el=>parseFloat(getComputedStyle(el.tagName==='TR' ? el.cells[0] : el).paddingTop));
+  const padding=loc=>loc.first().evaluate(async el=>{
+    const target=el.tagName==='TR'?el.cells[0]:el;
+    // Force style resolution, then wait for finite CSS transitions before sampling.
+    getComputedStyle(target).paddingTop;
+    await Promise.allSettled(target.getAnimations().filter(a=>a instanceof CSSTransition).map(a=>a.finished));
+    return parseFloat(getComputedStyle(target).paddingTop);
+  });
   await roomView.selectOption('large');await defectView.selectOption('large');
   const roomLarge=await padding(rooms),defectLarge=await padding(defects);
   if(dark)await assertDarkReadable(page.locator('select[aria-label="Kiểu hiển thị Căn / Phòng"],select[aria-label="Kiểu hiển thị Defect"]'),profile+' operational views');
@@ -95,7 +101,8 @@ try{
     // Table rows are verified by real semantic cells and STT below; density comparison applies to cards.
     if(mode==='list'){
       assert(await padding(rooms)<roomLarge,profile+' compact room card padding');
-      assert(await padding(defects)<defectLarge,profile+' compact Defect card padding');
+      const compactDefectPadding=await padding(defects);
+      assert(compactDefectPadding<defectLarge,profile+' compact Defect card padding '+compactDefectPadding+' < '+defectLarge);
     }
     assert.equal(await page.locator('[data-hnl-room-view-detail-table]').count(),mode==='details'?6:0);
     assert.equal(await page.locator('[data-hnl-defect-view-detail-table]').count(),mode==='details'?6:0);
