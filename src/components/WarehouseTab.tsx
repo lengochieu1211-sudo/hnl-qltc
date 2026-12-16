@@ -1580,11 +1580,12 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
   const renderJournalNavigation = (position: 'top' | 'bottom') => (
     <nav aria-label={position === 'top' ? 'Phân trang phiếu kho phía trên' : 'Phân trang phiếu kho phía dưới'}
       data-hnl-warehouse-pagination={position}
-      className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white py-2 text-xs ${position === 'top' ? 'px-1 sm:px-3' : 'px-3'}`}>
+      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs">
       <span className="font-medium text-slate-600" aria-live="polite">
         {filteredInventory.length ? journalStart + 1 : 0}–{Math.min(journalStart + journalPageSize, filteredInventory.length)} / {filteredInventory.length} phiếu
       </span>
-      <div data-hnl-warehouse-pagination-controls="true" className={position === 'top' ? 'flex min-w-0 max-w-full flex-nowrap items-center gap-px whitespace-nowrap overflow-x-auto sm:overflow-visible sm:flex-wrap sm:gap-1.5' : 'flex flex-wrap items-center gap-1.5'}>
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+
         {position === 'top' && <label className="flex shrink-0 items-center gap-1 text-slate-600">
           <span><span className="sm:hidden">Phiếu/Tr</span><span className="hidden sm:inline">Phiếu/trang</span></span>
           <select aria-label="Số phiếu mỗi trang" data-hnl-warehouse-page-size="true" value={journalPageSize}
@@ -1593,15 +1594,17 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
             <option value={30}>30</option><option value={50}>50</option><option value={100}>100</option>
           </select>
         </label>}
+        <div data-hnl-warehouse-pagination-controls="true" className="flex min-w-0 max-w-full flex-nowrap items-center gap-1.5 whitespace-nowrap overflow-x-auto sm:overflow-visible">
         <button type="button" disabled={journalPage === 1} onClick={() => setJournalPage(1)}
-          className={`min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40 ${position === 'top' ? 'focus-visible:outline-offset-[-2px] sm:focus-visible:outline-offset-2' : ''}`} aria-label="Đầu">Đầu</button>
+          className="min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40 focus-visible:outline-offset-[-2px] sm:focus-visible:outline-offset-2" aria-label="Đầu">Đầu</button>
         <button type="button" data-hnl-warehouse-page-prev="true" disabled={journalPage === 1} onClick={() => setJournalPage(journalPage - 1)}
-          className={`min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40 ${position === 'top' ? 'focus-visible:outline-offset-[-2px] sm:focus-visible:outline-offset-2' : ''}`} aria-label="Trước">Trước</button>
+          className="min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40 focus-visible:outline-offset-[-2px] sm:focus-visible:outline-offset-2" aria-label="Trước">Trước</button>
         <span className="shrink-0 px-1 font-bold tabular-nums" data-hnl-warehouse-page="true">{journalPage}/{journalPageCount}</span>
         <button type="button" data-hnl-warehouse-page-next="true" disabled={journalPage === journalPageCount} onClick={() => setJournalPage(journalPage + 1)}
-          className={`min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40 ${position === 'top' ? 'focus-visible:outline-offset-[-2px] sm:focus-visible:outline-offset-2' : ''}`} aria-label="Sau">Sau</button>
+          className="min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40 focus-visible:outline-offset-[-2px] sm:focus-visible:outline-offset-2" aria-label="Sau">Sau</button>
         <button type="button" disabled={journalPage === journalPageCount} onClick={() => setJournalPage(journalPageCount)}
-          className={`min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40 ${position === 'top' ? 'focus-visible:outline-offset-[-2px] sm:focus-visible:outline-offset-2' : ''}`} aria-label="Cuối">Cuối</button>
+          className="min-h-9 shrink-0 rounded-lg border border-slate-200 px-2 disabled:opacity-40 focus-visible:outline-offset-[-2px] sm:focus-visible:outline-offset-2" aria-label="Cuối">Cuối</button>
+        </div>
       </div>
     </nav>
   );
