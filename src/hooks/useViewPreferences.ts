@@ -14,3 +14,21 @@ export function useViewPreferences<K extends string>(storageKey: string, labels:
   },[storageKey,mode]);
   return [mode,setMode] as const;
 }
+
+/** Scope changes must never copy the previous floor's view into the next floor. */
+export function useScopedViewPreferences<K extends string>(storageKey: string, labels: Readonly<Record<K,string>>, fallback: K) {
+  const [overrides, setOverrides] = useState<Record<string,K>>({});
+  let saved: K | undefined = overrides[storageKey];
+  if (!saved) {
+    try {
+      const value = localStorage.getItem(storageKey);
+      if (value && Object.prototype.hasOwnProperty.call(labels, value)) saved = value as K;
+    } catch { /* local storage is optional */ }
+  }
+  const setMode = (next: K) => {
+    if (!Object.prototype.hasOwnProperty.call(labels, next)) return;
+    setOverrides(prev => ({...prev, [storageKey]: next}));
+    try { localStorage.setItem(storageKey, next); } catch { /* device preference only */ }
+  };
+  return [saved ?? fallback, setMode] as const;
+}

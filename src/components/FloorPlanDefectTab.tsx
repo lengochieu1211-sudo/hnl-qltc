@@ -105,7 +105,7 @@ import type { DxfFloorPlanRenderResult, DxfRoomCandidate, DxfRoomDetectionResult
 import { buildCadLayerComparison, supportedCadMetrics, exportCadLayerComparisonCsv, type CadLayerMappings, type CadQuantityMetric } from '../utils/cadLayerMapping';
 import { QuickSortBar } from './QuickSortBar';
 import { QuickViewBar, QuickViewSortToolbar } from './QuickViewSortToolbar';
-import { useViewPreferences } from '../hooks/useViewPreferences';
+import { useScopedViewPreferences } from '../hooks/useViewPreferences';
 import { MoveOrderControls } from './MoveOrderControls';
 import { DataManagementMenu } from './DataManagementMenu';
 import type { QuickGridColumn, QuickGridRow } from './QuickEditGridModal';
@@ -985,8 +985,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
 
   // Floor Customization & Management State
   const [showManageFloorsModal, setShowManageFloorsModal] = useState(false);
-  const [roomListView, setRoomListView] = useViewPreferences<OperationalViewMode>('hnl:floor-rooms:view-mode:v2', ROOM_VIEW_LABELS, 'list');
-  const [defectListView, setDefectListView] = useViewPreferences<OperationalViewMode>('hnl:floor-defects:view-mode:v2', DEFECT_VIEW_LABELS, 'list');
+
   const [groupSortBy, setGroupSortBy] = useState<'none' | 'name' | 'floors'>('none');
   const [groupSortOrder, setGroupSortOrder] = useState<'asc' | 'desc'>('asc');
   const [floorSortBy, setFloorSortBy] = useState<'none' | 'name' | 'rooms' | 'defects'>('none');
@@ -3314,6 +3313,10 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     || visibleFloorPlans[0]
     || (!normalizedStructureConfig.enabled || selectedStructureGroupId === 'all' ? floorPlans[0] : undefined);
 
+  // Scope presentation to the actual visible floor and project, not the global module.
+  const floorViewScope = JSON.stringify([currentProjectId, activeFloor?.id || '']);
+  const [roomListView, setRoomListView] = useScopedViewPreferences<OperationalViewMode>('hnl:floor-rooms:view-mode:v3:' + floorViewScope, ROOM_VIEW_LABELS, 'list');
+  const [defectListView, setDefectListView] = useScopedViewPreferences<OperationalViewMode>('hnl:floor-defects:view-mode:v3:' + floorViewScope, DEFECT_VIEW_LABELS, 'list');
   const [reuseFloorPlanSourceId, setReuseFloorPlanSourceId] = useState('');
   const [reuseFloorPlanBusy, setReuseFloorPlanBusy] = useState(false);
 
@@ -10125,7 +10128,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
               <>
                 {/* Quick Sort Controls */}
                 {/* Presentation only: sorting, selection and expansion keep their existing state. */}
-                <QuickViewSortToolbar itemCount={floorRooms.length} className="mb-2.5"
+                <QuickViewSortToolbar itemCount={floorRooms.length} viewMinItems={1} className="mb-2.5"
                   view={<QuickViewBar labels={ROOM_VIEW_LABELS} value={roomListView} onChange={setRoomListView} ariaLabel="Kiểu hiển thị Căn / Phòng"/>}
                   sort={<QuickSortBar
                   itemCount={floorRooms.length}
@@ -10638,7 +10641,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                 </select>
               </div>
 
-              <QuickViewSortToolbar itemCount={filteredDefects.length}
+              <QuickViewSortToolbar itemCount={filteredDefects.length} viewMinItems={1}
                 view={<QuickViewBar labels={DEFECT_VIEW_LABELS} value={defectListView} onChange={setDefectListView} ariaLabel="Kiểu hiển thị Defect"/>}
                 sort={<QuickSortBar
                 itemCount={filteredDefects.length}

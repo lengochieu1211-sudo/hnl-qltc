@@ -92,7 +92,11 @@ try{
     assert.equal(await rooms.first().getByRole('checkbox').isChecked(),true);
     assert.equal(await defects.first().getByRole('checkbox').isChecked(),true);
     assert.equal(await roomExpand.getAttribute('aria-expanded'),expansion);
-    if(mode!=='large'){assert(await padding(rooms)<roomLarge);assert(await padding(defects)<defectLarge);}
+    // Table rows are verified by real semantic cells and STT below; density comparison applies to cards.
+    if(mode==='list'){
+      assert(await padding(rooms)<roomLarge,profile+' compact room card padding');
+      assert(await padding(defects)<defectLarge,profile+' compact Defect card padding');
+    }
     assert.equal(await page.locator('[data-hnl-room-view-detail-table]').count(),mode==='details'?6:0);
     assert.equal(await page.locator('[data-hnl-defect-view-detail-table]').count(),mode==='details'?6:0);
     assert.equal(await page.locator('[data-hnl-defect-view-photo-strips]').count(),mode==='large'?6:0);
@@ -140,7 +144,12 @@ try{
   await roomView.selectOption('list');await defectView.selectOption('details');
   await page.reload();await roomView.waitFor();assert.equal(await roomView.inputValue(),'list');assert.equal(await defectView.inputValue(),'details');
   await page.goto(viewUrl+'&count=5');await rooms.first().waitFor();
-  assert.equal(await rooms.count(),5);assert.equal(await defects.count(),5);assert.equal(await roomView.count(),0);assert.equal(await defectView.count(),0);
+  assert.equal(await rooms.count(),5);assert.equal(await defects.count(),5);assert.equal(await roomView.count(),1);assert.equal(await defectView.count(),1);
+  assert.equal(await page.locator('[data-hnl-quick-view-sort-controls]').count(),0,'Short floor keeps view choice, not quick sort');
+  await roomView.selectOption('details');await defectView.selectOption('list');
+  assert.equal(await page.locator('[data-hnl-room-list-view]').getAttribute('data-hnl-room-list-view'),'details');
+  assert.equal(await page.locator('[data-hnl-defect-list-view]').getAttribute('data-hnl-defect-list-view'),'list');
+  await roomView.selectOption('list');
   assert.equal(await page.locator('[data-hnl-room-list-view]').getAttribute('data-hnl-room-list-view'),'list');
   await page.goto(viewUrl+'&role=VIEWER');await roomView.waitFor();assert.equal(await rooms.first().getByRole('checkbox').count(),0);assert.equal(await defects.first().getByRole('checkbox').count(),0);
   assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);assert.deepEqual(errors,[]);

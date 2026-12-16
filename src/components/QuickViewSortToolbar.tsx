@@ -27,12 +27,14 @@ interface QuickViewSortToolbarProps {
   className?: string;
   /** Narrow sidebars keep controls stacked even on desktop. */
   stacked?: boolean;
+  /** View choice remains reachable even for short lists; sort keeps its own threshold. */
+  viewMinItems?: number;
 }
 /** Pass the same itemCount/minItems to the existing QuickSortBar. No sorting or writes here. */
-export function QuickViewSortToolbar({itemCount,minItems=DEFAULT_QUICK_SORT_MIN_ITEMS,view,sort,className='',stacked=false}: QuickViewSortToolbarProps) {
-  if(itemCount<minItems)return null;
+export function QuickViewSortToolbar({itemCount,minItems=DEFAULT_QUICK_SORT_MIN_ITEMS,view,sort,className='',stacked=false,viewMinItems=minItems}: QuickViewSortToolbarProps) {
+  if(itemCount<viewMinItems&&itemCount<minItems)return null;
   return <div data-hnl-quick-view-sort-toolbar="true" className={'flex min-w-0 flex-col gap-2 '+(stacked?'':'lg:flex-row lg:items-center ')+className}>
-    {view}
-    <div data-hnl-quick-view-sort-controls="true" className="min-w-0 flex-1">{sort}</div>
+    {itemCount>=viewMinItems&&view}
+    {itemCount>=minItems&&<div data-hnl-quick-view-sort-controls="true" className="min-w-0 flex-1">{sort}</div>}
   </div>;
 }
