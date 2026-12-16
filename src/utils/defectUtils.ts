@@ -60,6 +60,22 @@ const defectBusinessDayNumber = (value: string): number | null => {
   return Math.floor(utc / DEFECT_DAY_MS);
 };
 
+/** Display labels only. Persisted status values remain unchanged for filters and sync. */
+export function getDefectStatusLabel(status: DefectItem['status']): string {
+  return status === 'Mới phát hiện' ? 'Chưa xử lý' : status;
+}
+
+/** Open-defect age, separate from the agreed repair deadline. */
+export function getDefectOpenAgeLabel(defect: Pick<DefectItem, 'status' | 'createdAt'>, now: Date = new Date()): string | null {
+  if (defect.status !== 'Mới phát hiện' && defect.status !== 'Đang sửa') return null;
+  if (!defect.createdAt || !Number.isFinite(now.getTime())) return null;
+  const created = defectBusinessDayNumber(defect.createdAt);
+  const today = defectBusinessDayNumber(toLocalDateInputValue(now));
+  if (created === null || today === null || created > today) return null;
+  const days = today - created;
+  return days === 0 ? 'Phát hiện hôm nay' : `Đã ghi nhận ${days} ngày`;
+}
+
 export function getDefectOverdueInfo(defect: DefectItem, now: Date = new Date()): DefectOverdueInfo {
   const isFinished = defect.status === 'Đã khắc phục' || defect.status === 'Đã nghiệm thu';
 
