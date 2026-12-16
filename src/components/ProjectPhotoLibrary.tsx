@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Image as ImageIcon } from 'lucide-react';
+import { Image as ImageIcon, Search, Download, ArrowDownUp } from 'lucide-react';
 import { collection, doc, getDocFromServer, getDocsFromServer, query as firestoreQuery, where } from 'firebase/firestore';
 import { db, getCurrentRealFirebaseUser } from '../lib/firebase';
 import { downloadPhotoBlobFromCloud } from '../lib/photoCloudSync';
@@ -7,10 +7,17 @@ import { downloadFloorPlanBlobFromCloud, isFloorPlanCloudBinaryReady } from '../
 import type { FloorPlan } from '../types';
 import { isPhotoSharedCloudReady, type PhotoAttachment } from '../utils/photoStorage';
 import { saveBlobToDownloads } from '../utils/fileExport';
-import { collectLibraryRows, searchLibraryRows, librarySourceLabel, safeLibraryFileName, imageFileExtension, makePhotoLibraryZip, libraryCsv, LIBRARY_BATCH_LIMIT, LIBRARY_BYTES_LIMIT, type LibraryParents, type LibraryRow } from '../utils/projectPhotoLibrary';
+import { collectLibraryRows, searchLibraryRows, librarySourceLabel, safeLibraryFileName, imageFileExtension, makePhotoLibraryZip, libraryCsv, LIBRARY_BATCH_LIMIT, LIBRARY_BYTES_LIMIT, type LibraryParents, type LibraryRow, libraryPage, libraryViewLabels, sortLibraryRows, type LibraryViewMode, type LibraryPageSize, type LibrarySort } from '../utils/projectPhotoLibrary';
 
 interface Props extends LibraryParents { projectId:string; accessUid:string; projectName:string; }
-const PAGE_SIZE=12;
+const VIEW_PREF='hnl:photo-library:view-mode:v1';
+function initialView(): LibraryViewMode {
+  try { const v=localStorage.getItem(VIEW_PREF); if(v && Object.prototype.hasOwnProperty.call(libraryViewLabels,v))return v as LibraryViewMode; }catch{/* storage unavailable */}
+  return 'large';
+}
+const navButton='min-h-9 shrink-0 rounded-lg border border-slate-200 bg-white px-2 text-slate-700 disabled:opacity-40 focus-visible:outline-offset-[-2px] sm:focus-visible:outline-offset-2';
+const actionButton='inline-flex min-h-9 shrink-0 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 disabled:opacity-50';
+const iconGrid: Record<'extra-large'|'large'|'medium'|'small',string> = {'extra-large':'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3',large:'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4',medium:'grid-cols-2 sm:grid-cols-4 lg:grid-cols-5',small:'grid-cols-2 sm:grid-cols-5 lg:grid-cols-7'};
 const safeMime = (mime:string) => ['image/jpeg','image/png','image/webp','image/gif','image/bmp','image/avif','image/heic'].includes(mime);
 const isCurrentUser = (uid:string) => Boolean(uid && getCurrentRealFirebaseUser()?.uid===uid && navigator.onLine);
 function assertPhotoScope(photo:PhotoAttachment, row:LibraryRow, projectId:string) {
@@ -20,7 +27,9 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
   const [photos,setPhotos]=useState<PhotoAttachment[]>([]);
   const [listVerified,setListVerified]=useState(false);
   const [source,setSource]=useState('all'),[query,setQuery]=useState(''),[floor,setFloor]=useState(''),[team,setTeam]=useState('');
-  const [page,setPage]=useState(0),[selected,setSelected]=useState<string[]>([]);
+  const [page,setPage]=useState(1),[selected,setSelected]=useState<string[]>([]);
+  const [pageSize,setPageSize]=useState<LibraryPageSize>(30),[mode,setMode]=useState<LibraryViewMode>(initialView),[sort,setSort]=useState<LibrarySort>('date'),[descending,setDescending]=useState(true);
+  useEffect(()=>{try{localStorage.setItem(VIEW_PREF,mode);}catch{/* storage unavailable */}},[mode]);
   const [loading,setLoading]=useState(true),[message,setMessage]=useState(''),[refresh,setRefresh]=useState(0),[busy,setBusy]=useState(false);
   const [view,setView]=useState<{id:string;url:string}|null>(null),[viewLoading,setViewLoading]=useState(false);
   const alive=useRef(false),generation=useRef(0),viewGeneration=useRef(0),viewUrl=useRef(''),busyRef=useRef(false);
@@ -46,10 +55,11 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
     return()=>{generation.current++;};
   },[projectId,accessUid,refresh]);
   useEffect(()=>{const hide=()=>{generation.current++;setLoading(false);setListVerified(false);setPhotos([]);setSelected([]);setView(null);viewGeneration.current++;if(viewUrl.current){URL.revokeObjectURL(viewUrl.current);viewUrl.current='';}setMessage('Mất mạng: đóng thư viện hoặc tải lại khi kết nối.');};window.addEventListener('offline',hide);return()=>window.removeEventListener('offline',hide);},[]);
-  const filtered=useMemo(()=>searchLibraryRows(rows,source,query,floor,team),[rows,source,query,floor,team]);
-  const pageCount=Math.max(1,Math.ceil(filtered.length/PAGE_SIZE)),actualPage=Math.min(page,pageCount-1);
-  const visible=useMemo(()=>filtered.slice(actualPage*PAGE_SIZE,(actualPage+1)*PAGE_SIZE),[filtered,actualPage]);
-  useEffect(()=>{setPage(0);},[source,query,floor,team]);
+  const filtered=useMemo(()=>sortLibraryRows(searchLibraryRows(rows,source,query,floor,team),sort,descending),[rows,source,query,floor,team,sort,descending]);
+  const pagination=useMemo(()=>libraryPage(filtered,page,pageSize),[filtered,page,pageSize]);
+  const {page:actualPage,count:pageCount,start,end,visible}=pagination;
+  useEffect(()=>{setPage(1);},[source,query,floor,team,sort,descending,pageSize]);
+  useEffect(()=>{if(page!==actualPage)setPage(actualPage);},[page,actualPage]);
   useEffect(()=>{setSelected(old=>old.filter(id=>rows.some(r=>r.key===id)));if(view&&!rows.some(r=>r.key===view.id)){setView(null);viewGeneration.current++;if(viewUrl.current){URL.revokeObjectURL(viewUrl.current);viewUrl.current='';}}},[rows,view]);
   // Image bytes are read only on explicit view/download actions, never on page/filter changes.
   async function readPhoto(row:LibraryRow):Promise<Blob>{
@@ -108,19 +118,41 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
   }
   const floors=Array.from(new Set<string>(rows.map(r=>r.floor).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'vi'));
   const teams=Array.from(new Set<string>(rows.map(r=>r.team).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'vi'));
+  function renderNavigation(position:'top'|'bottom'){
+    return <nav aria-label={'Phân trang ảnh '+(position==='top'?'phía trên':'phía dưới')} data-hnl-library-pagination={position} className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs">
+      <span className="font-medium text-slate-600" aria-live="polite">{filtered.length?start+1:0}–{end} / {filtered.length} ảnh</span>
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
+        {position==='top' && <label className="flex shrink-0 items-center gap-1 text-slate-600"><span>Ảnh/Tr</span><select aria-label="Số ảnh mỗi trang" value={pageSize} onChange={e=>{const v=e.target.value;if(v==='all')setPageSize('all');else if(v==='30'||v==='50'||v==='100')setPageSize(Number(v) as LibraryPageSize);}} className="min-h-9 rounded-lg border border-slate-200 bg-white px-2"><option value="30">30</option><option value="50">50</option><option value="100">100</option><option value="all">Tất cả</option></select></label>}
+        <button type="button" disabled={actualPage===1} onClick={()=>setPage(1)} className={navButton}>Đầu</button>
+        <button type="button" disabled={actualPage===1} onClick={()=>setPage(actualPage-1)} className={navButton}>Trước</button>
+        <span data-hnl-library-page="true" className="shrink-0 px-1 font-bold tabular-nums">{actualPage}/{pageCount}</span>
+        <button type="button" disabled={actualPage===pageCount} onClick={()=>setPage(actualPage+1)} className={navButton}>Sau</button>
+        <button type="button" disabled={actualPage===pageCount} onClick={()=>setPage(pageCount)} className={navButton}>Cuối</button>
+      </div>
+    </nav>;
+  }
+  const checkbox=(r:LibraryRow)=><input aria-label={'Chọn '+r.label} className="h-4 w-4 shrink-0 accent-indigo-600" type="checkbox" checked={selected.includes(r.key)} disabled={busy||(!selected.includes(r.key)&&selected.length>=LIBRARY_BATCH_LIMIT)} onChange={()=>toggle(r.key)}/>;
+  const viewButton=(r:LibraryRow)=><button type="button" disabled={viewLoading} onClick={()=>void openPhoto(r)} aria-label={'Xem '+r.label} className={actionButton}><ImageIcon className="h-4 w-4" aria-hidden="true"/>Xem</button>;
+  const downloadButton=(r:LibraryRow)=><button type="button" disabled={busy} onClick={()=>void download([r.key])} aria-label="Tải ảnh" className={actionButton}><Download className="h-4 w-4" aria-hidden="true"/>Tải</button>;
   if(!isCurrentUser(accessUid))return <p>Thư viện ảnh cần kết nối và quyền dự án đã xác minh.</p>;
   return <div data-hnl-project-photo-library="true" className="min-w-0 space-y-3 text-xs text-slate-700">
     <p className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] leading-5 text-slate-600">Hiển thị thông tin ảnh Mặt bằng, Quân số, Defect và phiếu kho đã đồng bộ, còn bản ghi gốc. Nhấn Xem ảnh hoặc Tải ảnh mới tải dữ liệu ảnh. Chưa gồm tin nhắn, ảnh chờ đồng bộ hoặc ảnh cũ chỉ có đường dẫn.</p>
     <div className="grid min-w-0 grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:grid-cols-4">
-      <input aria-label="Tìm ảnh" placeholder="Tìm tên, ghi chú, ID..." value={query} onChange={e=>setQuery(e.target.value)} className="col-span-2 min-w-0 min-h-10 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"/>
+      <div className="relative col-span-2 min-w-0"><Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400"/><input type="search" aria-label="Tìm ảnh" placeholder="Tìm tên, ghi chú, ID..." value={query} onChange={e=>setQuery(e.target.value)} className="w-full min-h-10 rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"/></div>
       <select aria-label="Nguồn ảnh" value={source} onChange={e=>setSource(e.target.value)} className="min-w-0 min-h-10 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"><option value="all">Tất cả nguồn</option>{Object.entries(librarySourceLabel).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
       <button disabled={busy||loading} onClick={()=>setRefresh(n=>n+1)} className="min-h-10 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Tải lại</button>
       <select aria-label="Lọc tầng" value={floor} onChange={e=>setFloor(e.target.value)} className="min-w-0 min-h-10 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"><option value="">Tất cả tầng</option>{floors.map(v=><option key={v}>{v}</option>)}</select>
       <select aria-label="Lọc đội" value={team} onChange={e=>setTeam(e.target.value)} className="min-w-0 min-h-10 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"><option value="">Tất cả đội</option>{teams.map(v=><option key={v}>{v}</option>)}</select>
     </div>
     <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-2.5">
+      <label className="flex min-w-0 items-center gap-1 font-semibold text-slate-600">Hiển thị<select aria-label="Kiểu hiển thị ảnh" value={mode} onChange={e=>setMode(e.target.value as LibraryViewMode)} className="min-h-9 min-w-0 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700">{Object.entries(libraryViewLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+      <label className="flex min-w-0 items-center gap-1 font-semibold text-slate-600">Sắp xếp<select aria-label="Sắp xếp ảnh" value={sort} onChange={e=>setSort(e.target.value as LibrarySort)} className="min-h-9 min-w-0 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700"><option value="date">Ngày</option><option value="name">Tên ảnh</option><option value="source">Nguồn ảnh</option><option value="floor">Tầng</option><option value="size">Dung lượng</option></select></label>
+      <button type="button" aria-label="Đổi chiều sắp xếp" onClick={()=>setDescending(v=>!v)} className={navButton}><ArrowDownUp className="mr-1 inline h-3.5 w-3.5"/>{descending?'Giảm dần':'Tăng dần'}</button>
+    </div>
+    {renderNavigation('top')}
+    <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-2.5">
       <b className="mr-auto text-[11px] text-slate-700">{filtered.length}/{rows.length} ảnh · Đã chọn {selected.length}/{LIBRARY_BATCH_LIMIT}</b>
-      <button disabled={busy||!visible.length} onClick={()=>setSelected(old=>Array.from(new Set([...old,...visible.map(r=>r.key)])).slice(0,LIBRARY_BATCH_LIMIT))} className="min-h-10 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Chọn trang này</button>
+      <button disabled={busy||!visible.length} onClick={()=>setSelected(old=>Array.from(new Set([...old,...visible.map(r=>r.key)])).slice(0,LIBRARY_BATCH_LIMIT))} className="min-h-10 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{pageSize==='all'?'Chọn tối đa 30 ảnh':'Chọn trang này'}</button>
       <button disabled={busy} onClick={()=>setSelected([])} className="min-h-10 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Bỏ chọn</button>
       <button disabled={busy||!selected.length} onClick={()=>void download(selected)} className="min-h-10 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50">Tải ảnh đã chọn</button>
     </div>
@@ -132,20 +164,28 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
       <p>Ghi chú ảnh: {viewed.photo.caption || 'Chưa có'}</p><p>Ghi chú bản ghi: {viewed.parentNote || 'Chưa có'}</p>
       <button disabled={busy} onClick={()=>void download([view.id])} className="min-h-10 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Tải bản ảnh đầy đủ</button>
     </div>}
-    {loading?<p>Đang đọc danh sách ảnh...</p>:!filtered.length?<p>Không có ảnh phù hợp.</p>:<div className="grid min-w-0 grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
-      {visible.map(r=><article key={r.key} className={`flex min-w-0 flex-col gap-2 rounded-2xl border bg-white p-2.5 shadow-sm transition-colors ${selected.includes(r.key) ? 'border-indigo-300 ring-1 ring-indigo-200' : 'border-slate-200'}`}>
-        <button disabled={viewLoading} onClick={()=>void openPhoto(r)} aria-label={'Xem '+r.label} className="flex min-h-20 w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-2 text-[11px] font-semibold text-indigo-600 hover:bg-indigo-50 disabled:opacity-50"><ImageIcon className="h-6 w-6" aria-hidden="true"/><span>Xem ảnh</span><span className="font-normal text-slate-500">Nhấn để tải</span></button>
-        <label className="flex min-h-8 items-center gap-2 text-[11px] font-semibold text-slate-700"><input className="h-4 w-4 shrink-0 accent-indigo-600" type="checkbox" checked={selected.includes(r.key)} disabled={busy||(!selected.includes(r.key)&&selected.length>=LIBRARY_BATCH_LIMIT)} onChange={()=>toggle(r.key)}/>Chọn ảnh</label>
-        <p className="text-xs font-bold leading-5 text-slate-800 break-words">{librarySourceLabel[r.source]} · {r.label}</p>
-        <p className="text-[11px] leading-4 text-slate-600 break-words">{r.floor||'Chưa rõ tầng'}{r.source!=='floorPlan'?' · '+(r.team||'Chưa rõ đội'):''}</p>
-        <p className="text-[11px] leading-4 text-slate-600 break-words">{r.source==='floorPlan'?'Ngày tải bản vẽ':'Ngày bản ghi'}: {r.date||'Chưa rõ'}</p>
-        {r.source==='floorPlan' && <p className="text-[11px] text-slate-600">Dung lượng: {r.photo.fileSize ? (r.photo.fileSize/1048576).toFixed(2)+' MB' : 'Chưa rõ'}</p>}
-        <p className="text-[11px] leading-4 text-slate-600 break-words">Ghi chú ảnh: {r.photo.caption||'Chưa có'}</p>
-        <p className="text-[11px] leading-4 text-slate-600 break-words">Ghi chú bản ghi: {r.parentNote||'Chưa có'}</p>
-        <p className="break-all text-[10px] leading-4 text-slate-500">ID bản ghi: {r.photo.entityId}</p>
-        <button disabled={busy} onClick={()=>void download([r.key])} className="mt-auto min-h-10 w-full rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 disabled:opacity-50">Tải ảnh</button>
+    {loading?<p>Đang đọc danh sách ảnh...</p>:!filtered.length?<p>Không có ảnh phù hợp.</p>:mode==='details'?
+      <div data-hnl-library-table-shell="true" className="min-w-0 rounded-xl border border-slate-200 bg-white p-1">
+        <div className="max-h-[55dvh] overflow-auto overscroll-contain">
+          <table data-hnl-library-details="true" className="w-max min-w-full table-auto whitespace-nowrap text-[11px] leading-4">
+            <thead className="sticky top-0 z-10 bg-slate-50 font-bold text-slate-600"><tr className="h-8">{['Chọn','STT','Nguồn ảnh','Nội dung','Tầng','Đội','Ngày','Dung lượng','Ghi chú ảnh','Ghi chú bản ghi','ID bản ghi','Thao tác'].map(c=><th key={c} scope="col" className="px-2 py-1 text-left">{c}</th>)}</tr></thead>
+            <tbody className="divide-y divide-slate-100">{visible.map((r,i)=><tr key={r.key} data-hnl-library-row={r.key} className={selected.includes(r.key)?'bg-indigo-50':'hover:bg-slate-50/60'}>
+              <td className="px-2 py-1">{checkbox(r)}</td><td className="px-2 py-1 tabular-nums">{start+i+1}</td><td className="px-2 py-1">{librarySourceLabel[r.source]}</td><td className="max-w-[280px] whitespace-normal break-words px-2 py-1 font-bold text-slate-800">{r.label}</td><td className="px-2 py-1">{r.floor||'—'}</td><td className="px-2 py-1">{r.team||'—'}</td><td className="px-2 py-1">{r.date||'—'}</td><td className="px-2 py-1">{r.photo.fileSize?(r.photo.fileSize/1048576).toFixed(2)+' MB':'—'}</td><td className="max-w-[220px] whitespace-normal break-words px-2 py-1">{r.photo.caption||'—'}</td><td className="max-w-[220px] whitespace-normal break-words px-2 py-1">{r.parentNote||'—'}</td><td className="px-2 py-1">{r.photo.entityId}</td><td className="px-2 py-1"><div className="flex gap-1">{viewButton(r)}{downloadButton(r)}</div></td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+      </div>:mode==='list'?
+      <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">{visible.map((r,i)=><article key={r.key} data-hnl-library-row={r.key} className={'flex min-w-0 flex-wrap items-center gap-2 px-3 py-2 '+(selected.includes(r.key)?'bg-indigo-50':'hover:bg-slate-50/60')}>{checkbox(r)}<span className="text-slate-500 tabular-nums">{start+i+1}</span><ImageIcon className="h-5 w-5 shrink-0 text-indigo-600" aria-hidden="true"/><div className="min-w-[100px] flex-1"><p className="break-words font-bold text-slate-800">{r.label}</p><p className="break-words text-[11px] text-slate-600">{librarySourceLabel[r.source]} · {r.floor||'—'} · {r.date||'—'}</p></div><div className="flex gap-1">{viewButton(r)}{downloadButton(r)}</div></article>)}</div>:
+      <div data-hnl-library-icon-grid={mode} className={'grid min-w-0 gap-2.5 '+iconGrid[mode]}>
+      {visible.map(r=><article key={r.key} data-hnl-library-row={r.key} className={'flex min-w-0 flex-col gap-2 rounded-xl border bg-white p-2.5 shadow-sm transition-colors '+(selected.includes(r.key)?'border-indigo-300 ring-1 ring-indigo-200':'border-slate-200')}>
+        <button type="button" disabled={viewLoading} onClick={()=>void openPhoto(r)} aria-label={'Xem '+r.label} className={'flex w-full flex-col items-center justify-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-2 font-semibold text-indigo-600 hover:bg-indigo-50 disabled:opacity-50 '+(mode==='extra-large'?'min-h-40':mode==='large'?'min-h-24':mode==='medium'?'min-h-16':'min-h-10')}><ImageIcon className={mode==='extra-large'?'h-16 w-16':mode==='large'?'h-9 w-9':mode==='medium'?'h-7 w-7':'h-4 w-4'} aria-hidden="true"/><span>Xem ảnh</span>{mode!=='small'&&<span className="font-normal text-[10px] text-slate-500">Nhấn để tải</span>}</button>
+        <label className="flex min-h-7 items-center gap-2 text-[11px] font-semibold text-slate-700">{checkbox(r)}Chọn ảnh</label>
+        <p className="break-words font-bold text-slate-800">{librarySourceLabel[r.source]} · {r.label}</p>
+        {mode!=='small'&&<p className="break-words text-[11px] text-slate-600">{r.floor||'—'}{r.team?' · '+r.team:''} · {r.date||'—'}</p>}
+        {(mode==='large'||mode==='extra-large')&&<><p className="break-words text-[11px] text-slate-600">Ghi chú ảnh: {r.photo.caption||'Chưa có'}</p><p className="break-words text-[11px] text-slate-600">Ghi chú bản ghi: {r.parentNote||'Chưa có'}</p><p className="break-all text-[10px] text-slate-500">ID bản ghi: {r.photo.entityId}</p></>}
+        <div className="mt-auto flex flex-wrap gap-1">{downloadButton(r)}</div>
       </article>)}
     </div>}
-    <div className="flex items-center justify-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-2"><button disabled={actualPage===0} onClick={()=>setPage(actualPage-1)} className="min-h-10 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Trước</button><span>{actualPage+1}/{pageCount}</span><button disabled={actualPage+1>=pageCount} onClick={()=>setPage(actualPage+1)} className="min-h-10 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Sau</button></div>
+    {renderNavigation('bottom')}
   </div>;
 };

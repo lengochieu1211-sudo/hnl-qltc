@@ -91,3 +91,24 @@ export function libraryCsv(rows: readonly {row:LibraryRow;name:string}[]): Blob 
   const data = [['Tệp ảnh','Nguồn','ID bản ghi','Nội dung','Ghi chú ảnh','Ghi chú bản ghi','Tầng','Đội','Ngày'],...rows.map(({row:r,name})=>[name,librarySourceLabel[r.source],r.photo.entityId,r.label,r.photo.caption,r.parentNote,r.floor,r.team,r.date])];
   return new Blob(['\ufeff'+data.map(r=>r.map(escape).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
 }
+
+export type LibraryPageSize = 30 | 50 | 100 | 'all';
+export type LibraryViewMode = 'extra-large' | 'large' | 'medium' | 'small' | 'list' | 'details';
+export const libraryViewLabels: Record<LibraryViewMode,string> = {'extra-large':'Biểu tượng rất lớn',large:'Biểu tượng lớn',medium:'Biểu tượng vừa',small:'Biểu tượng nhỏ',list:'Danh sách',details:'Chi tiết'};
+export function libraryPage<T>(rows: readonly T[], requested: number, size: LibraryPageSize) {
+  const count = size === 'all' ? 1 : Math.max(1, Math.ceil(rows.length / size));
+  const page = Math.max(1, Math.min(count, Math.floor(requested) || 1));
+  const start = size === 'all' ? 0 : (page - 1) * size;
+  const end = size === 'all' ? rows.length : Math.min(rows.length, start + size);
+  return {page,count,start,end,visible:rows.slice(start,end)};
+}
+export type LibrarySort = 'date' | 'name' | 'source' | 'floor' | 'size';
+export function sortLibraryRows(rows: readonly LibraryRow[], key: LibrarySort, descending: boolean): LibraryRow[] {
+  const collator = new Intl.Collator('vi',{numeric:true,sensitivity:'base'});
+  return [...rows].sort((a,b)=>{
+    const n = key==='date' ? (Number(a.photo.takenAt || a.photo.createdAt)||0)-(Number(b.photo.takenAt || b.photo.createdAt)||0)
+      : key==='size' ? (Number(a.photo.fileSize)||0)-(Number(b.photo.fileSize)||0)
+      : collator.compare(key==='name'?a.label:key==='source'?librarySourceLabel[a.source]:a.floor,key==='name'?b.label:key==='source'?librarySourceLabel[b.source]:b.floor);
+    return (descending?-n:n)||a.key.localeCompare(b.key);
+  });
+}
