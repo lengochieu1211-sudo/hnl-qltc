@@ -65,6 +65,8 @@ try{
   const ctx=await browser.newContext({viewport:{width,height},locale:'vi-VN'});
   await ctx.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
   const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  // Operational map defaults to Highlight; test both lists in existing combined mode.
+  await ctx.addInitScript(()=>localStorage.setItem('construction_selected_view_mode_fixture-room-defect-view-no-cloud','all'));
   const viewUrl=origin+'/scripts/fixtures/room-unit-layout-dev/index.html?mode=room-defect-view&dark='+(dark?'1':'0');
   const profile=width+(dark?'-dark':'-light');
   await page.goto(viewUrl);await assertDarkTheme(page,dark);
