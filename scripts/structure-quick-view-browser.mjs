@@ -95,6 +95,19 @@ try{
     assert.equal(await page.locator('[data-hnl-room-view-detail-table]').count(),mode==='details'?6:0);
     assert.equal(await page.locator('[data-hnl-defect-view-detail-table]').count(),mode==='details'?6:0);
     assert.equal(await page.locator('[data-hnl-defect-view-photo-strips]').count(),mode==='large'?6:0);
+    const roomTable=page.getByRole('table',{name:'Bảng chi tiết Căn / Phòng',exact:true}),defectTable=page.getByRole('table',{name:'Bảng chi tiết Defect',exact:true});
+    assert.equal(await roomTable.count(),mode==='details'?1:0);assert.equal(await defectTable.count(),mode==='details'?1:0);
+    if(mode==='details'){
+      assert.equal(await roomTable.locator('thead th').count(),7);assert.equal(await defectTable.locator('thead th').count(),10);
+      assert.equal(await roomTable.locator('tbody tr[data-hnl-active-floor-room-card]').count(),6);
+      assert.equal(await defectTable.locator('tbody tr[data-hnl-defect-list-card]').count(),6);
+      assert.equal(await roomTable.locator('tbody tr[data-hnl-active-floor-room-card]').first().locator('td').nth(1).innerText(),'1');
+      assert.equal(await defectTable.locator('tbody tr[data-hnl-defect-list-card]').last().locator('td').nth(1).innerText(),'6');
+    }
+    if(mode==='large'){
+      for(const attr of ['data-hnl-room-list-view','data-hnl-defect-list-view'])assert.equal(await page.locator('['+attr+']').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),width>=1024?2:1);
+      assert.equal(await page.locator('[data-hnl-room-card-summary]').count(),6);
+    }
     if(mode==='list'){
       for(const attr of ['data-hnl-room-list-view','data-hnl-defect-list-view'])assert.equal(await page.locator('['+attr+']').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),1);
     }
