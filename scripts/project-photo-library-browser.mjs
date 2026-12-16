@@ -48,13 +48,15 @@ try{
   await page.waitForTimeout(700);
   assert.deepEqual(await cached(),[false,false,false],'Opening library must not download image bytes');
   assert.equal(await page.locator('[data-hnl-project-photo-library] img').count(),0);
-  const styling=await page.evaluate(()=>{const root=document.querySelector('[data-hnl-project-photo-library]');const ref=document.createElement('div');ref.className='border border-slate-200';document.body.append(ref);const expected=getComputedStyle(ref).borderTopColor;ref.remove();const controls=[root.querySelector('[data-hnl-library-pagination]'),root.querySelector('select'),root.querySelector('input[aria-label="Tìm ảnh"]')];return {expected,colors:controls.map(el=>getComputedStyle(el).borderTopColor),fits:root.scrollWidth<=root.clientWidth+1};});
+  const styling=await page.evaluate(()=>{const root=document.querySelector('[data-hnl-project-photo-library]');const ref=document.createElement('div');ref.className='border border-slate-200';document.body.append(ref);const expected=getComputedStyle(ref).borderTopColor;ref.remove();const controls=[root.querySelector('[data-hnl-library-pagination]'),root.querySelector('[data-hnl-library-filter] button'),root.querySelector('input[aria-label="Tìm ảnh"]')];return {expected,colors:controls.map(el=>getComputedStyle(el).borderTopColor),fits:root.scrollWidth<=root.clientWidth+1};});
   assert(styling.colors.every(v=>v===styling.expected),'Use standard slate border in both themes: '+JSON.stringify(styling));assert(styling.fits,'Library overflows screen');
-  for(const mode of ['details','list']){
+  for(const mode of ['extra-large','large','medium','small','details','list']){
     await page.getByLabel('Kiểu hiển thị ảnh').selectOption(mode);
     assert.equal(await page.locator('[data-hnl-library-row]').count(),4);
     assert.equal(await page.locator('[data-hnl-project-photo-library] img').count(),0);
-    assert.deepEqual(await cached(),[false,false,false]);
+    await page.locator('[data-hnl-library-row]').last().scrollIntoViewIfNeeded();
+    await page.waitForTimeout(350);
+    assert.deepEqual(await cached(),[false,false,false],'No automatic binary downloads in '+mode);
   }
   assert.equal(await page.getByText('Ảnh/trang',{exact:true}).count(),1);
   assert.equal(await page.locator('[data-hnl-library-pagination]').count(),1,'No duplicate bottom pagination on a single page');
@@ -69,13 +71,21 @@ try{
   });
   assert.deepEqual(filterLayout.labels,['Nguồn ảnh','Lọc tầng','Lọc đội','Tải lại']);
   assert(filterLayout.fits&&filterLayout.searchTop>=filterLayout.filterBottom&&Math.abs(filterLayout.searchWidth-filterLayout.rowWidth)<=1,'Search full width below filters');
-  assert(filterLayout.lefts.every((left,i)=>i===0||left>=filterLayout.rights[i-1]),'Filter and refresh horizontal order without overlap');
+  assert(filterLayout.tops.every((top,i)=>i===0||top>filterLayout.tops[i-1]||filterLayout.lefts[i]>=filterLayout.rights[i-1]),'Filters in order without overlap');
   assert(filterLayout.heights.every(h=>h>=40),'Filter touch targets');
-  assert.equal(new Set(filterLayout.tops).size,1,'Three filters and refresh share one row on desktop and mobile');
-  await page.getByLabel('Lọc tầng').selectOption('Tầng 1');assert.equal(await page.locator('[data-hnl-library-row]').count(),3);
-  await page.getByLabel('Lọc tầng').selectOption('');
-  await page.getByLabel('Lọc đội').selectOption('Đội 1');assert.equal(await page.locator('[data-hnl-library-row]').count(),1);
-  await page.getByLabel('Lọc đội').selectOption('');assert.equal(await page.locator('[data-hnl-library-row]').count(),4);
+  assert.equal(new Set(filterLayout.tops).size,width>=1024?1:4,'Desktop row, mobile stacked filters');
+  const choose=async(kind,values)=>{
+    const wrapper=page.locator('[data-hnl-library-filter="'+kind+'"]');
+    await wrapper.locator('button[aria-expanded]').click();
+    await wrapper.getByRole('checkbox',{name:kind==='source'?'Tất cả nguồn':kind==='floor'?'Tất cả tầng':'Tất cả đội',exact:true}).check();
+    for(const value of values)await wrapper.getByRole('checkbox',{name:value,exact:true}).check();
+    await wrapper.getByRole('button',{name:'Xong',exact:true}).click();
+  };
+  await choose('floor',['Tầng 1']);assert.equal(await page.locator('[data-hnl-library-row]').count(),2);
+  await choose('floor',['Tầng 1','Tầng 2']);assert.equal(await page.locator('[data-hnl-library-row]').count(),3);
+  await choose('team',['Đội 1','Đội 2']);assert.equal(await page.locator('[data-hnl-library-row]').count(),2);
+  await choose('source',['Quân số','Mặt bằng']);assert.equal(await page.locator('[data-hnl-library-row]').count(),1);
+  await page.getByRole('button',{name:'Đặt lại bộ lọc',exact:true}).click();assert.equal(await page.locator('[data-hnl-library-row]').count(),4);
   await page.screenshot({path:out+'/'+profile+'-filter-search-layout.png',fullPage:true});
   const layout=await page.locator('[data-hnl-quick-view-sort-toolbar]').evaluate(el=>{
     const view=el.querySelector('select[aria-label="Kiểu hiển thị ảnh"]').getBoundingClientRect();
@@ -87,15 +97,15 @@ try{
   else{assert.equal(layout.direction,'column');assert(layout.viewBottom<=layout.sortTop,'Mobile stacked toolbar');}
   await page.getByLabel('Kiểu hiển thị ảnh').selectOption('details');
   const columns=await page.locator('[data-hnl-library-details] th').allTextContents();
-  assert.equal(columns.length,10);assert(columns.includes('Ghi chú'));assert(!columns.includes('ID bản ghi')&&!columns.includes('Ghi chú ảnh')&&!columns.includes('Ghi chú bản ghi'));
+  assert.equal(columns.length,10);assert(columns.includes('Ghi chú')&&columns.includes('STT'));assert(!columns.includes('ID bản ghi')&&!columns.includes('Ghi chú ảnh')&&!columns.includes('Ghi chú bản ghi'));
   const notes=await page.locator('[data-hnl-library-row="photo:a"] [data-hnl-library-note]').textContent();
   assert(notes.includes('Ảnh: Ghi chú a')&&notes.includes('Bản ghi: Ghi chú đội'));
   await page.screenshot({path:out+'/'+profile+'-compact-toolbar-details.png',fullPage:true});
   await page.getByLabel('Kiểu hiển thị ảnh').selectOption('list');
   if(width>600){await page.getByRole('button',{name:'Tên ảnh',exact:true}).click();await page.getByRole('button',{name:'Mặc định',exact:true}).click();}
   else{await page.getByLabel('Chọn tiêu chí sắp xếp').selectOption('name');await page.getByLabel('Chọn tiêu chí sắp xếp').selectOption('');}
-  await page.getByLabel('Nguồn ảnh').selectOption('inventory');assert.equal(await page.locator('article').count(),1);
-  await page.getByLabel('Nguồn ảnh').selectOption('all');
+  await choose('source',['Kho vật tư']);assert.equal(await page.locator('article').count(),1);
+  await choose('source',[]);
   await page.getByLabel('Tìm ảnh').fill('Ghi chú đội');assert.equal(await page.locator('article').count(),1);
   await page.getByLabel('Tìm ảnh').fill('');
   await page.waitForTimeout(500);assert.deepEqual(await cached(),[false,false,false],'Filtering must not download images');
@@ -105,26 +115,26 @@ try{
   assert.deepEqual(await cached(),[true,false,false],'Only clicked image may load');
   await page.screenshot({path:out+'/'+profile+'-preview.png',fullPage:true});
   await page.getByRole('button',{name:'Đóng ảnh',exact:true}).click();
-  await page.getByLabel('Nguồn ảnh').selectOption('floorPlan');assert.equal(await page.locator('article').count(),1);
+  await choose('source',['Mặt bằng']);assert.equal(await page.locator('article').count(),1);
   await page.getByRole('button',{name:'Xem Tầng 1',exact:true}).click();await page.locator('[data-hnl-library-full-preview]').waitFor({timeout:30000});
   const floorBytes=await page.getByAltText('Ảnh đầy đủ').evaluate(async el=>{const b=await (await fetch(el.src)).arrayBuffer();return btoa(String.fromCharCode(...new Uint8Array(b)));});assert.equal(floorBytes,png);
   await page.getByRole('button',{name:'Đóng ảnh',exact:true}).click();
   const floorDownload=page.waitForEvent('download');await page.getByRole('button',{name:'Tải ảnh',exact:true}).click();const floorFile=await floorDownload;await floorFile.saveAs(out+'/'+profile+'-floor.png');assert.equal(readFileSync(out+'/'+profile+'-floor.png').toString('base64'),png);
-  await page.getByLabel('Nguồn ảnh').selectOption('all');
+  await choose('source',[]);
   const single=page.waitForEvent('download');await page.getByRole('button',{name:'Tải ảnh',exact:true}).first().click();const f=await single;await f.saveAs(out+'/'+profile+'-single.png');assert.equal(readFileSync(out+'/'+profile+'-single.png').toString('base64'),png);
   await page.getByRole('button',{name:'Chọn trang này',exact:true}).click();const zip=page.waitForEvent('download');await page.getByRole('button',{name:'Tải ảnh đã chọn',exact:true}).click();const z=await zip;await z.saveAs(out+'/'+profile+'-batch.zip');
   execFileSync('python3',['-c','import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None and len(z.namelist())==5; assert "Danh-sach-va-ghi-chu.csv" in z.namelist()',out+'/'+profile+'-batch.zip']);
   for(const mode of ['extra-large','large','medium','small']){
     await page.getByLabel('Kiểu hiển thị ảnh').selectOption(mode);
-    const card=page.locator('[data-hnl-thumb-key="photo:a"]');await card.scrollIntoViewIfNeeded();
-    await card.locator('img[data-hnl-library-thumbnail]').waitFor({timeout:30000});
-    assert(await card.locator('img').evaluate(el=>el.complete&&el.naturalWidth>0));
+    const card=page.locator('[data-hnl-library-manual-view="photo:a"]');await card.scrollIntoViewIfNeeded();
+    assert.equal(await card.locator('img').count(),0);
+    assert.match(await card.innerText(),/Nhấn để xem/);
     await page.screenshot({path:out+'/'+profile+'-'+mode+'.png'});
   }
   await page.getByLabel('Kiểu hiển thị ảnh').selectOption('list');assert.equal(await page.locator('[data-hnl-library-thumbnail]').count(),0);
   await page.screenshot({path:out+'/'+profile+'.png',fullPage:true});
   await ctx.setOffline(true);await page.waitForFunction(()=>!document.querySelector('article'));await ctx.setOffline(false);
-  assert.deepEqual(errors,[]);report.push({width,height,dark,listManualLoadOnly:true,visibleThumbnails:true,quickSort:true,compactToolbar:true,mergedNotes:true,standardBorders:true,floorPlan:true,viewer:true,scope:true,filter:true,fullPreview:true,singleExactBytes:true,zip:true,offlineHide:true});
+  assert.deepEqual(errors,[]);report.push({width,height,dark,allModesManualLoadOnly:true,multiFilter:true,quickSort:true,compactToolbar:true,mergedNotes:true,standardBorders:true,floorPlan:true,viewer:true,scope:true,filter:true,fullPreview:true,singleExactBytes:true,zip:true,offlineHide:true});
   await ctx.close();
  }
  const viewCtx=await browser.newContext({viewport:{width:1366,height:768}});
