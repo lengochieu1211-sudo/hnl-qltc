@@ -76,7 +76,7 @@ try{
   await rooms.first().getByRole('checkbox').check();await defects.first().getByRole('checkbox').check();
   const roomExpand=rooms.first().locator('button[aria-expanded]').first();
   const expansion=await roomExpand.getAttribute('aria-expanded');
-  const padding=loc=>loc.first().evaluate(el=>parseFloat(getComputedStyle(el).paddingTop));
+  const padding=loc=>loc.first().evaluate(el=>parseFloat(getComputedStyle(el.tagName==='TR' ? el.cells[0] : el).paddingTop));
   await roomView.selectOption('large');await defectView.selectOption('large');
   const roomLarge=await padding(rooms),defectLarge=await padding(defects);
   if(dark)await assertDarkReadable(page.locator('select[aria-label="Kiểu hiển thị Căn / Phòng"],select[aria-label="Kiểu hiển thị Defect"]'),profile+' operational views');
