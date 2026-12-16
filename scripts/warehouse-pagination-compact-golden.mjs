@@ -17,21 +17,24 @@ try{
   await top.waitFor({state:'visible',timeout:60000});assert.equal(await cards.count(),30);assert.match(await top.innerText(),/1–30 \/ 59 phiếu/);
   assert.equal(await top.getByRole('button').count(),4,'original top navigation retained');
   assert.equal(await bottom.getByRole('button').count(),4,'original bottom navigation retained');
-  const measure=async nav=>nav.locator('[data-hnl-warehouse-pagination-controls]').evaluate(el=>{const box=el.getBoundingClientRect(),rects=[...el.children].map(c=>c.getBoundingClientRect());return {centers:rects.map(r=>r.y+r.height/2),inside:rects.every(r=>r.left>=box.left-1&&r.right<=box.right+1),buttonHeights:[...el.querySelectorAll('button')].map(c=>c.getBoundingClientRect().height),fontSizes:[...el.querySelectorAll('button')].map(c=>parseFloat(getComputedStyle(c).fontSize)),width:el.clientWidth,scrollWidth:el.scrollWidth};});
+  const measure=async nav=>nav.locator('[data-hnl-warehouse-pagination-controls]').evaluate(el=>{const box=el.getBoundingClientRect(),rects=[...el.children].map(c=>c.getBoundingClientRect());return {centers:rects.map(r=>r.y+r.height/2),inside:rects.every(r=>r.left>=box.left-1&&r.right<=box.right+1),gaps:rects.slice(1).map((r,i)=>r.left-rects[i].right),buttonWidths:[...el.querySelectorAll('button')].map(c=>c.getBoundingClientRect().width),buttonHeights:[...el.querySelectorAll('button')].map(c=>c.getBoundingClientRect().height),fontSizes:[...el.querySelectorAll('button')].map(c=>parseFloat(getComputedStyle(c).fontSize)),width:el.clientWidth,scrollWidth:el.scrollWidth};});
   const topGeometry=await measure(top),geometry=await measure(bottom);
   for(const g of [topGeometry,geometry]){assert(g.buttonHeights.every(h=>h>=36)&&g.fontSizes.every(f=>f>=12),'original controls too small');}
+  assert.deepEqual(topGeometry.gaps,geometry.gaps,'top/bottom button spacing differs at '+width);
+  assert.deepEqual(topGeometry.buttonWidths,geometry.buttonWidths,'top/bottom button width differs at '+width);
+  assert(topGeometry.gaps.every(g=>g>=5.5),'navigation controls too close at '+width);
   assert(geometry.inside,'bottom controls clipped');
   if(width>=360)assert(topGeometry.inside,'top controls clipped at '+width+' '+JSON.stringify(topGeometry));
   else if(!topGeometry.inside){const reached=await top.locator('[data-hnl-warehouse-pagination-controls]').evaluate(el=>{el.scrollLeft=el.scrollWidth;return el.lastElementChild.getBoundingClientRect().right<=el.getBoundingClientRect().right+1});assert(reached,'last control unreachable');}
-  assert(Math.max(...topGeometry.centers)-Math.min(...topGeometry.centers)<=2,'top controls wrap at '+width);
+  for(const g of [topGeometry,geometry])assert(Math.max(...g.centers)-Math.min(...g.centers)<=2,'navigation buttons wrap at '+width);
   assert.match(await top.innerText(),width<640?/Phiếu\/Tr\b/:/Phiếu\/trang/);
   assert.deepEqual(await top.getByRole('button').allInnerTexts(),['Đầu','Trước','Sau','Cuối']);
   assert.deepEqual(await bottom.getByRole('button').allInnerTexts(),['Đầu','Trước','Sau','Cuối']);
   // The global focus outline is 2px outside by default. An overflow-x row clips it.
   await page.keyboard.press('Tab');await size.focus();
-  const focus=await size.evaluate(el=>{const c=getComputedStyle(el);return {visible:el.matches(':focus-visible'),offset:parseFloat(c.outlineOffset),width:parseFloat(c.outlineWidth),style:c.outlineStyle,color:c.outlineColor};});
+  const focus=await size.evaluate(el=>{const c=getComputedStyle(el),rect=el.getBoundingClientRect();const width=parseFloat(c.outlineWidth),offset=parseFloat(c.outlineOffset),extent=Math.max(0,width+offset);let unclipped=rect.left>=extent-1&&rect.right+extent<=document.documentElement.clientWidth+1;for(let p=el.parentElement;p;p=p.parentElement){const s=getComputedStyle(p),b=p.getBoundingClientRect();if(/hidden|clip|auto|scroll/.test(s.overflowX))unclipped=unclipped&&rect.left-extent>=b.left-1&&rect.right+extent<=b.right+1;}return {visible:el.matches(':focus-visible'),offset,width,style:c.outlineStyle,color:c.outlineColor,unclipped};});
   assert(focus.visible&&focus.width>=2&&focus.style==='solid','select focus indicator missing '+JSON.stringify(focus));
-  if(width<640)assert(focus.offset<=-focus.width,'mobile focus outline can be clipped '+JSON.stringify(focus));
+  if(width<640)assert(focus.unclipped,'mobile focus outline clipped '+JSON.stringify(focus));
   else assert(focus.offset>=0,'desktop focus style changed');
   await top.screenshot({path:'runtime-evidence/warehouse-pagination/focus-'+width+'.png'});
   await size.blur().catch(()=>{});
