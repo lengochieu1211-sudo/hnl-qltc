@@ -14,7 +14,7 @@ export async function assertHeaderTone(table,label){
 }
 export async function assertDarkReadable(locator,label){
  const result=await locator.evaluateAll(els=>{
-  const parse=v=>{const a=v.match(/[\\d.]+/g)?.map(Number)||[];return [a[0]||0,a[1]||0,a[2]||0,a.length>3?a[3]:1];};
+  const parse=v=>{const canvas=document.createElement('canvas');canvas.width=canvas.height=1;const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.clearRect(0,0,1,1);ctx.fillStyle=v;ctx.fillRect(0,0,1,1);const a=ctx.getImageData(0,0,1,1).data;return [a[0],a[1],a[2],a[3]/255];};
   const mix=(a,b)=>a.slice(0,3).map((x,i)=>x*a[3]+b[i]*(1-a[3]));
   const lum=a=>a.slice(0,3).map(x=>x/255).map(x=>x<=0.04045?x/12.92:((x+0.055)/1.055)**2.4).reduce((s,x,i)=>s+x*[.2126,.7152,.0722][i],0);
   return els.filter(e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden'&&!e.matches(':disabled')).map(el=>{
