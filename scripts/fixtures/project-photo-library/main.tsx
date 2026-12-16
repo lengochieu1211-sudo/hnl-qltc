@@ -17,4 +17,4 @@ const parents:LibraryParents={
 };
 const root=createRoot(document.getElementById('root')!);
 root.render(<p>Đăng nhập kiểm thử</p>);
-signInWithEmulatorTestAccount(role).then(user=>root.render(<ProjectPhotoLibrary {...parents} projectId={projectId} accessUid={user.uid} projectName="Dự án thử"/>)).catch(e=>root.render(<p role="alert">{String(e)}</p>));
+signInWithEmulatorTestAccount(role).then(user=>root.render(<ProjectPhotoLibrary {...parents} floorPlans={projectId==='library-golden-C'?[]:parents.floorPlans} projectId={projectId} accessUid={user.uid} projectName="Dự án thử"/>)).catch(e=>root.render(<p role="alert">{String(e)}</p>));

@@ -22,7 +22,7 @@ for(const p of [a,b]){
   await seed(path+'/chunks/0',{index:0,data:{bytesValue:png}});
  }
 }
-async function snapshot(){const result={};for(const p of [a,b]){const r=await fetch(base+p+'/photos',{headers:{Authorization:'Bearer owner'}});assert(r.ok);result[p]=(await r.json()).documents?.map(d=>({name:d.name,fields:d.fields,updateTime:d.updateTime})).sort((x,y)=>x.name.localeCompare(y.name));}return result;}
+async function snapshot(){const result={};for(const p of [a,b,c]){const r=await fetch(base+p+'/photos',{headers:{Authorization:'Bearer owner'}});assert(r.ok);result[p]=(await r.json()).documents?.map(d=>({name:d.name,fields:d.fields,updateTime:d.updateTime})).sort((x,y)=>x.name.localeCompare(y.name));}return result;}
 const c='projects/library-golden-C';
 await seed(c,{id:'library-golden-C',name:'Pagination fixture',ownerUid:'fixture-owner',ownerEmail:'owner@hnl.test',createdAt:1,updatedAt:1});
 await seed(c+'/members/viewer@hnl.test',{email:'viewer@hnl.test',role:'VIEWER',active:true,assignedAt:1});
