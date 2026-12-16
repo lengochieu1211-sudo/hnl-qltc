@@ -9146,6 +9146,7 @@ function AuthenticatedApp() {
               trashSettings={trashSettings}
               trashOperations={trashOperations.filter(item => item.projectId === activeProjectId)}
               onRefreshTrash={() => { setTrashReadScope(previous => ({...previous, ready: false})); setTrashReloadToken(value => value + 1); }}
+              photoLibraryAccessUid={isProjectRoleResolved && projectRoleAllowed && projectRoleSource === 'cloud' && isOnline && cloudInitialReady && !isLoadingProject && !isRestoring && !isInitializing && !switchingProjectRef.current ? (getCurrentRealFirebaseUser()?.uid || '') : ''}
               trashReadReady={isProjectRoleResolved && projectRoleAllowed && currentUserRole === 'ADMIN' && isOnline && trashReadScope.projectId === activeProjectId && trashReadScope.userKey === (cloudUserKey || '') && trashReadScope.ready}
               onTrashSettingsChange={handleTrashSettingsChange}
               onRestoreTrashOperation={restoreTrashOperation}

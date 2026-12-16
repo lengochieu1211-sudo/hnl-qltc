@@ -52,6 +52,7 @@ import { getFloorPlanImageCacheSnapshot, getFloorPlanImageOutboxSnapshot } from 
 import { getProjectPhotoDiagnosticSnapshot } from '../utils/photoStorage';
 import { HealthCenterPanel } from '../healthCenter/HealthCenterPanel';
 import { SettingsAccordionCard } from './SettingsAccordionCard';
+const LazyProjectPhotoLibrary = React.lazy(() => import('./ProjectPhotoLibrary').then(m => ({ default: m.ProjectPhotoLibrary })));
 import { UserGuideCenter } from './UserGuideCenter';
 import { WarehouseDeletedVoucherRecovery, type WarehouseTrashPurgeRequest } from './WarehouseDeletedVoucherRecovery';
 import { EquipmentDeletedCatalogRecovery, type EquipmentTrashPurgeRequest } from './EquipmentDeletedCatalogRecovery';
@@ -110,6 +111,7 @@ interface GoogleConfigTabProps {
   // Lightweight project trash (metadata only; no Base64/blob duplication).
   userRole?: UserRole;
   roleResolved?: boolean;
+  photoLibraryAccessUid?: string;
   trashSettings?: TrashSettings;
   trashOperations?: TrashOperation[];
   trashReadReady?: boolean;
@@ -186,6 +188,7 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
   warehouseOrderSync,
   userRole = 'VIEWER',
   roleResolved = false,
+  photoLibraryAccessUid = '',
   trashSettings = { enabled: true, retentionDays: 7 },
   trashOperations = [],
   trashReadReady = false,
@@ -854,6 +857,14 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
             <WindowsDesktopSyncBridgeCard activeProjectId={activeProjectId} userRole={userRole} />
             {syncCenterContent}
           </div>
+        </SettingsAccordionCard>
+      )}
+
+      {photoLibraryAccessUid && activeProjectId && (
+        <SettingsAccordionCard key={activeProjectId + ':' + photoLibraryAccessUid} id="project-photo-library" icon={Layers3} title="Thư viện ảnh dự án" description="Xem, tìm và tải ảnh Quân số, Defect, phiếu kho đã đồng bộ." lazy unmountOnClose>
+          <React.Suspense fallback={<div>Đang mở thư viện ảnh...</div>}>
+            <LazyProjectPhotoLibrary projectId={activeProjectId} accessUid={photoLibraryAccessUid} projectName={projectName} floorPlans={floorPlans} crewRecords={fullAppData?.crewRecords || []} defects={fullAppData?.defects || []} inventory={fullAppData?.inventory || []} />
+          </React.Suspense>
         </SettingsAccordionCard>
       )}
 
