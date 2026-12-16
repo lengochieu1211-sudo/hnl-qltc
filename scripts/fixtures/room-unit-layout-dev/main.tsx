@@ -226,4 +226,15 @@ function FormulaFixture(){
    localStorage.setItem(key,JSON.stringify(merged));document.body.dataset.fixtureFormulaSaved='true';setSaved(merged);
   }}/></>;
 }
-createRoot(document.getElementById('root')!).render(params.get('mode')==='quick-structure'?<QuickStructureFixture/>:params.get('mode')==='deleted-grid'?<DeletedQuickGridFixture/>:params.get('mode')==='large-grid'?<LargeQuickGridFixture/>:params.get('mode')==='editor-resize'?<EditorResizeFixture/>:params.get('mode')==='completed-category'?<CompletedCategoryFixture/>:params.get('mode')==='editor-category'?<EditorCategoryFixture/>:params.get('mode')==='category'?<CategoryFixture/>:params.get('mode')==='layers'?<LayerFixture/>:params.get('mode')==='formula'?<FormulaFixture/>:['grid','detach'].includes(params.get('mode')||'')?<GridFixture/>:<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={room.floorId} floorName={room.floorName} workVolumes={[work]} onSaveRoom={forbidden} onDeleteRoom={forbidden}/>);
+function StructureViewFixture(){
+ const count=params.get('count')==='5'?5:6;
+ const enabled=params.get('grouped')!=='0';
+ const role=params.get('role')==='VIEWER'?'VIEWER':'ADMIN';
+ const config=React.useMemo<ProjectStructureConfig>(()=>({enabled,label:'Khu/Khối',defaultGroupId:'G0',groups:Array.from({length:count},(_,i)=>({id:'G'+i,name:'Khối '+(i+1),order:i}))}),[count,enabled]);
+ const plans=React.useMemo<FloorPlan[]>(()=>Array.from({length:enabled?count+1:count},(_,i)=>({...plan,id:'SF'+i,floorName:'Tầng '+(i+1),structureGroupId:i<count?'G0':'G1',order:i,revision:1})),[count,enabled]);
+ const rooms=React.useMemo<RoomProgressItem[]>(()=>[{...room,id:'SR0',floorId:'SF0',floorName:'Tầng 1'}],[]);
+ React.useEffect(()=>{document.body.dataset.fixtureStructure=JSON.stringify({config,plans,rooms});},[config,plans,rooms]);
+ return <FloorPlanDefectTab projectId="fixture-structure-view-no-cloud" isActive roleResolved userRole={role} quickEditEnabled floorPlans={plans} structureConfig={config}
+ roomProgressList={rooms} defects={[]} workVolumes={[work]} onStructureConfigChange={forbidden} onReorderFloorPlans={forbidden} onRenameFloorPlan={forbidden} onDeleteStructureGroup={async()=>forbidden()} onAddFloorPlan={forbidden} onUpdateFloorPlan={forbidden} onAddDefect={forbidden} onUpdateDefectStatus={forbidden} onDeleteDefect={forbidden} onSaveRoomProgress={forbidden} onDeleteRoomProgress={forbidden} onBatchSaveRooms={forbidden}/>;
+}
+createRoot(document.getElementById('root')!).render(params.get('mode')==='structure-view'?<StructureViewFixture/>:params.get('mode')==='quick-structure'?<QuickStructureFixture/>:params.get('mode')==='deleted-grid'?<DeletedQuickGridFixture/>:params.get('mode')==='large-grid'?<LargeQuickGridFixture/>:params.get('mode')==='editor-resize'?<EditorResizeFixture/>:params.get('mode')==='completed-category'?<CompletedCategoryFixture/>:params.get('mode')==='editor-category'?<EditorCategoryFixture/>:params.get('mode')==='category'?<CategoryFixture/>:params.get('mode')==='layers'?<LayerFixture/>:params.get('mode')==='formula'?<FormulaFixture/>:['grid','detach'].includes(params.get('mode')||'')?<GridFixture/>:<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={room.floorId} floorName={room.floorName} workVolumes={[work]} onSaveRoom={forbidden} onDeleteRoom={forbidden}/>);
