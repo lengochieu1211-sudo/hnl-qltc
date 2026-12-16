@@ -4195,7 +4195,9 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
           </div>
         ) : (
           <WarehouseJournalLayout details={journalView==='details'}>
-          {visibleInventory.map((item,index) => {
+          {visibleInventory.map((item) => {
+            // The visible page is bounded to 100 records; numbering follows its existing order.
+            const index = journalView === 'details' ? visibleInventory.indexOf(item) : 0;
             const selection = hasDeleteAccess && !item.warehouseTransferId && <input
                   type="checkbox"
                   checked={selectedInventoryIds.has(item.id)}
