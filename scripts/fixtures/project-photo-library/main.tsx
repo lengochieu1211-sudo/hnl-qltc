@@ -13,7 +13,7 @@ const parents:LibraryParents={
  crewRecords:[{id:'C',date:'2026-12-16',teamName:'Đội 1',leaderName:'Test',workerCount:2,taskDescription:'Khung xương',notes:'Ghi chú đội',floorId:'F'}],
  defects:[{id:'D',floorId:'F',floorName:'Tầng 1',category:'Khác',x:20,y:20,description:'Sửa lỗi',severity:'Thấp',assignedTo:'Đội 2',status:'Đang sửa',createdAt:'2026-12-16'}],
  inventory:[{id:'I',type:'out',materialName:'Tấm',unit:'tấm',quantity:2,location:'Kho',handler:'Test',date:'2026-12-16',notes:'Phiếu xuất'}],
- floorPlans:[{id:'F',floorName:'Tầng 1',imageUrl:'',uploadedAt:'2026-12-16'}],
+ floorPlans:[{id:'F',floorName:'Tầng 1',imageUrl:'',uploadedAt:'2026-12-16',imageRevision:1,imageCloudRevision:1,storageProvider:'firestore-fallback',cloudFileId:'firestore:F',imageMimeType:'image/png',imageFileSize:68}],
 };
 const root=createRoot(document.getElementById('root')!);
 root.render(<p>Đăng nhập kiểm thử</p>);

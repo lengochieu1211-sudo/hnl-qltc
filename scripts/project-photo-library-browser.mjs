@@ -13,6 +13,8 @@ const a='projects/library-golden-A',b='projects/library-golden-B';
 for(const p of [a,b])await seed(p,{id:p.split('/')[1],name:'Library fixture',ownerUid:'fixture-owner',ownerEmail:'owner@hnl.test',createdAt:1,updatedAt:1});
 await seed(a+'/members/viewer@hnl.test',{email:'viewer@hnl.test',role:'VIEWER',active:true,assignedAt:1});
 for(const p of [a,b]){
+ await seed(p+'/floor_plans/F',{id:'F',floorName:'Tầng 1',imageRevision:1,imageCloudRevision:1,storageProvider:'firestore-fallback',cloudFileId:'firestore:F',imageMimeType:'image/png',uploadedAt:'2026-12-16'});
+ await seed(p+'/floor_plan_images/F',{mimeType:'image/png'});await seed(p+'/floor_plan_images/F/chunks/0',{index:0,data:{bytesValue:png}});
  for(const [path,record] of [['crew_records/C',{id:'C',teamName:'Đội 1'}],['defects/D',{id:'D',description:'Sửa lỗi'}],['inventory/I',{id:'I',type:'out',materialName:'Tấm'}]])await seed(p+'/'+path,record);
  for(const [id,entityType,entityId,category,extra] of [['a','crewRecord','C','crew_progress',{}],['b','inventory','I','warehouse_receipt',{}],['c','defect','D','defect_after',{}],['chat','chat','C','chat_attachment',{}],['deleted','crewRecord','C','crew_progress',{deletedAt:2}],['pending','crewRecord','C','crew_progress',{binaryUploadState:'pending'}],['orphan','crewRecord','missing','crew_progress',{}]]){
   const path=p+'/photos/'+id;
@@ -34,8 +36,8 @@ try{
   const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   const profile=width+(dark?'-dark':'-light');
   await page.goto(origin+'/scripts/fixtures/project-photo-library/index.html?dark='+(dark?'1':'0'));
-  await page.getByText('3/3 ảnh · Đã chọn 0/30',{exact:true}).waitFor({timeout:30000});
-  assert.equal(await page.locator('article').count(),3);
+  await page.getByText('4/4 ảnh · Đã chọn 0/30',{exact:true}).waitFor({timeout:30000});
+  assert.equal(await page.locator('article').count(),4);
   const cached=()=>page.evaluate(async()=>{const {getPhotoBlob}=await import('/src/utils/photoStorage.ts');return Promise.all(['a','b','c'].map(async id=>Boolean(await getPhotoBlob(id))));});
   await page.waitForTimeout(700);
   assert.deepEqual(await cached(),[false,false,false],'Opening library must not download image bytes');
@@ -53,12 +55,18 @@ try{
   assert.deepEqual(await cached(),[true,false,false],'Only clicked image may load');
   await page.screenshot({path:out+'/'+profile+'-preview.png',fullPage:true});
   await page.getByRole('button',{name:'Đóng ảnh',exact:true}).click();
+  await page.getByLabel('Nguồn ảnh').selectOption('floorPlan');assert.equal(await page.locator('article').count(),1);
+  await page.getByRole('button',{name:'Xem Tầng 1',exact:true}).click();await page.locator('[data-hnl-library-full-preview]').waitFor({timeout:30000});
+  const floorBytes=await page.getByAltText('Ảnh đầy đủ').evaluate(async el=>{const b=await (await fetch(el.src)).arrayBuffer();return btoa(String.fromCharCode(...new Uint8Array(b)));});assert.equal(floorBytes,png);
+  await page.getByRole('button',{name:'Đóng ảnh',exact:true}).click();
+  const floorDownload=page.waitForEvent('download');await page.getByRole('button',{name:'Tải ảnh',exact:true}).click();const floorFile=await floorDownload;await floorFile.saveAs(out+'/'+profile+'-floor.png');assert.equal(readFileSync(out+'/'+profile+'-floor.png').toString('base64'),png);
+  await page.getByLabel('Nguồn ảnh').selectOption('all');
   const single=page.waitForEvent('download');await page.getByRole('button',{name:'Tải ảnh',exact:true}).first().click();const f=await single;await f.saveAs(out+'/'+profile+'-single.png');assert.equal(readFileSync(out+'/'+profile+'-single.png').toString('base64'),png);
   await page.getByRole('button',{name:'Chọn trang này',exact:true}).click();const zip=page.waitForEvent('download');await page.getByRole('button',{name:'Tải ảnh đã chọn',exact:true}).click();const z=await zip;await z.saveAs(out+'/'+profile+'-batch.zip');
-  execFileSync('python3',['-c','import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None and len(z.namelist())==4; assert "Danh-sach-va-ghi-chu.csv" in z.namelist()',out+'/'+profile+'-batch.zip']);
+  execFileSync('python3',['-c','import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None and len(z.namelist())==5; assert "Danh-sach-va-ghi-chu.csv" in z.namelist()',out+'/'+profile+'-batch.zip']);
   await page.screenshot({path:out+'/'+profile+'.png',fullPage:true});
   await ctx.setOffline(true);await page.waitForFunction(()=>!document.querySelector('article'));await ctx.setOffline(false);
-  assert.deepEqual(errors,[]);report.push({width,height,dark,manualLoadOnly:true,standardBorders:true,viewer:true,scope:true,filter:true,fullPreview:true,singleExactBytes:true,zip:true,offlineHide:true});
+  assert.deepEqual(errors,[]);report.push({width,height,dark,manualLoadOnly:true,standardBorders:true,floorPlan:true,viewer:true,scope:true,filter:true,fullPreview:true,singleExactBytes:true,zip:true,offlineHide:true});
   await ctx.close();
  }
  const ctx=await browser.newContext();await ctx.route('**/*',r=>['localhost','127.0.0.1'].includes(new URL(r.request().url()).hostname)?r.continue():r.abort());const page=await ctx.newPage();
