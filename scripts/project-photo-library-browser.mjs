@@ -65,12 +65,13 @@ try{
     const boxes=Array.from(row.children).map(c=>c.getBoundingClientRect());
     const search=el.querySelector('input[aria-label="Tìm ảnh"]').getBoundingClientRect();
     const bounds=row.getBoundingClientRect();
-    return {tops:boxes.map(b=>Math.round(b.top)),heights:boxes.map(b=>b.height),filterBottom:bounds.bottom,searchTop:search.top,searchWidth:search.width,rowWidth:bounds.width,fits:el.scrollWidth<=el.clientWidth+1,labels:Array.from(row.children).map(c=>c.getAttribute('aria-label')||c.textContent.trim())};
+    return {tops:boxes.map(b=>Math.round(b.top)),lefts:boxes.map(b=>b.left),rights:boxes.map(b=>b.right),heights:boxes.map(b=>b.height),filterBottom:bounds.bottom,searchTop:search.top,searchWidth:search.width,rowWidth:bounds.width,fits:el.scrollWidth<=el.clientWidth+1,labels:Array.from(row.children).map(c=>c.getAttribute('aria-label')||c.textContent.trim())};
   });
-  assert.deepEqual(filterLayout.labels,['Nguồn ảnh','Tải lại','Lọc tầng','Lọc đội']);
+  assert.deepEqual(filterLayout.labels,['Nguồn ảnh','Lọc tầng','Lọc đội','Tải lại']);
   assert(filterLayout.fits&&filterLayout.searchTop>=filterLayout.filterBottom&&Math.abs(filterLayout.searchWidth-filterLayout.rowWidth)<=1,'Search full width below filters');
+  assert(filterLayout.lefts.every((left,i)=>i===0||left>=filterLayout.rights[i-1]),'Filter and refresh horizontal order without overlap');
   assert(filterLayout.heights.every(h=>h>=40),'Filter touch targets');
-  assert.equal(new Set(filterLayout.tops).size,width>=640?1:2,'Four filters one desktop row, two rows on narrow mobile');
+  assert.equal(new Set(filterLayout.tops).size,1,'Three filters and refresh share one row on desktop and mobile');
   await page.getByLabel('Lọc tầng').selectOption('Tầng 1');assert.equal(await page.locator('[data-hnl-library-row]').count(),3);
   await page.getByLabel('Lọc tầng').selectOption('');
   await page.getByLabel('Lọc đội').selectOption('Đội 1');assert.equal(await page.locator('[data-hnl-library-row]').count(),1);
