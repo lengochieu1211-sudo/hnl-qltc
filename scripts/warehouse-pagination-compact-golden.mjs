@@ -32,9 +32,9 @@ try{
   assert.deepEqual(await bottom.getByRole('button').allInnerTexts(),['Đầu','Trước','Sau','Cuối']);
   // The global focus outline is 2px outside by default. An overflow-x row clips it.
   await page.keyboard.press('Tab');await size.focus();
-  const focus=await size.evaluate(el=>{const c=getComputedStyle(el);return {visible:el.matches(':focus-visible'),offset:parseFloat(c.outlineOffset),width:parseFloat(c.outlineWidth),style:c.outlineStyle,color:c.outlineColor};});
+  const focus=await size.evaluate(el=>{const c=getComputedStyle(el),rect=el.getBoundingClientRect();const width=parseFloat(c.outlineWidth),offset=parseFloat(c.outlineOffset),extent=Math.max(0,width+offset);let unclipped=rect.left>=extent-1&&rect.right+extent<=document.documentElement.clientWidth+1;for(let p=el.parentElement;p;p=p.parentElement){const s=getComputedStyle(p),b=p.getBoundingClientRect();if(/hidden|clip|auto|scroll/.test(s.overflowX))unclipped=unclipped&&rect.left-extent>=b.left-1&&rect.right+extent<=b.right+1;}return {visible:el.matches(':focus-visible'),offset,width,style:c.outlineStyle,color:c.outlineColor,unclipped};});
   assert(focus.visible&&focus.width>=2&&focus.style==='solid','select focus indicator missing '+JSON.stringify(focus));
-  if(width<640)assert(focus.offset<=-focus.width,'mobile focus outline can be clipped '+JSON.stringify(focus));
+  if(width<640)assert(focus.unclipped,'mobile focus outline clipped '+JSON.stringify(focus));
   else assert(focus.offset>=0,'desktop focus style changed');
   await top.screenshot({path:'runtime-evidence/warehouse-pagination/focus-'+width+'.png'});
   await size.blur().catch(()=>{});
