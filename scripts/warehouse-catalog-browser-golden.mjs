@@ -334,17 +334,31 @@ for (const size of [{width:1280,height:800},{width:393,height:852},{width:360,he
   await page.locator('[data-hnl-stt-order-fixture]').click();
   const order=page.locator('[data-hnl-settings-sheet="warehouse-order"]');const orderTable=order.locator('[data-hnl-warehouse-order-table]');
   await check(orderTable,2,6);
+  const checkOrderHeaderTone=async(table)=>{
+    const style=await table.evaluate(el=>{
+      const effectiveBackground=node=>{
+        for(let n=node;n;n=n.parentElement){
+          const bg=getComputedStyle(n).backgroundColor;
+          if(bg!=='transparent'&&bg!=='rgba(0, 0, 0, 0)')return bg;
+        }
+        return 'transparent';
+      };
+      return [...el.tHead.rows[0].cells].map(cell=>({background:effectiveBackground(cell),color:getComputedStyle(cell).color}));
+    });
+    assert(style.every(s=>s.background===style[0].background&&s.color===style[0].color),label+': STT header tone differs '+JSON.stringify(style));
+  };
+  await checkOrderHeaderTone(orderTable);
   await order.getByPlaceholder('Tìm vật tư, thiết bị…').fill('Ty ren');await check(orderTable,1,6);
   await order.getByPlaceholder('Tìm vật tư, thiết bị…').fill('khong-co-999');await check(orderTable,0,6);
   await order.getByPlaceholder('Tìm vật tư, thiết bị…').fill('');
-  await order.getByRole('button',{name:'Thiết bị',exact:true}).click();await check(orderTable,2,6);
+  await order.getByRole('button',{name:'Thiết bị',exact:true}).click();await check(orderTable,2,6);await checkOrderHeaderTone(orderTable);
   await page.screenshot({path:'runtime-evidence/catalog-click-'+label+'.png',fullPage:true});
   // A long order must not paint sticky body ordinals over the pinned total.
   await page.goto(url+'?stt=1&long=1');
   if(dark) await page.evaluate(()=>{document.documentElement.dataset.hnlTheme='dark';document.documentElement.classList.add('dark');});
   await page.locator('[data-hnl-stt-order-fixture]').click();
   const longTable=page.locator('[data-hnl-warehouse-order-table]');
-  await longTable.waitFor({state:'visible'});
+  await longTable.waitFor({state:'visible'});await checkOrderHeaderTone(longTable);
   const layer=await longTable.evaluate(el=>{
     const scroll=el.parentElement,footer=el.tFoot;
     const samples=[];
@@ -367,6 +381,7 @@ for (const size of [{width:1280,height:800},{width:393,height:852},{width:360,he
   await page.screenshot({path:'runtime-evidence/catalog-click-'+label+'-long-order-footer.png',fullPage:true});
   checks.push({viewport:label,flow:'warehouse-STT-5-tables-filter-empty-sticky-footer',result:'PASS'});
   checks.push({viewport:label,flow:'long-order-footer-paint-priority',result:'PASS'});
+  checks.push({viewport:label,flow:'order-stt-header-tone-material-equipment',result:'PASS'});
   await ctx.close();
  }
 }

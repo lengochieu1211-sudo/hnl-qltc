@@ -126,7 +126,7 @@ export const WarehouseOrderSheet:React.FC<Props>=({open,onClose,projectId,projec
       <div className="max-h-[49vh] overflow-auto overscroll-contain rounded-xl border border-slate-200">
         <table className="w-max min-w-full border-collapse text-xs" data-hnl-warehouse-order-table="true">
           <thead className="sticky top-0 z-20 bg-slate-100 text-slate-800"><tr>
-            <TableRowNumberHeader />
+            <TableRowNumberHeader tone="order" />
             {['Tên vật tư / thiết bị','ĐVT','Số lượng đặt','KL/đơn vị (kg)','Thành KL (kg)'].map(label=><th key={label} scope="col" className="border-b px-2 py-3 text-left font-bold whitespace-nowrap">{label}</th>)}
           </tr></thead>
           <tbody>{filtered.map((item,index)=>{
