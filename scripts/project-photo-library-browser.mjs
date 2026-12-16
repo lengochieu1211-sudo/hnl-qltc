@@ -23,6 +23,11 @@ for(const p of [a,b]){
  }
 }
 async function snapshot(){const result={};for(const p of [a,b]){const r=await fetch(base+p+'/photos',{headers:{Authorization:'Bearer owner'}});assert(r.ok);result[p]=(await r.json()).documents?.map(d=>({name:d.name,fields:d.fields,updateTime:d.updateTime})).sort((x,y)=>x.name.localeCompare(y.name));}return result;}
+const c='projects/library-golden-C';
+await seed(c,{id:'library-golden-C',name:'Pagination fixture',ownerUid:'fixture-owner',ownerEmail:'owner@hnl.test',createdAt:1,updatedAt:1});
+await seed(c+'/members/viewer@hnl.test',{email:'viewer@hnl.test',role:'VIEWER',active:true,assignedAt:1});
+await seed(c+'/crew_records/C',{id:'C',teamName:'Đội 1'});
+for(let i=0;i<107;i++){const id='p'+String(i).padStart(3,'0');await seed(c+'/photos/'+id,{id,projectId:'library-golden-C',entityType:'crewRecord',entityId:'C',category:'crew_progress',fileName:id+'.png',mimeType:'image/png',caption:'Ảnh '+i,createdAt:i+1,updatedAt:1,chunkCount:1,binaryUploadState:'ready'});}
 const before=await snapshot();
 const env={...process.env,VITE_APP_ENV:'DEV',VITE_USE_FIREBASE_EMULATORS:'true',VITE_FIREBASE_EMULATOR_PROJECT_ID:project,VITE_FIREBASE_EMULATOR_HOST:'127.0.0.1',VITE_BINARY_STORAGE_PROVIDER:'firebase-storage',VITE_RUNTIME_BACKEND:'firebase-only'};
 const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','4197','--strictPort'],{env,stdio:'inherit'});
@@ -44,6 +49,13 @@ try{
   assert.equal(await page.locator('[data-hnl-project-photo-library] img').count(),0);
   const styling=await page.evaluate(()=>{const root=document.querySelector('[data-hnl-project-photo-library]');const ref=document.createElement('div');ref.className='border border-slate-200';document.body.append(ref);const expected=getComputedStyle(ref).borderTopColor;ref.remove();const controls=[root.querySelector('article'),root.querySelector('select'),root.querySelector('input[aria-label="Tìm ảnh"]')];return {expected,colors:controls.map(el=>getComputedStyle(el).borderTopColor),fits:root.scrollWidth<=root.clientWidth+1};});
   assert(styling.colors.every(v=>v===styling.expected),'Use standard slate border in both themes: '+JSON.stringify(styling));assert(styling.fits,'Library overflows screen');
+  for(const mode of ['extra-large','medium','small','list','details','large']){
+    await page.getByLabel('Kiểu hiển thị ảnh').selectOption(mode);
+    assert.equal(await page.locator('[data-hnl-library-row]').count(),4);
+    assert.equal(await page.locator('[data-hnl-project-photo-library] img').count(),0);
+    assert.deepEqual(await cached(),[false,false,false]);
+    await page.screenshot({path:out+'/'+profile+'-'+mode+'.png',fullPage:true});
+  }
   await page.getByLabel('Nguồn ảnh').selectOption('inventory');assert.equal(await page.locator('article').count(),1);
   await page.getByLabel('Nguồn ảnh').selectOption('all');
   await page.getByLabel('Tìm ảnh').fill('Ghi chú đội');assert.equal(await page.locator('article').count(),1);
@@ -71,6 +83,27 @@ try{
  }
  const ctx=await browser.newContext();await ctx.route('**/*',r=>['localhost','127.0.0.1'].includes(new URL(r.request().url()).hostname)?r.continue():r.abort());const page=await ctx.newPage();
  await page.goto(origin+'/scripts/fixtures/project-photo-library/index.html?project=B');await page.getByText('Không đọc được danh sách ảnh đã xác minh. Hãy thử tải lại.',{exact:true}).waitFor({timeout:30000});assert.equal(await page.locator('article').count(),0);await ctx.close();report.push({nonMemberDenied:true});
+ const paginationCtx=await browser.newContext({viewport:{width:393,height:852}});
+ await paginationCtx.route('**/*',r=>['localhost','127.0.0.1'].includes(new URL(r.request().url()).hostname)?r.continue():r.abort());
+ const p=await paginationCtx.newPage();await p.goto(origin+'/scripts/fixtures/project-photo-library/index.html?project=C');
+ await p.getByText('107/107 ảnh · Đã chọn 0/30',{exact:true}).waitFor({timeout:30000});
+ const count=()=>p.locator('[data-hnl-library-row]').count(),nav=p.locator('[data-hnl-library-pagination="top"]');
+ assert.equal(await count(),30);assert.equal(await nav.locator('[data-hnl-library-page]').textContent(),'1/4');
+ await nav.getByRole('button',{name:'Cuối',exact:true}).click();assert.equal(await count(),17);
+ await nav.getByRole('button',{name:'Đầu',exact:true}).click();assert.equal(await count(),30);
+ for(const [size,expected,pages] of [['50',50,'1/3'],['100',100,'1/2'],['all',107,'1/1']]){
+   await p.getByLabel('Số ảnh mỗi trang').selectOption(size);assert.equal(await count(),expected);assert.equal(await nav.locator('[data-hnl-library-page]').textContent(),pages);
+ }
+ await p.getByLabel('Kiểu hiển thị ảnh').selectOption('details');assert.equal(await count(),107);
+ await p.getByRole('button',{name:'Chọn tối đa 30 ảnh',exact:true}).click();assert.equal(await p.locator('input[type=checkbox]:checked').count(),30);
+ await p.getByLabel('Kiểu hiển thị ảnh').selectOption('list');assert.equal(await p.locator('input[type=checkbox]:checked').count(),30);
+ assert.equal(await p.locator('[data-hnl-project-photo-library] img').count(),0);
+ await p.getByLabel('Tìm ảnh').fill('Ảnh 106');assert.equal(await count(),1);
+ await p.getByLabel('Tìm ảnh').fill('');await p.getByLabel('Kiểu hiển thị ảnh').selectOption('details');
+ await p.reload();await p.getByText('107/107 ảnh · Đã chọn 0/30',{exact:true}).waitFor({timeout:30000});
+ assert.equal(await p.getByLabel('Kiểu hiển thị ảnh').inputValue(),'details');assert.equal(await count(),30);
+ await p.screenshot({path:out+'/pagination-mobile.png',fullPage:true});await paginationCtx.close();
+ report.push({pagination:true,all107:true,selectionLimit:true,viewPreference:true,sixModes:true});
  assert.deepEqual(await snapshot(),before,'Library must not mutate photo documents');
  writeFileSync(out+'/report.json',JSON.stringify({status:'PASS',checks:report},null,2));console.log('PASS actual library component, emulator VIEWER, PC/mobile, filters, byte-exact exports, ZIP CRC, offline and cross-project denial');
 }finally{await browser?.close();server.kill('SIGTERM');}

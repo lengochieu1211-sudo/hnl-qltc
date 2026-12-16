@@ -8,7 +8,7 @@ if(APP_ENVIRONMENT!=='DEV'||!FIREBASE_EMULATOR_ENABLED||FIREBASE_EMULATOR_PROJEC
 const params=new URLSearchParams(location.search);
 if(params.get('dark')==='1')document.documentElement.dataset.hnlTheme='dark';
 const role=params.get('role')==='EDITOR'?'EDITOR':'VIEWER';
-const projectId=params.get('project')==='B'?'library-golden-B':'library-golden-A';
+const projectId=params.get('project')==='B'?'library-golden-B':params.get('project')==='C'?'library-golden-C':'library-golden-A';
 const parents:LibraryParents={
  crewRecords:[{id:'C',date:'2026-12-16',teamName:'Đội 1',leaderName:'Test',workerCount:2,taskDescription:'Khung xương',notes:'Ghi chú đội',floorId:'F'}],
  defects:[{id:'D',floorId:'F',floorName:'Tầng 1',category:'Khác',x:20,y:20,description:'Sửa lỗi',severity:'Thấp',assignedTo:'Đội 2',status:'Đang sửa',createdAt:'2026-12-16'}],
