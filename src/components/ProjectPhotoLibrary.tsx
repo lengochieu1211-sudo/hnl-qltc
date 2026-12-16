@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { collection, doc, getDocFromServer, getDocsFromServer } from 'firebase/firestore';
+import { collection, doc, getDocFromServer, getDocsFromServer, query as firestoreQuery, where } from 'firebase/firestore';
 import { db, getCurrentRealFirebaseUser } from '../lib/firebase';
 import { downloadPhotoBlobFromCloud } from '../lib/photoCloudSync';
-import { getPhotoBlob, isPhotoCachedBinaryCurrent, isPhotoSharedCloudReady, type PhotoAttachment } from '../utils/photoStorage';
+import { getPhotoBlob, getPhotoBinaryCacheVersion, isPhotoCachedBinaryCurrent, isPhotoSharedCloudReady, type PhotoAttachment } from '../utils/photoStorage';
 import { saveBlobToDownloads } from '../utils/fileExport';
 import { collectLibraryRows, searchLibraryRows, librarySourceLabel, safeLibraryFileName, imageFileExtension, makePhotoLibraryZip, libraryCsv, LIBRARY_BATCH_LIMIT, LIBRARY_BYTES_LIMIT, type LibraryParents, type LibraryRow } from '../utils/projectPhotoLibrary';
 
@@ -26,10 +26,10 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
   const ensure=()=>{if(!allowed())throw Error('Phiên truy cập dự án đã thay đổi hoặc mất mạng.');};
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;generation.current++;viewGeneration.current++;if(viewUrl.current)URL.revokeObjectURL(viewUrl.current);};},[projectId,accessUid]);
   useEffect(()=>{
-    const token=++generation.current;setLoading(true);setPhotos([]);setSelected([]);setView(null);viewGeneration.current++;if(viewUrl.current){URL.revokeObjectURL(viewUrl.current);viewUrl.current='';}setMessage('');
+    const token=++generation.current;setLoading(true);setPhotos([]);setSelected([]);setView(null);setViewLoading(false);viewGeneration.current++;if(viewUrl.current){URL.revokeObjectURL(viewUrl.current);viewUrl.current='';}setMessage('');
     (async()=>{try{
       ensure();
-      const snap=await getDocsFromServer(collection(db,'projects',projectId,'photos'));
+      const snap=await getDocsFromServer(firestoreQuery(collection(db,'projects',projectId,'photos'),where('entityType','in',['crewRecord','defect','inventory'])));
       ensure();if(token!==generation.current)return;
       const items=snap.docs.flatMap(d=>{
         const data=d.data() as PhotoAttachment;
@@ -41,7 +41,7 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
     finally{if(allowed()&&token===generation.current)setLoading(false);}})();
     return()=>{generation.current++;};
   },[projectId,accessUid,refresh]);
-  useEffect(()=>{const hide=()=>{setPhotos([]);setSelected([]);setView(null);viewGeneration.current++;if(viewUrl.current){URL.revokeObjectURL(viewUrl.current);viewUrl.current='';}setMessage('Mất mạng: đóng thư viện hoặc tải lại khi kết nối.');};window.addEventListener('offline',hide);return()=>window.removeEventListener('offline',hide);},[]);
+  useEffect(()=>{const hide=()=>{generation.current++;setLoading(false);setPhotos([]);setSelected([]);setView(null);viewGeneration.current++;if(viewUrl.current){URL.revokeObjectURL(viewUrl.current);viewUrl.current='';}setMessage('Mất mạng: đóng thư viện hoặc tải lại khi kết nối.');};window.addEventListener('offline',hide);return()=>window.removeEventListener('offline',hide);},[]);
   const filtered=useMemo(()=>searchLibraryRows(rows,source,query,floor,team),[rows,source,query,floor,team]);
   const pageCount=Math.max(1,Math.ceil(filtered.length/PAGE_SIZE)),actualPage=Math.min(page,pageCount-1);
   const visible=useMemo(()=>filtered.slice(actualPage*PAGE_SIZE,(actualPage+1)*PAGE_SIZE),[filtered,actualPage]);
@@ -54,10 +54,15 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
     const meta={...latest.data(),id:latest.id} as PhotoAttachment;
     assertPhotoScope(meta,row,projectId);
     if(!rowRef.current.some(r=>r.photo.id===row.photo.id && r.photo.entityId===row.photo.entityId))throw Error('Bản ghi gốc không còn hiệu lực.');
+    const parentCollection = {crewRecord:'crew_records',defect:'defects',inventory:'inventory'}[row.source];
+    const parent = await getDocFromServer(doc(db,'projects',projectId,parentCollection,meta.entityId));ensure();
+    if(!parent.exists() || parent.metadata.hasPendingWrites || parent.data().deleted || parent.data().deletedAt != null)throw Error('Bản ghi gốc không còn hiệu lực.');
     let blob:Blob|null=null;
-    if(thumb && await isPhotoCachedBinaryCurrent(meta)){ensure();blob=await getPhotoBlob(meta.id,true);}
+    const marker = thumb ? await getPhotoBinaryCacheVersion(meta.id) : null;
+    if(thumb && marker?.source==='cloud' && marker.pointer && marker.pointer===String(meta.storagePath || meta.cloudFileId || meta.cloudUrl || '') && await isPhotoCachedBinaryCurrent(meta)){ensure();blob=await getPhotoBlob(meta.id,true);}
     if(!blob)blob=await downloadPhotoBlobFromCloud(projectId,meta.id,meta.mimeType);
-    ensure();if(!blob?.size || !safeMime(blob.type))throw Error('Ảnh không tải được hoặc định dạng chưa hỗ trợ.');
+    ensure();if(!rowRef.current.some(r=>r.photo.id===row.photo.id && r.photo.entityId===row.photo.entityId))throw Error('Bản ghi gốc đã thay đổi.');
+    if(!blob?.size || !safeMime(blob.type))throw Error('Ảnh không tải được hoặc định dạng chưa hỗ trợ.');
     return blob;
   }
   const visibleKey=visible.map(r=>r.photo.id+':'+r.photo.revision+':'+r.photo.updatedAt).join('|');
@@ -95,8 +100,8 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
     }catch(e){if(allowed())setMessage(e instanceof Error?e.message:'Tải ảnh thất bại.');}
     finally{busyRef.current=false;if(allowed())setBusy(false);}
   }
-  const floors=Array.from(new Set(rows.map(r=>r.floor).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'vi'));
-  const teams=Array.from(new Set(rows.map(r=>r.team).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'vi'));
+  const floors=Array.from(new Set<string>(rows.map(r=>r.floor).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'vi'));
+  const teams=Array.from(new Set<string>(rows.map(r=>r.team).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'vi'));
   if(!isCurrentUser(accessUid))return <p>Thư viện ảnh cần kết nối và quyền dự án đã xác minh.</p>;
   return <div data-hnl-project-photo-library="true" className="space-y-3 text-xs">
     <p className="text-slate-600">Chỉ xem ảnh Quân số, Defect, phiếu kho đã đồng bộ và còn bản ghi gốc. Chưa gồm Mặt bằng, tin nhắn, ảnh chờ đồng bộ hoặc ảnh cũ chỉ có đường dẫn.</p>

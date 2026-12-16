@@ -1,5 +1,5 @@
 import type { PhotoAttachment } from './photoStorage';
-import type { CrewRecord, Defect, InventoryItem, FloorPlan } from '../types';
+import type { CrewRecord, DefectItem, InventoryItem, FloorPlan } from '../types';
 
 export type LibrarySource = 'crewRecord' | 'defect' | 'inventory';
 export interface LibraryRow {
@@ -13,7 +13,7 @@ export interface LibraryRow {
 }
 export interface LibraryParents {
   crewRecords: readonly CrewRecord[];
-  defects: readonly Defect[];
+  defects: readonly DefectItem[];
   inventory: readonly InventoryItem[];
   floorPlans: readonly FloorPlan[];
 }
