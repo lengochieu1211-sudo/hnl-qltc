@@ -85,7 +85,7 @@ import { resolveDirectHighlightLaunchCategory } from '../utils/floorHighlightDir
 import { getRoomColorStyle, ROOM_COLOR_PALETTE } from '../utils/colorPalette';
 import { buildFloorHighlightColorLegend, mainHighlightColorKey, childHighlightColorKey } from '../utils/highlightCategoryColors';
 import { getRoomMapStageLabels, getRoomMapConstructionIcon, getRoomMapInspectionIcon } from '../utils/roomMapStageLabels';
-import { getDefectOverdueInfo, getDefectShortCode } from '../utils/defectUtils';
+import { getDefectOverdueInfo, getDefectShortCode, getDefectStatusLabel, getDefectOpenAgeLabel } from '../utils/defectUtils';
 import { addLocalCalendarDaysToDateInput, formatDateDDMMYYYY, parseLegacyTimestamp, toLocalDateInputValue } from '../utils/dateFormatter';
 import { useFormatSettings, parseExcelNumber, formatDecimal } from '../utils/numberUtils';
 import { createEntityId } from '../utils/idUtils';
@@ -10615,7 +10615,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                   title="Lọc Defect theo trạng thái"
                 >
                   <option value="all">Tất cả trạng thái</option>
-                  <option value="Mới phát hiện">Mới phát hiện</option>
+                  <option value="Mới phát hiện">Chưa xử lý</option>
                   <option value="Đang sửa">Đang sửa</option>
                   <option value="Đã khắc phục">Đã khắc phục</option>
                   <option value="Đã nghiệm thu">Đã nghiệm thu</option>
@@ -10697,6 +10697,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
             <OperationalViewRows details={defectListView==='details'} label="Bảng chi tiết Defect" columns={['Chọn','STT','Nội dung','Căn / Phòng','Trạng thái','Phụ trách','Ngày tạo','Hạn sửa','Hoàn thành']}>
             {filteredDefects.map((defect, index) => {
               const overdueInfo = getDefectOverdueInfo(defect);
+              const openAgeLabel = getDefectOpenAgeLabel(defect);
               const contactTeam = resolveDefectTeam(defect, teams);
               const defectRoomName = defect.roomId
                 ? floorRoomById.get(defect.roomId)?.roomName || ''
@@ -10705,7 +10706,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
               if(defectListView==='details')return <tbody key={defect.id} data-hnl-defect-view-detail-table={defect.id} className="border-t border-slate-200"><tr data-hnl-defect-list-card={defect.id} tabIndex={0} onClick={()=>setActiveDefectDetail(defect)} onKeyDown={event=>{if(event.target===event.currentTarget&&(event.key==='Enter'||event.key===' ')){event.preventDefault();setActiveDefectDetail(defect);}}} className={`cursor-pointer focus-visible:outline-2 focus-visible:outline-indigo-500 ${selectedDefectIds.includes(defect.id)?'bg-indigo-50':'hover:bg-slate-50'}`}>
                 <td className="px-2 py-2">{canDeleteDefects&&<input type="checkbox" aria-label={`Chọn Defect ${getDefectShortCode(defect.id)}`} checked={selectedDefectIds.includes(defect.id)} onClick={event=>event.stopPropagation()} onChange={e=>setSelectedDefectIds(prev=>e.target.checked?Array.from(new Set([...prev,defect.id])):prev.filter(id=>id!==defect.id))}/>}</td>
                 <td className="px-2 py-2 tabular-nums text-slate-500">{index+1}</td><td className="px-2 py-2 min-w-[160px] break-words"><b>{defect.category}</b><p>{defect.description}</p></td>
-                <td className="px-2 py-2">{defectRoomName||'—'}</td><td className="px-2 py-2">{defect.status}<p className="font-semibold">{overdueInfo.shortText}</p></td>
+                <td className="px-2 py-2">{defectRoomName||'—'}</td><td className="px-2 py-2">{getDefectStatusLabel(defect.status)}{openAgeLabel&&<p data-hnl-defect-open-age="true" className="text-slate-500">{openAgeLabel}</p>}<p className="font-semibold">{overdueInfo.shortText}</p></td>
                 <td className="px-2 py-2">{defect.assignedTo||'—'}</td><td data-hnl-defect-table-created-at="true" className="px-2 py-2 whitespace-nowrap">{defect.createdAt ? formatDateDDMMYYYY(defect.createdAt) : 'Chưa ghi nhận'}</td>
                 <td className="px-2 py-2 whitespace-nowrap">{defect.dueDate?formatDateDDMMYYYY(defect.dueDate):'—'}</td><td className="px-2 py-2 whitespace-nowrap">{defect.completedAt?formatDateDDMMYYYY(defect.completedAt):'—'}</td>
               </tr></tbody>;
@@ -10755,6 +10756,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                             <p className="mt-0.5 text-[10px] font-semibold text-slate-500" data-hnl-defect-list-created-at="true">
                               Ngày tạo: {defect.createdAt ? formatDateDDMMYYYY(defect.createdAt) : 'Chưa ghi nhận'}
                             </p>
+                            {openAgeLabel&&<p data-hnl-defect-open-age="true" className="mt-0.5 text-[10px] font-semibold text-slate-600">{openAgeLabel}</p>}
                           </div>
                         </div>
 
@@ -10773,7 +10775,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                                 : 'bg-rose-100 text-rose-800'
                             }`}
                           >
-                            {defect.status}
+                            {getDefectStatusLabel(defect.status)}
                           </span>
                         </div>
                       </div>
@@ -11980,7 +11982,8 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                 <div className="flex items-center gap-2.5">
                   <div>
                     <p className="font-black text-xs uppercase tracking-wide">{overdueInfo.statusText}</p>
-                    <p className="text-[10px] opacity-80 font-medium">Trạng thái: {activeDefectDetail.status}</p>
+                    <p className="text-[10px] opacity-80 font-medium">Trạng thái: {getDefectStatusLabel(activeDefectDetail.status)}</p>
+                    {getDefectOpenAgeLabel(activeDefectDetail)&&<p className="text-[10px] font-medium">{getDefectOpenAgeLabel(activeDefectDetail)}</p>}
                   </div>
                 </div>
                 {overdueInfo.isOverdue && (
@@ -12175,7 +12178,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                         activeDefectDetail.status === 'Mới phát hiện' ? 'bg-rose-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                       }`}
                     >
-                      🔴 Mới Báo
+                      🔴 Chưa xử lý
                     </button>
 
                     <button
