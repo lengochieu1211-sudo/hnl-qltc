@@ -1,3 +1,4 @@
+import {assertDarkTheme,assertHeaderTone,assertDarkReadable} from './ui-dark-surface-assert.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';import net from 'node:net';import {spawn} from 'node:child_process';import {chromium} from 'playwright';
 const port=await new Promise((resolve,reject)=>{const s=net.createServer();s.once('error',reject);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p));});});
@@ -184,12 +185,13 @@ const shot=`runtime-evidence/catalog-click-${label}.png`;await page.screenshot({
 }
 // Cross-module source-voucher click-through: real CrewTab + WarehouseTab components,
 // including mobile unmount/remount. No Cloud writes; fixture write handlers throw.
-for(const size of [{width:1280,height:800},{width:393,height:852}]){
- const label='crew-return-'+size.width+'x'+size.height;
+for(const size of [{width:1280,height:800},{width:393,height:852}]) for(const dark of [false,true]){
+ const label='crew-return-'+size.width+'x'+size.height+(dark?'-dark':'');
  const ctx=await browser.newContext({viewport:size,locale:'vi-VN',isMobile:size.width<500,hasTouch:size.width<500});
  const page=await ctx.newPage();
  page.on('pageerror',e=>errors.push(label+': '+e.message));
  await page.goto(url.replace('/index.html','/crew-return.html'),{waitUntil:'domcontentloaded'});
+ if(dark)await page.evaluate(()=>document.documentElement.dataset.hnlTheme='dark');await assertDarkTheme(page,dark);
  const warehouseSearch=page.getByPlaceholder('Tìm vật tư, vị trí, người giao, mã phiếu, ngày (17/10/2026)...');
  // Warm and retain the Warehouse tab on PC; only mobile unmounts inactive tabs.
  await page.locator('[data-hnl-fixture-open-warehouse="true"]').click();
@@ -203,6 +205,7 @@ for(const size of [{width:1280,height:800},{width:393,height:852}]){
  const modal=page.locator('[data-hnl-crew-team-modal-body="true"]');await modal.waitFor({state:'visible'});
  await page.getByRole('button',{name:/Vật tư đối chiếu/}).click();
  const materialTable=modal.locator('[data-hnl-team-material-table]');
+ await assertHeaderTone(materialTable,label);if(dark)await assertDarkReadable(materialTable.locator('thead th'),label+' crew materials');
  assert.equal(await materialTable.locator('thead tr th').first().innerText(),'STT');
  assert.deepEqual(await materialTable.locator('tbody [data-hnl-stt="row"]').allTextContents(),['1']);
  assert(await materialTable.evaluate(el=>[...el.tBodies[0].rows].every(row=>row.cells.length===el.tHead.rows[0].cells.length)),label+': material STT alignment');
@@ -241,6 +244,7 @@ for(const size of [{width:1280,height:800},{width:393,height:852}]){
  }
  await page.locator('[data-hnl-crew-equipment-tab="true"]').click();
  const equipmentTable=modal.locator('[data-hnl-team-equipment-table] table');
+ await assertHeaderTone(equipmentTable,label);if(dark)await assertDarkReadable(equipmentTable.locator('thead th'),label+' crew equipment');
  assert.equal(await equipmentTable.locator('thead tr th').first().innerText(),'STT');
  assert.deepEqual(await equipmentTable.locator('tbody [data-hnl-stt="row"]').allTextContents(),['1']);
  assert(await equipmentTable.evaluate(el=>[...el.tBodies[0].rows].every(row=>row.cells.length===el.tHead.rows[0].cells.length)),label+': equipment STT alignment');
@@ -301,7 +305,8 @@ for (const size of [{width:1280,height:800},{width:393,height:852},{width:360,he
   const ctx=await browser.newContext({viewport:size,locale:'vi-VN',colorScheme:dark?'dark':'light'});
   const page=await ctx.newPage();page.on('pageerror',e=>errors.push(label+': '+e.message));
   await page.goto(url+'?stt=1');
-  if(dark) await page.evaluate(()=>document.documentElement.classList.add('dark'));
+  if(dark) await page.evaluate(()=>{document.documentElement.dataset.hnlTheme='dark';});
+  await assertDarkTheme(page,dark);
   const check=async(table,count,columns)=>{
     await table.waitFor({state:'visible'});
     const result=await table.evaluate(el=>{
@@ -320,7 +325,7 @@ for (const size of [{width:1280,height:800},{width:393,height:852},{width:360,he
   await page.getByRole('button',{name:/Danh mục kho|Danh mục/}).first().click();
   const catalog=page.locator('[data-hnl-settings-sheet="warehouse-catalog"]');
   const catalogTable=catalog.locator('[data-hnl-warehouse-catalog-table]');
-  await check(catalogTable,2,9);
+  await check(catalogTable,2,9);await assertHeaderTone(catalogTable,label);if(dark)await assertDarkReadable(catalogTable.locator('thead th'),label+' catalog');
   await catalog.getByPlaceholder('Tìm vật tư...').fill('Ty ren');await check(catalogTable,1,9);
   await catalog.getByPlaceholder('Tìm vật tư...').fill('khong-co-999');await check(catalogTable,0,9);
   await catalog.getByRole('button',{name:'Thiết bị',exact:true}).click();await check(catalogTable,1,7);
@@ -328,23 +333,37 @@ for (const size of [{width:1280,height:800},{width:393,height:852},{width:360,he
   await page.getByRole('button',{name:/Gợi ý vật tư tổng hợp · Nhu cầu theo phạm vi/}).click();
   const need=page.locator('[data-hnl-settings-sheet="material-need-details"]');
   const needTable=need.locator('[data-hnl-material-need-table]');
-  await check(needTable,2,8+1);
+  await check(needTable,2,8+1);await assertHeaderTone(needTable,label);if(dark)await assertDarkReadable(needTable.locator('thead th'),label+' need');
   await need.getByPlaceholder('Tìm vật tư, chủng loại vật tư, đơn vị...').fill('Ty ren');await check(needTable,1,9);
   await need.getByRole('button',{name:'Đóng Gợi ý vật tư tổng hợp · Nhu cầu theo phạm vi'}).click();
   await page.locator('[data-hnl-stt-order-fixture]').click();
   const order=page.locator('[data-hnl-settings-sheet="warehouse-order"]');const orderTable=order.locator('[data-hnl-warehouse-order-table]');
   await check(orderTable,2,6);
+  const checkOrderHeaderTone=async(table)=>{
+    const style=await table.evaluate(el=>{
+      const effectiveBackground=node=>{
+        for(let n=node;n;n=n.parentElement){
+          const bg=getComputedStyle(n).backgroundColor;
+          if(bg!=='transparent'&&bg!=='rgba(0, 0, 0, 0)')return bg;
+        }
+        return 'transparent';
+      };
+      return [...el.tHead.rows[0].cells].map(cell=>({background:effectiveBackground(cell),color:getComputedStyle(cell).color}));
+    });
+    assert(style.every(s=>s.background===style[0].background&&s.color===style[0].color),label+': STT header tone differs '+JSON.stringify(style));
+  };
+  await checkOrderHeaderTone(orderTable);if(dark)await assertDarkReadable(orderTable.locator('thead th'),label+' order');
   await order.getByPlaceholder('Tìm vật tư, thiết bị…').fill('Ty ren');await check(orderTable,1,6);
   await order.getByPlaceholder('Tìm vật tư, thiết bị…').fill('khong-co-999');await check(orderTable,0,6);
   await order.getByPlaceholder('Tìm vật tư, thiết bị…').fill('');
-  await order.getByRole('button',{name:'Thiết bị',exact:true}).click();await check(orderTable,2,6);
+  await order.getByRole('button',{name:'Thiết bị',exact:true}).click();await check(orderTable,2,6);await checkOrderHeaderTone(orderTable);
   await page.screenshot({path:'runtime-evidence/catalog-click-'+label+'.png',fullPage:true});
   // A long order must not paint sticky body ordinals over the pinned total.
   await page.goto(url+'?stt=1&long=1');
   if(dark) await page.evaluate(()=>{document.documentElement.dataset.hnlTheme='dark';document.documentElement.classList.add('dark');});
   await page.locator('[data-hnl-stt-order-fixture]').click();
   const longTable=page.locator('[data-hnl-warehouse-order-table]');
-  await longTable.waitFor({state:'visible'});
+  await longTable.waitFor({state:'visible'});await checkOrderHeaderTone(longTable);
   const layer=await longTable.evaluate(el=>{
     const scroll=el.parentElement,footer=el.tFoot;
     const samples=[];
@@ -367,6 +386,7 @@ for (const size of [{width:1280,height:800},{width:393,height:852},{width:360,he
   await page.screenshot({path:'runtime-evidence/catalog-click-'+label+'-long-order-footer.png',fullPage:true});
   checks.push({viewport:label,flow:'warehouse-STT-5-tables-filter-empty-sticky-footer',result:'PASS'});
   checks.push({viewport:label,flow:'long-order-footer-paint-priority',result:'PASS'});
+  checks.push({viewport:label,flow:'order-stt-header-tone-material-equipment',result:'PASS'});
   await ctx.close();
  }
 }

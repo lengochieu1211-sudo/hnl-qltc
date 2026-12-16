@@ -29,6 +29,15 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
   const [listVerified,setListVerified]=useState(false);
   const [source,setSource]=useState<string[]>([]),[query,setQuery]=useState(''),[floor,setFloor]=useState<string[]>([]),[team,setTeam]=useState<string[]>([]);
   const [openFilter,setOpenFilter]=useState<'source'|'floor'|'team'|null>(null);
+  const filterRoot=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(!openFilter)return;
+    const dismissOutside=(event:PointerEvent)=>{if(event.target instanceof Node&&!filterRoot.current?.contains(event.target))setOpenFilter(null);};
+    const dismissEscape=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();setOpenFilter(null);filterRoot.current?.querySelector<HTMLButtonElement>('[data-hnl-library-filter="'+openFilter+'"] button[aria-expanded]')?.focus();}};
+    document.addEventListener('pointerdown',dismissOutside,true);
+    document.addEventListener('keydown',dismissEscape,true);
+    return()=>{document.removeEventListener('pointerdown',dismissOutside,true);document.removeEventListener('keydown',dismissEscape,true);};
+  },[openFilter]);
   const [page,setPage]=useState(1),[selected,setSelected]=useState<string[]>([]);
   const [pageSize,setPageSize]=useState<LibraryPageSize>(30),[sort,setSort]=useState<LibrarySort>('date'),[descending,setDescending]=useState(true);
   const [mode,setMode]=useViewPreferences<LibraryViewMode>(VIEW_PREF,libraryViewLabels,'large');
@@ -124,12 +133,11 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
     const summary=values.length===0?allLabel:values.length===1?(selectedLabels[0]||values[0]):values.length+' '+(kind==='source'?'nguồn':kind==='floor'?'tầng':'đội');
     return <div className="relative min-w-0" data-hnl-library-filter={kind} aria-label={label}>
       <button type="button" aria-label={label} aria-expanded={openFilter===kind} onClick={()=>setOpenFilter(v=>v===kind?null:kind)} className="flex min-h-10 w-full min-w-0 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-xs font-semibold text-slate-700">
-        <span className="truncate">{summary}</span><ChevronDown className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true"/>
+        <span className="truncate">{summary}</span><ChevronDown data-open={openFilter===kind} className="hnl-disclosure-chevron h-4 w-4 shrink-0 text-slate-500" aria-hidden="true"/>
       </button>
-      {openFilter===kind&&<div role="group" aria-label={'Chọn '+label.toLocaleLowerCase('vi')} className="absolute left-0 right-0 z-30 mt-1 max-h-52 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-lg">
+      {openFilter===kind&&<div role="group" aria-label={'Chọn '+label.toLocaleLowerCase('vi')} className="relative z-30 mt-1 max-h-52 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-lg sm:absolute sm:left-0 sm:right-0">
         <label className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg p-2 text-xs font-bold hover:bg-slate-50"><input type="checkbox" checked={values.length===0} onChange={()=>setValues([])}/>{allLabel}</label>
         {options.map(o=><label key={o.value} className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg p-2 text-xs hover:bg-slate-50"><input type="checkbox" checked={values.includes(o.value)} onChange={()=>setValues(old=>old.includes(o.value)?old.filter(v=>v!==o.value):[...old,o.value])}/><span className="min-w-0 break-words">{o.label}</span></label>)}
-        <button type="button" onClick={()=>setOpenFilter(null)} className="mt-1 min-h-9 w-full rounded-lg border border-slate-200 text-xs font-bold text-indigo-700">Xong</button>
       </div>}
     </div>;
   };
@@ -137,7 +145,7 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
     return <nav aria-label={'Phân trang ảnh '+(position==='top'?'phía trên':'phía dưới')} data-hnl-library-pagination={position} className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs">
       <span className="font-medium text-slate-600" aria-live="polite">{filtered.length?start+1:0}–{end} / {filtered.length} ảnh{position==='top'&&<> · Đã chọn {selected.length}/{LIBRARY_BATCH_LIMIT}{filtered.length!==rows.length&&<> · Tổng {rows.length} ảnh</>}</>}</span>
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
-        {position==='top' && <label className="flex shrink-0 items-center gap-1 text-slate-600"><span>Ảnh/trang</span><select aria-label="Số ảnh mỗi trang" value={pageSize} onChange={e=>{const v=e.target.value;if(v==='all')setPageSize('all');else if(v==='30'||v==='50'||v==='100')setPageSize(Number(v) as LibraryPageSize);}} className="min-h-9 rounded-lg border border-slate-200 bg-white px-2"><option value="30">30</option><option value="50">50</option><option value="100">100</option><option value="all">Tất cả</option></select></label>}
+        {position==='top' && <label className="flex shrink-0 items-center gap-1 text-slate-600"><span className="sm:hidden">Ảnh/tr</span><span className="hidden sm:inline">Ảnh/trang</span><select aria-label="Số ảnh mỗi trang" value={pageSize} onChange={e=>{const v=e.target.value;if(v==='all')setPageSize('all');else if(v==='30'||v==='50'||v==='100')setPageSize(Number(v) as LibraryPageSize);}} className="min-h-9 rounded-lg border border-slate-200 bg-white px-2"><option value="30">30</option><option value="50">50</option><option value="100">100</option><option value="all">Tất cả</option></select></label>}
         <button type="button" disabled={actualPage===1} onClick={()=>setPage(1)} className={navButton}>Đầu</button>
         <button type="button" disabled={actualPage===1} onClick={()=>setPage(actualPage-1)} className={navButton}>Trước</button>
         <span data-hnl-library-page="true" className="shrink-0 px-1 font-bold tabular-nums">{actualPage}/{pageCount}</span>
@@ -158,7 +166,7 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
   return <div data-hnl-project-photo-library="true" className="min-w-0 space-y-3 text-xs text-slate-700">
     <p className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] leading-5 text-slate-600">Ảnh đã đồng bộ từ Mặt bằng, Quân số, Defect và Kho vật tư. Mọi kiểu hiển thị chỉ tải nội dung ảnh khi nhấn Xem hoặc Tải ảnh.</p>
     <div data-hnl-library-filters="true" className="min-w-0 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
-      <div data-hnl-library-filter-row="true" className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[repeat(3,minmax(0,1fr))_auto]">
+      <div ref={filterRoot} data-hnl-library-filter-row="true" className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[repeat(3,minmax(0,1fr))_auto]">
         {renderFilter('source','Nguồn ảnh','Tất cả nguồn',Object.entries(librarySourceLabel).map(([value,label])=>({value,label})),source,setSource)}
         {renderFilter('floor','Lọc tầng','Tất cả tầng',floors.map(value=>({value,label:value})),floor,setFloor)}
         {renderFilter('team','Lọc đội','Tất cả đội',teams.map(value=>({value,label:value})),team,setTeam)}

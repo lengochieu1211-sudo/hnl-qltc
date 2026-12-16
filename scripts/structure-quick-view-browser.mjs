@@ -1,3 +1,4 @@
+import {assertDarkTheme,assertHeaderTone,assertDarkReadable} from './ui-dark-surface-assert.mjs';
 import assert from 'node:assert/strict';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {spawn} from 'node:child_process';
@@ -17,11 +18,12 @@ try{
   const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   const open=async()=>{await page.locator('[data-hnl-pc-v35-trigger="manage-structure"]').click();await page.locator('[data-hnl-structure-manager]').waitFor();};
   const profile=width+(dark?'-dark':'-light');
-  await page.goto(url+'&dark='+(dark?'1':'0'));await open();
+  await page.goto(url+'&dark='+(dark?'1':'0'));await open();await assertDarkTheme(page,dark);
   const modal=page.locator('[data-hnl-structure-manager]'),groups=modal.locator('[data-hnl-structure-group-card]'),floors=modal.locator('[data-hnl-managed-floor-card]');
   const groupView=modal.getByLabel('Kiểu hiển thị Khu/Khối'),floorView=modal.getByLabel('Kiểu hiển thị tầng');
   const baseline=await page.locator('body').getAttribute('data-fixture-structure');
   assert(baseline);assert.equal(await groups.count(),6);assert.equal(await floors.count(),7);
+  if(dark)await assertDarkReadable(modal.locator('[data-hnl-quick-view-sort-toolbar] select'),profile+' structure view');
   assert.equal(await groupView.inputValue(),'large');assert.equal(await floorView.inputValue(),'large');
   await floors.first().getByRole('checkbox').check();
   const ids=async loc=>loc.evaluateAll(els=>els.map(el=>el.getAttribute('data-hnl-structure-group-card')||el.getAttribute('data-hnl-managed-floor-card')));

@@ -4235,7 +4235,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                         <table className="w-full min-w-[820px] text-[11px]" data-hnl-team-material-table="true">
                           <thead className="bg-slate-100 text-slate-700">
                             <tr>
-                              <TableRowNumberHeader />
+                              <TableRowNumberHeader tone="soft" />
                               <th className="p-2 text-left">Vật tư</th>
                               <th className="p-2 text-right">Nhu cầu theo KL giao</th>
                               <th className="p-2 text-right">Nhu cầu theo KL thực hiện</th>
@@ -4325,7 +4325,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white" data-hnl-team-equipment-table="true">
                         <table className="w-full min-w-[540px] text-xs text-left">
                           <thead className="bg-slate-100 text-slate-700">
-                            <tr><TableRowNumberHeader /><th className="p-2">Thiết bị</th><th className="p-2">Đơn vị</th><th className="p-2 text-right">Tổng đã cấp</th><th className="p-2 text-right">Số phiếu</th><th className="p-2">Lịch sử phiếu xuất</th></tr>
+                            <tr><TableRowNumberHeader tone="soft" /><th className="p-2">Thiết bị</th><th className="p-2">Đơn vị</th><th className="p-2 text-right">Tổng đã cấp</th><th className="p-2 text-right">Số phiếu</th><th className="p-2">Lịch sử phiếu xuất</th></tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
                             {selectedTeamEquipmentIssues.map((line, index) => (

@@ -1,3 +1,4 @@
+import {assertDarkTheme,assertHeaderTone,assertDarkReadable} from './ui-dark-surface-assert.mjs';
 import assert from 'node:assert/strict';
 import {mkdirSync,writeFileSync,readFileSync} from 'node:fs';
 import {spawn,execFileSync} from 'node:child_process';
@@ -43,7 +44,8 @@ try{
   const profile=width+(dark?'-dark':'-light');
   await page.goto(origin+'/scripts/fixtures/project-photo-library/index.html?dark='+(dark?'1':'0'));
   await page.getByText('1–4 / 4 ảnh · Đã chọn 0/30',{exact:true}).waitFor({timeout:30000});
-  assert.equal(await page.locator('article').count(),4);
+  assert.equal(await page.locator('article').count(),4);await assertDarkTheme(page,dark);
+  if(dark)await assertDarkReadable(page.locator('[data-hnl-library-filter] button, [data-hnl-library-pagination] select, [data-hnl-library-pagination] button:not(:disabled)'),profile+' library controls');
   const cached=()=>page.evaluate(async()=>{const {getPhotoBlob}=await import('/src/utils/photoStorage.ts');return Promise.all(['a','b','c'].map(async id=>Boolean(await getPhotoBlob(id))));});
   await page.waitForTimeout(700);
   assert.deepEqual(await cached(),[false,false,false],'Opening library must not download image bytes');
@@ -58,7 +60,9 @@ try{
     await page.waitForTimeout(350);
     assert.deepEqual(await cached(),[false,false,false],'No automatic binary downloads in '+mode);
   }
-  assert.equal(await page.getByText('Ảnh/trang',{exact:true}).count(),1);
+  assert.equal(await page.getByText(width<640?'Ảnh/tr':'Ảnh/trang',{exact:true}).filter({visible:true}).count(),1);
+  assert.equal(await page.getByText(width<640?'Ảnh/trang':'Ảnh/tr',{exact:true}).filter({visible:true}).count(),0);
+  assert.equal(await page.getByLabel('Số ảnh mỗi trang').count(),1);
   assert.equal(await page.locator('[data-hnl-library-pagination]').count(),1,'No duplicate bottom pagination on a single page');
   assert.equal(await page.locator('[data-hnl-library-pagination="top"] [data-hnl-library-selection-actions]').count(),1,'Pagination and selection share one toolbar');
   assert.equal(await page.getByText('1–4 / 4 ảnh · Đã chọn 0/30',{exact:true}).count(),1);
@@ -79,8 +83,26 @@ try{
     await wrapper.locator('button[aria-expanded]').click();
     await wrapper.getByRole('checkbox',{name:kind==='source'?'Tất cả nguồn':kind==='floor'?'Tất cả tầng':'Tất cả đội',exact:true}).check();
     for(const value of values)await wrapper.getByRole('checkbox',{name:value,exact:true}).check();
-    await wrapper.getByRole('button',{name:'Xong',exact:true}).click();
+    assert.equal(await wrapper.getByRole('button',{name:'Xong',exact:true}).count(),0);
+    assert.equal(await wrapper.locator('button[aria-expanded]').getAttribute('aria-expanded'),'true');
+    await wrapper.locator('button[aria-expanded]').click();
+    assert.equal(await wrapper.locator('button[aria-expanded]').getAttribute('aria-expanded'),'false');
   };
+  const sourcePicker=page.locator('[data-hnl-library-filter="source"]'),floorPicker=page.locator('[data-hnl-library-filter="floor"]');
+  await sourcePicker.locator('button[aria-expanded]').click();
+  if(dark)await assertDarkReadable(sourcePicker.locator('[role=group] label'),profile+' source options');
+  await sourcePicker.getByRole('checkbox',{name:'Quân số',exact:true}).check();
+  assert.equal(await page.locator('[data-hnl-library-row]').count(),1,'Apply selection immediately while dropdown stays open');
+  await sourcePicker.getByRole('checkbox',{name:'Mặt bằng',exact:true}).check();
+  assert.equal(await page.locator('[data-hnl-library-row]').count(),2);
+  await floorPicker.locator('button[aria-expanded]').click();
+  assert.equal(await sourcePicker.locator('button[aria-expanded]').getAttribute('aria-expanded'),'false');
+  await page.keyboard.press('Escape');
+  assert.equal(await floorPicker.locator('button[aria-expanded]').getAttribute('aria-expanded'),'false');
+  await sourcePicker.locator('button[aria-expanded]').click();
+  await page.getByLabel('Tìm ảnh').click();
+  assert.equal(await sourcePicker.locator('button[aria-expanded]').getAttribute('aria-expanded'),'false');
+  await page.getByRole('button',{name:'Đặt lại bộ lọc',exact:true}).click();
   await choose('floor',['Tầng 1']);assert.equal(await page.locator('[data-hnl-library-row]').count(),2);
   await choose('floor',['Tầng 1','Tầng 2']);assert.equal(await page.locator('[data-hnl-library-row]').count(),3);
   await choose('team',['Đội 1','Đội 2']);assert.equal(await page.locator('[data-hnl-library-row]').count(),2);
