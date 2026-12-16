@@ -53,7 +53,8 @@ try{
   assert.equal(await modal.locator('[data-hnl-managed-floor-view]').getAttribute('data-hnl-managed-floor-view'),'list');
   await page.goto(url+'&grouped=0');await open();assert.equal(await groupView.count(),0);assert.equal(await floorView.inputValue(),'list');assert.equal(await floors.count(),6);
   assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);
-  await page.goto(url+'&role=VIEWER');await page.getByText('Tầng 1',{exact:false}).first().waitFor({timeout:20000});
+  await page.goto(url+'&role=VIEWER');await page.waitForFunction(()=>!!document.body.dataset.fixtureStructure,{},{timeout:20000});
+  await page.getByRole('button',{name:'Quản lý dữ liệu',exact:true}).first().waitFor({state:'visible',timeout:20000});
   assert.equal(await page.locator('[data-hnl-pc-v35-trigger="manage-structure"]').count(),0);
   assert.deepEqual(errors,[]);report.push({width,height,dark,modes:true,stableIdsAndSelection:true,threshold:true,localPreferences:true,collapse:true,renameCancel:true,ungrouped:true,viewerDenied:true,businessWrites:0});await ctx.close();
  }
