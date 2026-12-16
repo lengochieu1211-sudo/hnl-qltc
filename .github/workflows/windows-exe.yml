@@ -7,6 +7,8 @@ on:
     paths:
       - 'desktop-wrapper/**'
       - 'src/**'
+      - 'scripts/native-build-scope.mjs'
+      - 'scripts/native-build-scope-golden.mjs'
       - 'public/**'
       - 'index.html'
       - 'package.json'
@@ -30,6 +32,8 @@ on:
     paths:
       - 'desktop-wrapper/**'
       - 'src/**'
+      - 'scripts/native-build-scope.mjs'
+      - 'scripts/native-build-scope-golden.mjs'
       - 'public/**'
       - 'index.html'
       - 'package.json'
@@ -46,7 +50,26 @@ on:
       - '.github/workflows/windows-exe.yml'
 
 jobs:
+  native_scope:
+    name: Native build scope (Ubuntu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      build_native: ${{ steps.scope.outputs.build_native }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify exact DEV diff (fail closed)
+        id: scope
+        run: node scripts/native-build-scope.mjs
+
   build_exe:
+    needs: native_scope
+    if: ${{ always() && !cancelled() && (needs.native_scope.result != 'success' || needs.native_scope.outputs.build_native != 'false') }}
     runs-on: windows-latest
     env:
       VITE_APP_ENV: PROD
