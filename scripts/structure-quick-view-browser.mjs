@@ -60,5 +60,57 @@ try{
   assert.equal(await page.locator('[data-hnl-pc-v35-trigger="manage-structure"]').count(),0);
   assert.deepEqual(errors,[]);report.push({width,height,dark,modes:true,stableIdsAndSelection:true,threshold:true,localPreferences:true,collapse:true,renameCancel:true,ungrouped:true,viewerDenied:true,businessWrites:0});await ctx.close();
  }
+ // Real operational room/defect lists, independent presentation preferences.
+ for(const [width,height,dark] of [[1366,768,false],[393,852,false],[1366,768,true],[393,852,true]]){
+  const ctx=await browser.newContext({viewport:{width,height},locale:'vi-VN'});
+  await ctx.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
+  const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const viewUrl=origin+'/scripts/fixtures/room-unit-layout-dev/index.html?mode=room-defect-view&dark='+(dark?'1':'0');
+  const profile=width+(dark?'-dark':'-light');
+  await page.goto(viewUrl);await assertDarkTheme(page,dark);
+  const rooms=page.locator('[data-hnl-active-floor-room-card]'),defects=page.locator('[data-hnl-defect-list-card]');
+  const roomView=page.getByLabel('Kiểu hiển thị Căn / Phòng',{exact:true}),defectView=page.getByLabel('Kiểu hiển thị Defect',{exact:true});
+  await roomView.waitFor({timeout:20000});await defectView.waitFor({timeout:20000});
+  assert.equal(await roomView.inputValue(),'large');assert.equal(await defectView.inputValue(),'large');
+  assert.equal(await rooms.count(),6);assert.equal(await defects.count(),6);
+  const baseline=await page.locator('body').getAttribute('data-fixture-room-defect');assert(baseline);
+  const ids=async(loc,attr)=>loc.evaluateAll((els,attr)=>els.map(el=>el.getAttribute(attr)),attr);
+  const roomIds=await ids(rooms,'data-hnl-active-floor-room-card'),defectIds=await ids(defects,'data-hnl-defect-list-card');
+  await rooms.first().getByRole('checkbox').check();await defects.first().getByRole('checkbox').check();
+  const roomExpand=rooms.first().locator('button[aria-expanded]').first();
+  const expansion=await roomExpand.getAttribute('aria-expanded');
+  const padding=loc=>loc.first().evaluate(el=>parseFloat(getComputedStyle(el).paddingTop));
+  const roomLarge=await padding(rooms),defectLarge=await padding(defects);
+  if(dark)await assertDarkReadable(page.locator('select[aria-label="Kiểu hiển thị Căn / Phòng"],select[aria-label="Kiểu hiển thị Defect"]'),profile+' operational views');
+  for(const mode of ['medium','list','large']){
+    await roomView.selectOption(mode);
+    assert.equal(await defectView.inputValue(),'large','room view independent');
+    await defectView.selectOption(mode);
+    assert.equal(await page.locator('[data-hnl-room-list-view]').getAttribute('data-hnl-room-list-view'),mode);
+    assert.equal(await page.locator('[data-hnl-defect-list-view]').getAttribute('data-hnl-defect-list-view'),mode);
+    assert.deepEqual(await ids(rooms,'data-hnl-active-floor-room-card'),roomIds);
+    assert.deepEqual(await ids(defects,'data-hnl-defect-list-card'),defectIds);
+    assert.equal(await rooms.first().getByRole('checkbox').isChecked(),true);
+    assert.equal(await defects.first().getByRole('checkbox').isChecked(),true);
+    assert.equal(await roomExpand.getAttribute('aria-expanded'),expansion);
+    if(mode!=='large'){assert(await padding(rooms)<roomLarge);assert(await padding(defects)<defectLarge);}
+    if(mode==='list'){
+      for(const attr of ['data-hnl-room-list-view','data-hnl-defect-list-view'])assert.equal(await page.locator('['+attr+']').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),1);
+    }
+    assert.equal(await page.locator('body').getAttribute('data-fixture-room-defect'),baseline);
+    await defects.first().getByRole('button',{name:'Xem chi tiết Defect',exact:true}).click();
+    await page.getByLabel('Đóng chi tiết Defect').click();
+    await page.screenshot({path:out+'/room-defect-'+profile+'-'+mode+'.png',fullPage:true});
+    await defectView.selectOption('large');
+  }
+  await roomView.selectOption('list');await defectView.selectOption('medium');
+  await page.reload();await roomView.waitFor();assert.equal(await roomView.inputValue(),'list');assert.equal(await defectView.inputValue(),'medium');
+  await page.goto(viewUrl+'&count=5');await rooms.first().waitFor();
+  assert.equal(await rooms.count(),5);assert.equal(await defects.count(),5);assert.equal(await roomView.count(),0);assert.equal(await defectView.count(),0);
+  assert.equal(await page.locator('[data-hnl-room-list-view]').getAttribute('data-hnl-room-list-view'),'list');
+  await page.goto(viewUrl+'&role=VIEWER');await roomView.waitFor();assert.equal(await rooms.first().getByRole('checkbox').count(),0);assert.equal(await defects.first().getByRole('checkbox').count(),0);
+  assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);assert.deepEqual(errors,[]);
+  report.push({width,height,dark,roomDefectViews:true,independentPreferences:true,stableIdsSelectionExpansion:true,threshold:true,detailAccess:true,viewer:true,businessWrites:0});await ctx.close();
+ }
  writeFileSync(out+'/report.json',JSON.stringify({status:'PASS',checks:report},null,2));console.log('PASS actual structure manager PC/mobile, threshold, local views, stable selection, permissions, zero business writes');
 }finally{await browser?.close();server.kill('SIGTERM');}
