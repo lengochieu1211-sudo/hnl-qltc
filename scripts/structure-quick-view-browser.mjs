@@ -64,6 +64,7 @@ try{
   await ctx.addInitScript(()=>localStorage.setItem('construction_selected_view_mode_fixture-room-defect-view-no-cloud','all'));
   const viewUrl=origin+'/scripts/fixtures/room-unit-layout-dev/index.html?mode=room-defect-view&dark='+(dark?'1':'0');
   const profile=width+(dark?'-dark':'-light');
+  await page.clock.setFixedTime(new Date('2026-12-16T16:59:00Z'));
   await page.goto(viewUrl);await assertDarkTheme(page,dark);
   const rooms=page.locator('[data-hnl-active-floor-room-card]'),defects=page.locator('[data-hnl-defect-list-card]');
   const roomView=page.getByLabel('Kiểu hiển thị Căn / Phòng',{exact:true}),defectView=page.getByLabel('Kiểu hiển thị Defect',{exact:true});
@@ -97,7 +98,13 @@ try{
     assert.equal(await page.locator('[data-hnl-defect-view-photo-strips]').count(),mode==='large'?6:0);
     assert.equal(await page.locator('[data-hnl-defect-list-created-at]').count(),mode==='details'?0:6);
     assert.equal(await page.locator('[data-hnl-defect-table-created-at]').count(),mode==='details'?6:0);
-    if(mode==='details')assert((await page.locator('[data-hnl-defect-table-created-at]').allTextContents()).every(value=>value.includes('16/12/2026')),'Detail table must retain the original creation date');
+    for(const id of defectIds){
+      const record=page.locator('[data-hnl-defect-list-card="'+id+'"]');
+      const today=Number(id.slice(2))%2===0;
+      const date=record.locator(mode==='details'?'[data-hnl-defect-table-created-at]':'[data-hnl-defect-list-created-at]');
+      assert((await date.innerText()).includes(today?'16/12/2026':'15/08/2026'),'Original creation date retained');
+      assert.equal(await record.getByText(today?'Mới phát hiện':'Chưa xử lý',{exact:true}).count(),1,'Status matches Vietnam creation day');
+    }
     const roomTable=page.getByRole('table',{name:'Bảng chi tiết Căn / Phòng',exact:true}),defectTable=page.getByRole('table',{name:'Bảng chi tiết Defect',exact:true});
     assert.equal(await roomTable.count(),mode==='details'?1:0);assert.equal(await defectTable.count(),mode==='details'?1:0);
     if(mode==='details'){
@@ -120,6 +127,8 @@ try{
     assert.equal(await page.getByLabel('Đóng chi tiết Defect').count(),0,'Checkbox must not open details');
     await defects.first().getByRole('checkbox').check();
     await defects.first().getByText(/Lỗi thử/).first().click();
+    const firstToday=Number(defectIds[0].slice(2))%2===0;
+    assert.equal(await page.getByText('Trạng thái: '+(firstToday?'Mới phát hiện':'Chưa xử lý'),{exact:true}).count(),1);
     await page.getByLabel('Đóng chi tiết Defect').click();
     await defects.first().focus();await page.keyboard.press('Enter');
     await page.getByLabel('Đóng chi tiết Defect').click();
