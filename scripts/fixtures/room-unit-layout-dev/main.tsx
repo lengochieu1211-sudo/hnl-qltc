@@ -11,7 +11,7 @@ import { validateHighlightLayerOrder } from '../../../src/utils/highlightLayerOr
 import {validateRoomMainCategoryChange} from '../../../src/utils/roomMainCategoryChange';
 import {createFloorMetricCalibration} from '../../../src/utils/highlightMetricGeometry';
 import {recalculateLinkedRoomQuantities} from '../../../src/utils/roomQuantityAutoUpdate';
-import type { FloorPlan, RoomProgressItem, WorkVolume, InventoryItem, MaterialNorm } from '../../../src/types';
+import type { FloorPlan, RoomProgressItem, WorkVolume, InventoryItem, MaterialNorm, DefectItem } from '../../../src/types';
 import '../../../src/index.css';
 import '../../../src/styles/desktopWorkspace.css';
 import '../../../src/styles/desktopWorkspaceDeep.css';
@@ -238,6 +238,15 @@ function StructureViewFixture(){
  return <FloorPlanDefectTab projectId="fixture-structure-view-no-cloud" isActive roleResolved userRole={role} quickEditEnabled floorPlans={plans} structureConfig={config}
  roomProgressList={rooms} defects={[]} workVolumes={[work]} onStructureConfigChange={forbidden} onReorderFloorPlans={forbidden} onRenameFloorPlan={forbidden} onDeleteStructureGroup={async()=>forbidden()} onAddFloorPlan={forbidden} onUpdateFloorPlan={forbidden} onAddDefect={forbidden} onUpdateDefectStatus={forbidden} onDeleteDefect={forbidden} onSaveRoomProgress={forbidden} onDeleteRoomProgress={forbidden} onBatchSaveRooms={forbidden}/>;
 }
+function RoomDefectViewFixture(){
+ const count=params.get('count')==='5'?5:6;
+ const role=params.get('role')==='VIEWER'?'VIEWER':'ADMIN';
+ const rooms=React.useMemo<RoomProgressItem[]>(()=>Array.from({length:count},(_,i)=>({...room,id:'VR'+i,roomName:'Phòng '+(i+1),x:5+i*10,y:5,subItems:room.subItems!.map(sub=>({...sub,id:sub.id+'-'+i}))})),[count]);
+ const defects=React.useMemo<DefectItem[]>(()=>Array.from({length:count},(_,i)=>({id:'VD'+i,floorId:plan.id,floorName:plan.floorName,roomId:rooms[i].id,x:5+i*10,y:5,category:'Khác',description:'Lỗi thử '+(i+1),severity:'Thấp',assignedTo:'Đội kiểm thử',createdAt:'2026-12-16',status:'Mới phát hiện'})),[count,rooms]);
+ React.useEffect(()=>{document.body.dataset.fixtureRoomDefect=JSON.stringify({rooms,defects});},[rooms,defects]);
+ return <FloorPlanDefectTab projectId="fixture-room-defect-view-no-cloud" isActive roleResolved userRole={role} floorPlans={floors} structureConfig={DEFAULT_STRUCTURE_CONFIG} roomProgressList={rooms} defects={defects} workVolumes={catalog}
+ onAddFloorPlan={forbidden} onUpdateFloorPlan={forbidden} onAddDefect={forbidden} onUpdateDefectStatus={forbidden} onUpdateDefect={forbidden} onDeleteDefect={forbidden} onSaveRoomProgress={forbidden} onDeleteRoomProgress={forbidden} onBatchSaveRooms={forbidden} onReorderRoomProgressList={forbidden}/>;
+}
 function VolumeSttFixture(){
  const grouped=params.get('grouped')==='1';
  const config:ProjectStructureConfig={enabled:grouped,label:'Khu/Khối',defaultGroupId:'G0',groups:[{id:'G0',name:'Khối A',order:0},{id:'G1',name:'Khối B',order:1}]};
@@ -249,4 +258,4 @@ function VolumeSttFixture(){
  ];
  return <WorkVolumeTab isActive quickEditEnabled={false} currentProjectId="fixture-volume-stt" userRole="VIEWER" structureConfig={config} workVolumes={[testWork]} floorPlans={testFloors} roomProgressList={testRooms} onAddWorkVolume={forbidden} onUpdateActualVolume={forbidden} onDeleteWorkVolume={forbidden}/>;
 }
-createRoot(document.getElementById('root')!).render(params.get('mode')==='volume-stt'?<VolumeSttFixture/>:params.get('mode')==='structure-view'?<StructureViewFixture/>:params.get('mode')==='quick-structure'?<QuickStructureFixture/>:params.get('mode')==='deleted-grid'?<DeletedQuickGridFixture/>:params.get('mode')==='large-grid'?<LargeQuickGridFixture/>:params.get('mode')==='editor-resize'?<EditorResizeFixture/>:params.get('mode')==='completed-category'?<CompletedCategoryFixture/>:params.get('mode')==='editor-category'?<EditorCategoryFixture/>:params.get('mode')==='category'?<CategoryFixture/>:params.get('mode')==='layers'?<LayerFixture/>:params.get('mode')==='formula'?<FormulaFixture/>:['grid','detach'].includes(params.get('mode')||'')?<GridFixture/>:<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={room.floorId} floorName={room.floorName} workVolumes={[work]} onSaveRoom={forbidden} onDeleteRoom={forbidden}/>);
+createRoot(document.getElementById('root')!).render(params.get('mode')==='room-defect-view'?<RoomDefectViewFixture/>:params.get('mode')==='volume-stt'?<VolumeSttFixture/>:params.get('mode')==='structure-view'?<StructureViewFixture/>:params.get('mode')==='quick-structure'?<QuickStructureFixture/>:params.get('mode')==='deleted-grid'?<DeletedQuickGridFixture/>:params.get('mode')==='large-grid'?<LargeQuickGridFixture/>:params.get('mode')==='editor-resize'?<EditorResizeFixture/>:params.get('mode')==='completed-category'?<CompletedCategoryFixture/>:params.get('mode')==='editor-category'?<EditorCategoryFixture/>:params.get('mode')==='category'?<CategoryFixture/>:params.get('mode')==='layers'?<LayerFixture/>:params.get('mode')==='formula'?<FormulaFixture/>:['grid','detach'].includes(params.get('mode')||'')?<GridFixture/>:<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={room.floorId} floorName={room.floorName} workVolumes={[work]} onSaveRoom={forbidden} onDeleteRoom={forbidden}/>);
