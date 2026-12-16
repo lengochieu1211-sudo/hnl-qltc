@@ -209,12 +209,16 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
       <select aria-label="Lọc tầng" value={floor} onChange={e=>setFloor(e.target.value)} className="min-w-0 min-h-10 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"><option value="">Tất cả tầng</option>{floors.map(v=><option key={v}>{v}</option>)}</select>
       <select aria-label="Lọc đội" value={team} onChange={e=>setTeam(e.target.value)} className="min-w-0 min-h-10 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"><option value="">Tất cả đội</option>{teams.map(v=><option key={v}>{v}</option>)}</select>
     </div>
-    <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-2.5">
+    <div data-hnl-library-view-sort-toolbar="true" className="flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center">
+      <div className="flex min-w-0 shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-2 py-1">
       <label className="flex min-w-0 items-center gap-1 font-semibold text-slate-600">Hiển thị<select aria-label="Kiểu hiển thị ảnh" value={mode} onChange={e=>setMode(e.target.value as LibraryViewMode)} className="min-h-9 min-w-0 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700">{Object.entries(libraryViewLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
     </div>
+    <div data-hnl-library-quick-sort="true" className="min-w-0 flex-1">
     <QuickSortBar<LibrarySort> minItems={0} itemCount={filtered.length}
       options={[{key:'date',label:'Ngày',kind:'date',defaultOrder:'desc'},{key:'name',label:'Tên ảnh',kind:'alpha',defaultOrder:'asc'},{key:'source',label:'Nguồn ảnh',kind:'alpha',defaultOrder:'asc'},{key:'floor',label:'Tầng',kind:'floor',defaultOrder:'asc'},{key:'size',label:'Dung lượng',kind:'number',defaultOrder:'desc'}]}
-      activeKey={sort} order={descending?'desc':'asc'} onChange={(key,order)=>{setSort(key);setDescending(order==='desc');}} onToggleOrder={()=>setDescending(v=>!v)} onReset={()=>{setSort('date');setDescending(true);}} summary={filtered.length+' ảnh'}/>
+      activeKey={sort} order={descending?'desc':'asc'} onChange={(key,order)=>{setSort(key);setDescending(order==='desc');}} onToggleOrder={()=>setDescending(v=>!v)} onReset={()=>{setSort('date');setDescending(true);}} />
+    </div>
+    </div>
     {renderNavigation('top')}
     <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-2.5">
       <b className="mr-auto text-[11px] text-slate-700">{filtered.length}/{rows.length} ảnh · Đã chọn {selected.length}/{LIBRARY_BATCH_LIMIT}</b>
@@ -227,16 +231,16 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
     {view&&viewed&&<div ref={previewRef} className="min-w-0 space-y-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm" data-hnl-library-full-preview="true">
       <div className="flex justify-between gap-2"><b className="text-[11px] leading-4 text-slate-600 break-words">{viewed.label}</b><button onClick={()=>{viewGeneration.current++;setView(null);if(viewUrl.current){URL.revokeObjectURL(viewUrl.current);viewUrl.current='';}}} className="min-h-10 shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Đóng ảnh</button></div>
       <img src={view.url} alt="Ảnh đầy đủ" className="w-full max-h-[55dvh] object-contain rounded-xl bg-slate-50"/>
-      <p>Ghi chú ảnh: {viewed.photo.caption || 'Chưa có'}</p><p>Ghi chú bản ghi: {viewed.parentNote || 'Chưa có'}</p>
+      {viewed.photo.caption&&<p>Ghi chú ảnh: {viewed.photo.caption}</p>}{viewed.parentNote&&<p>Ghi chú bản ghi: {viewed.parentNote}</p>}<details className="text-[11px] text-slate-500"><summary className="cursor-pointer font-medium">Thông tin bản ghi</summary><p className="break-all">ID bản ghi: {viewed.photo.entityId}</p></details>
       <button disabled={busy} onClick={()=>void download([view.id])} className="min-h-10 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Tải bản ảnh đầy đủ</button>
     </div>}
     {loading?<p>Đang đọc danh sách ảnh...</p>:!filtered.length?<p>Không có ảnh phù hợp.</p>:mode==='details'?
       <div data-hnl-library-table-shell="true" className="min-w-0 rounded-xl border border-slate-200 bg-white p-1">
         <div className="max-h-[55dvh] overflow-auto overscroll-contain">
           <table data-hnl-library-details="true" className="w-max min-w-full table-auto whitespace-nowrap text-[11px] leading-4">
-            <thead className="sticky top-0 z-10 bg-slate-50 font-bold text-slate-600"><tr className="h-8">{['Chọn','Số thứ tự','Nguồn ảnh','Nội dung','Tầng','Đội','Ngày','Dung lượng','Ghi chú ảnh','Ghi chú bản ghi','ID bản ghi','Thao tác'].map(c=><th key={c} scope="col" className="px-2 py-1 text-left">{c}</th>)}</tr></thead>
+            <thead className="sticky top-0 z-10 bg-slate-50 font-bold text-slate-600"><tr className="h-8">{['Chọn','Số thứ tự','Nguồn ảnh','Nội dung','Tầng','Đội','Ngày','Dung lượng','Ghi chú','Thao tác'].map(c=><th key={c} scope="col" className="px-2 py-1 text-left">{c}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">{visible.map((r,i)=><tr key={r.key} data-hnl-library-row={r.key} className={selected.includes(r.key)?'bg-indigo-50':'hover:bg-slate-50/60'}>
-              <td className="px-2 py-1">{checkbox(r)}</td><td className="px-2 py-1 tabular-nums">{start+i+1}</td><td className="px-2 py-1">{librarySourceLabel[r.source]}</td><td className="max-w-[280px] whitespace-normal break-words px-2 py-1 font-bold text-slate-800">{r.label}</td><td className="px-2 py-1">{r.floor||'—'}</td><td className="px-2 py-1">{r.team||'—'}</td><td className="px-2 py-1">{r.date||'—'}</td><td className="px-2 py-1">{r.photo.fileSize?(r.photo.fileSize/1048576).toFixed(2)+' MB':'—'}</td><td className="max-w-[220px] whitespace-normal break-words px-2 py-1">{r.photo.caption||'—'}</td><td className="max-w-[220px] whitespace-normal break-words px-2 py-1">{r.parentNote||'—'}</td><td className="px-2 py-1">{r.photo.entityId}</td><td className="px-2 py-1"><div className="flex gap-1">{viewButton(r)}{downloadButton(r)}</div></td>
+              <td className="px-2 py-1">{checkbox(r)}</td><td className="px-2 py-1 tabular-nums">{start+i+1}</td><td className="px-2 py-1">{librarySourceLabel[r.source]}</td><td className="max-w-[280px] whitespace-normal break-words px-2 py-1 font-bold text-slate-800">{r.label}</td><td className="px-2 py-1">{r.floor||'—'}</td><td className="px-2 py-1">{r.team||'—'}</td><td className="px-2 py-1">{r.date||'—'}</td><td className="px-2 py-1">{r.photo.fileSize?(r.photo.fileSize/1048576).toFixed(2)+' MB':'—'}</td><td data-hnl-library-note="true" className="max-w-[240px] whitespace-normal break-words px-2 py-1">{r.photo.caption&&<p><span className="font-semibold">Ảnh: </span>{r.photo.caption}</p>}{r.parentNote&&<p><span className="font-semibold">Bản ghi: </span>{r.parentNote}</p>}{!r.photo.caption&&!r.parentNote?'—':null}</td><td className="px-2 py-1"><div className="flex gap-1">{viewButton(r)}{downloadButton(r)}</div></td>
             </tr>)}</tbody>
           </table>
         </div>

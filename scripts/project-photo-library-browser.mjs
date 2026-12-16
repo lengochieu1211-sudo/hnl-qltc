@@ -57,6 +57,21 @@ try{
     assert.deepEqual(await cached(),[false,false,false]);
   }
   assert.equal(await page.getByText('Ảnh/trang',{exact:true}).count(),1);
+  const layout=await page.locator('[data-hnl-library-view-sort-toolbar]').evaluate(el=>{
+    const view=el.querySelector('select[aria-label="Kiểu hiển thị ảnh"]').getBoundingClientRect();
+    const sort=el.querySelector('[data-hnl-library-quick-sort]').getBoundingClientRect();
+    return {direction:getComputedStyle(el).flexDirection,fits:el.scrollWidth<=el.clientWidth+1,viewTop:view.top,viewBottom:view.bottom,viewRight:view.right,sortTop:sort.top,sortBottom:sort.bottom,sortLeft:sort.left};
+  });
+  assert(layout.fits,'View/sort toolbar must not overflow');
+  if(width>=1024){assert.equal(layout.direction,'row');assert(layout.viewRight<=layout.sortLeft&&layout.viewTop<layout.sortBottom&&layout.viewBottom>layout.sortTop,'Desktop view and QuickSort share a row');}
+  else{assert.equal(layout.direction,'column');assert(layout.viewBottom<=layout.sortTop,'Mobile stacked toolbar');}
+  await page.getByLabel('Kiểu hiển thị ảnh').selectOption('details');
+  const columns=await page.locator('[data-hnl-library-details] th').allTextContents();
+  assert.equal(columns.length,10);assert(columns.includes('Ghi chú'));assert(!columns.includes('ID bản ghi')&&!columns.includes('Ghi chú ảnh')&&!columns.includes('Ghi chú bản ghi'));
+  const notes=await page.locator('[data-hnl-library-row="photo:a"] [data-hnl-library-note]').textContent();
+  assert(notes.includes('Ảnh: Ghi chú a')&&notes.includes('Bản ghi: Ghi chú đội'));
+  await page.screenshot({path:out+'/'+profile+'-compact-toolbar-details.png',fullPage:true});
+  await page.getByLabel('Kiểu hiển thị ảnh').selectOption('list');
   if(width>600){await page.getByRole('button',{name:'Tên ảnh',exact:true}).click();await page.getByRole('button',{name:'Mặc định',exact:true}).click();}
   else{await page.getByLabel('Chọn tiêu chí sắp xếp').selectOption('name');await page.getByLabel('Chọn tiêu chí sắp xếp').selectOption('');}
   await page.getByLabel('Nguồn ảnh').selectOption('inventory');assert.equal(await page.locator('article').count(),1);
@@ -89,7 +104,7 @@ try{
   await page.getByLabel('Kiểu hiển thị ảnh').selectOption('list');assert.equal(await page.locator('[data-hnl-library-thumbnail]').count(),0);
   await page.screenshot({path:out+'/'+profile+'.png',fullPage:true});
   await ctx.setOffline(true);await page.waitForFunction(()=>!document.querySelector('article'));await ctx.setOffline(false);
-  assert.deepEqual(errors,[]);report.push({width,height,dark,listManualLoadOnly:true,visibleThumbnails:true,quickSort:true,standardBorders:true,floorPlan:true,viewer:true,scope:true,filter:true,fullPreview:true,singleExactBytes:true,zip:true,offlineHide:true});
+  assert.deepEqual(errors,[]);report.push({width,height,dark,listManualLoadOnly:true,visibleThumbnails:true,quickSort:true,compactToolbar:true,mergedNotes:true,standardBorders:true,floorPlan:true,viewer:true,scope:true,filter:true,fullPreview:true,singleExactBytes:true,zip:true,offlineHide:true});
   await ctx.close();
  }
  const ctx=await browser.newContext();await ctx.route('**/*',r=>['localhost','127.0.0.1'].includes(new URL(r.request().url()).hostname)?r.continue():r.abort());const page=await ctx.newPage();
