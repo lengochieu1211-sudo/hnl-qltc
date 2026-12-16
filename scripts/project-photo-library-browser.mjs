@@ -7,7 +7,7 @@ const project='demo-hnl-qltc-dev',origin='http://127.0.0.1:4197',out='runtime-ev
 assert.equal(process.env.DEV_AUTO_TEST_ENV,'isolated-emulator');assert.equal(process.env.VITE_FIREBASE_EMULATOR_PROJECT_ID,project);
 mkdirSync(out,{recursive:true});
 const base='http://127.0.0.1:8080/v1/projects/'+project+'/databases/(default)/documents/';
-const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l1sAAAAASUVORK5CYII=';
+const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
 const field=v=>typeof v==='number'?{integerValue:String(v)}:typeof v==='boolean'?{booleanValue:v}:typeof v==='object'?v:{stringValue:v};
 async function seed(path,data){const fields=Object.fromEntries(Object.entries(data).map(([k,v])=>[k,field(v)]));const r=await fetch(base+path,{method:'PATCH',headers:{Authorization:'Bearer owner','Content-Type':'application/json'},body:JSON.stringify({fields})});assert(r.ok,await r.text());}
 const a='projects/library-golden-A',b='projects/library-golden-B';
@@ -39,11 +39,13 @@ try{
  for(const [width,height,dark] of [[1366,768,false],[393,852,false],[1366,768,true],[393,852,true]]){
   const ctx=await browser.newContext({viewport:{width,height},acceptDownloads:true});
   await ctx.route('**/*',r=>{const host=new URL(r.request().url()).hostname;return ['localhost','127.0.0.1'].includes(host)?r.continue():r.abort()});
-  await ctx.addInitScript(()=>{localStorage.setItem('hnl:photo-library:view-mode:v1','list');});
+  // The old implicit icon preference must not trigger automatic image loads on upgrade.
+  await ctx.addInitScript(()=>{localStorage.setItem('hnl:photo-library:view-mode:v1','large');});
   const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   const profile=width+(dark?'-dark':'-light');
   await page.goto(origin+'/scripts/fixtures/project-photo-library/index.html?dark='+(dark?'1':'0'));
   await page.getByText('1–4 / 4 ảnh · Đã chọn 0/30',{exact:true}).waitFor({timeout:30000});
+  assert.equal(await page.getByLabel('Kiểu hiển thị ảnh').inputValue(),'list','New default is List');
   assert.equal(await page.locator('article').count(),4);await assertDarkTheme(page,dark);
   if(dark)await assertDarkReadable(page.locator('[data-hnl-library-filter] button, [data-hnl-library-pagination] select, [data-hnl-library-pagination] button:not(:disabled)'),profile+' library controls');
   const cached=()=>page.evaluate(async()=>{const {getPhotoBlob}=await import('/src/utils/photoStorage.ts');return Promise.all(['a','b','c'].map(async id=>Boolean(await getPhotoBlob(id))));});
@@ -52,7 +54,7 @@ try{
   assert.equal(await page.locator('[data-hnl-project-photo-library] img').count(),0);
   const styling=await page.evaluate(()=>{const root=document.querySelector('[data-hnl-project-photo-library]');const ref=document.createElement('div');ref.className='border border-slate-200';document.body.append(ref);const expected=getComputedStyle(ref).borderTopColor;ref.remove();const controls=[root.querySelector('[data-hnl-library-pagination]'),root.querySelector('[data-hnl-library-filter] button'),root.querySelector('input[aria-label="Tìm ảnh"]')];return {expected,colors:controls.map(el=>getComputedStyle(el).borderTopColor),fits:root.scrollWidth<=root.clientWidth+1};});
   assert(styling.colors.every(v=>v===styling.expected),'Use standard slate border in both themes: '+JSON.stringify(styling));assert(styling.fits,'Library overflows screen');
-  for(const mode of ['extra-large','large','medium','small','details','list']){
+  for(const mode of ['details','list']){
     await page.getByLabel('Kiểu hiển thị ảnh').selectOption(mode);
     assert.equal(await page.locator('[data-hnl-library-row]').count(),4);
     assert.equal(await page.locator('[data-hnl-project-photo-library] img').count(),0);
@@ -149,16 +151,37 @@ try{
   for(const mode of ['extra-large','large','medium','small']){
     await page.getByLabel('Kiểu hiển thị ảnh').selectOption(mode);
     const card=page.locator('[data-hnl-library-manual-view="photo:a"]');await card.scrollIntoViewIfNeeded();
-    assert.equal(await card.locator('img').count(),0);
-    assert.match(await card.innerText(),/Nhấn để xem/);
+    const thumb=card.locator('[data-hnl-library-thumbnail-image]');
+    await thumb.waitFor({timeout:30000});
+    await page.waitForFunction(()=>[...document.querySelectorAll('[data-hnl-library-thumbnail-image]')].some(e=>e.complete&&e.naturalWidth>0));
+    assert(await thumb.evaluate(el=>el.naturalWidth<=384&&el.naturalHeight<=384));
+    assert.equal(await card.locator('img').count(),1);
     await page.screenshot({path:out+'/'+profile+'-'+mode+'.png'});
   }
   await page.getByLabel('Kiểu hiển thị ảnh').selectOption('list');assert.equal(await page.locator('[data-hnl-library-thumbnail]').count(),0);
   await page.screenshot({path:out+'/'+profile+'.png',fullPage:true});
   await ctx.setOffline(true);await page.waitForFunction(()=>!document.querySelector('article'));await ctx.setOffline(false);
-  assert.deepEqual(errors,[]);report.push({width,height,dark,allModesManualLoadOnly:true,multiFilter:true,quickSort:true,compactToolbar:true,mergedNotes:true,standardBorders:true,floorPlan:true,viewer:true,scope:true,filter:true,fullPreview:true,singleExactBytes:true,zip:true,offlineHide:true});
+  assert.deepEqual(errors,[]);report.push({width,height,dark,defaultList:true,listDetailsMetadataOnly:true,fourIconModesLazyThumbnail:true,multiFilter:true,quickSort:true,compactToolbar:true,mergedNotes:true,standardBorders:true,floorPlan:true,viewer:true,scope:true,filter:true,fullPreview:true,singleExactBytes:true,zip:true,offlineHide:true});
   await ctx.close();
  }
+ // Fresh viewer: no manual preview/download has run. Auto-load only after selecting icon mode.
+ const thumbCtx=await browser.newContext({viewport:{width:393,height:852}});
+ await thumbCtx.route('**/*',r=>['localhost','127.0.0.1'].includes(new URL(r.request().url()).hostname)?r.continue():r.abort());
+ const tp=await thumbCtx.newPage();
+ await tp.goto(origin+'/scripts/fixtures/project-photo-library/index.html');
+ await tp.getByText('1–4 / 4 ảnh · Đã chọn 0/30',{exact:true}).waitFor({timeout:30000});
+ const freshCached=()=>tp.evaluate(async()=>{const {getPhotoBlob}=await import('/src/utils/photoStorage.ts');return Boolean(await getPhotoBlob('a'));});
+ assert.equal(await freshCached(),false);
+ await tp.getByLabel('Kiểu hiển thị ảnh').selectOption('large');
+ const freshCard=tp.locator('[data-hnl-library-manual-view="photo:a"]');
+ await freshCard.scrollIntoViewIfNeeded();
+ await freshCard.locator('[data-hnl-library-thumbnail-image]').waitFor({timeout:30000});
+ assert.equal(await freshCached(),true,'Visible thumbnail used authorized reader without a click');
+ await tp.getByLabel('Kiểu hiển thị ảnh').selectOption('details');
+ assert.equal(await tp.locator('[data-hnl-library-thumbnail]').count(),0);
+ await tp.reload();await tp.getByLabel('Kiểu hiển thị ảnh').waitFor();
+ assert.equal(await tp.getByLabel('Kiểu hiển thị ảnh').inputValue(),'details','Explicit preference persists');
+ await thumbCtx.close();report.push({freshAutoThumbnail:true,metadataModeCleanup:true,explicitPreference:true});
  const viewCtx=await browser.newContext({viewport:{width:1366,height:768}});
  await viewCtx.route('**/*',r=>['localhost','127.0.0.1'].includes(new URL(r.request().url()).hostname)?r.continue():r.abort());
  const vp=await viewCtx.newPage(),harness=origin+'/scripts/fixtures/project-photo-library/index.html?viewHarness=1';
@@ -176,7 +199,7 @@ try{
  await page.goto(origin+'/scripts/fixtures/project-photo-library/index.html?project=B');await page.getByText('Không đọc được danh sách ảnh đã xác minh. Hãy thử tải lại.',{exact:true}).waitFor({timeout:30000});assert.equal(await page.locator('article').count(),0);await ctx.close();report.push({nonMemberDenied:true});
  const paginationCtx=await browser.newContext({viewport:{width:393,height:852}});
  await paginationCtx.route('**/*',r=>['localhost','127.0.0.1'].includes(new URL(r.request().url()).hostname)?r.continue():r.abort());
- await paginationCtx.addInitScript(()=>{if(!localStorage.getItem('hnl:photo-library:view-mode:v1'))localStorage.setItem('hnl:photo-library:view-mode:v1','list');});
+ // No preference injected: exercise the production default.
  const p=await paginationCtx.newPage();await p.goto(origin+'/scripts/fixtures/project-photo-library/index.html?project=C');
  await p.getByText('1–30 / 107 ảnh · Đã chọn 0/30',{exact:true}).waitFor({timeout:30000});
  const count=()=>p.locator('[data-hnl-library-row]').count(),nav=p.locator('[data-hnl-library-pagination="top"]');
