@@ -1870,7 +1870,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                   <table className="w-max min-w-full table-auto whitespace-nowrap text-[11px] leading-4" data-hnl-table-row-height="32" data-hnl-volume-detail-table="true">
                     <thead className="bg-slate-100 text-slate-700">
                       <tr className="h-8">
-                        <TableRowNumberHeader />
+                        <TableRowNumberHeader tone="soft" />
                         {normalizedStructureConfig.enabled && <th className="px-2 py-0 text-left">{normalizedStructureConfig.label}</th>}
                         <th className="px-2 py-0 text-left">Tầng</th>
                         <th className="px-2 py-0 text-left">Căn / Phòng</th>

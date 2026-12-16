@@ -1,3 +1,4 @@
+import {assertDarkTheme,assertHeaderTone,assertDarkReadable} from './ui-dark-surface-assert.mjs';
 import assert from 'node:assert/strict';
 import {mkdirSync,writeFileSync,readFileSync} from 'node:fs';
 import {spawn,execFileSync} from 'node:child_process';
@@ -43,7 +44,8 @@ try{
   const profile=width+(dark?'-dark':'-light');
   await page.goto(origin+'/scripts/fixtures/project-photo-library/index.html?dark='+(dark?'1':'0'));
   await page.getByText('1–4 / 4 ảnh · Đã chọn 0/30',{exact:true}).waitFor({timeout:30000});
-  assert.equal(await page.locator('article').count(),4);
+  assert.equal(await page.locator('article').count(),4);await assertDarkTheme(page,dark);
+  if(dark)await assertDarkReadable(page.locator('[data-hnl-library-filter] button, [data-hnl-library-pagination] select, [data-hnl-library-pagination] button:not(:disabled)'),profile+' library controls');
   const cached=()=>page.evaluate(async()=>{const {getPhotoBlob}=await import('/src/utils/photoStorage.ts');return Promise.all(['a','b','c'].map(async id=>Boolean(await getPhotoBlob(id))));});
   await page.waitForTimeout(700);
   assert.deepEqual(await cached(),[false,false,false],'Opening library must not download image bytes');
@@ -88,6 +90,7 @@ try{
   };
   const sourcePicker=page.locator('[data-hnl-library-filter="source"]'),floorPicker=page.locator('[data-hnl-library-filter="floor"]');
   await sourcePicker.locator('button[aria-expanded]').click();
+  if(dark)await assertDarkReadable(sourcePicker.locator('[role=group] label'),profile+' source options');
   await sourcePicker.getByRole('checkbox',{name:'Quân số',exact:true}).check();
   assert.equal(await page.locator('[data-hnl-library-row]').count(),1,'Apply selection immediately while dropdown stays open');
   await sourcePicker.getByRole('checkbox',{name:'Mặt bằng',exact:true}).check();

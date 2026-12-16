@@ -1,3 +1,4 @@
+import {assertDarkTheme,assertHeaderTone,assertDarkReadable} from './ui-dark-surface-assert.mjs';
 import assert from 'node:assert/strict';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {spawn} from 'node:child_process';
@@ -25,7 +26,7 @@ try{
    await page.goto(url+'?mode=volume-stt&grouped='+grouped+'&dark='+(dark?1:0));
    await page.getByRole('button',{name:'Xem chi tiết',exact:true}).first().click();
    const table=page.locator('[data-hnl-volume-detail-table]');
-   await check(table,2,grouped?8:7);
+   await assertDarkTheme(page,dark);await check(table,2,grouped?8:7);await assertHeaderTone(table,profile);if(dark)await assertDarkReadable(table.locator('thead th'),profile+' volume');
    assert.match(await table.locator('tfoot').innerText(),/65/);
    const names=()=>table.locator('tbody tr').evaluateAll((rows,grouped)=>rows.map(r=>r.cells[2+grouped].textContent.trim()),grouped);
    assert.deepEqual(await names(),['Phòng A','Phòng B']);
@@ -40,7 +41,7 @@ try{
   await page.goto(url+'?mode=structure-view&grouped=0&role=VIEWER&dark='+(dark?1:0));
   await page.getByRole('button',{name:/Kế hoạch tiến độ tầng/}).click();
   const floorTable=page.locator('[data-hnl-floor-progress-table]');
-  if(width>=768){await check(floorTable,6,4);assert(await floorTable.locator('input[type=date]').evaluateAll(els=>els.every(el=>el.disabled)));}
+  if(width>=768){await check(floorTable,6,4);await assertHeaderTone(floorTable,profile);assert(await floorTable.evaluate(el=>[...el.tBodies[0].rows].every(row=>getComputedStyle(row.cells[0]).backgroundColor===getComputedStyle(row).backgroundColor)),'STT row selection tone');if(dark)await assertDarkReadable(floorTable.locator('thead th'),profile+' floor');assert(await floorTable.locator('input[type=date]').evaluateAll(els=>els.every(el=>el.disabled)));}
   else{assert.equal(await floorTable.isVisible(),false);assert.equal(await page.locator('input[type=date]:visible').count()>=2,true);}
   assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);assert.deepEqual(errors,[]);
   await page.screenshot({path:out+'/stt-floor-'+profile+'.png'});
