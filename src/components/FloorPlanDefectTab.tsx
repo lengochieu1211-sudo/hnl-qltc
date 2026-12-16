@@ -10104,6 +10104,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
               </div>
             ) : (
               <>
+                {/* Quick Sort Controls */}
                 {/* Presentation only: sorting, selection and expansion keep their existing state. */}
                 <QuickViewSortToolbar itemCount={floorRooms.length} className="mb-2.5"
                   view={<QuickViewBar labels={STRUCTURE_VIEW_LABELS} value={roomListView} onChange={setRoomListView} ariaLabel="Kiểu hiển thị Căn / Phòng"/>}
