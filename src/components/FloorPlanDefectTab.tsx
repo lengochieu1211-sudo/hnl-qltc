@@ -10694,7 +10694,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
             </div>
           ) : (
             <div data-hnl-defect-list-view={defectListView} className={defectListView === 'large' ? 'grid grid-cols-1 lg:grid-cols-2 gap-3 items-start' : 'grid min-w-0 grid-cols-1 gap-1.5 items-start'}>
-            <OperationalViewRows details={defectListView==='details'} label="Bảng chi tiết Defect" columns={['Chọn','STT','Nội dung','Căn / Phòng','Trạng thái','Phụ trách','Ngày tạo','Hạn sửa','Hoàn thành','Thao tác']}>
+            <OperationalViewRows details={defectListView==='details'} label="Bảng chi tiết Defect" columns={['Chọn','STT','Nội dung','Căn / Phòng','Trạng thái','Phụ trách','Ngày tạo','Hạn sửa','Hoàn thành']}>
             {filteredDefects.map((defect, index) => {
               const overdueInfo = getDefectOverdueInfo(defect);
               const contactTeam = resolveDefectTeam(defect, teams);
@@ -10702,19 +10702,20 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                 ? floorRoomById.get(defect.roomId)?.roomName || ''
                 : '';
               const defectShareText = buildDefectShareText(defect, defectRoomName);
-              if(defectListView==='details')return <tbody key={defect.id} data-hnl-defect-view-detail-table={defect.id} className="border-t border-slate-200"><tr data-hnl-defect-list-card={defect.id} className={selectedDefectIds.includes(defect.id)?'bg-indigo-50':'hover:bg-slate-50'}>
-                <td className="px-2 py-2">{canDeleteDefects&&<input type="checkbox" aria-label={`Chọn Defect ${getDefectShortCode(defect.id)}`} checked={selectedDefectIds.includes(defect.id)} onChange={e=>setSelectedDefectIds(prev=>e.target.checked?Array.from(new Set([...prev,defect.id])):prev.filter(id=>id!==defect.id))}/>}</td>
+              if(defectListView==='details')return <tbody key={defect.id} data-hnl-defect-view-detail-table={defect.id} className="border-t border-slate-200"><tr data-hnl-defect-list-card={defect.id} tabIndex={0} onClick={()=>setActiveDefectDetail(defect)} onKeyDown={event=>{if(event.target===event.currentTarget&&(event.key==='Enter'||event.key===' ')){event.preventDefault();setActiveDefectDetail(defect);}}} className={`cursor-pointer focus-visible:outline-2 focus-visible:outline-indigo-500 ${selectedDefectIds.includes(defect.id)?'bg-indigo-50':'hover:bg-slate-50'}`}>
+                <td className="px-2 py-2">{canDeleteDefects&&<input type="checkbox" aria-label={`Chọn Defect ${getDefectShortCode(defect.id)}`} checked={selectedDefectIds.includes(defect.id)} onClick={event=>event.stopPropagation()} onChange={e=>setSelectedDefectIds(prev=>e.target.checked?Array.from(new Set([...prev,defect.id])):prev.filter(id=>id!==defect.id))}/>}</td>
                 <td className="px-2 py-2 tabular-nums text-slate-500">{index+1}</td><td className="px-2 py-2 min-w-[160px] break-words"><b>{defect.category}</b><p>{defect.description}</p></td>
                 <td className="px-2 py-2">{defectRoomName||'—'}</td><td className="px-2 py-2">{defect.status}<p className="font-semibold">{overdueInfo.shortText}</p></td>
                 <td className="px-2 py-2">{defect.assignedTo||'—'}</td><td data-hnl-defect-table-created-at="true" className="px-2 py-2 whitespace-nowrap">{defect.createdAt ? formatDateDDMMYYYY(defect.createdAt) : 'Chưa ghi nhận'}</td>
                 <td className="px-2 py-2 whitespace-nowrap">{defect.dueDate?formatDateDDMMYYYY(defect.dueDate):'—'}</td><td className="px-2 py-2 whitespace-nowrap">{defect.completedAt?formatDateDDMMYYYY(defect.completedAt):'—'}</td>
-                <td className="px-2 py-2"><button type="button" onClick={()=>setActiveDefectDetail(defect)} className="min-h-8 rounded-lg border border-slate-200 bg-white px-2 font-semibold text-indigo-700">Xem chi tiết Defect</button></td>
               </tr></tbody>;
               return (
                 <div
                   key={defect.id}
                   data-hnl-defect-list-card={defect.id}
+                  tabIndex={0}
                   onClick={() => setActiveDefectDetail(defect)}
+                  onKeyDown={event=>{if(event.target===event.currentTarget&&(event.key==='Enter'||event.key===' ')){event.preventDefault();setActiveDefectDetail(defect);}}}
                   className={`min-w-0 rounded-2xl border transition-all duration-150 hover:border-indigo-300 hover:shadow-md cursor-pointer ${defectListView === 'large' ? 'p-3.5 space-y-2.5' : 'p-2 space-y-1.5'} ${
                     selectedDefectIds.includes(defect.id)
                       ? 'border-indigo-300 bg-indigo-50/10 shadow-xs'
@@ -10846,7 +10847,6 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                       onOpen={(images, initialIndex) => setViewingImageSet({ images, initialIndex })}
                     />
                   </div>}
-                  <button type="button" className="min-h-8 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-semibold text-indigo-700" onClick={(event)=>{event.stopPropagation();setActiveDefectDetail(defect);}}>Xem chi tiết Defect</button>
                     </div>
                   </div>
                 </div>
