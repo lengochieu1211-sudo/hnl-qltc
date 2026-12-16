@@ -151,6 +151,21 @@ try{
   assert.equal(await page.locator('[data-hnl-defect-list-view]').getAttribute('data-hnl-defect-list-view'),'list');
   await roomView.selectOption('list');
   assert.equal(await page.locator('[data-hnl-room-list-view]').getAttribute('data-hnl-room-list-view'),'list');
+  // Two real floors: choices persist independently even when the second has one record.
+  await page.goto(viewUrl+'&multi=1');await roomView.waitFor();
+  await page.locator('[data-hnl-floor-view-switch="F1"]').click();
+  await roomView.selectOption('large');await defectView.selectOption('details');
+  await page.locator('[data-hnl-floor-view-switch="F2"]').click();
+  await roomView.waitFor();await defectView.waitFor();
+  assert.equal(await rooms.count(),1);assert.equal(await defects.count(),1);
+  assert.equal(await roomView.inputValue(),'list');assert.equal(await defectView.inputValue(),'list');
+  await roomView.selectOption('details');await defectView.selectOption('large');
+  await page.locator('[data-hnl-floor-view-switch="F1"]').click();
+  assert.equal(await roomView.inputValue(),'large');assert.equal(await defectView.inputValue(),'details');
+  await page.locator('[data-hnl-floor-view-switch="F2"]').click();
+  assert.equal(await roomView.inputValue(),'details');assert.equal(await defectView.inputValue(),'large');
+  await page.reload();await roomView.waitFor();
+  assert.equal(await roomView.inputValue(),'details');assert.equal(await defectView.inputValue(),'large');
   await page.goto(viewUrl+'&role=VIEWER');await roomView.waitFor();assert.equal(await rooms.first().getByRole('checkbox').count(),0);assert.equal(await defects.first().getByRole('checkbox').count(),0);
   assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);assert.deepEqual(errors,[]);
   report.push({width,height,dark,roomDefectViews:true,independentPreferences:true,stableIdsSelectionExpansion:true,threshold:true,detailAccess:true,viewer:true,businessWrites:0});await ctx.close();

@@ -7317,6 +7317,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
             return (
               <div
                 key={fp.id}
+                data-hnl-floor-view-switch={fp.id}
                 onClick={async () => {
                   if (isSelectingMultipleFloors) {
                     setSelectedFloorIdsForBulk(prev => {
