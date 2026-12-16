@@ -29,6 +29,11 @@ assert.ok(teamExcelButton.includes('min-h-11 w-full sm:w-28') &&
   /\bExcel\s*<\/button>/.test(teamExcelButton) &&
   teamExcelButton.includes('onClick={() => handleExportTeamStats(team.name)}'),
   'Team Excel detail uses canonical green 112x44 desktop format, full mobile column, spreadsheet icon, short label and unchanged team export handler');
+const teamCloseButton = crew.match(/<button\s+type="button"\s+data-hnl-team-statistics-close="true"[\s\S]*?<\/button>/)?.[0] || '';
+assert.ok(teamCloseButton.includes('inline-flex min-h-11 w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl') &&
+  teamCloseButton.includes('text-xs font-bold text-white') &&
+  teamCloseButton.includes('onClick={() => setSelectedTeamForDetail(null)}'),
+  'Team statistics footer close action matches Excel 44px minimum height and centered 12px text; unchanged dismiss callback');
 assert.ok(configSheet.includes('qlct-health-center-navigate-out') && configSheet.includes('qlct-health-center-return'), 'Health Center feature sheet reopen');
 assert.ok(health.includes('buildHealthCenterNavigationRequest') && health.includes('qlct_health_center_return_state'), 'Canonical diagnostic navigation and filter return');
 assert.ok((header.match(/bg-slate-800 hover:bg-slate-700 text-slate-100/g) || []).length >= 2 && !header.includes('bg-teal-700 hover:bg-teal-800'), 'Project and Reports buttons share secondary slate palette');

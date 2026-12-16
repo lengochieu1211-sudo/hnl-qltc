@@ -4615,8 +4615,10 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                   Excel
                 </button>
                 <button
+                  type="button"
+                  data-hnl-team-statistics-close="true"
                   onClick={() => setSelectedTeamForDetail(null)}
-                  className="w-full sm:w-auto min-h-10 bg-slate-900 hover:bg-slate-800 text-white font-bold py-2 px-3 sm:px-5 rounded-xl text-xs transition whitespace-nowrap"
+                  className="inline-flex min-h-11 w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl px-2 sm:px-5 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 whitespace-nowrap"
                 >
                   <span className="sm:hidden">Đóng</span>
                   <span className="hidden sm:inline">Đóng thống kê</span>
