@@ -28,26 +28,37 @@ let browser;const report=[];
 try{
  let ready=false;for(let i=0;i<120;i++){try{if((await fetch(origin+'/scripts/fixtures/project-photo-library/index.html')).ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,250));}assert(ready);
  browser=await chromium.launch();
- for(const [width,height] of [[1366,768],[393,852]]){
+ for(const [width,height,dark] of [[1366,768,false],[393,852,false],[1366,768,true],[393,852,true]]){
   const ctx=await browser.newContext({viewport:{width,height},acceptDownloads:true});
   await ctx.route('**/*',r=>{const host=new URL(r.request().url()).hostname;return ['localhost','127.0.0.1'].includes(host)?r.continue():r.abort()});
   const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto(origin+'/scripts/fixtures/project-photo-library/index.html');
+  const profile=width+(dark?'-dark':'-light');
+  await page.goto(origin+'/scripts/fixtures/project-photo-library/index.html?dark='+(dark?'1':'0'));
   await page.getByText('3/3 ảnh · Đã chọn 0/30',{exact:true}).waitFor({timeout:30000});
   assert.equal(await page.locator('article').count(),3);
+  const cached=()=>page.evaluate(async()=>{const {getPhotoBlob}=await import('/src/utils/photoStorage.ts');return Promise.all(['a','b','c'].map(async id=>Boolean(await getPhotoBlob(id))));});
+  await page.waitForTimeout(700);
+  assert.deepEqual(await cached(),[false,false,false],'Opening library must not download image bytes');
+  assert.equal(await page.locator('[data-hnl-project-photo-library] img').count(),0);
+  const styling=await page.evaluate(()=>{const root=document.querySelector('[data-hnl-project-photo-library]');const ref=document.createElement('div');ref.className='border border-slate-200';document.body.append(ref);const expected=getComputedStyle(ref).borderTopColor;ref.remove();const controls=[root.querySelector('article'),root.querySelector('select'),root.querySelector('input[aria-label="Tìm ảnh"]')];return {expected,colors:controls.map(el=>getComputedStyle(el).borderTopColor),fits:root.scrollWidth<=root.clientWidth+1};});
+  assert(styling.colors.every(v=>v===styling.expected),'Use standard slate border in both themes: '+JSON.stringify(styling));assert(styling.fits,'Library overflows screen');
   await page.getByLabel('Nguồn ảnh').selectOption('inventory');assert.equal(await page.locator('article').count(),1);
   await page.getByLabel('Nguồn ảnh').selectOption('all');
   await page.getByLabel('Tìm ảnh').fill('Ghi chú đội');assert.equal(await page.locator('article').count(),1);
   await page.getByLabel('Tìm ảnh').fill('');
+  await page.waitForTimeout(500);assert.deepEqual(await cached(),[false,false,false],'Filtering must not download images');
+  await page.screenshot({path:out+'/'+profile+'-before.png',fullPage:true});
   await page.getByRole('button',{name:'Xem Khung xương',exact:true}).click();
   await page.locator('[data-hnl-library-full-preview]').waitFor({timeout:30000});
+  assert.deepEqual(await cached(),[true,false,false],'Only clicked image may load');
+  await page.screenshot({path:out+'/'+profile+'-preview.png',fullPage:true});
   await page.getByRole('button',{name:'Đóng ảnh',exact:true}).click();
-  const single=page.waitForEvent('download');await page.getByRole('button',{name:'Tải ảnh',exact:true}).first().click();const f=await single;await f.saveAs(out+'/'+width+'-single.png');assert.equal(readFileSync(out+'/'+width+'-single.png').toString('base64'),png);
-  await page.getByRole('button',{name:'Chọn trang này',exact:true}).click();const zip=page.waitForEvent('download');await page.getByRole('button',{name:'Tải ảnh đã chọn',exact:true}).click();const z=await zip;await z.saveAs(out+'/'+width+'-batch.zip');
-  execFileSync('python3',['-c','import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None and len(z.namelist())==4; assert "Danh-sach-va-ghi-chu.csv" in z.namelist()',out+'/'+width+'-batch.zip']);
-  await page.screenshot({path:out+'/'+width+'.png',fullPage:true});
+  const single=page.waitForEvent('download');await page.getByRole('button',{name:'Tải ảnh',exact:true}).first().click();const f=await single;await f.saveAs(out+'/'+profile+'-single.png');assert.equal(readFileSync(out+'/'+profile+'-single.png').toString('base64'),png);
+  await page.getByRole('button',{name:'Chọn trang này',exact:true}).click();const zip=page.waitForEvent('download');await page.getByRole('button',{name:'Tải ảnh đã chọn',exact:true}).click();const z=await zip;await z.saveAs(out+'/'+profile+'-batch.zip');
+  execFileSync('python3',['-c','import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None and len(z.namelist())==4; assert "Danh-sach-va-ghi-chu.csv" in z.namelist()',out+'/'+profile+'-batch.zip']);
+  await page.screenshot({path:out+'/'+profile+'.png',fullPage:true});
   await ctx.setOffline(true);await page.waitForFunction(()=>!document.querySelector('article'));await ctx.setOffline(false);
-  assert.deepEqual(errors,[]);report.push({width,height,viewer:true,scope:true,filter:true,fullPreview:true,singleExactBytes:true,zip:true,offlineHide:true});
+  assert.deepEqual(errors,[]);report.push({width,height,dark,manualLoadOnly:true,standardBorders:true,viewer:true,scope:true,filter:true,fullPreview:true,singleExactBytes:true,zip:true,offlineHide:true});
   await ctx.close();
  }
  const ctx=await browser.newContext();await ctx.route('**/*',r=>['localhost','127.0.0.1'].includes(new URL(r.request().url()).hostname)?r.continue():r.abort());const page=await ctx.newPage();

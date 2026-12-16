@@ -6,6 +6,7 @@ import type {LibraryParents} from '../../../src/utils/projectPhotoLibrary';
 import '../../../src/index.css';
 if(APP_ENVIRONMENT!=='DEV'||!FIREBASE_EMULATOR_ENABLED||FIREBASE_EMULATOR_PROJECT_ID!=='demo-hnl-qltc-dev')throw Error('Isolated emulator only');
 const params=new URLSearchParams(location.search);
+if(params.get('dark')==='1')document.documentElement.dataset.hnlTheme='dark';
 const role=params.get('role')==='EDITOR'?'EDITOR':'VIEWER';
 const projectId=params.get('project')==='B'?'library-golden-B':'library-golden-A';
 const parents:LibraryParents={
