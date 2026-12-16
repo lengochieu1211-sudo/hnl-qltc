@@ -27,7 +27,7 @@ try{
    const table=page.locator('[data-hnl-volume-detail-table]');
    await check(table,2,grouped?8:7);
    assert.match(await table.locator('tfoot').innerText(),/65/);
-   const names=()=>table.locator('tbody tr').evaluateAll(rows=>rows.map(r=>r.cells[2+grouped].textContent.trim()));
+   const names=()=>table.locator('tbody tr').evaluateAll((rows,grouped)=>rows.map(r=>r.cells[2+grouped].textContent.trim()),grouped);
    assert.deepEqual(await names(),['Phòng A','Phòng B']);
    if(width>=640)await page.getByTitle('Sắp xếp theo căn / phòng',{exact:true}).click();else await page.getByLabel('Chọn tiêu chí sắp xếp').filter({visible:true}).selectOption('room');
    await page.getByTitle('Đổi chiều sắp xếp',{exact:true}).filter({visible:true}).click();

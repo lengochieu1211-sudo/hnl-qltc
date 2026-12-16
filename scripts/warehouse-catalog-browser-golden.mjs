@@ -339,7 +339,34 @@ for (const size of [{width:1280,height:800},{width:393,height:852},{width:360,he
   await order.getByPlaceholder('Tìm vật tư, thiết bị…').fill('');
   await order.getByRole('button',{name:'Thiết bị',exact:true}).click();await check(orderTable,2,6);
   await page.screenshot({path:'runtime-evidence/catalog-click-'+label+'.png',fullPage:true});
+  // A long order must not paint sticky body ordinals over the pinned total.
+  await page.goto(url+'?stt=1&long=1');
+  if(dark) await page.evaluate(()=>{document.documentElement.dataset.hnlTheme='dark';document.documentElement.classList.add('dark');});
+  await page.locator('[data-hnl-stt-order-fixture]').click();
+  const longTable=page.locator('[data-hnl-warehouse-order-table]');
+  await longTable.waitFor({state:'visible'});
+  const layer=await longTable.evaluate(el=>{
+    const scroll=el.parentElement,footer=el.tFoot;
+    const samples=[];
+    for(const top of [0,Math.floor((scroll.scrollHeight-scroll.clientHeight)/2),scroll.scrollHeight]){
+      for(const left of [0,scroll.scrollWidth]){
+        scroll.scrollTop=top;scroll.scrollLeft=left;
+        const rect=scroll.getBoundingClientRect(),foot=footer.getBoundingClientRect(),head=el.tHead.getBoundingClientRect();
+        const x=rect.left+12,y=foot.top+foot.height/2;
+        const actual=document.elementFromPoint(x,y);
+        const header=document.elementFromPoint(x,head.top+head.height/2);
+        samples.push({footer:!!actual?.closest('tfoot'),header:!!header?.closest('thead'),ordinal:actual?.closest('[data-hnl-stt="row"]')!==null});
+      }
+    }
+    return {samples,overflow:scroll.scrollHeight>scroll.clientHeight,footerZ:Number(getComputedStyle(footer).zIndex),rowZ:Number(getComputedStyle(el.querySelector('[data-hnl-stt="row"]')).zIndex)};
+  });
+  assert(layer.overflow,label+': fixture must scroll vertically');
+  assert(layer.footerZ>layer.rowZ,label+': footer must be above ordinal cells');
+  assert(layer.samples.every(s=>s.footer&&s.header&&!s.ordinal),label+': pinned footer/header obscured '+JSON.stringify(layer));
+  assert.match(await page.locator('[data-hnl-warehouse-order-summary]').innerText(),/Tổng khối lượng đặt hàng/);
+  await page.screenshot({path:'runtime-evidence/catalog-click-'+label+'-long-order-footer.png',fullPage:true});
   checks.push({viewport:label,flow:'warehouse-STT-5-tables-filter-empty-sticky-footer',result:'PASS'});
+  checks.push({viewport:label,flow:'long-order-footer-paint-priority',result:'PASS'});
   await ctx.close();
  }
 }
