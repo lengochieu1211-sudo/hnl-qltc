@@ -110,6 +110,19 @@ try{
   assert.deepEqual(errors,[]);report.push({width,height,dark,listManualLoadOnly:true,visibleThumbnails:true,quickSort:true,compactToolbar:true,mergedNotes:true,standardBorders:true,floorPlan:true,viewer:true,scope:true,filter:true,fullPreview:true,singleExactBytes:true,zip:true,offlineHide:true});
   await ctx.close();
  }
+ const viewCtx=await browser.newContext({viewport:{width:1366,height:768}});
+ await viewCtx.route('**/*',r=>['localhost','127.0.0.1'].includes(new URL(r.request().url()).hostname)?r.continue():r.abort());
+ const vp=await viewCtx.newPage(),harness=origin+'/scripts/fixtures/project-photo-library/index.html?viewHarness=1';
+ await vp.goto(harness);await vp.getByRole('button',{name:'Đổi số lượng'}).waitFor();
+ assert.equal(await vp.locator('[data-hnl-quick-view-sort-toolbar]').count(),0);
+ await vp.getByRole('button',{name:'Đổi số lượng'}).click();await vp.getByLabel('Kiểu hiển thị').selectOption('list');
+ assert.equal(await vp.getByRole('button',{name:'Tên',exact:true}).count(),1);
+ await vp.getByRole('button',{name:'Đổi số lượng'}).click();assert.equal(await vp.locator('[data-hnl-quick-view-sort-toolbar]').count(),0);
+ assert.equal(await vp.locator('[data-hnl-fixture-view-mode]').textContent(),'list');
+ await vp.reload();await vp.getByRole('button',{name:'Đổi số lượng'}).click();assert.equal(await vp.getByLabel('Kiểu hiển thị').inputValue(),'list');
+ await vp.goto(harness+'&scope=B');await vp.getByRole('button',{name:'Đổi số lượng'}).click();assert.equal(await vp.getByLabel('Kiểu hiển thị').inputValue(),'card');
+ await vp.evaluate(()=>localStorage.setItem('hnl:fixture:view:B','invalid'));await vp.reload();await vp.getByRole('button',{name:'Đổi số lượng'}).click();assert.equal(await vp.getByLabel('Kiểu hiển thị').inputValue(),'card');
+ await viewCtx.close();report.push({sharedViewThreshold:true,perModulePreference:true,invalidPreferenceFallback:true});
  const ctx=await browser.newContext();await ctx.route('**/*',r=>['localhost','127.0.0.1'].includes(new URL(r.request().url()).hostname)?r.continue():r.abort());const page=await ctx.newPage();
  await page.goto(origin+'/scripts/fixtures/project-photo-library/index.html?project=B');await page.getByText('Không đọc được danh sách ảnh đã xác minh. Hãy thử tải lại.',{exact:true}).waitFor({timeout:30000});assert.equal(await page.locator('article').count(),0);await ctx.close();report.push({nonMemberDenied:true});
  const paginationCtx=await browser.newContext({viewport:{width:393,height:852}});
