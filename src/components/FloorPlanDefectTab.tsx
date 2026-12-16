@@ -1,3 +1,4 @@
+import { TableRowNumberHeader, TableRowNumberCell } from './TableRowNumber';
 import { DesktopWorkspaceMetrics } from './DesktopWorkspaceMetrics';
 import { FIREBASE_ONLY_RUNTIME } from '../config/runtimeArchitecture';
 import { isOperationalFloorRecord, buildOperationalFloorCategoryCatalog, resolveOperationalFloorCategory, resolveOperationalRoomCategoryKey, resolveOperationalFloorSubCategory } from '../utils/operationalFloorCategories';
@@ -7122,16 +7123,17 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
               </div>
 
               <div className="hidden md:block overflow-x-auto">
-                <table className="w-full text-[10px] border-separate border-spacing-y-1">
+                <table className="w-full text-[10px] border-separate border-spacing-y-1" data-hnl-floor-progress-table="true">
                   <thead className="text-slate-500">
-                    <tr><th className="text-left px-2">Tầng</th><th className="text-left px-2">Xong Khung</th><th className="text-left px-2">Xong Tấm</th></tr>
+                    <tr><TableRowNumberHeader /><th className="text-left px-2">Tầng</th><th className="text-left px-2">Xong Khung</th><th className="text-left px-2">Xong Tấm</th></tr>
                   </thead>
                   <tbody>
-                    {visibleFloorPlans.map((floor) => {
+                    {visibleFloorPlans.map((floor, index) => {
                       const frameState = getFloorTargetState(floor.targetFrameDate);
                       const boardState = getFloorTargetState(floor.targetBoardDate);
                       return (
                         <tr key={floor.id} className={floor.id === activeFloor.id ? 'bg-indigo-50' : 'bg-white'}>
+                          <TableRowNumberCell index={index} />
                           <td className="px-2 py-2 rounded-l-xl font-extrabold text-slate-800">{floor.floorName}</td>
                           <td className="px-2 py-2">
                             <div className="flex items-center gap-2">

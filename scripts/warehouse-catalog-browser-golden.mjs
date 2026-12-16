@@ -202,6 +202,10 @@ for(const size of [{width:1280,height:800},{width:393,height:852}]){
  await team.waitFor({state:'visible',timeout:15000});await team.click();
  const modal=page.locator('[data-hnl-crew-team-modal-body="true"]');await modal.waitFor({state:'visible'});
  await page.getByRole('button',{name:/Vật tư đối chiếu/}).click();
+ const materialTable=modal.locator('[data-hnl-team-material-table]');
+ assert.equal(await materialTable.locator('thead tr th').first().innerText(),'STT');
+ assert.deepEqual(await materialTable.locator('tbody [data-hnl-stt="row"]').allTextContents(),['1']);
+ assert(await materialTable.evaluate(el=>[...el.tBodies[0].rows].every(row=>row.cells.length===el.tHead.rows[0].cells.length)),label+': material STT alignment');
  // One voucher is one click: no nested <details> must be opened first.
  assert.equal(await page.locator('[data-hnl-team-material-voucher-details]').count(),0,label+': single material voucher has extra disclosure');
  const materialVoucher=page.locator('[data-hnl-team-material-voucher="FLOW-OUT-MAT-001"]');
@@ -236,6 +240,10 @@ for(const size of [{width:1280,height:800},{width:393,height:852}]){
    await modal.waitFor({state:'visible',timeout:15000});
  }
  await page.locator('[data-hnl-crew-equipment-tab="true"]').click();
+ const equipmentTable=modal.locator('[data-hnl-team-equipment-table] table');
+ assert.equal(await equipmentTable.locator('thead tr th').first().innerText(),'STT');
+ assert.deepEqual(await equipmentTable.locator('tbody [data-hnl-stt="row"]').allTextContents(),['1']);
+ assert(await equipmentTable.evaluate(el=>[...el.tBodies[0].rows].every(row=>row.cells.length===el.tHead.rows[0].cells.length)),label+': equipment STT alignment');
  assert.equal(await page.locator('[data-hnl-team-equipment-voucher-details]').count(),0,label+': single equipment voucher has extra disclosure');
  const equipmentVoucher=page.locator('[data-hnl-team-equipment-voucher="FLOW-OUT-EQUIP-002"]');
  await equipmentVoucher.waitFor({state:'visible'});await equipmentVoucher.click();
@@ -331,7 +339,34 @@ for (const size of [{width:1280,height:800},{width:393,height:852},{width:360,he
   await order.getByPlaceholder('Tìm vật tư, thiết bị…').fill('');
   await order.getByRole('button',{name:'Thiết bị',exact:true}).click();await check(orderTable,2,6);
   await page.screenshot({path:'runtime-evidence/catalog-click-'+label+'.png',fullPage:true});
+  // A long order must not paint sticky body ordinals over the pinned total.
+  await page.goto(url+'?stt=1&long=1');
+  if(dark) await page.evaluate(()=>{document.documentElement.dataset.hnlTheme='dark';document.documentElement.classList.add('dark');});
+  await page.locator('[data-hnl-stt-order-fixture]').click();
+  const longTable=page.locator('[data-hnl-warehouse-order-table]');
+  await longTable.waitFor({state:'visible'});
+  const layer=await longTable.evaluate(el=>{
+    const scroll=el.parentElement,footer=el.tFoot;
+    const samples=[];
+    for(const top of [0,Math.floor((scroll.scrollHeight-scroll.clientHeight)/2),scroll.scrollHeight]){
+      for(const left of [0,scroll.scrollWidth]){
+        scroll.scrollTop=top;scroll.scrollLeft=left;
+        const rect=scroll.getBoundingClientRect(),foot=footer.getBoundingClientRect(),head=el.tHead.getBoundingClientRect();
+        const x=rect.left+12,y=foot.top+foot.height/2;
+        const actual=document.elementFromPoint(x,y);
+        const header=document.elementFromPoint(x,head.top+head.height/2);
+        samples.push({footer:!!actual?.closest('tfoot'),header:!!header?.closest('thead'),ordinal:actual?.closest('[data-hnl-stt="row"]')!==null});
+      }
+    }
+    return {samples,overflow:scroll.scrollHeight>scroll.clientHeight,footerZ:Number(getComputedStyle(footer).zIndex),rowZ:Number(getComputedStyle(el.querySelector('[data-hnl-stt="row"]')).zIndex)};
+  });
+  assert(layer.overflow,label+': fixture must scroll vertically');
+  assert(layer.footerZ>layer.rowZ,label+': footer must be above ordinal cells');
+  assert(layer.samples.every(s=>s.footer&&s.header&&!s.ordinal),label+': pinned footer/header obscured '+JSON.stringify(layer));
+  assert.match(await page.locator('[data-hnl-warehouse-order-summary]').innerText(),/Tổng khối lượng đặt hàng/);
+  await page.screenshot({path:'runtime-evidence/catalog-click-'+label+'-long-order-footer.png',fullPage:true});
   checks.push({viewport:label,flow:'warehouse-STT-5-tables-filter-empty-sticky-footer',result:'PASS'});
+  checks.push({viewport:label,flow:'long-order-footer-paint-priority',result:'PASS'});
   await ctx.close();
  }
 }

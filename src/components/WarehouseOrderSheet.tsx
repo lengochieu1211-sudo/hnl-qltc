@@ -125,7 +125,7 @@ export const WarehouseOrderSheet:React.FC<Props>=({open,onClose,projectId,projec
       </div>
       <div className="max-h-[49vh] overflow-auto overscroll-contain rounded-xl border border-slate-200">
         <table className="w-max min-w-full border-collapse text-xs" data-hnl-warehouse-order-table="true">
-          <thead className="sticky top-0 z-10 bg-slate-100 text-slate-800"><tr>
+          <thead className="sticky top-0 z-20 bg-slate-100 text-slate-800"><tr>
             <TableRowNumberHeader />
             {['Tên vật tư / thiết bị','ĐVT','Số lượng đặt','KL/đơn vị (kg)','Thành KL (kg)'].map(label=><th key={label} scope="col" className="border-b px-2 py-3 text-left font-bold whitespace-nowrap">{label}</th>)}
           </tr></thead>
@@ -144,7 +144,7 @@ export const WarehouseOrderSheet:React.FC<Props>=({open,onClose,projectId,projec
               <td className="px-2 py-2 text-right font-bold tabular-nums text-indigo-700">{values.quantity>0?(hasWeight?vi(values.quantity*mass!):'Chưa có'):'—'}</td>
             </tr>;
           })}{filtered.length===0&&<tr><td colSpan={6} className="p-5 text-center text-slate-500">Không có vật tư, thiết bị phù hợp.</td></tr>}</tbody>
-          <tfoot data-hnl-warehouse-order-total="visible-weight" className="sticky bottom-0 bg-slate-100 font-extrabold text-slate-900">
+          <tfoot data-hnl-warehouse-order-total="visible-weight" className="sticky bottom-0 z-10 bg-slate-100 font-extrabold text-slate-900">
             <tr className="border-t-2 border-slate-300"><td colSpan={5} className="px-2 py-3 text-right whitespace-nowrap">TỔNG CỘNG KHỐI LƯỢNG{visibleSummary.complete?'':' (CHƯA ĐỦ)'}</td>
             <td className="px-2 py-3 text-right tabular-nums text-indigo-800 whitespace-nowrap">{vi(visibleSummary.kilograms)} kg</td></tr>
           </tfoot>
@@ -152,7 +152,7 @@ export const WarehouseOrderSheet:React.FC<Props>=({open,onClose,projectId,projec
       </div>
       {saveError&&<p role="alert" className="rounded-lg bg-rose-50 p-2 text-xs text-rose-700">Thiết bị không lưu được bản nháp. Không nên đóng ứng dụng trước khi sao chép thông tin đặt hàng.</p>}
       <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-xs" data-hnl-warehouse-order-summary="true">
-        <p className="font-bold text-slate-800">Đã chọn {summary.selected} vật tư / thiết bị trong cả hai nhóm. Tổng phiếu xuất: {vi(summary.kilograms)} kg ({vi(summary.tonnes)} tấn).</p>
+        <p className="font-bold text-slate-800">Đã chọn {summary.selected} vật tư / thiết bị trong cả hai nhóm. Tổng khối lượng đặt hàng: {vi(summary.kilograms)} kg ({vi(summary.tonnes)} tấn).</p>
         {summary.missing>0?<p role="alert" className="mt-1 text-xs font-semibold text-amber-800">Còn {summary.missing} dòng chưa khai báo kg/đơn vị. Tổng chưa đầy đủ, không dùng để chốt xe vận chuyển.</p>
         :<p className="mt-1 text-xs text-slate-600">Chưa bao gồm bao bì, pallet hoặc giới hạn tải trọng thực tế của xe.</p>}
       </div>

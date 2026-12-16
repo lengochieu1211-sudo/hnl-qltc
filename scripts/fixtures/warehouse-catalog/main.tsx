@@ -51,7 +51,7 @@ function NormLayoutFixture() {
     setOpen(true);
   };
   return <>
-    {sttMode && <><button type="button" data-hnl-stt-order-fixture="true" onClick={()=>setSttOrderOpen(true)}>STT order fixture</button>{sttOrderOpen && <WarehouseOrderSheet open onClose={()=>setSttOrderOpen(false)} projectId="stt-fixture" projectName="STT fixture" projectLocation="" contractorName="" items={sttOrderItems} canEdit={false} initialKind="material" sync={orderSyncFixture}/>}</>}
+    {sttMode && <><button type="button" data-hnl-stt-order-fixture="true" onClick={()=>setSttOrderOpen(true)}>STT order fixture</button>{sttOrderOpen && <WarehouseOrderSheet open onClose={()=>setSttOrderOpen(false)} projectId="stt-fixture" projectName="STT fixture" projectLocation="" contractorName="" items={new URLSearchParams(location.search).has('long')?[...sttOrderItems,...Array.from({length:24},(_,i):WarehouseOrderItem=>({key:'long-'+i,kind:'material',name:'Vật tư kiểm tra '+(i+1),category:'Kiểm thử',unit:'Cái'}))]:sttOrderItems} canEdit={false} initialKind="material" sync={orderSyncFixture}/>}</>}
     <button type="button" data-hnl-open-norm-fixture="true" onClick={() => openMaster()} className="rounded-xl bg-indigo-700 px-3 py-2 text-white">Kiểm tra form định mức</button>
     <button type="button" data-hnl-fixture-admin="true" onClick={() => setRole('ADMIN')}>Chế độ ADMIN kiểm thử</button>
     <button type="button" data-hnl-fixture-viewer="true" onClick={() => setRole('VIEWER')}>Chế độ VIEWER kiểm thử</button>
