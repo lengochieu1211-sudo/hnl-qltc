@@ -317,7 +317,7 @@ for (const size of [{width:1280,height:800},{width:393,height:852},{width:360,he
   await catalog.getByPlaceholder('Tìm vật tư...').fill('khong-co-999');await check(catalogTable,0,9);
   await catalog.getByRole('button',{name:'Thiết bị',exact:true}).click();await check(catalogTable,1,7);
   await catalog.getByRole('button',{name:'Đóng Danh mục kho',exact:true}).click();
-  await page.getByText('Gợi ý vật tư tổng hợp · Nhu cầu theo phạm vi',{exact:true}).click();
+  await page.getByRole('button',{name:/Gợi ý vật tư tổng hợp · Nhu cầu theo phạm vi/}).click();
   const need=page.locator('[data-hnl-settings-sheet="material-need-details"]');
   const needTable=need.locator('[data-hnl-material-need-table]');
   await check(needTable,2,8+1);
