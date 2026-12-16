@@ -11,7 +11,7 @@ const PAGE_SIZE=12;
 const safeMime = (mime:string) => ['image/jpeg','image/png','image/webp','image/gif','image/bmp','image/avif','image/heic'].includes(mime);
 const isCurrentUser = (uid:string) => Boolean(uid && getCurrentRealFirebaseUser()?.uid===uid && navigator.onLine);
 function assertPhotoScope(photo:PhotoAttachment, row:LibraryRow, projectId:string) {
-  if(photo.id!==row.photo.id || photo.projectId!==projectId || photo.entityId!==row.photo.entityId || photo.entityType!==row.source || photo.category!==row.photo.category || photo.deleted || photo.deletedAt || !isPhotoSharedCloudReady(photo)) throw Error('Ảnh không còn thuộc phạm vi được xem.');
+  if(photo.id!==row.photo.id || photo.projectId!==projectId || photo.entityId!==row.photo.entityId || photo.entityType!==row.source || photo.category!==row.photo.category || photo.deleted || photo.deletedAt || photo.binaryUploadState==='deleted' || !isPhotoSharedCloudReady(photo)) throw Error('Ảnh không còn thuộc phạm vi được xem.');
 }
 export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projectName,crewRecords,defects,inventory,floorPlans}) => {
   const [photos,setPhotos]=useState<PhotoAttachment[]>([]);

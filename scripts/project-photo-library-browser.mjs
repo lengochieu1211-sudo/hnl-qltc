@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import {mkdirSync,writeFileSync,readFileSync} from 'node:fs';
+import {spawn,execFileSync} from 'node:child_process';
+import {chromium} from 'playwright';
+const project='demo-hnl-qltc-dev',origin='http://127.0.0.1:4197',out='runtime-evidence/project-photo-library';
+assert.equal(process.env.DEV_AUTO_TEST_ENV,'isolated-emulator');assert.equal(process.env.VITE_FIREBASE_EMULATOR_PROJECT_ID,project);
+mkdirSync(out,{recursive:true});
+const base='http://127.0.0.1:8080/v1/projects/'+project+'/databases/(default)/documents/';
+const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l1sAAAAASUVORK5CYII=';
+const field=v=>typeof v==='number'?{integerValue:String(v)}:typeof v==='boolean'?{booleanValue:v}:typeof v==='object'?v:{stringValue:v};
+async function seed(path,data){const fields=Object.fromEntries(Object.entries(data).map(([k,v])=>[k,field(v)]));const r=await fetch(base+path,{method:'PATCH',headers:{Authorization:'Bearer owner','Content-Type':'application/json'},body:JSON.stringify({fields})});assert(r.ok,await r.text());}
+const a='projects/library-golden-A',b='projects/library-golden-B';
+for(const p of [a,b])await seed(p,{id:p.split('/')[1],name:'Library fixture',ownerUid:'fixture-owner',ownerEmail:'owner@hnl.test',createdAt:1,updatedAt:1});
+await seed(a+'/members/viewer@hnl.test',{email:'viewer@hnl.test',role:'VIEWER',active:true,assignedAt:1});
+for(const p of [a,b]){
+ for(const [path,record] of [['crew_records/C',{id:'C',teamName:'Đội 1'}],['defects/D',{id:'D',description:'Sửa lỗi'}],['inventory/I',{id:'I',type:'out',materialName:'Tấm'}]])await seed(p+'/'+path,record);
+ for(const [id,entityType,entityId,category,extra] of [['a','crewRecord','C','crew_progress',{}],['b','inventory','I','warehouse_receipt',{}],['c','defect','D','defect_after',{}],['chat','chat','C','chat_attachment',{}],['deleted','crewRecord','C','crew_progress',{deletedAt:2}],['pending','crewRecord','C','crew_progress',{binaryUploadState:'pending'}],['orphan','crewRecord','missing','crew_progress',{}]]){
+  const path=p+'/photos/'+id;
+  await seed(path,{id,projectId:p.split('/')[1],entityType,entityId,category,fileName:id+'.png',mimeType:'image/png',caption:'Ghi chú '+id,createdAt:1,updatedAt:1,chunkCount:1,binaryUploadState:'ready',...extra});
+  await seed(path+'/chunks/0',{index:0,data:{bytesValue:png}});
+ }
+}
+async function snapshot(){const result={};for(const p of [a,b]){const r=await fetch(base+p+'/photos',{headers:{Authorization:'Bearer owner'}});assert(r.ok);result[p]=(await r.json()).documents?.map(d=>({name:d.name,fields:d.fields,updateTime:d.updateTime})).sort((x,y)=>x.name.localeCompare(y.name));}return result;}
+const before=await snapshot();
+const env={...process.env,VITE_APP_ENV:'DEV',VITE_USE_FIREBASE_EMULATORS:'true',VITE_FIREBASE_EMULATOR_PROJECT_ID:project,VITE_FIREBASE_EMULATOR_HOST:'127.0.0.1',VITE_BINARY_STORAGE_PROVIDER:'firebase-storage',VITE_RUNTIME_BACKEND:'firebase-only'};
+const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','4197','--strictPort'],{env,stdio:'inherit'});
+let browser;const report=[];
+try{
+ let ready=false;for(let i=0;i<120;i++){try{if((await fetch(origin+'/scripts/fixtures/project-photo-library/index.html')).ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,250));}assert(ready);
+ browser=await chromium.launch();
+ for(const [width,height] of [[1366,768],[393,852]]){
+  const ctx=await browser.newContext({viewport:{width,height},acceptDownloads:true});
+  await ctx.route('**/*',r=>{const host=new URL(r.request().url()).hostname;return ['localhost','127.0.0.1'].includes(host)?r.continue():r.abort()});
+  const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(origin+'/scripts/fixtures/project-photo-library/index.html');
+  await page.getByText('3/3 ảnh · Đã chọn 0/30',{exact:true}).waitFor({timeout:30000});
+  assert.equal(await page.locator('article').count(),3);
+  await page.getByLabel('Nguồn ảnh').selectOption('inventory');assert.equal(await page.locator('article').count(),1);
+  await page.getByLabel('Nguồn ảnh').selectOption('all');
+  await page.getByLabel('Tìm ảnh').fill('Ghi chú đội');assert.equal(await page.locator('article').count(),1);
+  await page.getByLabel('Tìm ảnh').fill('');
+  await page.getByRole('button',{name:'Xem Khung xương',exact:true}).click();
+  await page.locator('[data-hnl-library-full-preview]').waitFor({timeout:30000});
+  await page.getByRole('button',{name:'Đóng ảnh',exact:true}).click();
+  const single=page.waitForEvent('download');await page.getByRole('button',{name:'Tải ảnh',exact:true}).first().click();const f=await single;await f.saveAs(out+'/'+width+'-single.png');assert.equal(readFileSync(out+'/'+width+'-single.png').toString('base64'),png);
+  await page.getByRole('button',{name:'Chọn trang này',exact:true}).click();const zip=page.waitForEvent('download');await page.getByRole('button',{name:'Tải ảnh đã chọn',exact:true}).click();const z=await zip;await z.saveAs(out+'/'+width+'-batch.zip');
+  execFileSync('python3',['-c','import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None and len(z.namelist())==4; assert "Danh-sach-va-ghi-chu.csv" in z.namelist()',out+'/'+width+'-batch.zip']);
+  await page.screenshot({path:out+'/'+width+'.png',fullPage:true});
+  await ctx.setOffline(true);await page.waitForFunction(()=>!document.querySelector('article'));await ctx.setOffline(false);
+  assert.deepEqual(errors,[]);report.push({width,height,viewer:true,scope:true,filter:true,fullPreview:true,singleExactBytes:true,zip:true,offlineHide:true});
+  await ctx.close();
+ }
+ const ctx=await browser.newContext();await ctx.route('**/*',r=>['localhost','127.0.0.1'].includes(new URL(r.request().url()).hostname)?r.continue():r.abort());const page=await ctx.newPage();
+ await page.goto(origin+'/scripts/fixtures/project-photo-library/index.html?project=B');await page.getByText('Không đọc được danh sách ảnh đã xác minh. Hãy thử tải lại.',{exact:true}).waitFor({timeout:30000});assert.equal(await page.locator('article').count(),0);await ctx.close();report.push({nonMemberDenied:true});
+ assert.deepEqual(await snapshot(),before,'Library must not mutate photo documents');
+ writeFileSync(out+'/report.json',JSON.stringify({status:'PASS',checks:report},null,2));console.log('PASS actual library component, emulator VIEWER, PC/mobile, filters, byte-exact exports, ZIP CRC, offline and cross-project denial');
+}finally{await browser?.close();server.kill('SIGTERM');}
