@@ -1,3 +1,4 @@
+import { TableRowNumberHeader, TableRowNumberCell } from './TableRowNumber';
 import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import { ExpressionDisplayInput } from './ExpressionDisplayInput';
 import { DesktopWorkspaceMetrics } from './DesktopWorkspaceMetrics';
@@ -1865,10 +1866,11 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
               {detailRows.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center text-xs text-slate-500">Không có Căn / Phòng phù hợp phạm vi lọc.</div>
               ) : (
-                <div className="min-w-max overflow-hidden rounded-2xl border border-slate-200">
-                  <table className="w-max min-w-full table-auto whitespace-nowrap text-[11px] leading-4" data-hnl-table-row-height="32">
+                <div className="min-w-max rounded-2xl border border-slate-200">
+                  <table className="w-max min-w-full table-auto whitespace-nowrap text-[11px] leading-4" data-hnl-table-row-height="32" data-hnl-volume-detail-table="true">
                     <thead className="bg-slate-100 text-slate-700">
                       <tr className="h-8">
+                        <TableRowNumberHeader />
                         {normalizedStructureConfig.enabled && <th className="px-2 py-0 text-left">{normalizedStructureConfig.label}</th>}
                         <th className="px-2 py-0 text-left">Tầng</th>
                         <th className="px-2 py-0 text-left">Căn / Phòng</th>
@@ -1879,11 +1881,12 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {detailRows.map((row) => {
+                      {detailRows.map((row, index) => {
                         const floor = floorPlans.find((item) => item.id === row.floorId);
                         const groupId = floor ? resolveFloorStructureGroupId(floor, normalizedStructureConfig) : normalizedStructureConfig.defaultGroupId;
                         return (
                           <tr key={row.roomId} className="h-8 bg-white hover:bg-indigo-50/40">
+                            <TableRowNumberCell index={index} />
                             {normalizedStructureConfig.enabled && <td className="px-2 py-0 font-bold text-indigo-700">{getStructureGroupName(groupId, normalizedStructureConfig)}</td>}
                             <td className="px-2 py-0 font-semibold text-slate-700">{row.floorName}</td>
                             <td className="px-2 py-0 font-extrabold text-slate-900">
@@ -1909,7 +1912,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                     </tbody>
                     <tfoot className="bg-slate-50 font-extrabold text-slate-800">
                       <tr className="h-8">
-                        <td colSpan={normalizedStructureConfig.enabled ? 4 : 3} className="px-2 py-0">TỔNG TRONG PHẠM VI ĐANG XEM · {detailRows.length} Căn / Phòng</td>
+                        <td colSpan={normalizedStructureConfig.enabled ? 5 : 4} className="px-2 py-0">TỔNG TRONG PHẠM VI ĐANG XEM · {detailRows.length} Căn / Phòng</td>
                         <td className="px-2 py-0 text-right">{formatDecimal(detailRows.reduce((sum, row) => sum + row.assignedVolume, 0))} {detailVolumeTarget.unit}</td>
                         <td className="px-2 py-0 text-right text-emerald-700">{formatDecimal(detailRows.reduce((sum, row) => sum + row.actualVolume, 0))} {detailVolumeTarget.unit}</td>
                         <td className="px-2 py-0 text-right">—</td>

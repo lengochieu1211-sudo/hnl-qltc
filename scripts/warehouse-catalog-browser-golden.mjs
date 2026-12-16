@@ -202,6 +202,10 @@ for(const size of [{width:1280,height:800},{width:393,height:852}]){
  await team.waitFor({state:'visible',timeout:15000});await team.click();
  const modal=page.locator('[data-hnl-crew-team-modal-body="true"]');await modal.waitFor({state:'visible'});
  await page.getByRole('button',{name:/Vật tư đối chiếu/}).click();
+ const materialTable=modal.locator('[data-hnl-team-material-table]');
+ assert.equal(await materialTable.locator('thead tr th').first().innerText(),'STT');
+ assert.deepEqual(await materialTable.locator('tbody [data-hnl-stt="row"]').allTextContents(),['1']);
+ assert(await materialTable.evaluate(el=>[...el.tBodies[0].rows].every(row=>row.cells.length===el.tHead.rows[0].cells.length)),label+': material STT alignment');
  // One voucher is one click: no nested <details> must be opened first.
  assert.equal(await page.locator('[data-hnl-team-material-voucher-details]').count(),0,label+': single material voucher has extra disclosure');
  const materialVoucher=page.locator('[data-hnl-team-material-voucher="FLOW-OUT-MAT-001"]');
@@ -236,6 +240,10 @@ for(const size of [{width:1280,height:800},{width:393,height:852}]){
    await modal.waitFor({state:'visible',timeout:15000});
  }
  await page.locator('[data-hnl-crew-equipment-tab="true"]').click();
+ const equipmentTable=modal.locator('[data-hnl-team-equipment-table] table');
+ assert.equal(await equipmentTable.locator('thead tr th').first().innerText(),'STT');
+ assert.deepEqual(await equipmentTable.locator('tbody [data-hnl-stt="row"]').allTextContents(),['1']);
+ assert(await equipmentTable.evaluate(el=>[...el.tBodies[0].rows].every(row=>row.cells.length===el.tHead.rows[0].cells.length)),label+': equipment STT alignment');
  assert.equal(await page.locator('[data-hnl-team-equipment-voucher-details]').count(),0,label+': single equipment voucher has extra disclosure');
  const equipmentVoucher=page.locator('[data-hnl-team-equipment-voucher="FLOW-OUT-EQUIP-002"]');
  await equipmentVoucher.waitFor({state:'visible'});await equipmentVoucher.click();

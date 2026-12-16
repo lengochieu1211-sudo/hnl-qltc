@@ -2,6 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { RoomHighlightModal } from '../../../src/components/RoomHighlightModal';
 import { FloorPlanDefectTab } from '../../../src/components/FloorPlanDefectTab';
+import { WorkVolumeTab } from '../../../src/components/WorkVolumeTab';
 import { DEFAULT_STRUCTURE_CONFIG, type ProjectStructureConfig } from '../../../src/utils/structureGroupUtils';
 import { planQuickGroupRename } from '../../../src/utils/quickGridStructureEdits';
 import { subscribeConfirm } from '../../../src/utils/confirmAsync';
@@ -237,4 +238,15 @@ function StructureViewFixture(){
  return <FloorPlanDefectTab projectId="fixture-structure-view-no-cloud" isActive roleResolved userRole={role} quickEditEnabled floorPlans={plans} structureConfig={config}
  roomProgressList={rooms} defects={[]} workVolumes={[work]} onStructureConfigChange={forbidden} onReorderFloorPlans={forbidden} onRenameFloorPlan={forbidden} onDeleteStructureGroup={async()=>forbidden()} onAddFloorPlan={forbidden} onUpdateFloorPlan={forbidden} onAddDefect={forbidden} onUpdateDefectStatus={forbidden} onDeleteDefect={forbidden} onSaveRoomProgress={forbidden} onDeleteRoomProgress={forbidden} onBatchSaveRooms={forbidden}/>;
 }
-createRoot(document.getElementById('root')!).render(params.get('mode')==='structure-view'?<StructureViewFixture/>:params.get('mode')==='quick-structure'?<QuickStructureFixture/>:params.get('mode')==='deleted-grid'?<DeletedQuickGridFixture/>:params.get('mode')==='large-grid'?<LargeQuickGridFixture/>:params.get('mode')==='editor-resize'?<EditorResizeFixture/>:params.get('mode')==='completed-category'?<CompletedCategoryFixture/>:params.get('mode')==='editor-category'?<EditorCategoryFixture/>:params.get('mode')==='category'?<CategoryFixture/>:params.get('mode')==='layers'?<LayerFixture/>:params.get('mode')==='formula'?<FormulaFixture/>:['grid','detach'].includes(params.get('mode')||'')?<GridFixture/>:<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={room.floorId} floorName={room.floorName} workVolumes={[work]} onSaveRoom={forbidden} onDeleteRoom={forbidden}/>);
+function VolumeSttFixture(){
+ const grouped=params.get('grouped')==='1';
+ const config:ProjectStructureConfig={enabled:grouped,label:'Khu/Khối',defaultGroupId:'G0',groups:[{id:'G0',name:'Khối A',order:0},{id:'G1',name:'Khối B',order:1}]};
+ const testFloors:FloorPlan[]=[{...plan,id:'F1',floorName:'Tầng 1',structureGroupId:'G0'},{...plan,id:'F2',floorName:'Tầng 2',structureGroupId:'G1'}];
+ const testWork:WorkVolume={...work,floorId:'F1',floorIds:['F1','F2']};
+ const testRooms:RoomProgressItem[]=[
+ {...room,id:'R-A',roomName:'Phòng A',floorId:'F1',floorName:'Tầng 1',workVolume:25,categoryVolumes:{[work.title]:25},subItems:[]},
+ {...room,id:'R-B',roomName:'Phòng B',floorId:'F2',floorName:'Tầng 2',workVolume:40,categoryVolumes:{[work.title]:40},subItems:[]}
+ ];
+ return <WorkVolumeTab isActive quickEditEnabled={false} currentProjectId="fixture-volume-stt" userRole="VIEWER" structureConfig={config} workVolumes={[testWork]} floorPlans={testFloors} roomProgressList={testRooms} onAddWorkVolume={forbidden} onUpdateActualVolume={forbidden} onDeleteWorkVolume={forbidden}/>;
+}
+createRoot(document.getElementById('root')!).render(params.get('mode')==='volume-stt'?<VolumeSttFixture/>:params.get('mode')==='structure-view'?<StructureViewFixture/>:params.get('mode')==='quick-structure'?<QuickStructureFixture/>:params.get('mode')==='deleted-grid'?<DeletedQuickGridFixture/>:params.get('mode')==='large-grid'?<LargeQuickGridFixture/>:params.get('mode')==='editor-resize'?<EditorResizeFixture/>:params.get('mode')==='completed-category'?<CompletedCategoryFixture/>:params.get('mode')==='editor-category'?<EditorCategoryFixture/>:params.get('mode')==='category'?<CategoryFixture/>:params.get('mode')==='layers'?<LayerFixture/>:params.get('mode')==='formula'?<FormulaFixture/>:['grid','detach'].includes(params.get('mode')||'')?<GridFixture/>:<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={room.floorId} floorName={room.floorName} workVolumes={[work]} onSaveRoom={forbidden} onDeleteRoom={forbidden}/>);
