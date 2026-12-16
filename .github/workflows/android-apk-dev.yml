@@ -10,6 +10,8 @@ on:
       - 'android-wrapper/**'
       - 'desktop-wrapper/HNL-QLTC-SHELL-ICON.png'
       - 'src/**'
+      - 'scripts/native-build-scope.mjs'
+      - 'scripts/native-build-scope-golden.mjs'
       - 'public/**'
       - 'index.html'
       - 'package.json'
@@ -39,6 +41,23 @@ env:
   PROD_ANDROID_PACKAGE: com.qlct.app
 
 jobs:
+  native_scope:
+    name: Native build scope (Ubuntu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      build_native: ${{ steps.scope.outputs.build_native }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify exact DEV diff (fail closed)
+        id: scope
+        run: node scripts/native-build-scope.mjs
+
   rules_regression:
     name: Firebase Rules regression (Ubuntu)
     runs-on: ubuntu-latest
@@ -61,7 +80,8 @@ jobs:
         run: npm run test:rules
 
   build_dev_apk:
-    needs: rules_regression
+    needs: [rules_regression, native_scope]
+    if: ${{ always() && !cancelled() && needs.rules_regression.result == 'success' && (needs.native_scope.result != 'success' || needs.native_scope.outputs.build_native != 'false') }}
     runs-on: windows-latest
     timeout-minutes: 40
     env:
