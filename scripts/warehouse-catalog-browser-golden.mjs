@@ -286,6 +286,56 @@ for(const [label,size] of [['desktop-editor',{width:1280,height:800}],['phone-ed
  await ctx.close();
 }
 
+// Dedicated isolated STT checks on the real warehouse/order/need components.
+for (const size of [{width:1280,height:800},{width:393,height:852},{width:360,height:640}]) {
+ for (const dark of [false,true]) {
+  const label=size.width+'-stt-'+(dark?'dark':'light');
+  const ctx=await browser.newContext({viewport:size,locale:'vi-VN',colorScheme:dark?'dark':'light'});
+  const page=await ctx.newPage();page.on('pageerror',e=>errors.push(label+': '+e.message));
+  await page.goto(url+'?stt=1');
+  if(dark) await page.evaluate(()=>document.documentElement.classList.add('dark'));
+  const check=async(table,count,columns)=>{
+    await table.waitFor({state:'visible'});
+    const result=await table.evaluate(el=>{
+      const th=el.tHead.rows[0].cells[0];const rows=[...el.tBodies[0].rows];
+      const numbered=rows.filter(row=>row.cells[0].dataset.hnlStt==='row');
+      const scroller=el.parentElement;scroller.scrollLeft=0;
+      const before=th.getBoundingClientRect().left;scroller.scrollLeft=scroller.scrollWidth;
+      const after=th.getBoundingClientRect().left;scroller.scrollLeft=0;
+      return {title:th.textContent,nums:numbered.map(row=>Number(row.cells[0].textContent)),width:th.getBoundingClientRect().width,sticky:getComputedStyle(th).position,shift:Math.abs(after-before),columns:el.tHead.rows[0].cells.length,valid:rows.every(row=>[...row.cells].reduce((n,cell)=>n+cell.colSpan,0)===el.tHead.rows[0].cells.length),footer:[...el.tFoot?.rows||[]].every(row=>[...row.cells].reduce((n,cell)=>n+cell.colSpan,0)===el.tHead.rows[0].cells.length)};
+    });
+    assert.equal(result.title,'STT',label);assert.deepEqual(result.nums,Array.from({length:count},(_,i)=>i+1),label);
+    assert.equal(result.columns,columns,label);assert(result.valid&&result.footer,label+': column alignment');
+    assert.equal(result.sticky,'sticky',label);assert(result.shift<=2,label+': STT must stay fixed during horizontal scroll');
+    assert(result.width>=32&&result.width<=60,label+': STT width '+result.width);
+  };
+  await page.getByRole('button',{name:/Danh mục kho|Danh mục/}).first().click();
+  const catalog=page.locator('[data-hnl-settings-sheet="warehouse-catalog"]');
+  const catalogTable=catalog.locator('[data-hnl-warehouse-catalog-table]');
+  await check(catalogTable,2,9);
+  await catalog.getByPlaceholder('Tìm vật tư...').fill('Ty ren');await check(catalogTable,1,9);
+  await catalog.getByPlaceholder('Tìm vật tư...').fill('khong-co-999');await check(catalogTable,0,9);
+  await catalog.getByRole('button',{name:'Thiết bị',exact:true}).click();await check(catalogTable,1,7);
+  await catalog.getByRole('button',{name:'Đóng Danh mục kho',exact:true}).click();
+  await page.getByRole('button',{name:/Gợi ý vật tư tổng hợp · Nhu cầu theo phạm vi/}).click();
+  const need=page.locator('[data-hnl-settings-sheet="material-need-details"]');
+  const needTable=need.locator('[data-hnl-material-need-table]');
+  await check(needTable,2,8+1);
+  await need.getByPlaceholder('Tìm vật tư, chủng loại vật tư, đơn vị...').fill('Ty ren');await check(needTable,1,9);
+  await need.getByRole('button',{name:'Đóng Gợi ý vật tư tổng hợp · Nhu cầu theo phạm vi'}).click();
+  await page.locator('[data-hnl-stt-order-fixture]').click();
+  const order=page.locator('[data-hnl-settings-sheet="warehouse-order"]');const orderTable=order.locator('[data-hnl-warehouse-order-table]');
+  await check(orderTable,2,6);
+  await order.getByPlaceholder('Tìm vật tư, thiết bị…').fill('Ty ren');await check(orderTable,1,6);
+  await order.getByPlaceholder('Tìm vật tư, thiết bị…').fill('khong-co-999');await check(orderTable,0,6);
+  await order.getByPlaceholder('Tìm vật tư, thiết bị…').fill('');
+  await order.getByRole('button',{name:'Thiết bị',exact:true}).click();await check(orderTable,2,6);
+  await page.screenshot({path:'runtime-evidence/catalog-click-'+label+'.png',fullPage:true});
+  checks.push({viewport:label,flow:'warehouse-STT-5-tables-filter-empty-sticky-footer',result:'PASS'});
+  await ctx.close();
+ }
+}
+
 // Source-level guard for matching icons; browser equipment editor cannot load
 // Firestore documents in this intentionally projectless UI fixture.
 const equipmentSource=fs.readFileSync('src/components/EquipmentCatalogPanel.tsx','utf8');

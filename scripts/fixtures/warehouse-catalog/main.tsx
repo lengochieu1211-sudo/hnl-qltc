@@ -3,7 +3,9 @@ import { createRoot } from 'react-dom/client';
 import { WarehouseTab } from '../../../src/components/WarehouseTab';
 import { MaterialNormModal } from '../../../src/components/MaterialNormModal';
 import { DEFAULT_STRUCTURE_CONFIG } from '../../../src/utils/structureGroupUtils';
-import type { InventoryItem, MaterialNorm } from '../../../src/types';
+import { WarehouseOrderSheet } from '../../../src/components/WarehouseOrderSheet';
+import type { WarehouseOrderItem } from '../../../src/utils/warehouseCatalogOrder';
+import type { InventoryItem, MaterialNorm, RoomProgressItem, WorkVolume } from '../../../src/types';
 import type { WarehouseOrderSync } from '../../../src/hooks/useWarehouseOrderSync';
 import '../../../src/index.css';
 const name='Tấm thạch cao Golden P0';
@@ -22,7 +24,18 @@ const orderSyncFixture = {
   setValue: () => {}, updateExpectedDate: () => {}, flushPending: () => {},
   importLocalDraft: () => {}, acceptCloudConflicts: () => {},
 } as unknown as WarehouseOrderSync;
+const sttMode = new URLSearchParams(location.search).has('stt');
+const sttWork = [{id:'stt-work',title:'Trần thạch cao',unit:'m²'}] as WorkVolume[];
+const sttRooms = [{id:'stt-room',roomName:'101',floorId:'stt-floor',workCategoryId:'stt-work',workCategory:'Trần thạch cao',workVolume:100,volumeUnit:'m²'}] as RoomProgressItem[];
+const sttNorms = [name,'Ty ren M8 – quy cách 4m'].map((materialName,index)=>({id:'stt-norm-'+index,materialId:'MAT-P0-00'+(index+1),materialName,category:'Vật tư',unit:index?'Cây':'Tấm',quotaQuantity:0,workCategoryId:'stt-work',workCategoryIds:['stt-work'],workCategoryNormsById:{'stt-work':0.35},normBasisUnit:'m²',unitNormPerM2:0.35})) as MaterialNorm[];
+const sttOrderItems:WarehouseOrderItem[] = [
+  {key:'m1',kind:'material',name:'Tấm thạch cao',category:'Tấm',unit:'Tấm',kgPerUnit:10},
+  {key:'m2',kind:'material',name:'Ty ren',category:'Phụ kiện',unit:'Cây',kgPerUnit:1},
+  {key:'e1',kind:'equipment',name:'Máy bắn vít',category:'Máy',unit:'Cái'},
+  {key:'e2',kind:'equipment',name:'Máy khoan',category:'Máy',unit:'Cái'},
+];
 function NormLayoutFixture() {
+  const [sttOrderOpen,setSttOrderOpen] = React.useState(false);
   const [open, setOpen] = React.useState(false);
   const [returnToken, setReturnToken] = React.useState(0);
   const [role, setRole] = React.useState<'VIEWER' | 'ADMIN'>('ADMIN');
@@ -38,6 +51,7 @@ function NormLayoutFixture() {
     setOpen(true);
   };
   return <>
+    {sttMode && <><button type="button" data-hnl-stt-order-fixture="true" onClick={()=>setSttOrderOpen(true)}>STT order fixture</button>{sttOrderOpen && <WarehouseOrderSheet open onClose={()=>setSttOrderOpen(false)} projectId="stt-fixture" projectName="STT fixture" projectLocation="" contractorName="" items={sttOrderItems} canEdit={false} initialKind="material" sync={orderSyncFixture}/>}</>}
     <button type="button" data-hnl-open-norm-fixture="true" onClick={() => openMaster()} className="rounded-xl bg-indigo-700 px-3 py-2 text-white">Kiểm tra form định mức</button>
     <button type="button" data-hnl-fixture-admin="true" onClick={() => setRole('ADMIN')}>Chế độ ADMIN kiểm thử</button>
     <button type="button" data-hnl-fixture-viewer="true" onClick={() => setRole('VIEWER')}>Chế độ VIEWER kiểm thử</button>
@@ -58,7 +72,7 @@ function NormLayoutFixture() {
       projectLocation="123 Đường Thử Nghiệm, Quận 1, TP.HCM"
       contractorName="Công ty Thi công Kiểm thử"
       inventory={inventory} userRole={role} roleResolved
-      materialNorms={norms} structureConfig={DEFAULT_STRUCTURE_CONFIG}
+      materialNorms={sttMode?sttNorms:norms} workVolumes={sttMode?sttWork:undefined} roomProgressList={sttMode?sttRooms:undefined} structureConfig={DEFAULT_STRUCTURE_CONFIG}
       onAddInventory={()=>{throw new Error('Read-only fixture');}}
       onDeleteInventory={()=>{throw new Error('Read-only fixture');}}
       onOpenNormModal={openMaster} returnToCatalogToken={returnToken}/>
