@@ -101,7 +101,7 @@ try{
     const roomTable=page.getByRole('table',{name:'Bảng chi tiết Căn / Phòng',exact:true}),defectTable=page.getByRole('table',{name:'Bảng chi tiết Defect',exact:true});
     assert.equal(await roomTable.count(),mode==='details'?1:0);assert.equal(await defectTable.count(),mode==='details'?1:0);
     if(mode==='details'){
-      assert.equal(await roomTable.locator('thead th').count(),7);assert.equal(await defectTable.locator('thead th').count(),10);
+      assert.equal(await roomTable.locator('thead th').count(),7);assert.equal(await defectTable.locator('thead th').count(),9);
       assert.equal(await roomTable.locator('tbody tr[data-hnl-active-floor-room-card]').count(),6);
       assert.equal(await defectTable.locator('tbody tr[data-hnl-defect-list-card]').count(),6);
       assert.equal(await roomTable.locator('tbody tr[data-hnl-active-floor-room-card]').first().locator('td').nth(1).innerText(),'1');
@@ -115,7 +115,13 @@ try{
       for(const attr of ['data-hnl-room-list-view','data-hnl-defect-list-view'])assert.equal(await page.locator('['+attr+']').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),1);
     }
     assert.equal(await page.locator('body').getAttribute('data-fixture-room-defect'),baseline);
-    await defects.first().getByRole('button',{name:'Xem chi tiết Defect',exact:true}).click();
+    assert.equal(await defects.first().getByRole('button',{name:'Xem chi tiết Defect',exact:true}).count(),0);
+    await defects.first().getByRole('checkbox').uncheck();
+    assert.equal(await page.getByLabel('Đóng chi tiết Defect').count(),0,'Checkbox must not open details');
+    await defects.first().getByRole('checkbox').check();
+    await defects.first().getByText(/Lỗi thử/).first().click();
+    await page.getByLabel('Đóng chi tiết Defect').click();
+    await defects.first().focus();await page.keyboard.press('Enter');
     await page.getByLabel('Đóng chi tiết Defect').click();
     await page.screenshot({path:out+'/room-defect-'+profile+'-'+mode+'.png',fullPage:true});
     await defectView.selectOption('large');
