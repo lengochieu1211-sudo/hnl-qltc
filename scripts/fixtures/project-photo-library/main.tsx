@@ -1,6 +1,9 @@
 import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {ProjectPhotoLibrary} from '../../../src/components/ProjectPhotoLibrary';
+import {QuickViewBar,QuickViewSortToolbar} from '../../../src/components/QuickViewSortToolbar';
+import {QuickSortBar} from '../../../src/components/QuickSortBar';
+import {useViewPreferences} from '../../../src/hooks/useViewPreferences';
 import {APP_ENVIRONMENT,FIREBASE_EMULATOR_ENABLED,FIREBASE_EMULATOR_PROJECT_ID,signInWithEmulatorTestAccount} from '../../../src/lib/firebaseBase';
 import type {LibraryParents} from '../../../src/utils/projectPhotoLibrary';
 import '../../../src/index.css';
@@ -16,5 +19,18 @@ const parents:LibraryParents={
  floorPlans:[{id:'F',floorName:'Tầng 1',imageUrl:'',uploadedAt:'2026-12-16',imageRevision:1,imageCloudRevision:1,storageProvider:'firestore-fallback',cloudFileId:'firestore:F',imageMimeType:'image/png',imageFileSize:68}],
 };
 const root=createRoot(document.getElementById('root')!);
+const viewLabels={card:'Thẻ',list:'Danh sách'} as const;
+function ViewHarness({scope}:{scope:string}){
+ const [count,setCount]=React.useState(5);
+ const [mode,setMode]=useViewPreferences<'card'|'list'>('hnl:fixture:view:'+scope,viewLabels,'card');
+ const [order,setOrder]=React.useState<'asc'|'desc'>('asc');
+ return <main><button onClick={()=>setCount(v=>v===5?6:5)}>Đổi số lượng</button><p data-hnl-fixture-view-mode>{mode}</p><QuickViewSortToolbar itemCount={count}
+ view={<QuickViewBar labels={viewLabels} value={mode} onChange={setMode}/>}
+ sort={<QuickSortBar itemCount={count} options={[{key:'name',label:'Tên'}]} activeKey="name" order={order} onChange={(_k,o)=>setOrder(o)}/>}/></main>;
+}
+if(params.get('viewHarness')==='1')root.render(<ViewHarness scope={params.get('scope')==='B'?'B':'A'}/>);
+else {
 root.render(<p>Đăng nhập kiểm thử</p>);
 signInWithEmulatorTestAccount(role).then(user=>root.render(<ProjectPhotoLibrary {...parents} floorPlans={projectId==='library-golden-C'?[]:parents.floorPlans} projectId={projectId} accessUid={user.uid} projectName="Dự án thử"/>)).catch(e=>root.render(<p role="alert">{String(e)}</p>));
+
+}

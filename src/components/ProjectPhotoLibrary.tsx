@@ -9,15 +9,15 @@ import { isPhotoSharedCloudReady, getPhotoBlob, getPhotoBinaryCacheVersion, isPh
 import { downloadBinaryBlob } from '../lib/binaryStorage';
 import { compressImageToBlob } from '../utils/imageCompressor';
 import { QuickSortBar } from './QuickSortBar';
+import { QuickViewBar, QuickViewSortToolbar } from './QuickViewSortToolbar';
+import { useViewPreferences } from '../hooks/useViewPreferences';
 import { saveBlobToDownloads } from '../utils/fileExport';
 import { collectLibraryRows, searchLibraryRows, librarySourceLabel, safeLibraryFileName, imageFileExtension, makePhotoLibraryZip, libraryCsv, LIBRARY_BATCH_LIMIT, LIBRARY_BYTES_LIMIT, type LibraryParents, type LibraryRow, libraryPage, libraryViewLabels, sortLibraryRows, type LibraryViewMode, type LibraryPageSize, type LibrarySort } from '../utils/projectPhotoLibrary';
 
 interface Props extends LibraryParents { projectId:string; accessUid:string; projectName:string; }
 const VIEW_PREF='hnl:photo-library:view-mode:v1';
-function initialView(): LibraryViewMode {
-  try { const v=localStorage.getItem(VIEW_PREF); if(v && Object.prototype.hasOwnProperty.call(libraryViewLabels,v))return v as LibraryViewMode; }catch{/* storage unavailable */}
-  return 'large';
-}
+// The library intentionally offers view and sorting even for one image.
+const LIBRARY_VIEW_MIN_ITEMS=0;
 const navButton='min-h-9 shrink-0 rounded-lg border border-slate-200 bg-white px-2 text-slate-700 disabled:opacity-40 focus-visible:outline-offset-[-2px] sm:focus-visible:outline-offset-2';
 const actionButton='inline-flex min-h-9 shrink-0 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 disabled:opacity-50';
 const iconGrid: Record<'extra-large'|'large'|'medium'|'small',string> = {'extra-large':'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3',large:'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4',medium:'grid-cols-2 sm:grid-cols-4 lg:grid-cols-5',small:'grid-cols-2 sm:grid-cols-5 lg:grid-cols-7'};
@@ -31,8 +31,8 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
   const [listVerified,setListVerified]=useState(false);
   const [source,setSource]=useState('all'),[query,setQuery]=useState(''),[floor,setFloor]=useState(''),[team,setTeam]=useState('');
   const [page,setPage]=useState(1),[selected,setSelected]=useState<string[]>([]);
-  const [pageSize,setPageSize]=useState<LibraryPageSize>(30),[mode,setMode]=useState<LibraryViewMode>(initialView),[sort,setSort]=useState<LibrarySort>('date'),[descending,setDescending]=useState(true);
-  useEffect(()=>{try{localStorage.setItem(VIEW_PREF,mode);}catch{/* storage unavailable */}},[mode]);
+  const [pageSize,setPageSize]=useState<LibraryPageSize>(30),[sort,setSort]=useState<LibrarySort>('date'),[descending,setDescending]=useState(true);
+  const [mode,setMode]=useViewPreferences<LibraryViewMode>(VIEW_PREF,libraryViewLabels,'large');
   const [loading,setLoading]=useState(true),[message,setMessage]=useState(''),[refresh,setRefresh]=useState(0),[busy,setBusy]=useState(false);
   const [view,setView]=useState<{id:string;url:string}|null>(null),[viewLoading,setViewLoading]=useState(false);
   const alive=useRef(false),generation=useRef(0),viewGeneration=useRef(0),viewUrl=useRef(''),busyRef=useRef(false);
@@ -185,7 +185,7 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
   const teams=Array.from(new Set<string>(rows.map(r=>r.team).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'vi'));
   function renderNavigation(position:'top'|'bottom'){
     return <nav aria-label={'Phân trang ảnh '+(position==='top'?'phía trên':'phía dưới')} data-hnl-library-pagination={position} className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs">
-      <span className="font-medium text-slate-600" aria-live="polite">{filtered.length?start+1:0}–{end} / {filtered.length} ảnh</span>
+      <span className="font-medium text-slate-600" aria-live="polite">{filtered.length?start+1:0}–{end} / {filtered.length} ảnh{position==='top'&&<> · Đã chọn {selected.length}/{LIBRARY_BATCH_LIMIT}{filtered.length!==rows.length&&<> · Tổng {rows.length} ảnh</>}</>}</span>
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
         {position==='top' && <label className="flex shrink-0 items-center gap-1 text-slate-600"><span>Ảnh/trang</span><select aria-label="Số ảnh mỗi trang" value={pageSize} onChange={e=>{const v=e.target.value;if(v==='all')setPageSize('all');else if(v==='30'||v==='50'||v==='100')setPageSize(Number(v) as LibraryPageSize);}} className="min-h-9 rounded-lg border border-slate-200 bg-white px-2"><option value="30">30</option><option value="50">50</option><option value="100">100</option><option value="all">Tất cả</option></select></label>}
         <button type="button" disabled={actualPage===1} onClick={()=>setPage(1)} className={navButton}>Đầu</button>
@@ -194,6 +194,11 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
         <button type="button" disabled={actualPage===pageCount} onClick={()=>setPage(actualPage+1)} className={navButton}>Sau</button>
         <button type="button" disabled={actualPage===pageCount} onClick={()=>setPage(pageCount)} className={navButton}>Cuối</button>
       </div>
+      {position==='top'&&<div data-hnl-library-selection-actions="true" className="flex min-w-0 flex-wrap items-center gap-1">
+      <button disabled={busy||!visible.length} onClick={()=>setSelected(old=>Array.from(new Set([...old,...visible.map(r=>r.key)])).slice(0,LIBRARY_BATCH_LIMIT))} className="min-h-9 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{pageSize==='all'?'Chọn tối đa 30 ảnh':'Chọn trang này'}</button>
+      <button disabled={busy} onClick={()=>setSelected([])} className="min-h-9 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Bỏ chọn</button>
+      <button disabled={busy||!selected.length} onClick={()=>void download(selected)} className="min-h-9 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50">Tải ảnh đã chọn</button>
+      </div>}
     </nav>;
   }
   const checkbox=(r:LibraryRow)=><input aria-label={'Chọn '+r.label} className="h-4 w-4 shrink-0 accent-indigo-600" type="checkbox" checked={selected.includes(r.key)} disabled={busy||(!selected.includes(r.key)&&selected.length>=LIBRARY_BATCH_LIMIT)} onChange={()=>toggle(r.key)}/>;
@@ -209,23 +214,12 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
       <select aria-label="Lọc tầng" value={floor} onChange={e=>setFloor(e.target.value)} className="min-w-0 min-h-10 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"><option value="">Tất cả tầng</option>{floors.map(v=><option key={v}>{v}</option>)}</select>
       <select aria-label="Lọc đội" value={team} onChange={e=>setTeam(e.target.value)} className="min-w-0 min-h-10 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"><option value="">Tất cả đội</option>{teams.map(v=><option key={v}>{v}</option>)}</select>
     </div>
-    <div data-hnl-library-view-sort-toolbar="true" className="flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center">
-      <div className="flex min-w-0 shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-2 py-1">
-      <label className="flex min-w-0 items-center gap-1 font-semibold text-slate-600">Hiển thị<select aria-label="Kiểu hiển thị ảnh" value={mode} onChange={e=>setMode(e.target.value as LibraryViewMode)} className="min-h-9 min-w-0 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700">{Object.entries(libraryViewLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
-    </div>
-    <div data-hnl-library-quick-sort="true" className="min-w-0 flex-1">
-    <QuickSortBar<LibrarySort> minItems={0} itemCount={filtered.length}
+    <QuickViewSortToolbar itemCount={filtered.length} minItems={LIBRARY_VIEW_MIN_ITEMS}
+      view={<QuickViewBar labels={libraryViewLabels} value={mode} onChange={setMode} ariaLabel="Kiểu hiển thị ảnh"/>}
+      sort={<QuickSortBar<LibrarySort> minItems={LIBRARY_VIEW_MIN_ITEMS} itemCount={filtered.length}
       options={[{key:'date',label:'Ngày',kind:'date',defaultOrder:'desc'},{key:'name',label:'Tên ảnh',kind:'alpha',defaultOrder:'asc'},{key:'source',label:'Nguồn ảnh',kind:'alpha',defaultOrder:'asc'},{key:'floor',label:'Tầng',kind:'floor',defaultOrder:'asc'},{key:'size',label:'Dung lượng',kind:'number',defaultOrder:'desc'}]}
-      activeKey={sort} order={descending?'desc':'asc'} onChange={(key,order)=>{setSort(key);setDescending(order==='desc');}} onToggleOrder={()=>setDescending(v=>!v)} onReset={()=>{setSort('date');setDescending(true);}} />
-    </div>
-    </div>
+      activeKey={sort} order={descending?'desc':'asc'} onChange={(key,order)=>{setSort(key);setDescending(order==='desc');}} onToggleOrder={()=>setDescending(v=>!v)} onReset={()=>{setSort('date');setDescending(true);}} />}/>
     {renderNavigation('top')}
-    <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-2.5">
-      <b className="mr-auto text-[11px] text-slate-700">{filtered.length}/{rows.length} ảnh · Đã chọn {selected.length}/{LIBRARY_BATCH_LIMIT}</b>
-      <button disabled={busy||!visible.length} onClick={()=>setSelected(old=>Array.from(new Set([...old,...visible.map(r=>r.key)])).slice(0,LIBRARY_BATCH_LIMIT))} className="min-h-10 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{pageSize==='all'?'Chọn tối đa 30 ảnh':'Chọn trang này'}</button>
-      <button disabled={busy} onClick={()=>setSelected([])} className="min-h-10 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Bỏ chọn</button>
-      <button disabled={busy||!selected.length} onClick={()=>void download(selected)} className="min-h-10 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50">Tải ảnh đã chọn</button>
-    </div>
     {message&&<p role="status" className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] leading-5 text-slate-700 break-words">{message}</p>}
     {viewLoading&&<p>Đang tải ảnh đầy đủ...</p>}
     {view&&viewed&&<div ref={previewRef} className="min-w-0 space-y-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm" data-hnl-library-full-preview="true">
@@ -258,6 +252,6 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
         <div className="mt-auto flex flex-wrap gap-1">{downloadButton(r)}</div>
       </article>)}
     </div>}
-    {renderNavigation('bottom')}
+    {pageCount>1&&renderNavigation('bottom')}
   </div>;
 };

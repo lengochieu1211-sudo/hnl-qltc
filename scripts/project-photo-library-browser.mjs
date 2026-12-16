@@ -42,7 +42,7 @@ try{
   const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   const profile=width+(dark?'-dark':'-light');
   await page.goto(origin+'/scripts/fixtures/project-photo-library/index.html?dark='+(dark?'1':'0'));
-  await page.getByText('4/4 ảnh · Đã chọn 0/30',{exact:true}).waitFor({timeout:30000});
+  await page.getByText('1–4 / 4 ảnh · Đã chọn 0/30',{exact:true}).waitFor({timeout:30000});
   assert.equal(await page.locator('article').count(),4);
   const cached=()=>page.evaluate(async()=>{const {getPhotoBlob}=await import('/src/utils/photoStorage.ts');return Promise.all(['a','b','c'].map(async id=>Boolean(await getPhotoBlob(id))));});
   await page.waitForTimeout(700);
@@ -57,9 +57,12 @@ try{
     assert.deepEqual(await cached(),[false,false,false]);
   }
   assert.equal(await page.getByText('Ảnh/trang',{exact:true}).count(),1);
-  const layout=await page.locator('[data-hnl-library-view-sort-toolbar]').evaluate(el=>{
+  assert.equal(await page.locator('[data-hnl-library-pagination]').count(),1,'No duplicate bottom pagination on a single page');
+  assert.equal(await page.locator('[data-hnl-library-pagination="top"] [data-hnl-library-selection-actions]').count(),1,'Pagination and selection share one toolbar');
+  assert.equal(await page.getByText('1–4 / 4 ảnh · Đã chọn 0/30',{exact:true}).count(),1);
+  const layout=await page.locator('[data-hnl-quick-view-sort-toolbar]').evaluate(el=>{
     const view=el.querySelector('select[aria-label="Kiểu hiển thị ảnh"]').getBoundingClientRect();
-    const sort=el.querySelector('[data-hnl-library-quick-sort]').getBoundingClientRect();
+    const sort=el.querySelector('[data-hnl-quick-view-sort-controls]').getBoundingClientRect();
     return {direction:getComputedStyle(el).flexDirection,fits:el.scrollWidth<=el.clientWidth+1,viewTop:view.top,viewBottom:view.bottom,viewRight:view.right,sortTop:sort.top,sortBottom:sort.bottom,sortLeft:sort.left};
   });
   assert(layout.fits,'View/sort toolbar must not overflow');
@@ -107,15 +110,29 @@ try{
   assert.deepEqual(errors,[]);report.push({width,height,dark,listManualLoadOnly:true,visibleThumbnails:true,quickSort:true,compactToolbar:true,mergedNotes:true,standardBorders:true,floorPlan:true,viewer:true,scope:true,filter:true,fullPreview:true,singleExactBytes:true,zip:true,offlineHide:true});
   await ctx.close();
  }
+ const viewCtx=await browser.newContext({viewport:{width:1366,height:768}});
+ await viewCtx.route('**/*',r=>['localhost','127.0.0.1'].includes(new URL(r.request().url()).hostname)?r.continue():r.abort());
+ const vp=await viewCtx.newPage(),harness=origin+'/scripts/fixtures/project-photo-library/index.html?viewHarness=1';
+ await vp.goto(harness);await vp.getByRole('button',{name:'Đổi số lượng'}).waitFor();
+ assert.equal(await vp.locator('[data-hnl-quick-view-sort-toolbar]').count(),0);
+ await vp.getByRole('button',{name:'Đổi số lượng'}).click();await vp.getByLabel('Kiểu hiển thị').selectOption('list');
+ assert.equal(await vp.getByRole('button',{name:'Tên',exact:true}).count(),1);
+ await vp.getByRole('button',{name:'Đổi số lượng'}).click();assert.equal(await vp.locator('[data-hnl-quick-view-sort-toolbar]').count(),0);
+ assert.equal(await vp.locator('[data-hnl-fixture-view-mode]').textContent(),'list');
+ await vp.reload();await vp.getByRole('button',{name:'Đổi số lượng'}).click();assert.equal(await vp.getByLabel('Kiểu hiển thị').inputValue(),'list');
+ await vp.goto(harness+'&scope=B');await vp.getByRole('button',{name:'Đổi số lượng'}).click();assert.equal(await vp.getByLabel('Kiểu hiển thị').inputValue(),'card');
+ await vp.evaluate(()=>localStorage.setItem('hnl:fixture:view:B','invalid'));await vp.reload();await vp.getByRole('button',{name:'Đổi số lượng'}).click();assert.equal(await vp.getByLabel('Kiểu hiển thị').inputValue(),'card');
+ await viewCtx.close();report.push({sharedViewThreshold:true,perModulePreference:true,invalidPreferenceFallback:true});
  const ctx=await browser.newContext();await ctx.route('**/*',r=>['localhost','127.0.0.1'].includes(new URL(r.request().url()).hostname)?r.continue():r.abort());const page=await ctx.newPage();
  await page.goto(origin+'/scripts/fixtures/project-photo-library/index.html?project=B');await page.getByText('Không đọc được danh sách ảnh đã xác minh. Hãy thử tải lại.',{exact:true}).waitFor({timeout:30000});assert.equal(await page.locator('article').count(),0);await ctx.close();report.push({nonMemberDenied:true});
  const paginationCtx=await browser.newContext({viewport:{width:393,height:852}});
  await paginationCtx.route('**/*',r=>['localhost','127.0.0.1'].includes(new URL(r.request().url()).hostname)?r.continue():r.abort());
  await paginationCtx.addInitScript(()=>{if(!localStorage.getItem('hnl:photo-library:view-mode:v1'))localStorage.setItem('hnl:photo-library:view-mode:v1','list');});
  const p=await paginationCtx.newPage();await p.goto(origin+'/scripts/fixtures/project-photo-library/index.html?project=C');
- await p.getByText('107/107 ảnh · Đã chọn 0/30',{exact:true}).waitFor({timeout:30000});
+ await p.getByText('1–30 / 107 ảnh · Đã chọn 0/30',{exact:true}).waitFor({timeout:30000});
  const count=()=>p.locator('[data-hnl-library-row]').count(),nav=p.locator('[data-hnl-library-pagination="top"]');
  assert.equal(await count(),30);assert.equal(await nav.locator('[data-hnl-library-page]').textContent(),'1/4');
+ assert.equal(await p.locator('[data-hnl-library-pagination="bottom"]').count(),1,'Long paginated lists retain bottom controls');
  await nav.getByRole('button',{name:'Cuối',exact:true}).click();assert.equal(await count(),17);
  await nav.getByRole('button',{name:'Đầu',exact:true}).click();assert.equal(await count(),30);
  for(const [size,expected,pages] of [['50',50,'1/3'],['100',100,'1/2'],['all',107,'1/1']]){
@@ -127,7 +144,7 @@ try{
  assert.equal(await p.locator('[data-hnl-project-photo-library] img').count(),0);
  await p.getByLabel('Tìm ảnh').fill('Ảnh 106');assert.equal(await count(),1);
  await p.getByLabel('Tìm ảnh').fill('');await p.getByLabel('Kiểu hiển thị ảnh').selectOption('details');
- await p.reload();await p.getByText('107/107 ảnh · Đã chọn 0/30',{exact:true}).waitFor({timeout:30000});
+ await p.reload();await p.getByText('1–30 / 107 ảnh · Đã chọn 0/30',{exact:true}).waitFor({timeout:30000});
  assert.equal(await p.getByLabel('Kiểu hiển thị ảnh').inputValue(),'details');assert.equal(await count(),30);
  await p.screenshot({path:out+'/pagination-mobile.png',fullPage:true});await paginationCtx.close();
  report.push({pagination:true,all107:true,selectionLimit:true,viewPreference:true,sixModes:true});
