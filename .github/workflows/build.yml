@@ -32,6 +32,9 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
 
+      - name: Native build scope fail-closed regression
+        run: node scripts/native-build-scope-golden.mjs
+
       - name: Install dependencies
         run: npm ci
 
