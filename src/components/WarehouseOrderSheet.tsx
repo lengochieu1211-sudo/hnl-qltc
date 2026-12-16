@@ -3,6 +3,7 @@ import React, {useEffect,useMemo,useRef,useState} from 'react';
 import {ClipboardList, Search} from 'lucide-react';
 import {SettingsFeatureSheet} from './SettingsFeatureSheet';
 import {WarehouseReportActions} from './WarehouseReportActions';
+import {TableRowNumberHeader, TableRowNumberCell} from './TableRowNumber';
 import type {WarehouseReport} from '../utils/warehouseCatalogReport';
 import {
   evaluateWarehouseOrderInput, formatWarehouseOrderEditableNumber, isWarehouseOrderExpression, orderWeightSummary, parseOrderQuantity, parseOrderWeight, retainedMaterialOrderDrafts, retainedOrderDrafts,
@@ -125,12 +126,14 @@ export const WarehouseOrderSheet:React.FC<Props>=({open,onClose,projectId,projec
       <div className="max-h-[49vh] overflow-auto overscroll-contain rounded-xl border border-slate-200">
         <table className="w-max min-w-full border-collapse text-xs" data-hnl-warehouse-order-table="true">
           <thead className="sticky top-0 z-10 bg-slate-100 text-slate-800"><tr>
+            <TableRowNumberHeader />
             {['Tên vật tư / thiết bị','ĐVT','Số lượng đặt','KL/đơn vị (kg)','Thành KL (kg)'].map(label=><th key={label} scope="col" className="border-b px-2 py-3 text-left font-bold whitespace-nowrap">{label}</th>)}
           </tr></thead>
-          <tbody>{filtered.map(item=>{
+          <tbody>{filtered.map((item,index)=>{
             const values=draft[item.key]||empty;const mass=effectiveOrderMass(item,values);const hasWeight=mass!==null;
             const fromCatalog=values.kgPerUnit==null&&mass!==null;
             return <tr key={item.key} className="border-b border-slate-100 hover:bg-slate-50">
+              <TableRowNumberCell index={index} />
               <td className="min-w-[170px] max-w-[330px] px-2 py-2 font-semibold text-slate-800"><span className="block whitespace-normal break-words">{item.name}</span><span className="text-[10px] font-normal text-slate-500">{item.category}</span></td>
               <td className="px-2 py-2 text-slate-600">{item.unit}</td>
               <td className="px-2 py-2"><NumberField editable={canEdit} value={values.quantity} expression={values.quantityExpression} emptyAsBlank field="quantity" parseValue={parseOrderQuantity} label={`Số lượng đặt ${item.name}`} onCommit={(value,expression)=>setValue(item.key,'quantity',value,expression)}/></td>
@@ -140,9 +143,9 @@ export const WarehouseOrderSheet:React.FC<Props>=({open,onClose,projectId,projec
               }}/>{fromCatalog&&<span className="text-[10px] text-emerald-700">Tự lấy từ danh mục</span>}</td>
               <td className="px-2 py-2 text-right font-bold tabular-nums text-indigo-700">{values.quantity>0?(hasWeight?vi(values.quantity*mass!):'Chưa có'):'—'}</td>
             </tr>;
-          })}{filtered.length===0&&<tr><td colSpan={5} className="p-5 text-center text-slate-500">Không có vật tư, thiết bị phù hợp.</td></tr>}</tbody>
+          })}{filtered.length===0&&<tr><td colSpan={6} className="p-5 text-center text-slate-500">Không có vật tư, thiết bị phù hợp.</td></tr>}</tbody>
           <tfoot data-hnl-warehouse-order-total="visible-weight" className="sticky bottom-0 bg-slate-100 font-extrabold text-slate-900">
-            <tr className="border-t-2 border-slate-300"><td colSpan={4} className="px-2 py-3 text-right whitespace-nowrap">TỔNG CỘNG KHỐI LƯỢNG{visibleSummary.complete?'':' (CHƯA ĐỦ)'}</td>
+            <tr className="border-t-2 border-slate-300"><td colSpan={5} className="px-2 py-3 text-right whitespace-nowrap">TỔNG CỘNG KHỐI LƯỢNG{visibleSummary.complete?'':' (CHƯA ĐỦ)'}</td>
             <td className="px-2 py-3 text-right tabular-nums text-indigo-800 whitespace-nowrap">{vi(visibleSummary.kilograms)} kg</td></tr>
           </tfoot>
         </table>
