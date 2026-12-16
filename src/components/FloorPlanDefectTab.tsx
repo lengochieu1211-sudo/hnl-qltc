@@ -683,6 +683,10 @@ const DefectPhotoStrip: React.FC<DefectPhotoStripProps> = ({
 const ROOM_VIEW_LABELS = { list: 'Danh sách', large: 'Thẻ đầy đủ', details: 'Chi tiết' } as const;
 const DEFECT_VIEW_LABELS = { list: 'Danh sách', large: 'Thẻ ảnh', details: 'Chi tiết' } as const;
 type OperationalViewMode = keyof typeof ROOM_VIEW_LABELS;
+function OperationalViewRows({details,columns,label,children}:{details:boolean;columns:readonly string[];label:string;children:React.ReactNode}){
+  if(!details)return <>{children}</>;
+  return <div className="max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white"><table aria-label={label} className="w-full min-w-[720px] text-left text-[11px]"><thead className="bg-slate-50 text-slate-700"><tr>{columns.map(column=><th key={column} scope="col" className="px-2 py-2 whitespace-nowrap">{column}</th>)}</tr></thead>{children}</table></div>;
+}
 
 export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   projectId,
@@ -10190,6 +10194,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                 )}
 
                 <div data-hnl-room-list-view={roomListView} className={roomListView === 'large' ? 'grid grid-cols-1 lg:grid-cols-2 gap-3 items-start' : 'grid min-w-0 grid-cols-1 gap-1.5 items-start'}>
+                <OperationalViewRows details={roomListView==='details'} label="Bảng chi tiết Căn / Phòng" columns={['Chọn','STT','Căn / Phòng','Hạng mục chính','Hạng mục con','Khối lượng','Thao tác']}>
                 {sortedFloorRooms.map((room, index) => {
                   const roomExpanded = expandedRoomIds.has(room.id);
                   const operationalSubItems = getOperationalRoomSubItems(room);
@@ -10227,10 +10232,10 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                     .map(([unit, value]) => `${formatDecimal(value)} ${unit}`)
                     .join(' + ');
 
-                  return (
+                  const roomCard=(
                   <div
                     key={room.id}
-                    data-hnl-active-floor-room-card={room.id}
+                    data-hnl-active-floor-room-card={roomListView==='details'?undefined:room.id}
                     draggable={canManageStructure && roomSortBy === 'manual'}
                     onDragStart={(e) => {
                       if (roomSortBy !== 'manual') return;
@@ -10267,7 +10272,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                     }`}
                   >
                     {/* Card Header: Room Name + Badges */}
-                    <div className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-100 ${roomListView === 'large' ? 'pb-2.5 mb-2.5' : 'pb-1.5 mb-1.5'}`}>
+                    {roomListView!=='details' && <div className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-100 ${roomListView === 'large' ? 'pb-2.5 mb-2.5' : 'pb-1.5 mb-1.5'}`}>
                       <div className="flex items-start sm:items-center gap-2.5 min-w-0 w-full sm:flex-1">
                         {canManageStructure && (
                           <input
@@ -10360,9 +10365,13 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
 
                         {/* Deleted redundant overall inspection status badge */}
                       </div>
-                    </div>
-
-                    {roomListView === 'details' && <div className="overflow-x-auto rounded-lg border border-slate-200"><table data-hnl-room-view-detail-table={room.id} className="w-full text-[11px] text-left"><thead className="bg-slate-50 text-slate-600"><tr>{['STT','Hạng mục chính','Hạng mục con','Khối lượng'].map(label=><th key={label} scope="col" className="px-2 py-1 whitespace-nowrap">{label}</th>)}</tr></thead><tbody><tr className="text-slate-800"><td className="px-2 py-1 tabular-nums">{index+1}</td><td className="px-2 py-1">{roomCategoryCount}</td><td className="px-2 py-1">{roomSubItemCount}</td><td className="px-2 py-1">{roomVolumeSummary||'—'}</td></tr></tbody></table></div>}
+                    </div>}
+                    {roomListView==='large'&&!roomExpanded&&<div data-hnl-room-card-summary="true" className="grid grid-cols-2 gap-1.5 text-[11px] text-slate-700">
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-2"><b>{roomCategoryCount}</b> hạng mục chính</div>
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-2"><b>{roomSubItemCount}</b> hạng mục con</div>
+                      {roomVolumeSummary&&<div className="col-span-2 rounded-lg bg-indigo-50 p-2 font-semibold text-indigo-700">{roomVolumeSummary}</div>}
+                      {room.notes&&<div className="col-span-2 break-words text-slate-600">{room.notes}</div>}
+                    </div>}
                     {roomExpanded ? (
                       <>
                     {/* Sub-Items or Dual Grid */}
@@ -10553,7 +10562,30 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                     )}
                 </div>
                   );
+                  if(roomListView!=='details')return roomCard;
+                  const move=(direction:-1|1)=>{
+                    if(!canManageStructure||roomSortBy!=='manual')return;
+                    const updated=[...floorRooms],from=updated.findIndex(r=>r.id===room.id),to=from+direction;
+                    if(from<0||to<0||to>=updated.length)return;
+                    [updated[from],updated[to]]=[updated[to],updated[from]];onReorderRoomProgressList?.(updated);
+                  };
+                  return <tbody key={room.id} data-hnl-room-view-detail-table={room.id} className="border-t border-slate-200">
+                    <tr data-hnl-active-floor-room-card={room.id} className={selectedApartmentIds.includes(room.id)?'bg-indigo-50':'hover:bg-slate-50'}>
+                      <td className="px-2 py-2">{canManageStructure&&<input type="checkbox" aria-label={`Chọn ${room.roomName}`} checked={selectedApartmentIds.includes(room.id)} onChange={e=>setSelectedApartmentIds(prev=>e.target.checked?Array.from(new Set([...prev,room.id])):prev.filter(id=>id!==room.id))}/>}</td>
+                      <td className="px-2 py-2 tabular-nums text-slate-500">{index+1}</td>
+                      <td className="px-2 py-2 font-bold text-slate-800">{room.roomName}</td>
+                      <td className="px-2 py-2">{roomCategoryCount}</td><td className="px-2 py-2">{roomSubItemCount}</td><td className="px-2 py-2">{roomVolumeSummary||'—'}</td>
+                      <td className="px-2 py-2"><div className="flex flex-wrap items-center gap-1">
+                        <button type="button" aria-expanded={roomExpanded} onClick={()=>toggleRoomExpanded(room.id)} className="min-h-8 rounded-lg border border-slate-200 bg-white px-2 font-semibold text-indigo-700">{roomExpanded?'Thu gọn':'Mở chi tiết'}</button>
+                        <button type="button" onClick={()=>{setSelectedRoomForEdit(room);setIsRoomModalOpen(true);}} aria-label={canManageStructure?`Sửa Căn / Phòng ${room.roomName}`:`Cập nhật tiến độ Căn / Phòng ${room.roomName}`} className="min-h-8 rounded-lg border border-indigo-200 bg-indigo-50 px-2 font-semibold text-indigo-700">{canManageStructure?'Sửa':'Cập nhật'}</button>
+                        {canManageStructure&&roomSortBy==='manual'&&<MoveOrderControls disableUp={index===0} disableDown={index===sortedFloorRooms.length-1} onMoveUp={()=>move(-1)} onMoveDown={()=>move(1)} label="Sắp xếp thứ tự Căn / Phòng"/>}
+                        {canManageStructure&&<button type="button" onClick={()=>setDeletingRoomTarget({id:room.id,name:room.roomName})} aria-label={`Xóa Căn / Phòng ${room.roomName}`} className="min-h-8 rounded-lg border border-rose-200 bg-rose-50 px-2 font-semibold text-rose-700">Xóa</button>}
+                      </div></td>
+                    </tr>
+                    {roomExpanded&&<tr><td colSpan={7} className="p-2">{roomCard}</td></tr>}
+                  </tbody>;
                 })}
+                </OperationalViewRows>
                 </div>
               </>
             )}
@@ -10662,13 +10694,22 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
             </div>
           ) : (
             <div data-hnl-defect-list-view={defectListView} className={defectListView === 'large' ? 'grid grid-cols-1 lg:grid-cols-2 gap-3 items-start' : 'grid min-w-0 grid-cols-1 gap-1.5 items-start'}>
-            {filteredDefects.map((defect) => {
+            <OperationalViewRows details={defectListView==='details'} label="Bảng chi tiết Defect" columns={['Chọn','STT','Nội dung','Căn / Phòng','Trạng thái','Phụ trách','Ngày tạo','Hạn sửa','Hoàn thành','Thao tác']}>
+            {filteredDefects.map((defect, index) => {
               const overdueInfo = getDefectOverdueInfo(defect);
               const contactTeam = resolveDefectTeam(defect, teams);
               const defectRoomName = defect.roomId
                 ? floorRoomById.get(defect.roomId)?.roomName || ''
                 : '';
               const defectShareText = buildDefectShareText(defect, defectRoomName);
+              if(defectListView==='details')return <tbody key={defect.id} data-hnl-defect-view-detail-table={defect.id} className="border-t border-slate-200"><tr data-hnl-defect-list-card={defect.id} className={selectedDefectIds.includes(defect.id)?'bg-indigo-50':'hover:bg-slate-50'}>
+                <td className="px-2 py-2">{canDeleteDefects&&<input type="checkbox" aria-label={`Chọn Defect ${getDefectShortCode(defect.id)}`} checked={selectedDefectIds.includes(defect.id)} onChange={e=>setSelectedDefectIds(prev=>e.target.checked?Array.from(new Set([...prev,defect.id])):prev.filter(id=>id!==defect.id))}/>}</td>
+                <td className="px-2 py-2 tabular-nums text-slate-500">{index+1}</td><td className="px-2 py-2 min-w-[160px] break-words"><b>{defect.category}</b><p>{defect.description}</p></td>
+                <td className="px-2 py-2">{defectRoomName||'—'}</td><td className="px-2 py-2">{defect.status}<p className="font-semibold">{overdueInfo.shortText}</p></td>
+                <td className="px-2 py-2">{defect.assignedTo||'—'}</td><td data-hnl-defect-list-created-at="true" className="px-2 py-2 whitespace-nowrap">{defect.createdAt?formatDateDDMMYYYY(defect.createdAt):'—'}</td>
+                <td className="px-2 py-2 whitespace-nowrap">{defect.dueDate?formatDateDDMMYYYY(defect.dueDate):'—'}</td><td className="px-2 py-2 whitespace-nowrap">{defect.completedAt?formatDateDDMMYYYY(defect.completedAt):'—'}</td>
+                <td className="px-2 py-2"><button type="button" onClick={()=>setActiveDefectDetail(defect)} className="min-h-8 rounded-lg border border-slate-200 bg-white px-2 font-semibold text-indigo-700">Xem chi tiết Defect</button></td>
+              </tr></tbody>;
               return (
                 <div
                   key={defect.id}
@@ -10783,7 +10824,6 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                       <span className="font-bold text-emerald-700">{defect.completedAt ? formatDateDDMMYYYY(defect.completedAt) : 'Chưa xong'}</span>
                     </div>
                   </div>}
-                  {defectListView === 'details' && <div className="overflow-x-auto rounded-lg border border-slate-200"><table data-hnl-defect-view-detail-table={defect.id} className="w-full text-[11px] text-left"><thead className="bg-slate-50 text-slate-600"><tr>{['Người tạo','Phụ trách','Hạn sửa','Hoàn thành'].map(label=><th key={label} scope="col" className="px-2 py-1 whitespace-nowrap">{label}</th>)}</tr></thead><tbody><tr className="text-slate-800"><td className="px-2 py-1">{defect.createdBy||'Giám sát'}</td><td className="px-2 py-1">{defect.assignedTo||'—'}</td><td className="px-2 py-1">{defect.dueDate?formatDateDDMMYYYY(defect.dueDate):'Chưa đặt'}</td><td className="px-2 py-1">{defect.completedAt?formatDateDDMMYYYY(defect.completedAt):'Chưa xong'}</td></tr></tbody></table></div>}
                   {defectListView === 'large' && <div data-hnl-defect-view-photo-strips="true" className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                     <DefectPhotoStrip
                       projectId={currentProjectId}
@@ -10812,6 +10852,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                 </div>
               );
             })}
+            </OperationalViewRows>
             </div>
           )}
         </div>
