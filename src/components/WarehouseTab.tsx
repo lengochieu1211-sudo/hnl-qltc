@@ -4091,7 +4091,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         </div>
 
         <div className="min-w-0 lg:flex-1" data-hnl-warehouse-sort-controls="true">
-        <QuickViewSortToolbar itemCount={filteredInventory.length}
+        <QuickViewSortToolbar itemCount={filteredInventory.length} viewMinItems={1}
           view={<QuickViewBar labels={JOURNAL_VIEW_LABELS} value={journalView} onChange={setJournalView} ariaLabel="Kiểu hiển thị nhật ký kho"/>}
           sort={<QuickSortBar
           itemCount={filteredInventory.length}
@@ -4195,9 +4195,8 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
           </div>
         ) : (
           <WarehouseJournalLayout details={journalView==='details'}>
-          {visibleInventory.map((item) => {
-            // The visible page is bounded to 100 records; numbering follows its existing order.
-            const index = journalView === 'details' ? visibleInventory.indexOf(item) : 0;
+          {visibleInventory.map((item, index) => {
+            // Numbering follows the existing visible page without rescanning it.
             const selection = hasDeleteAccess && !item.warehouseTransferId && <input
                   type="checkbox"
                   checked={selectedInventoryIds.has(item.id)}

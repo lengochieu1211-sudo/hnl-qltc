@@ -98,18 +98,23 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
   const filterRoot=useRef<HTMLDivElement>(null);
   useEffect(()=>{
     if(!openFilter)return;
-    const dismissOutside=(event:PointerEvent)=>{if(event.target instanceof Node&&!filterRoot.current?.contains(event.target))setOpenFilter(null);};
+    const dismissOutside=(event:PointerEvent|FocusEvent)=>{
+      const activeFilter=filterRoot.current?.querySelector('[data-hnl-library-filter="'+openFilter+'"]');
+      if(event.target instanceof Node&&!activeFilter?.contains(event.target))setOpenFilter(null);
+    };
     const dismissEscape=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();setOpenFilter(null);filterRoot.current?.querySelector<HTMLButtonElement>('[data-hnl-library-filter="'+openFilter+'"] button[aria-expanded]')?.focus();}};
     document.addEventListener('pointerdown',dismissOutside,true);
+    document.addEventListener('focusin',dismissOutside,true);
     document.addEventListener('keydown',dismissEscape,true);
-    return()=>{document.removeEventListener('pointerdown',dismissOutside,true);document.removeEventListener('keydown',dismissEscape,true);};
+    return()=>{document.removeEventListener('pointerdown',dismissOutside,true);document.removeEventListener('focusin',dismissOutside,true);document.removeEventListener('keydown',dismissEscape,true);};
   },[openFilter]);
   const [page,setPage]=useState(1),[selected,setSelected]=useState<string[]>([]);
   const [pageSize,setPageSize]=useState<LibraryPageSize>(30),[sort,setSort]=useState<LibrarySort>('date'),[descending,setDescending]=useState(true);
   const [mode,setMode]=useViewPreferences<LibraryViewMode>(VIEW_PREF,libraryViewLabels,'list');
   const [loading,setLoading]=useState(true),[message,setMessage]=useState(''),[refresh,setRefresh]=useState(0),[busy,setBusy]=useState(false);
   const [view,setView]=useState<{id:string;url:string}|null>(null),[viewLoading,setViewLoading]=useState(false);
-  const alive=useRef(false),generation=useRef(0),viewGeneration=useRef(0),viewUrl=useRef(''),busyRef=useRef(false);
+  const [online,setOnline]=useState(()=>navigator.onLine);
+  const alive=useRef(false),generation=useRef(0),viewGeneration=useRef(0),downloadGeneration=useRef(0),viewUrl=useRef(''),busyRef=useRef(false);
   const rows=useMemo(()=>collectLibraryRows(projectId,photos,{crewRecords,defects,inventory,floorPlans},listVerified ? floorPlans.filter(isFloorPlanCloudBinaryReady) : []),[projectId,photos,crewRecords,defects,inventory,floorPlans,listVerified]);
   const rowRef=useRef(rows);rowRef.current=rows;
   const thumbnailPool=useMemo(()=>new LibraryThumbnailPool(),[projectId,accessUid,refresh]);
@@ -119,9 +124,9 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
   const activeThumbnailKeys=useRef(new Set<string>());activeThumbnailKeys.current=new Set(rows.map(thumbnailKey));
   const allowed=()=>alive.current && isCurrentUser(accessUid);
   const ensure=()=>{if(!allowed())throw Error('Phiên truy cập dự án đã thay đổi hoặc mất mạng.');};
-  useEffect(()=>{alive.current=true;return()=>{alive.current=false;generation.current++;viewGeneration.current++;if(viewUrl.current)URL.revokeObjectURL(viewUrl.current);};},[projectId,accessUid]);
+  useEffect(()=>{alive.current=true;return()=>{alive.current=false;generation.current++;viewGeneration.current++;downloadGeneration.current++;if(viewUrl.current)URL.revokeObjectURL(viewUrl.current);};},[projectId,accessUid]);
   useEffect(()=>{
-    const token=++generation.current;setLoading(true);setListVerified(false);setPhotos([]);setSelected([]);setView(null);setViewLoading(false);viewGeneration.current++;if(viewUrl.current){URL.revokeObjectURL(viewUrl.current);viewUrl.current='';}setMessage('');
+    const token=++generation.current;setLoading(true);setListVerified(false);setPhotos([]);setSelected([]);setView(null);setViewLoading(false);viewGeneration.current++;downloadGeneration.current++;busyRef.current=false;setBusy(false);if(viewUrl.current){URL.revokeObjectURL(viewUrl.current);viewUrl.current='';}setMessage('');
     (async()=>{try{
       ensure();
       const snap=await getDocsFromServer(firestoreQuery(collection(db,'projects',projectId,'photos'),where('entityType','in',['crewRecord','defect','inventory'])));
@@ -133,10 +138,22 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
       });
       setPhotos(items);setListVerified(true);
     }catch(e){if(allowed()&&token===generation.current)setMessage('Không đọc được danh sách ảnh đã xác minh. Hãy thử tải lại.');}
-    finally{if(allowed()&&token===generation.current)setLoading(false);}})();
+    finally{if(alive.current&&token===generation.current)setLoading(false);}})();
     return()=>{generation.current++;};
   },[projectId,accessUid,refresh]);
-  useEffect(()=>{const hide=()=>{generation.current++;setLoading(false);setListVerified(false);setPhotos([]);setSelected([]);setView(null);viewGeneration.current++;if(viewUrl.current){URL.revokeObjectURL(viewUrl.current);viewUrl.current='';}setMessage('Mất mạng: đóng thư viện hoặc tải lại khi kết nối.');};window.addEventListener('offline',hide);return()=>window.removeEventListener('offline',hide);},[]);
+  useEffect(()=>{
+    const hide=()=>{
+      // Invalidate unfinished reads even if the network returns before they resolve.
+      generation.current++;viewGeneration.current++;downloadGeneration.current++;
+      busyRef.current=false;setBusy(false);setViewLoading(false);setOnline(false);
+      setOpenFilter(null);setLoading(false);setListVerified(false);setPhotos([]);setSelected([]);setView(null);
+      if(viewUrl.current){URL.revokeObjectURL(viewUrl.current);viewUrl.current='';}
+      setMessage('Mất mạng: đóng thư viện hoặc tải lại khi kết nối.');
+    };
+    const reconnect=()=>setOnline(true); // Require a fresh, authorized list via Tải lại.
+    window.addEventListener('offline',hide);window.addEventListener('online',reconnect);
+    return()=>{window.removeEventListener('offline',hide);window.removeEventListener('online',reconnect);};
+  },[]);
   const filtered=useMemo(()=>sortLibraryRows(searchLibraryRows(rows,source,query,floor,team),sort,descending),[rows,source,query,floor,team,sort,descending]);
   const pagination=useMemo(()=>libraryPage(filtered,page,pageSize),[filtered,page,pageSize]);
   const {page:actualPage,count:pageCount,start,end,visible}=pagination;
@@ -181,30 +198,34 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
   useEffect(()=>{if(view)previewRef.current?.scrollIntoView({block:'nearest'});},[view]);
   async function openPhoto(row:LibraryRow){
     const token=++viewGeneration.current;setView(null);setViewLoading(true);if(viewUrl.current){URL.revokeObjectURL(viewUrl.current);viewUrl.current='';}
-    try{const b=await readPhoto(row);if(!allowed()||token!==viewGeneration.current)return;const url=URL.createObjectURL(b);viewUrl.current=url;setView({id:row.key,url});}
+    const active=()=>allowed()&&token===viewGeneration.current;
+    try{const b=await readPhoto(row,active);if(!active())return;const url=URL.createObjectURL(b);viewUrl.current=url;setView({id:row.key,url});}
     catch{if(allowed()&&token===viewGeneration.current)setMessage('Không tải được bản ảnh đầy đủ.');}
-    finally{if(allowed()&&token===viewGeneration.current)setViewLoading(false);}
+    finally{if(alive.current&&token===viewGeneration.current)setViewLoading(false);}
   }
   const viewed=rows.find(r=>r.key===view?.id);
   function toggle(id:string){setSelected(old=>old.includes(id)?old.filter(v=>v!==id):old.length>=LIBRARY_BATCH_LIMIT?old:[...old,id]);}
   async function download(ids:string[]){
     if(busyRef.current||!ids.length||ids.length>LIBRARY_BATCH_LIMIT)return;
+    const token=++downloadGeneration.current;
+    const active=()=>allowed()&&token===downloadGeneration.current;
+    const check=()=>{if(!active())throw Error('Phiên tải ảnh đã thay đổi hoặc mất mạng.');};
     busyRef.current=true;setBusy(true);setMessage('');const chosen=ids.map(id=>rowRef.current.find(r=>r.key===id)).filter((r):r is LibraryRow=>Boolean(r));
     try{
-      ensure();if(chosen.length!==ids.length)throw Error('Danh sách ảnh đã thay đổi, hãy chọn lại.');
+      check();if(chosen.length!==ids.length)throw Error('Danh sách ảnh đã thay đổi, hãy chọn lại.');
       const items:{name:string;blob:Blob}[]=[],manifest:{row:LibraryRow;name:string}[]=[];let total=0;
       for(const [index,row] of chosen.entries()){
-        ensure();setMessage('Đang tải '+(index+1)+'/'+chosen.length+' ảnh...');
-        const blob=await readPhoto(row);total+=blob.size;if(total>LIBRARY_BYTES_LIMIT)throw Error('Vượt 100 MB, hãy tải ít ảnh hơn.');
+        check();setMessage('Đang tải '+(index+1)+'/'+chosen.length+' ảnh...');
+        const blob=await readPhoto(row,active);check();total+=blob.size;if(total>LIBRARY_BYTES_LIMIT)throw Error('Vượt 100 MB, hãy tải ít ảnh hơn.');
         const name=safeLibraryFileName(String(index+1).padStart(2,'0')+'-'+librarySourceLabel[row.source]+'-'+row.photo.id.slice(0,50))+'.'+imageFileExtension(blob.type);
         items.push({name,blob});manifest.push({row,name});
       }
-      ensure();
+      check();
       if(items.length===1)await saveBlobToDownloads(items[0].blob,items[0].name,items[0].blob.type);
-      else{const zip=await makePhotoLibraryZip([...items,{name:'Danh-sach-va-ghi-chu.csv',blob:libraryCsv(manifest)}]);ensure();await saveBlobToDownloads(zip,safeLibraryFileName(projectName)+'-anh-'+Date.now()+'.zip','application/zip');}
-      if(allowed())setMessage('Đã xử lý tải '+items.length+' ảnh.');
-    }catch(e){if(allowed())setMessage(e instanceof Error?e.message:'Tải ảnh thất bại.');}
-    finally{busyRef.current=false;if(allowed())setBusy(false);}
+      else{const zip=await makePhotoLibraryZip([...items,{name:'Danh-sach-va-ghi-chu.csv',blob:libraryCsv(manifest)}]);check();await saveBlobToDownloads(zip,safeLibraryFileName(projectName)+'-anh-'+Date.now()+'.zip','application/zip');}
+      if(active())setMessage('Đã xử lý tải '+items.length+' ảnh.');
+    }catch(e){if(active())setMessage(e instanceof Error?e.message:'Tải ảnh thất bại.');}
+    finally{if(token===downloadGeneration.current){busyRef.current=false;if(alive.current)setBusy(false);}}
   }
   const floors=Array.from(new Set<string>(rows.map(r=>r.floor).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'vi'));
   const teams=Array.from(new Set<string>(rows.map(r=>r.team).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'vi'));
@@ -242,7 +263,7 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
   const checkbox=(r:LibraryRow)=><input aria-label={'Chọn '+r.label} className="h-4 w-4 shrink-0 accent-indigo-600" type="checkbox" checked={selected.includes(r.key)} disabled={busy||(!selected.includes(r.key)&&selected.length>=LIBRARY_BATCH_LIMIT)} onChange={()=>toggle(r.key)}/>;
   const viewButton=(r:LibraryRow)=><button type="button" disabled={viewLoading} onClick={()=>void openPhoto(r)} aria-label={'Xem '+r.label} className={actionButton}><ImageIcon className="h-4 w-4" aria-hidden="true"/>Xem</button>;
   const downloadButton=(r:LibraryRow)=><button type="button" disabled={busy} onClick={()=>void download([r.key])} aria-label="Tải ảnh" className={actionButton}><Download className="h-4 w-4" aria-hidden="true"/>Tải ảnh</button>;
-  if(!isCurrentUser(accessUid))return <p>Thư viện ảnh cần kết nối và quyền dự án đã xác minh.</p>;
+  if(!online||!isCurrentUser(accessUid))return <p>Thư viện ảnh cần kết nối và quyền dự án đã xác minh.</p>;
   return <div data-hnl-project-photo-library="true" className="min-w-0 space-y-3 text-xs text-slate-700">
     <p className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] leading-5 text-slate-600">Ảnh đã đồng bộ từ Mặt bằng, Quân số, Defect và Kho vật tư. Danh sách và Chi tiết chỉ đọc thông tin. Các kiểu biểu tượng tự tải ảnh thu nhỏ khi cuộn đến; nhấn Xem hoặc Tải ảnh để lấy ảnh gốc.</p>
     <div data-hnl-library-filters="true" className="min-w-0 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
