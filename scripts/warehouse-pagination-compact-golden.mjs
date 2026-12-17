@@ -63,6 +63,9 @@ try{
   assert.equal(await cards.first().getAttribute('data-hnl-warehouse-voucher-id'),'PAGE-0059');
   await search.fill('');
   const view=page.getByLabel('Kiểu hiển thị nhật ký kho',{exact:true});
+  if(width<1024)assert(await view.evaluate(el=>{
+    const bar=el.closest('[data-hnl-quick-view-bar]');return Math.abs(bar.getBoundingClientRect().width-bar.parentElement.clientWidth)<=2&&el.getBoundingClientRect().width>bar.clientWidth*.6;
+  }),'Mobile journal view selector must fill its row');
   // Compare actual rendered typography with the visible QuickSort controls.
   const viewToolbar=page.locator('[data-hnl-quick-view-sort-toolbar]').filter({has:view});
   const typography=await viewToolbar.evaluate(root=>{

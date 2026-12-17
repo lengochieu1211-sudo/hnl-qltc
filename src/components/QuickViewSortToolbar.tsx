@@ -8,7 +8,7 @@ interface QuickViewBarProps<K extends string> {
   ariaLabel?: string;
 }
 export function QuickViewBar<K extends string>({labels,value,onChange,ariaLabel='Kiểu hiển thị'}: QuickViewBarProps<K>) {
-  return <div data-hnl-quick-view-bar="true" className="flex min-w-0 max-w-full shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[11px] text-slate-700">
+  return <div data-hnl-quick-view-bar="true" className="flex w-full min-w-0 max-w-full shrink-0 items-center gap-2 rounded-xl lg:w-auto border border-slate-200 bg-white px-2.5 py-2 text-[11px] text-slate-700">
     <label className="flex min-w-0 flex-1 items-center gap-2 text-[11px] font-bold text-slate-600"><span data-hnl-quick-view-label="true" className="shrink-0">Hiển thị:</span>
       <select aria-label={ariaLabel} value={value} onChange={e=>{
         const next=e.target.value;

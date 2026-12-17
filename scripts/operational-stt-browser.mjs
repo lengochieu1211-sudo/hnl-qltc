@@ -42,6 +42,10 @@ try{
   const catalogUrl=url+'?mode=volume-view&dark='+(dark?1:0);
   await page.goto(catalogUrl);
   const selector=page.getByLabel('Kiểu hiển thị khối lượng');
+  await selector.waitFor();
+  if(width<1024)assert(await selector.evaluate(el=>{
+    const bar=el.closest('[data-hnl-quick-view-bar]');return Math.abs(bar.getBoundingClientRect().width-bar.parentElement.clientWidth)<=2&&el.getBoundingClientRect().width>bar.clientWidth*.6;
+  }),'Mobile volume view selector must fill its row');
   const catalogRows=page.locator('[data-hnl-volume-catalog-row]');
   const ids=()=>catalogRows.evaluateAll(rows=>rows.map(r=>r.getAttribute('data-hnl-volume-catalog-row')));
   await selector.waitFor();assert.equal(await selector.inputValue(),'card');

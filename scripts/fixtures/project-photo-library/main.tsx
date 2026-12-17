@@ -1,6 +1,7 @@
 import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {GlobalConfirmModal} from '../../../src/components/GlobalConfirmModal';
+import {GoogleConfigTab} from '../../../src/components/GoogleConfigTab';
 import {ProjectPhotoLibrary} from '../../../src/components/ProjectPhotoLibrary';
 import {QuickViewBar,QuickViewSortToolbar} from '../../../src/components/QuickViewSortToolbar';
 import {QuickSortBar} from '../../../src/components/QuickSortBar';
@@ -32,6 +33,8 @@ function ViewHarness({scope}:{scope:string}){
 if(params.get('viewHarness')==='1')root.render(<ViewHarness scope={params.get('scope')==='B'?'B':'A'}/>);
 else {
 root.render(<p>Đăng nhập kiểm thử</p>);
-signInWithEmulatorTestAccount(role).then(user=>root.render(<><ProjectPhotoLibrary {...parents} userRole={role} floorPlans={projectId==='library-golden-C'?[]:parents.floorPlans} projectId={projectId} accessUid={user.uid} projectName="Dự án thử"/><GlobalConfirmModal/></>)).catch(e=>root.render(<p role="alert">{String(e)}</p>));
+signInWithEmulatorTestAccount(role).then(user=>root.render(<>{params.get('settings')==='1'?
+  <GoogleConfigTab projectName="Dự án thử" setProjectName={()=>{}} contractorName="" setContractorName={()=>{}} inspectorName="" setInspectorName={()=>{}} projectLocation="" setProjectLocation={()=>{}} floorPlans={[...parents.floorPlans]} structureConfig={{enabled:false,label:'Khu',groups:[],defaultGroupId:''}} onSyncAll={async()=>({success:true})} isSyncing={false} fullAppData={parents} driveSyncStatus="idle" driveLastSyncTime={null} autoSyncEnabled={false} setAutoSyncEnabled={()=>{}} onDriveSyncUp={async()=>({success:true})} onDriveSyncDown={async()=>({success:true})} activeProjectId={projectId} userRole={role} roleResolved photoLibraryAccessUid={user.uid} trashReadReady/>
+  :<ProjectPhotoLibrary {...parents} userRole={role} floorPlans={projectId==='library-golden-C'?[]:parents.floorPlans} projectId={projectId} accessUid={user.uid} projectName="Dự án thử"/>}<GlobalConfirmModal/></>)).catch(e=>root.render(<p role="alert">{String(e)}</p>));
 
 }
