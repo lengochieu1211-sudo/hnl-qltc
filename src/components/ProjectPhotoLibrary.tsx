@@ -7,7 +7,7 @@ import { downloadFloorPlanBlobFromCloud, isFloorPlanCloudBinaryReady } from '../
 import type { FloorPlan } from '../types';
 import { isPhotoSharedCloudReady, type PhotoAttachment } from '../utils/photoStorage';
 import { mutateLibraryPhoto } from '../lib/projectPhotoLibraryLifecycle';
-import { formatDateTime } from '../utils/dateFormatter';
+import { formatDate, formatDateTime } from '../utils/dateFormatter';
 import { confirmAsync } from '../utils/confirmAsync';
 import type { UserRole } from '../utils/securityUtils';
 import { canMutateLibraryRow, photoTrashExpiry, type LibraryMutation } from '../utils/projectPhotoLibrary';
@@ -15,7 +15,7 @@ import { QuickSortBar } from './QuickSortBar';
 import { QuickViewBar, QuickViewSortToolbar } from './QuickViewSortToolbar';
 import { useViewPreferences } from '../hooks/useViewPreferences';
 import { saveBlobToDownloads } from '../utils/fileExport';
-import { collectLibraryRows, libraryFilterValues, searchLibraryRows, librarySourceLabel, safeLibraryFileName, imageFileExtension, makePhotoLibraryZip, libraryCsv, LIBRARY_BATCH_LIMIT, LIBRARY_BYTES_LIMIT, type LibraryParents, type LibraryRow, libraryPage, libraryViewLabels, sortLibraryRows, type LibraryViewMode, type LibraryPageSize, type LibrarySort } from '../utils/projectPhotoLibrary';
+import { collectLibraryRows, libraryFilterValues, searchLibraryRows, librarySourceLabel, safeLibraryFileName, imageFileExtension, makePhotoLibraryZip, libraryCsv, LIBRARY_BATCH_LIMIT, LIBRARY_BYTES_LIMIT, type LibraryParents, type LibraryRow, libraryPage, libraryViewLabels, sortLibraryRows, type LibraryViewMode, type LibraryPageSize, type LibrarySort, librarySelectionInFilter, libraryFileName, formatLibraryBytes, libraryRowDate } from '../utils/projectPhotoLibrary';
 
 export type PhotoTrashPurgeRequest = {projectId:string;accessUid:string;token:number;targets:readonly LibraryRow[]};
 interface Props extends LibraryParents {
@@ -126,7 +126,7 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
     document.addEventListener('keydown',dismissEscape,true);
     return()=>{document.removeEventListener('pointerdown',dismissOutside,true);document.removeEventListener('focusin',dismissOutside,true);document.removeEventListener('keydown',dismissEscape,true);};
   },[openFilter]);
-  const [page,setPage]=useState(1),[selected,setSelected]=useState<string[]>([]);
+  const [page,setPage]=useState(1),[selectedIds,setSelected]=useState<string[]>([]);
   const [pageSize,setPageSize]=useState<LibraryPageSize>(30),[sort,setSort]=useState<LibrarySort>('date'),[descending,setDescending]=useState(true);
   const [preferredMode,setMode]=useViewPreferences<LibraryViewMode>(VIEW_PREF,libraryViewLabels,'list');
   const mode=showDeleted?'list':preferredMode;
@@ -177,11 +177,14 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
     if(showDeleted)onTrashState?.(projectId,accessUid,online&&listVerified?rows:[],online&&listVerified&&userRole==='ADMIN',mutating);
   },[showDeleted,projectId,accessUid,rows,online,listVerified,userRole,mutating,onTrashState]);
   const filtered=useMemo(()=>sortLibraryRows(searchLibraryRows(rows,source,query,floor,team),sort,descending),[rows,source,query,floor,team,sort,descending]);
+  const selected=useMemo(()=>librarySelectionInFilter(selectedIds,filtered),[selectedIds,filtered]);
+  // Derived selection is safe immediately, before the effect prunes hidden IDs.
+  useEffect(()=>{setSelected(old=>{const next=librarySelectionInFilter(old,filtered);return next.length===old.length&&next.every((id,i)=>id===old[i])?old:next;});},[filtered]);
   const pagination=useMemo(()=>libraryPage(filtered,page,pageSize),[filtered,page,pageSize]);
   const {page:actualPage,count:pageCount,start,end,visible}=pagination;
   useEffect(()=>{setPage(1);},[source,query,floor,team,sort,descending,pageSize]);
   useEffect(()=>{if(page!==actualPage)setPage(actualPage);},[page,actualPage]);
-  useEffect(()=>{setSelected(old=>old.filter(id=>rows.some(r=>r.key===id)));if(view&&!rows.some(r=>r.key===view.id)){setView(null);viewGeneration.current++;if(viewUrl.current){URL.revokeObjectURL(viewUrl.current);viewUrl.current='';}}},[rows,view]);
+  useEffect(()=>{if(view&&!rows.some(r=>r.key===view.id)){setView(null);viewGeneration.current++;if(viewUrl.current){URL.revokeObjectURL(viewUrl.current);viewUrl.current='';}}},[rows,view]);
   async function readPhoto(row:LibraryRow,active:()=>boolean=()=>true):Promise<Blob>{
     const verify=()=>{ensure();if(!active())throw Error('Preview cancelled');};
     verify();
@@ -228,7 +231,8 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
     finally{if(alive.current&&token===viewGeneration.current)setViewLoading(false);}
   }
   const viewed=rows.find(r=>r.key===view?.id);
-  function toggle(id:string){setSelected(old=>old.includes(id)?old.filter(v=>v!==id):old.length>=LIBRARY_BATCH_LIMIT?old:[...old,id]);}
+  const displayDate=(r:LibraryRow)=>formatDate(libraryRowDate(r))||'—';
+  function toggle(id:string){setSelected(old=>{const current=librarySelectionInFilter(old,filtered);return current.includes(id)?current.filter(v=>v!==id):librarySelectionInFilter([...current,id],filtered);});}
   async function download(ids:string[]){
     if(mutationLock.current||busyRef.current||!ids.length||ids.length>LIBRARY_BATCH_LIMIT)return;
     const token=++downloadGeneration.current;
@@ -254,7 +258,7 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
   const floors=libraryFilterValues(rows,'floor');
   const teams=libraryFilterValues(rows,'team');
   const canChange=(row:LibraryRow)=>listVerified && canMutateLibraryRow(userRole,row,mutation);
-  const selectedRows=selected.map(id=>rows.find(r=>r.key===id));
+  const selectedRows=selected.map(id=>filtered.find(r=>r.key===id));
   const selectedCanChange=selectedRows.length>0 && selectedRows.every(r=>r && canChange(r));
   async function changePhotos(ids:string[],action:LibraryMutation=mutation,confirmedTargets?:readonly LibraryRow[]){
     if((externalBusy&&!confirmedTargets)||mutationLock.current||busyRef.current||viewLoading||!listVerified||!ids.length||(!confirmedTargets&&ids.length>LIBRARY_BATCH_LIMIT&&action!=='purge'))return;
@@ -304,7 +308,7 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
   };
   function renderNavigation(position:'top'|'bottom'){
     return <nav aria-label={'Phân trang ảnh '+(position==='top'?'phía trên':'phía dưới')} data-hnl-library-pagination={position} className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs">
-      <span className="font-medium text-slate-600" aria-live="polite">{filtered.length?start+1:0}–{end} / {filtered.length} ảnh{position==='top'&&<> · Đã chọn {selected.length}/{LIBRARY_BATCH_LIMIT}{filtered.length!==rows.length&&<> · Tổng {rows.length} ảnh</>}</>}</span>
+      <span className="font-medium text-slate-600" aria-live="polite">{filtered.length?start+1:0}–{end} / {filtered.length} ảnh{position==='top'&&<> · Đã chọn {selected.length}/{LIBRARY_BATCH_LIMIT}{selected.some(id=>!visible.some(r=>r.key===id))&&<> · {selected.filter(id=>!visible.some(r=>r.key===id)).length} ở trang khác</>}{filtered.length!==rows.length&&<> · Tổng {rows.length} ảnh</>}</>}</span>
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
         {position==='top' && <label className="flex shrink-0 items-center gap-1 text-slate-600"><span className="sm:hidden">Ảnh/tr</span><span className="hidden sm:inline">Ảnh/trang</span><select aria-label="Số ảnh mỗi trang" value={pageSize} onChange={e=>{const v=e.target.value;if(v==='all')setPageSize('all');else if(v==='30'||v==='50'||v==='100')setPageSize(Number(v) as LibraryPageSize);}} className="min-h-9 rounded-lg border border-slate-200 bg-white px-2"><option value="30">30</option><option value="50">50</option><option value="100">100</option><option value="all">Tất cả</option></select></label>}
         <div data-hnl-library-page-buttons="true" className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
@@ -316,7 +320,7 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
         </div>
       </div>
       {position==='top'&&<div data-hnl-library-selection-actions="true" className="flex min-w-0 flex-wrap items-center gap-1">
-      <button disabled={busy||mutating||!visible.length} onClick={()=>setSelected(old=>Array.from(new Set([...old,...visible.map(r=>r.key)])).slice(0,LIBRARY_BATCH_LIMIT))} className="min-h-9 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{pageSize==='all'||new Set([...selected,...visible.map(r=>r.key)]).size>LIBRARY_BATCH_LIMIT?'Chọn tối đa 30 ảnh':'Chọn trang này'}</button>
+      <button disabled={busy||mutating||!visible.length} onClick={()=>setSelected(old=>librarySelectionInFilter([...old,...visible.map(r=>r.key)],filtered))} className="min-h-9 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{pageSize==='all'||new Set([...selected,...visible.map(r=>r.key)]).size>LIBRARY_BATCH_LIMIT?'Chọn tối đa 30 ảnh':'Chọn trang này'}</button>
       <button disabled={busy||mutating} onClick={()=>setSelected([])} className="min-h-9 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Bỏ chọn</button>
       {!showDeleted&&<button disabled={busy||mutating||!selected.length} onClick={()=>void download(selected)} className="min-h-9 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50">Tải ảnh đã chọn</button>}
       {(userRole==='ADMIN'||userRole==='EDITOR')&&<button type="button" disabled={externalBusy||busy||mutating||viewLoading||!selectedCanChange} onClick={()=>void changePhotos(selected)} className={"min-h-9 rounded-xl border bg-white px-3 py-2 text-xs font-bold disabled:opacity-50 "+lifecycleButton(showDeleted)}>{showDeleted?'Khôi phục ảnh đã chọn':'Xóa ảnh đã chọn'}</button>}
@@ -349,7 +353,7 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
               <div className="text-[10px] leading-4 text-slate-500 mt-0.5">{r.photo.deletedAt?formatDateTime(r.photo.deletedAt):'Chưa rõ ngày xóa'}{expiry?<> · <span className={past?'text-amber-700 font-semibold':''}>{past?'Quá hạn':'còn '+days+' ngày'}</span> · Hết hạn {formatDateTime(expiry)}</>:null}</div>
               {r.photo.updatedByEmail&&<div className="text-[10px] text-slate-500 break-all">Xóa bởi: {r.photo.updatedByEmail}</div>}
             </div>
-            <span className="text-[10px] font-semibold bg-slate-100 text-slate-600 px-2 py-1 rounded-md shrink-0">{r.photo.fileSize? r.photo.fileSize>=1048576?(r.photo.fileSize/1048576).toFixed(1)+' MB':Math.max(1,Math.round(r.photo.fileSize/1024))+' KB':'—'}</span>
+            <span className="text-[10px] font-semibold bg-slate-100 text-slate-600 px-2 py-1 rounded-md shrink-0">{formatLibraryBytes(r.photo.fileSize)}</span>
           </div>
           <div data-hnl-pc-v35-actions="trash-record" data-hnl-trash-actions="true" className="grid min-w-0 grid-cols-2 gap-2">
             <button type="button" aria-label={'Khôi phục '+r.label} disabled={disabled} onClick={()=>void changePhotos([r.key],'restore')} className="min-w-0 min-h-10 px-2 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold flex items-center justify-center gap-1 text-center leading-4 disabled:opacity-50"><RotateCcw className="w-3.5 h-3.5 shrink-0"/>Khôi phục</button>
@@ -383,6 +387,7 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
     {viewLoading&&<p>Đang tải ảnh đầy đủ...</p>}
     {view&&viewed&&<div ref={previewRef} className="min-w-0 space-y-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm" data-hnl-library-full-preview="true">
       <div className="flex justify-between gap-2"><b className="text-[11px] leading-4 text-slate-600 break-words">{viewed.label}</b><button onClick={()=>{viewGeneration.current++;setView(null);if(viewUrl.current){URL.revokeObjectURL(viewUrl.current);viewUrl.current='';}}} className="min-h-10 shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Đóng ảnh</button></div>
+      <p data-hnl-library-filename="true" className="[overflow-wrap:anywhere] text-[11px] text-slate-500">{libraryFileName(viewed)} · {displayDate(viewed)} · {formatLibraryBytes(viewed.photo.fileSize)}</p>
       <img src={view.url} alt="Ảnh đầy đủ" className="w-full max-h-[55dvh] object-contain rounded-xl bg-slate-50"/>
       {viewed.photo.caption&&<p>Ghi chú ảnh: {viewed.photo.caption}</p>}{viewed.parentNote&&<p>Ghi chú bản ghi: {viewed.parentNote}</p>}<details className="text-[11px] text-slate-500"><summary className="cursor-pointer font-medium">Thông tin bản ghi</summary><p className="break-all">ID bản ghi: {viewed.photo.entityId}</p></details>
       <button disabled={busy||mutating} onClick={()=>void download([view.id])} className="min-h-10 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Tải bản ảnh đầy đủ</button>{mutationButton(viewed)}
@@ -393,12 +398,12 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
           <table data-hnl-library-details="true" className="w-max min-w-full table-auto whitespace-nowrap text-[11px] leading-4">
             <thead className="sticky top-0 z-10 bg-slate-50 font-bold text-slate-600"><tr className="h-8">{['Chọn','STT','Nguồn ảnh','Nội dung','Tầng','Đội','Ngày','Dung lượng','Ghi chú','Thao tác'].map(c=><th key={c} scope="col" className="px-2 py-1 text-left">{c}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">{visible.map((r,i)=><tr key={r.key} data-hnl-library-row={r.key} className={selected.includes(r.key)?'bg-indigo-50':'hover:bg-slate-50/60'}>
-              <td className="px-2 py-1">{checkbox(r)}</td><td className="px-2 py-1 tabular-nums">{start+i+1}</td><td className="px-2 py-1">{librarySourceLabel[r.source]}</td><td className="max-w-[280px] whitespace-normal break-words px-2 py-1 font-bold text-slate-800">{r.label}</td><td className="px-2 py-1">{r.floor||'—'}</td><td className="px-2 py-1">{r.team||'—'}</td><td className="px-2 py-1">{r.date||'—'}</td><td className="px-2 py-1">{r.photo.fileSize?(r.photo.fileSize/1048576).toFixed(2)+' MB':'—'}</td><td data-hnl-library-note="true" className="max-w-[240px] whitespace-normal break-words px-2 py-1">{r.photo.caption&&<p><span className="font-semibold">Ảnh: </span>{r.photo.caption}</p>}{r.parentNote&&<p><span className="font-semibold">Bản ghi: </span>{r.parentNote}</p>}{!r.photo.caption&&!r.parentNote?'—':null}</td><td className="px-2 py-1"><div className="flex gap-1">{viewButton(r)}{downloadButton(r)}{mutationButton(r)}</div></td>
+              <td className="px-2 py-1">{checkbox(r)}</td><td className="px-2 py-1 tabular-nums">{start+i+1}</td><td className="px-2 py-1">{librarySourceLabel[r.source]}</td><td className="max-w-[280px] whitespace-normal break-words px-2 py-1 font-bold text-slate-800">{r.label}<span data-hnl-library-filename="true" className="block text-[10px] font-normal text-slate-500 [overflow-wrap:anywhere]">{libraryFileName(r)}</span></td><td className="px-2 py-1">{r.floor||'—'}</td><td className="px-2 py-1">{r.team||'—'}</td><td className="px-2 py-1">{displayDate(r)}</td><td className="px-2 py-1">{formatLibraryBytes(r.photo.fileSize)}</td><td data-hnl-library-note="true" className="max-w-[240px] whitespace-normal break-words px-2 py-1">{r.photo.caption&&<p><span className="font-semibold">Ảnh: </span>{r.photo.caption}</p>}{r.parentNote&&<p><span className="font-semibold">Bản ghi: </span>{r.parentNote}</p>}{!r.photo.caption&&!r.parentNote?'—':null}</td><td className="px-2 py-1"><div className="flex gap-1">{viewButton(r)}{downloadButton(r)}{mutationButton(r)}</div></td>
             </tr>)}</tbody>
           </table>
         </div>
       </div>:mode==='list'?
-      <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">{visible.map((r,i)=><article key={r.key} data-hnl-library-row={r.key} className={'grid min-w-0 grid-cols-[auto_auto_auto_minmax(0,1fr)] items-center gap-2 px-3 py-2 lg:grid-cols-[auto_auto_auto_minmax(0,1fr)_auto] '+(selected.includes(r.key)?'bg-indigo-50':'hover:bg-slate-50/60')}>{checkbox(r)}<span className="text-slate-500 tabular-nums">{start+i+1}</span><ImageIcon className="h-5 w-5 shrink-0 text-indigo-600" aria-hidden="true"/><div className="min-w-0"><p className="[overflow-wrap:anywhere] font-bold text-slate-800">{r.label}</p><p className="[overflow-wrap:anywhere] text-[11px] text-slate-600">{librarySourceLabel[r.source]} · {r.floor||'—'}{r.team?' · '+r.team:''} · {showDeleted?'Xóa: '+(r.photo.deletedAt?new Date(r.photo.deletedAt).toLocaleString('vi-VN'):'Chưa rõ ngày'):r.date||'—'}</p>{showDeleted&&<p className="[overflow-wrap:anywhere] text-[10px] text-slate-500">{r.photo.fileName||r.photo.id}{r.photo.caption?' · '+r.photo.caption:''}</p>}</div><div className="col-span-full flex min-w-0 flex-wrap justify-end gap-1 lg:col-span-1">{viewButton(r)}{downloadButton(r)}{mutationButton(r)}</div></article>)}</div>:
+      <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">{visible.map((r,i)=><article key={r.key} data-hnl-library-row={r.key} className={'grid min-w-0 grid-cols-[auto_auto_auto_minmax(0,1fr)] items-center gap-2 px-3 py-2 lg:grid-cols-[auto_auto_auto_minmax(0,1fr)_auto] '+(selected.includes(r.key)?'bg-indigo-50':'hover:bg-slate-50/60')}>{checkbox(r)}<span className="text-slate-500 tabular-nums">{start+i+1}</span><ImageIcon className="h-5 w-5 shrink-0 text-indigo-600" aria-hidden="true"/><div className="min-w-0"><p className="[overflow-wrap:anywhere] font-bold text-slate-800">{r.label}</p><p className="[overflow-wrap:anywhere] text-[11px] text-slate-600">{librarySourceLabel[r.source]} · {r.floor||'—'}{r.team?' · '+r.team:''} · {displayDate(r)}</p><p data-hnl-library-filename="true" className="[overflow-wrap:anywhere] text-[10px] text-slate-500">{libraryFileName(r)} · {formatLibraryBytes(r.photo.fileSize)}</p></div><div className="col-span-full flex min-w-0 flex-wrap justify-end gap-1 lg:col-span-1">{viewButton(r)}{downloadButton(r)}{mutationButton(r)}</div></article>)}</div>:
       <div data-hnl-library-icon-grid={mode} className={'grid min-w-0 gap-2.5 '+iconGrid[mode]}>
       {visible.map(r=><article key={thumbnailScope+thumbnailKey(r)} data-hnl-library-row={r.key} className={'flex min-w-0 flex-col gap-2 rounded-xl border bg-white p-2.5 shadow-sm transition-colors '+(selected.includes(r.key)?'border-indigo-300 ring-1 ring-indigo-200':'border-slate-200')}>
         <button type="button" data-hnl-library-manual-view={r.key} disabled={viewLoading||mutating||showDeleted} onClick={()=>void openPhoto(r)} aria-label={'Xem '+r.label} className={'relative flex w-full items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-50 font-semibold text-indigo-600 hover:bg-indigo-50 disabled:opacity-50 '+(mode==='extra-large'?'aspect-[4/3]':mode==='large'?'aspect-square':mode==='medium'?'aspect-square':'aspect-square')}>
@@ -406,7 +411,8 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
         </button>
         <label className="flex min-h-7 items-center gap-2 text-[11px] font-semibold text-slate-700">{checkbox(r)}Chọn ảnh</label>
         <p className="[overflow-wrap:anywhere] font-bold text-slate-800">{librarySourceLabel[r.source]} · {r.label}</p>
-        {mode!=='small'&&<p className="break-words text-[11px] text-slate-600">{r.floor||'—'}{r.team?' · '+r.team:''} · {r.date||'—'}</p>}
+        {mode!=='small'&&<p className="break-words text-[11px] text-slate-600">{r.floor||'—'}{r.team?' · '+r.team:''} · {displayDate(r)}</p>}
+        {mode!=='small'&&<p data-hnl-library-filename="true" className="[overflow-wrap:anywhere] text-[10px] text-slate-500">{libraryFileName(r)} · {formatLibraryBytes(r.photo.fileSize)}</p>}
         {(mode==='large'||mode==='extra-large')&&<>{r.photo.caption&&<p className="break-words text-[11px] text-slate-600">{r.photo.caption}</p>}{r.parentNote&&<p className="break-words text-[11px] text-slate-600">{r.parentNote}</p>}</>}
         <div className="mt-auto flex min-w-0 flex-wrap gap-1">{downloadButton(r)}{mutationButton(r)}</div>
       </article>)}

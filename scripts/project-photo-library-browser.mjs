@@ -152,6 +152,20 @@ try{
   await choose('team',['Đội 1','Đội 2']);assert.equal(await page.locator('[data-hnl-library-row]').count(),2);
   await choose('source',['Quân số','Mặt bằng']);assert.equal(await page.locator('[data-hnl-library-row]').count(),1);
   await page.getByRole('button',{name:'Đặt lại bộ lọc',exact:true}).click();assert.equal(await page.locator('[data-hnl-library-row]').count(),4);
+  // A filter must remove hidden selections immediately; switching view retains matching selection.
+  const rowA=page.locator('[data-hnl-library-row="photo:a"]'),rowB=page.locator('[data-hnl-library-row="photo:b"]');
+  await rowA.getByRole('checkbox').check();await rowB.getByRole('checkbox').check();
+  await choose('source',['Quân số']);
+  assert.equal(await rowA.getByRole('checkbox').isChecked(),true);
+  assert.match(await page.locator('[data-hnl-library-pagination="top"]').textContent(),/Đã chọn 1\/30/);
+  await page.getByLabel('Kiểu hiển thị ảnh').selectOption('details');
+  assert.equal(await rowA.getByRole('checkbox').isChecked(),true);
+  assert.equal(await rowA.locator('[data-hnl-library-filename]').textContent(),'a.png');
+  await page.getByLabel('Kiểu hiển thị ảnh').selectOption('list');
+  await page.getByRole('button',{name:'Đặt lại bộ lọc',exact:true}).click();
+  assert.equal(await rowB.getByRole('checkbox').isChecked(),false);
+  assert.equal(await rowA.getByRole('checkbox').isChecked(),true);
+  await page.getByRole('button',{name:'Bỏ chọn',exact:true}).click();
   await page.screenshot({path:out+'/'+profile+'-filter-search-layout.png',fullPage:true});
   const layout=await page.locator('[data-hnl-quick-view-sort-toolbar]').evaluate(el=>{
     const view=el.querySelector('select[aria-label="Kiểu hiển thị ảnh"]').getBoundingClientRect();

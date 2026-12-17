@@ -130,14 +130,41 @@ export function libraryPage<T>(rows: readonly T[], requested: number, size: Libr
   const end = size === 'all' ? rows.length : Math.min(rows.length, start + size);
   return {page,count,start,end,visible:rows.slice(start,end)};
 }
+/** Keep selection within the current filter, but not just the current page. */
+export function librarySelectionInFilter(ids: readonly string[], filtered: readonly LibraryRow[]): string[] {
+  const keys = new Set(filtered.map(r=>r.key));
+  return [...new Set(ids)].filter(id=>keys.has(id)).slice(0,LIBRARY_BATCH_LIMIT);
+}
+export function libraryFileName(row: LibraryRow): string {
+  return row.photo.fileName?.trim() || row.label || row.photo.id;
+}
+export function formatLibraryBytes(bytes: number | undefined): string {
+  if(typeof bytes!=='number'||!Number.isFinite(bytes)||bytes<=0)return '—';
+  return bytes>=1048576?(bytes/1048576).toFixed(2)+' MB':Math.max(1,Math.round(bytes/1024))+' KB';
+}
+export function libraryRowDate(row: LibraryRow): string | number {
+  return row.date?.trim() || Number(row.photo.takenAt||row.photo.createdAt)||0;
+}
 export type LibrarySort = 'date' | 'name' | 'source' | 'floor' | 'size';
 export function sortLibraryRows(rows: readonly LibraryRow[], key: LibrarySort, descending: boolean): LibraryRow[] {
   const collator = new Intl.Collator('vi',{numeric:true,sensitivity:'base'});
   return [...rows].sort((a,b)=>{
-    const dateValue=(r:LibraryRow)=>r.photo.deleted||r.photo.deletedAt ? Number(r.photo.deletedAt)||0 : Date.parse(r.date)||Number(r.photo.takenAt||r.photo.createdAt)||0;
+    const dateValue=(r:LibraryRow)=>{
+      if(r.photo.deleted||r.photo.deletedAt)return Number(r.photo.deletedAt)||0;
+      const raw=libraryRowDate(r);
+      if(typeof raw==='number')return raw;
+      // Legacy Vietnamese dates must not be interpreted as US month/day.
+      const civil=/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/.exec(raw);
+      if(civil){
+        const [day,month,year]=civil.slice(1).map(Number);
+        const ms=Date.UTC(year,month-1,day),d=new Date(ms);
+        if(d.getUTCFullYear()===year&&d.getUTCMonth()===month-1&&d.getUTCDate()===day)return ms;
+      }
+      return Date.parse(raw)||Number(r.photo.takenAt||r.photo.createdAt)||0;
+    };
     const n = key==='date' ? dateValue(a)-dateValue(b)
       : key==='size' ? (Number(a.photo.fileSize)||0)-(Number(b.photo.fileSize)||0)
-      : collator.compare(key==='name'?a.label:key==='source'?librarySourceLabel[a.source]:a.floor,key==='name'?b.label:key==='source'?librarySourceLabel[b.source]:b.floor);
+      : collator.compare(key==='name'?libraryFileName(a):key==='source'?librarySourceLabel[a.source]:a.floor,key==='name'?libraryFileName(b):key==='source'?librarySourceLabel[b.source]:b.floor);
     return (descending?-n:n)||a.key.localeCompare(b.key);
   });
 }
