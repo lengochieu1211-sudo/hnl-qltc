@@ -429,7 +429,7 @@ try{
  const discarded=await read(a+'/photos/c');
  assert(discarded.trashDiscardedAt.integerValue);assert.equal(discarded.chunkCount.integerValue,'0');
  await ap.getByRole('button',{name:'Dọn sạch',exact:true}).click();
- await ap.getByRole('button',{name:'Dọn sạch',exact:true}).last().click();
+ await ap.locator('button:enabled').filter({hasText:/^Dọn sạch$/}).click();
  await trashSection.getByText('Ảnh đã xóa (0)',{exact:true}).waitFor({timeout:30000});
  assert.equal(await trashSection.locator('[data-hnl-library-row]').count(),0);
  await ap.getByRole('button',{name:'Đóng Thùng rác'}).click();
