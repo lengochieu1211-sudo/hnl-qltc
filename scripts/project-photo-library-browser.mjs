@@ -313,7 +313,7 @@ try{
 
  // Mutations use the same real Firestore Rules in the isolated emulator.
  for(const role of ['ADMIN','EDITOR'])await seed(a+'/members/'+role.toLowerCase()+'@hnl.test',{email:role.toLowerCase()+'@hnl.test',role,active:true,assignedAt:1});
- async function read(path){const r=await fetch(base+path,{headers:{Authorization:'Bearer owner'}});assert(r.ok,await r.text());return (await r.json()).fields;}
+ async function read(path){const r=await fetch(base+path,{headers:{Authorization:'Bearer owner'}});if(!r.ok)throw Error(await r.text());return (await r.json()).fields;}
  const fixedParent=await read(a+'/inventory/I'),fixedChunk=await read(a+'/photos/b/chunks/0'),fixedFloor=await read(a+'/floor_plans/F');
  const beforeMutation=await read(a+'/photos/b');
  async function rolePage(role,width=393){
