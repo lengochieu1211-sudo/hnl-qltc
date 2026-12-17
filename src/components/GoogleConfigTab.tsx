@@ -52,6 +52,8 @@ import { getFloorPlanImageCacheSnapshot, getFloorPlanImageOutboxSnapshot } from 
 import { getProjectPhotoDiagnosticSnapshot } from '../utils/photoStorage';
 import { HealthCenterPanel } from '../healthCenter/HealthCenterPanel';
 import { SettingsAccordionCard } from './SettingsAccordionCard';
+import type { LibraryRow } from '../utils/projectPhotoLibrary';
+import type { PhotoTrashPurgeRequest } from './ProjectPhotoLibrary';
 const LazyProjectPhotoLibrary = React.lazy(() => import('./ProjectPhotoLibrary').then(m => ({ default: m.ProjectPhotoLibrary })));
 import { UserGuideCenter } from './UserGuideCenter';
 import { WarehouseDeletedVoucherRecovery, type WarehouseTrashPurgeRequest } from './WarehouseDeletedVoucherRecovery';
@@ -227,16 +229,18 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
   const [warehousePurgeRequest, setWarehousePurgeRequest] = useState<WarehouseTrashPurgeRequest | null>(null);
   const [equipmentPurgeRequest, setEquipmentPurgeRequest] = useState<EquipmentTrashPurgeRequest | null>(null);
   const [trashRefreshToken, setTrashRefreshToken] = useState(0);
-  const [photoTrash, setPhotoTrash] = useState({projectId:'', accessUid:'', count:0, ready:false, mutating:false});
+  const [photoTrash, setPhotoTrash] = useState<{projectId:string;accessUid:string;count:number;ready:boolean;mutating:boolean;targets:readonly LibraryRow[]}>({projectId:'', accessUid:'', count:0, ready:false, mutating:false,targets:[]});
+  const [photoPurgeRequest,setPhotoPurgeRequest]=useState<PhotoTrashPurgeRequest|null>(null);
+  const photoPurgeSequenceRef=React.useRef(0);
   const [trashBulkBusy, setTrashBulkBusy] = useState(false);
   const trashBulkBusyRef = React.useRef(false);
   const trashProjectRef = React.useRef(activeProjectId);
   trashProjectRef.current = activeProjectId;
   const photoAccessRef = React.useRef(photoLibraryAccessUid);
   photoAccessRef.current = photoLibraryAccessUid;
-  const onPhotoTrashState = React.useCallback((projectId:string, accessUid:string, count:number, ready:boolean, mutating:boolean) => {
+  const onPhotoTrashState = React.useCallback((projectId:string, accessUid:string, targets:readonly LibraryRow[], ready:boolean, mutating:boolean) => {
     if (projectId !== trashProjectRef.current || accessUid !== photoAccessRef.current) return;
-    setPhotoTrash(prev => prev.projectId===projectId&&prev.accessUid===accessUid&&prev.count===count&&prev.ready===ready&&prev.mutating===mutating ? prev : {projectId,accessUid,count,ready,mutating});
+    setPhotoTrash(prev => prev.projectId===projectId&&prev.accessUid===accessUid&&prev.count===targets.length&&prev.ready===ready&&prev.mutating===mutating&&JSON.stringify(prev.targets)===JSON.stringify(targets) ? prev : {projectId,accessUid,count:targets.length,ready,mutating,targets});
   }, []);
   const [equipmentTrash, setEquipmentTrash] = useState<{ projectId: string; ready: boolean; mutating: boolean; count: number; targets: EquipmentTrashTarget[] }>({ projectId: '', ready: false, mutating: false, count: 0, targets: [] });
   const onWarehouseTrashCount = React.useCallback((projectId: string, targets: readonly WarehouseTrashTarget[], ready: boolean, mutating: boolean) => {
@@ -254,7 +258,8 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
     ++trashSheetEpochRef.current;
     setWarehouseTrash({projectId: '', ready: false, mutating: false, targets: []});
     setEquipmentTrash({projectId: '', ready: false, mutating: false, count: 0, targets: []});
-    setPhotoTrash({projectId:'', accessUid:'', count:0, ready:false, mutating:false});
+    setPhotoTrash({projectId:'', accessUid:'', count:0, ready:false, mutating:false,targets:[]});
+    setPhotoPurgeRequest(null);
   }, []);
   const canSeeEquipmentTrash = Boolean(userRole === 'ADMIN' && roleResolved && activeProjectId && FIREBASE_ONLY_RUNTIME);
   const warehouseReady = canSeeEquipmentTrash && warehouseTrash.projectId === activeProjectId && warehouseTrash.ready;
@@ -267,7 +272,7 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
   const otherTrashMutating = trashBulkBusy || (warehouseTrash.projectId === activeProjectId && warehouseTrash.mutating) || (equipmentTrash.projectId === activeProjectId && equipmentTrash.mutating);
   const trashMutating = otherTrashMutating || (photoTrashCurrent && photoTrash.mutating);
   const allTrashReady = Boolean(trashReadReady && (!canSeeEquipmentTrash || (warehouseReady && equipmentReady)) && syncDiagnostics?.online !== false);
-  const purgeableTrashCount = trashOperations.length + warehouseTrashCount + equipmentTrashCount;
+  const purgeableTrashCount = trashOperations.length + warehouseTrashCount + equipmentTrashCount + photoTrashCount;
   const combinedTrashReady = allTrashReady && (!canSeeEquipmentTrash || photoReady);
   const totalTrashCount = trashOperations.length + warehouseTrashCount + equipmentTrashCount + photoTrashCount;
   const formatTrashBytes = (bytes: number) => {
@@ -1170,15 +1175,15 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
       >
         <div className="space-y-3.5">
           <div className="space-y-1.5 text-[10px] leading-4">
-            <p className="text-slate-600">Mục đã xóa được giữ để khôi phục theo thời hạn bạn chọn. Dự án có Thùng rác riêng. Dữ liệu dự án và phiếu kho theo thời hạn lúc xóa; thiết bị theo thời hạn hiện tại nhưng mục quá hạn chỉ dọn khi xác nhận.</p>
-            <p className="text-amber-800">Lưu ý: Bỏ phiếu kho khỏi Thùng rác hiện chưa xóa lịch sử và ảnh của phiếu. Ảnh đã xóa được giữ riêng để khôi phục, không tự dọn.</p>
+            <p className="text-slate-600">Mục đã xóa được giữ để khôi phục theo thời hạn bạn chọn. Dự án có Thùng rác riêng. Dữ liệu dự án, phiếu kho và ảnh theo thời hạn lúc xóa; ảnh cũ và thiết bị theo thời hạn hiện tại. Dọn ảnh và thiết bị quá hạn cần xác nhận.</p>
+            <p className="text-amber-800">Lưu ý: Bỏ phiếu kho khỏi Thùng rác hiện chưa xóa lịch sử và ảnh của phiếu. Xóa vĩnh viễn ảnh loại bỏ khả năng khôi phục trong ứng dụng; tệp Cloud chưa được dọn để bảo vệ ảnh dùng chung.</p>
           </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <label className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex items-center justify-between gap-3">
             <div>
               <div className="text-[11px] font-bold text-slate-800">Bật Thùng rác</div>
-              <div className="text-[10px] leading-4 text-slate-500">Tắt: dữ liệu dự án và phiếu kho xóa mới không được giữ để khôi phục. Thiết bị và ảnh có chính sách riêng.</div>
+              <div className="text-[10px] leading-4 text-slate-500">Tắt: dữ liệu dự án và phiếu kho xóa mới không được giữ để khôi phục. Ảnh xóa mới cũng không được đưa vào Thùng rác; thiết bị giữ mã gốc.</div>
             </div>
             <input
               type="checkbox"
@@ -1206,25 +1211,28 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
           <div className="text-slate-600">
             {combinedTrashReady ? <><b className="text-slate-900">{totalTrashCount}</b> mục đã xóa</> : <span role="status">{syncDiagnostics?.online === false ? 'Ngoại tuyến – chưa xác minh tổng số mục' : 'Chưa xác minh đủ dữ liệu Thùng rác'}</span>}
           </div>
-          {userRole === 'ADMIN' && allTrashReady && purgeableTrashCount > 0 && (
+          {userRole === 'ADMIN' && combinedTrashReady && purgeableTrashCount > 0 && (
             <button
               type="button"
               disabled={trashMutating}
               onClick={async () => {
-                if (trashBulkBusyRef.current || trashMutating || !allTrashReady || !activeProjectId) return;
+                if (trashBulkBusyRef.current || trashMutating || !combinedTrashReady || !activeProjectId) return;
                 trashBulkBusyRef.current = true; setTrashBulkBusy(true);
                 const confirmedProject = activeProjectId;
                 const sheetEpoch = trashSheetEpochRef.current;
                 const confirmedOperations = trashOperations.filter(item => item.projectId === confirmedProject).map(({id, deletedAt}) => ({id, deletedAt}));
                 const confirmedWarehouse = warehouseReady ? snapshotWarehouseTrashTargets(warehouseTrash.targets) : [];
                 const confirmedEquipment = equipmentReady ? snapshotEquipmentTrashTargets(equipmentTrash.targets) : [];
+                const confirmedPhoto = photoReady ? photoTrash.targets.map(r=>({...r,photo:{...r.photo}})) : [];
+                const confirmedPhotoUid=photoLibraryAccessUid||'';
                 try {
-                  if (!(await confirmAsync('Dọn các mục trong Thùng rác? Chỉ dọn ' + (confirmedOperations.length + confirmedWarehouse.length + confirmedEquipment.length) + ' mục đã xác nhận. Mục đã dọn sẽ không thể khôi phục. Riêng phiếu kho hiện vẫn giữ lịch sử và ảnh. Thiết bị giữ mã gốc và dữ liệu đặt hàng. Ảnh đã xóa không nằm trong lần dọn này.', { confirmLabel: 'Dọn sạch' }))) return;
+                  if (!(await confirmAsync('Dọn các mục trong Thùng rác? Chỉ dọn ' + (confirmedOperations.length + confirmedWarehouse.length + confirmedEquipment.length + confirmedPhoto.length) + ' mục đã xác nhận. Mục đã dọn sẽ không thể khôi phục. Riêng phiếu kho hiện vẫn giữ lịch sử và ảnh. Thiết bị giữ mã gốc và dữ liệu đặt hàng. Ảnh sẽ bị bỏ khỏi Thùng rác, không thể khôi phục; tệp Cloud được giữ để tránh mất ảnh dùng chung.', { confirmLabel: 'Dọn sạch' }))) return;
                   if (trashProjectRef.current !== confirmedProject || trashSheetEpochRef.current !== sheetEpoch) return;
                   if (confirmedOperations.length > 0) await onEmptyTrash?.(confirmedProject, confirmedOperations);
                   if (trashProjectRef.current !== confirmedProject || trashSheetEpochRef.current !== sheetEpoch) return;
                   if (confirmedWarehouse.length > 0) setWarehousePurgeRequest(previous => ({projectId: confirmedProject, token: (previous?.token || 0) + 1, targets: confirmedWarehouse}));
                   if (confirmedEquipment.length > 0) setEquipmentPurgeRequest(previous => ({projectId: confirmedProject, token: (previous?.token || 0) + 1, targets: confirmedEquipment}));
+                  if(confirmedPhoto.length>0 && confirmedPhotoUid===photoAccessRef.current)setPhotoPurgeRequest({projectId:confirmedProject,accessUid:confirmedPhotoUid,token:++photoPurgeSequenceRef.current,targets:confirmedPhoto});
                 } catch (err) { alert('Chưa dọn xong: ' + (err instanceof Error ? err.message : String(err))); }
                 finally { trashBulkBusyRef.current = false; setTrashBulkBusy(false); }
               }}
@@ -1238,7 +1246,7 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
         {canSeeEquipmentTrash && <button type="button" data-hnl-trash-refresh="true" disabled={trashMutating || syncDiagnostics?.online === false} onClick={() => { if (trashMutating) return; resetTrashReads(); onRefreshTrash?.(); setTrashRefreshToken(value => value + 1); }} className="min-h-10 rounded-lg border border-slate-300 px-3 text-xs font-bold text-indigo-700 disabled:opacity-50">Kiểm tra lại toàn bộ</button>}
         {!trashSettings.enabled && (
           <div className="text-[10px] leading-4 text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2.5">
-            Thùng rác dữ liệu dự án và phiếu kho đang tắt. Thiết bị vẫn giữ mã gốc và cần xác nhận dọn. Ảnh đã xóa vẫn được giữ để khôi phục; không tự dọn.
+            Thùng rác dữ liệu dự án và phiếu kho đang tắt. Thiết bị vẫn giữ mã gốc và cần xác nhận dọn. Ảnh xóa mới không được đưa vào Thùng rác.
           </div>
         )}
 
@@ -1309,7 +1317,7 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
             <h3 className="text-xs font-bold text-slate-800">Ảnh đã xóa ({photoReady ? photoTrashCount : '…'})</h3>
             {photoLibraryAccessUid ? (
               <React.Suspense fallback={<p className="text-[11px] text-slate-500">Đang mở danh sách ảnh...</p>}>
-                <LazyProjectPhotoLibrary key={`photo-trash:${activeProjectId}:${photoLibraryAccessUid}`} scope="trash" projectId={activeProjectId} accessUid={photoLibraryAccessUid} userRole={userRole} projectName={projectName} floorPlans={floorPlans} crewRecords={fullAppData?.crewRecords || []} defects={fullAppData?.defects || []} inventory={fullAppData?.inventory || []} refreshToken={trashRefreshToken} externalBusy={otherTrashMutating} onTrashState={onPhotoTrashState} />
+                <LazyProjectPhotoLibrary key={`photo-trash:${activeProjectId}:${photoLibraryAccessUid}`} scope="trash" projectId={activeProjectId} accessUid={photoLibraryAccessUid} userRole={userRole} projectName={projectName} floorPlans={floorPlans} crewRecords={fullAppData?.crewRecords || []} defects={fullAppData?.defects || []} inventory={fullAppData?.inventory || []} refreshToken={trashRefreshToken} externalBusy={otherTrashMutating} retentionDays={trashSettings.retentionDays} purgeRequest={photoPurgeRequest} onTrashState={onPhotoTrashState} />
               </React.Suspense>
             ) : <p className="text-[10px] text-slate-500">Cần kết nối và xác minh quyền ADMIN để xem ảnh đã xóa.</p>}
           </section>

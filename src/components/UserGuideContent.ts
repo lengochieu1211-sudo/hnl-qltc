@@ -396,7 +396,7 @@ export const guideGroups: GuideGroup[] = [
       T('settings-trash','Thùng rác & phục hồi','Khôi phục trước khi xóa vĩnh viễn.',[
         'Mở Cài đặt → Thùng rác.',
         'Lọc đúng bản ghi/phiếu cần khôi phục và kiểm tra thông tin liên quan.',
-        'ADMIN mở phần Ảnh đã xóa trong Thùng rác để khôi phục ảnh về bản ghi gốc. Ảnh không được xóa trong thao tác Dọn sạch.',
+        'ADMIN mở phần Ảnh đã xóa trong Thùng rác để khôi phục ảnh về bản ghi gốc. Ảnh có thời hạn lưu, Khôi phục và Xóa vĩnh viễn; Dọn sạch bao gồm ảnh đã xác nhận. Tệp Cloud chưa được xóa vật lý để tránh ảnh hưởng ảnh dùng chung.',
         'Khôi phục nếu có thể, sau đó xác minh trạng thái nguồn và ảnh.',
         'Chỉ cân nhắc xóa vĩnh viễn sau kiểm toán tham chiếu dữ liệu/ảnh và bản sao lưu.'
       ],{caution:'Không xóa Cloud “mù”; dữ liệu/ảnh có thể còn được bản ghi khác tham chiếu.'})

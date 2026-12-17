@@ -46,6 +46,13 @@ export interface PhotoAttachment {
   deletedAt?: number | null;
   deletedByUid?: string | null;
   deletedBy?: string | null;
+  // Trash lifecycle metadata (optional for older attachment records).
+  trashDiscardedAt?: number | null;
+  trashDiscardedByUid?: string | null;
+  photoTrashExpiresAt?: number | null;
+  binaryPurgedAt?: number | null;
+  binaryRetainedSharedAt?: number | null;
+  updatedByEmail?: string;
   binaryUploadState?: 'pending' | 'ready' | 'deleted' | string;
   // Local-only owner of the pending media mutation. This is intentionally distinct
   // from createdByUid so another editor can safely edit media created by someone else.

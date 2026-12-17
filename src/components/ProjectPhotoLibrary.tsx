@@ -7,19 +7,22 @@ import { downloadFloorPlanBlobFromCloud, isFloorPlanCloudBinaryReady } from '../
 import type { FloorPlan } from '../types';
 import { isPhotoSharedCloudReady, type PhotoAttachment } from '../utils/photoStorage';
 import { mutateLibraryPhoto } from '../lib/projectPhotoLibraryLifecycle';
+import { formatDateTime } from '../utils/dateFormatter';
 import { confirmAsync } from '../utils/confirmAsync';
 import type { UserRole } from '../utils/securityUtils';
-import { canMutateLibraryRow, type LibraryMutation } from '../utils/projectPhotoLibrary';
+import { canMutateLibraryRow, photoTrashExpiry, type LibraryMutation } from '../utils/projectPhotoLibrary';
 import { QuickSortBar } from './QuickSortBar';
 import { QuickViewBar, QuickViewSortToolbar } from './QuickViewSortToolbar';
 import { useViewPreferences } from '../hooks/useViewPreferences';
 import { saveBlobToDownloads } from '../utils/fileExport';
 import { collectLibraryRows, libraryFilterValues, searchLibraryRows, librarySourceLabel, safeLibraryFileName, imageFileExtension, makePhotoLibraryZip, libraryCsv, LIBRARY_BATCH_LIMIT, LIBRARY_BYTES_LIMIT, type LibraryParents, type LibraryRow, libraryPage, libraryViewLabels, sortLibraryRows, type LibraryViewMode, type LibraryPageSize, type LibrarySort } from '../utils/projectPhotoLibrary';
 
+export type PhotoTrashPurgeRequest = {projectId:string;accessUid:string;token:number;targets:readonly LibraryRow[]};
 interface Props extends LibraryParents {
   projectId:string; accessUid:string; projectName:string; userRole?:UserRole;
   scope?:'active'|'trash'; refreshToken?:number; externalBusy?:boolean;
-  onTrashState?:(projectId:string,accessUid:string,count:number,ready:boolean,mutating:boolean)=>void;
+  retentionDays?:number; purgeRequest?:PhotoTrashPurgeRequest|null;
+  onTrashState?:(projectId:string,accessUid:string,targets:readonly LibraryRow[],ready:boolean,mutating:boolean)=>void;
 }
 // v2 resets the old implicit large-icon preference once; later user choices persist.
 const VIEW_PREF='hnl:photo-library:view-mode:v2';
@@ -100,7 +103,7 @@ function LibraryThumbnail({rowKey,pool,load,allowed,fallback}:{rowKey:string;poo
 function assertPhotoScope(photo:PhotoAttachment, row:LibraryRow, projectId:string) {
   if(photo.id!==row.photo.id || photo.projectId!==projectId || photo.entityId!==row.photo.entityId || photo.entityType!==row.source || photo.category!==row.photo.category || photo.deleted || photo.deletedAt || photo.binaryUploadState==='deleted' || !isPhotoSharedCloudReady(photo)) throw Error('Ảnh không còn thuộc phạm vi được xem.');
 }
-export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projectName,userRole='VIEWER',crewRecords,defects,inventory,floorPlans,scope='active',refreshToken=0,externalBusy=false,onTrashState}) => {
+export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projectName,userRole='VIEWER',crewRecords,defects,inventory,floorPlans,scope='active',refreshToken=0,externalBusy=false,retentionDays=7,purgeRequest,onTrashState}) => {
   const showDeleted=scope==='trash';
   const mutation:LibraryMutation=showDeleted?'restore':'delete';
   const roleRef=useRef(userRole);roleRef.current=userRole;
@@ -171,8 +174,8 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
     return()=>{window.removeEventListener('offline',hide);window.removeEventListener('online',reconnect);};
   },[]);
   useEffect(()=>{
-    if(showDeleted)onTrashState?.(projectId,accessUid,online&&listVerified?rows.length:0,online&&listVerified&&userRole==='ADMIN',mutating);
-  },[showDeleted,projectId,accessUid,rows.length,online,listVerified,userRole,mutating,onTrashState]);
+    if(showDeleted)onTrashState?.(projectId,accessUid,online&&listVerified?rows:[],online&&listVerified&&userRole==='ADMIN',mutating);
+  },[showDeleted,projectId,accessUid,rows,online,listVerified,userRole,mutating,onTrashState]);
   const filtered=useMemo(()=>sortLibraryRows(searchLibraryRows(rows,source,query,floor,team),sort,descending),[rows,source,query,floor,team,sort,descending]);
   const pagination=useMemo(()=>libraryPage(filtered,page,pageSize),[filtered,page,pageSize]);
   const {page:actualPage,count:pageCount,start,end,visible}=pagination;
@@ -253,17 +256,17 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
   const canChange=(row:LibraryRow)=>listVerified && canMutateLibraryRow(userRole,row,mutation);
   const selectedRows=selected.map(id=>rows.find(r=>r.key===id));
   const selectedCanChange=selectedRows.length>0 && selectedRows.every(r=>r && canChange(r));
-  async function changePhotos(ids:string[]){
-    if(externalBusy||mutationLock.current||busyRef.current||viewLoading||!listVerified||!ids.length||ids.length>LIBRARY_BATCH_LIMIT)return;
-    const chosen=ids.map(id=>rowRef.current.find(r=>r.key===id));
-    if(!chosen.every((r):r is LibraryRow=>Boolean(r && canChange(r))))return;
-    const action=mutation, role=userRole, token=generation.current;
+  async function changePhotos(ids:string[],action:LibraryMutation=mutation,confirmedTargets?:readonly LibraryRow[]){
+    if((externalBusy&&!confirmedTargets)||mutationLock.current||busyRef.current||viewLoading||!listVerified||!ids.length||(!confirmedTargets&&ids.length>LIBRARY_BATCH_LIMIT&&action!=='purge'))return;
+    const chosen=confirmedTargets?[...confirmedTargets]:ids.map(id=>rowRef.current.find(r=>r.key===id));
+    if(!chosen.every((r):r is LibraryRow=>Boolean(r && listVerified && canMutateLibraryRow(userRole,r,action))))return;
+    const role=userRole, token=generation.current;
     const active=()=>allowed() && token===generation.current && roleRef.current===role;
-    const verb=action==='delete'?'Xóa':'Khôi phục';
+    const verb=action==='delete'?'Xóa':action==='purge'?'Xóa vĩnh viễn':'Khôi phục';
     mutationLock.current=true;setMutating(true);
     try{
-      const confirmed=await confirmAsync(action==='delete'
-        ? 'Xóa '+chosen.length+' ảnh khỏi thư viện và bản ghi gốc? Tệp ảnh được giữ trên Cloud để ADMIN khôi phục tại Cài đặt → Thùng rác → Ảnh đã xóa. Không xóa bản ghi gốc.'
+      const confirmed=confirmedTargets || await confirmAsync(action==='purge' ? 'Xóa vĩnh viễn '+chosen.length+' ảnh khỏi Thùng rác? Không thể khôi phục từ ứng dụng. Tệp Cloud được giữ để tránh mất ảnh dùng chung.' : action==='delete'
+        ? 'Xóa '+chosen.length+' ảnh khỏi thư viện và bản ghi gốc? Nếu bật Thùng rác, ADMIN có thể khôi phục tại Cài đặt → Thùng rác. Không xóa bản ghi gốc.'
         : 'Khôi phục '+chosen.length+' ảnh về đúng bản ghi gốc?',{title:verb+' ảnh',confirmLabel:verb+' '+chosen.length+' ảnh',cancelLabel:'Hủy'});
       if(!confirmed||!active())return;
       let done=0;const failures:string[]=[];
@@ -280,6 +283,12 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
       }
     }finally{mutationLock.current=false;if(alive.current)setMutating(false);}
   }
+  const seenPurgeToken=useRef(0);
+  useEffect(()=>{
+    if(!showDeleted||!purgeRequest||purgeRequest.projectId!==projectId||purgeRequest.accessUid!==accessUid||purgeRequest.token===seenPurgeToken.current)return;
+    seenPurgeToken.current=purgeRequest.token;
+    void changePhotos(purgeRequest.targets.map(r=>r.key),'purge',purgeRequest.targets);
+  },[showDeleted,purgeRequest,projectId,accessUid]);
   const renderFilter=(kind:'source'|'floor'|'team',label:string,allLabel:string,options:readonly {value:string;label:string}[],values:string[],setValues:React.Dispatch<React.SetStateAction<string[]>>)=>{
     const selectedLabels=options.filter(o=>values.includes(o.value)).map(o=>o.label);
     const summary=values.length===0?allLabel:values.length===1?(selectedLabels[0]||values[0]):values.length+' '+(kind==='source'?'nguồn':kind==='floor'?'tầng':'đội');
@@ -321,10 +330,38 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
   const mutationButton=(r:LibraryRow)=>canChange(r)?<button type="button" disabled={externalBusy||busy||mutating||viewLoading} onClick={()=>void changePhotos([r.key])} aria-label={(showDeleted?'Khôi phục ':'Xóa ')+r.label} className={"inline-flex min-h-9 max-w-full items-center gap-1 rounded-lg border bg-white px-2 text-xs font-semibold disabled:opacity-50 "+lifecycleButton(showDeleted)}>{showDeleted?<RotateCcw className="h-4 w-4"/>:<Trash2 className="h-4 w-4"/>}{showDeleted?'Khôi phục':'Xóa'}</button>:null;
   if(showDeleted&&userRole!=='ADMIN')return null;
   if(!online||!isCurrentUser(accessUid))return <p>{showDeleted?'Ảnh đã xóa cần kết nối và quyền ADMIN đã xác minh.':'Thư viện ảnh cần kết nối và quyền dự án đã xác minh.'}</p>;
+  if(showDeleted){
+    const sorted=sortLibraryRows(rows,'date',true);
+    const overdue=sorted.filter(r=>{const expires=photoTrashExpiry(r.photo,retentionDays);return expires>0&&expires<=Date.now();});
+    const disabled=externalBusy||mutating||loading||!listVerified;
+    return <div data-hnl-project-photo-library="true" data-hnl-photo-scope="trash" className="min-w-0 space-y-2">
+      {message&&<p role="status" className="break-words text-[11px] text-slate-600">{message}</p>}
+      {loading?<p className="text-[10px] text-slate-500">Đang đọc ảnh đã xóa...</p>:!listVerified?<p className="text-[10px] text-slate-500">Chưa xác minh được danh sách ảnh.</p>:!sorted.length?<p className="text-[10px] text-slate-500">Không có ảnh đã xóa.</p>:<>
+      {overdue.length>0&&<button type="button" disabled={disabled} onClick={()=>void changePhotos(overdue.map(r=>r.key),'purge')} className="min-h-10 rounded-lg border border-rose-200 bg-rose-50 px-3 text-[11px] font-bold text-rose-700 disabled:opacity-50">Dọn {overdue.length} ảnh quá hạn</button>}
+      {sorted.map(r=>{
+        const expiry=photoTrashExpiry(r.photo,retentionDays), past=expiry>0&&expiry<=Date.now();
+        const days=expiry?Math.max(0,Math.ceil((expiry-Date.now())/86400000)):0;
+        return <article key={r.key} data-hnl-library-row={r.key} data-hnl-trash-row="photo" className="min-w-0 rounded-xl border border-slate-200 bg-white p-3 space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            <div data-hnl-trash-info="true" className="min-w-0 flex-1 break-words">
+              <div className="text-[11px] font-bold leading-4 text-slate-800 break-words">{r.label}</div>
+              <div className="text-[10px] text-slate-500 break-words">{librarySourceLabel[r.source]}{r.floor?' · '+r.floor:''}{r.team?' · '+r.team:''} · {r.photo.fileName||r.photo.id}</div>
+              <div className="text-[10px] leading-4 text-slate-500 mt-0.5">{r.photo.deletedAt?formatDateTime(r.photo.deletedAt):'Chưa rõ ngày xóa'}{expiry?<> · <span className={past?'text-amber-700 font-semibold':''}>{past?'Quá hạn':'còn '+days+' ngày'}</span> · Hết hạn {formatDateTime(expiry)}</>:null}</div>
+              {r.photo.updatedByEmail&&<div className="text-[10px] text-slate-500 break-all">Xóa bởi: {r.photo.updatedByEmail}</div>}
+            </div>
+            <span className="text-[10px] font-semibold bg-slate-100 text-slate-600 px-2 py-1 rounded-md shrink-0">{r.photo.fileSize? r.photo.fileSize>=1048576?(r.photo.fileSize/1048576).toFixed(1)+' MB':Math.max(1,Math.round(r.photo.fileSize/1024))+' KB':'—'}</span>
+          </div>
+          <div data-hnl-pc-v35-actions="trash-record" data-hnl-trash-actions="true" className="grid min-w-0 grid-cols-2 gap-2">
+            <button type="button" aria-label={'Khôi phục '+r.label} disabled={disabled} onClick={()=>void changePhotos([r.key],'restore')} className="min-w-0 min-h-10 px-2 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold flex items-center justify-center gap-1 text-center leading-4 disabled:opacity-50"><RotateCcw className="w-3.5 h-3.5 shrink-0"/>Khôi phục</button>
+            <button type="button" aria-label={'Xóa vĩnh viễn '+r.label} disabled={disabled} onClick={()=>void changePhotos([r.key],'purge')} className="min-w-0 min-h-10 px-2 py-2 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-xs font-bold flex items-center justify-center gap-1 text-center leading-4 disabled:opacity-50"><Trash2 className="w-3.5 h-3.5 shrink-0"/>Xóa vĩnh viễn</button>
+          </div>
+        </article>;
+      })}
+      </>}
+    </div>;
+  }
   return <div data-hnl-project-photo-library="true" data-hnl-photo-scope={scope} className="min-w-0 space-y-3 text-xs text-slate-700">
-    {showDeleted
-      ? <p className="text-[11px] leading-4 text-slate-600">Khôi phục ảnh về bản ghi gốc nếu tệp Cloud còn tồn tại. Ảnh giữ nguyên tệp; không nằm trong thao tác Dọn sạch hay thời hạn tự dọn.</p>
-      : <><p className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] leading-5 text-slate-600">Ảnh đã đồng bộ từ Mặt bằng, Quân số, Defect và Kho vật tư. Danh sách và Chi tiết hiển thị thông tin ảnh. Các kiểu biểu tượng tự tải ảnh thu nhỏ khi cuộn đến; nhấn Xem hoặc Tải ảnh để lấy ảnh gốc.</p>
+    {<><p className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] leading-5 text-slate-600">Ảnh đã đồng bộ từ Mặt bằng, Quân số, Defect và Kho vật tư. Danh sách và Chi tiết hiển thị thông tin ảnh. Các kiểu biểu tượng tự tải ảnh thu nhỏ khi cuộn đến; nhấn Xem hoặc Tải ảnh để lấy ảnh gốc.</p>
       {userRole!=='VIEWER'&&<p className="text-[11px] text-slate-600">Khôi phục ảnh đã xóa tại Cài đặt → Thùng rác → Ảnh đã xóa. Ảnh mặt bằng quản lý tại mục Mặt bằng để bảo toàn liên kết.</p>}</>}
     <div data-hnl-library-filters="true" className="min-w-0 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
       <div ref={filterRoot} data-hnl-library-filter-row="true" className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[repeat(3,minmax(0,1fr))_auto]">

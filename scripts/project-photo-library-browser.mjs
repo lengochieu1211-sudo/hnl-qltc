@@ -402,6 +402,8 @@ try{
  assert.equal(await trashSection.locator('[data-hnl-photo-scope="trash"]').count(),1);
  assert.equal(await trashSection.getByRole('button',{name:/Tải ảnh|Xóa ảnh|Xem /}).count(),0);
  assert.equal(await trashSection.locator('[data-hnl-library-row]').count(),3);
+ assert.equal(await trashSection.locator('[data-hnl-library-filters],[data-hnl-library-pagination]').count(),0);
+ assert.equal(await trashSection.getByRole('button',{name:/Xóa vĩnh viễn/}).count(),3);
  assert.equal(await ap.locator('[data-hnl-settings-sheet="trash-recovery-card"] [data-hnl-photo-scope="active"]').count(),0);
  await ap.locator('[data-hnl-library-row="photo:b"]').waitFor({timeout:30000});
  await ap.locator('[data-hnl-library-row="photo:b"]').getByRole('button',{name:'Khôi phục Xuất kho: Tấm'}).click();
@@ -420,6 +422,16 @@ try{
  await ap.setViewportSize({width:393,height:852});
  assert(await trashSection.evaluate(el=>el.scrollWidth<=el.clientWidth+2),'Photo trash must not overflow mobile');
  await ap.screenshot({path:out+'/admin-trash-mobile.png',fullPage:true});
+ await ap.locator('[data-hnl-library-row="photo:c"]').getByRole('button',{name:/Xóa vĩnh viễn/}).click();
+ await ap.getByRole('button',{name:'Xóa vĩnh viễn 1 ảnh',exact:true}).click();
+ await ap.getByText('Xóa vĩnh viễn thành công 1/1 ảnh.',{exact:true}).waitFor({timeout:30000});
+ await trashSection.getByText('Ảnh đã xóa (1)',{exact:true}).waitFor();
+ const discarded=await read(a+'/photos/c');
+ assert(discarded.trashDiscardedAt.integerValue);assert.equal(discarded.chunkCount.integerValue,'0');
+ await ap.getByRole('button',{name:'Dọn sạch',exact:true}).click();
+ await ap.locator('button:enabled').filter({hasText:/^Dọn sạch$/}).click();
+ await trashSection.getByText('Ảnh đã xóa (0)',{exact:true}).waitFor({timeout:30000});
+ assert.equal(await trashSection.locator('[data-hnl-library-row]').count(),0);
  await ap.getByRole('button',{name:'Đóng Thùng rác'}).click();
  await photoCard.click();await ap.locator('[data-hnl-library-row="photo:b"]').waitFor();
  await ap.getByRole('button',{name:'Xóa Xuất kho: Tấm'}).click();
