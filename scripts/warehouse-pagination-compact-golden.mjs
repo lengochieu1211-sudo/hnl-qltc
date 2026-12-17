@@ -84,6 +84,7 @@ try{
   await page.getByText('Chọn tất cả trên trang (29)',{exact:true}).click();
   await view.selectOption('details');
   assert.equal(await table.count(),1);assert.equal(await rows.count(),29);assert.equal(await table.locator('thead th').count(),11);
+  const scroll=page.getByRole('region',{name:'Cuộn bảng chi tiết nhật ký kho'});assert.equal(await scroll.evaluate(el=>el.tabIndex),0);assert(await scroll.evaluate(el=>el.clientWidth<=el.parentElement.clientWidth+1&&getComputedStyle(el).overflowX==='auto'));
   assert.deepEqual(await cards.evaluateAll(els=>els.map(el=>el.getAttribute('data-hnl-warehouse-voucher-id'))),idsBefore);
   assert.equal((await rows.first().locator('td').nth(1).innerText()).trim(),'31');assert.equal((await rows.last().locator('td').nth(1).innerText()).trim(),'59');
   assert.equal(await page.getByRole('button',{name:'Xóa đã chọn (29)'}).count(),1);

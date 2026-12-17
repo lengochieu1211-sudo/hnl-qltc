@@ -685,7 +685,7 @@ const DEFECT_VIEW_LABELS = { list: 'Danh sách', large: 'Thẻ ảnh', details: 
 type OperationalViewMode = keyof typeof ROOM_VIEW_LABELS;
 function OperationalViewRows({details,columns,label,children}:{details:boolean;columns:readonly string[];label:string;children:React.ReactNode}){
   if(!details)return <>{children}</>;
-  return <div className="max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white"><table aria-label={label} className="w-full min-w-[720px] text-left text-[11px]"><thead className="bg-slate-50 text-slate-700"><tr>{columns.map(column=><th key={column} scope="col" className="px-2 py-2 whitespace-nowrap">{column}</th>)}</tr></thead>{children}</table></div>;
+  return <div role="region" aria-label={'Cuộn '+label.toLocaleLowerCase('vi-VN')} tabIndex={0} className="min-w-0 max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white focus-visible:outline-2 focus-visible:outline-indigo-500"><table aria-label={label} className="w-full min-w-[720px] text-left text-[11px]"><thead className="bg-slate-50 text-slate-700"><tr>{columns.map(column=><th key={column} scope="col" className="px-2 py-2 whitespace-nowrap">{column}</th>)}</tr></thead>{children}</table></div>;
 }
 
 export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({

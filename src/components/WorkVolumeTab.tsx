@@ -1318,7 +1318,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
             Chưa có hạng mục khối lượng nào phù hợp
           </div>
         ) : volumeView === 'details' ? (
-          <div data-hnl-volume-catalog-scroll="true" className="min-w-0 max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white">
+          <div data-hnl-volume-catalog-scroll="true" role="region" aria-label="Cuộn bảng chi tiết khối lượng" tabIndex={0} className="min-w-0 max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white focus-visible:outline-2 focus-visible:outline-indigo-500">
             <table data-hnl-volume-catalog-table="true" className="w-max min-w-full table-auto text-[11px] leading-4">
               <thead className="bg-slate-100 text-slate-700"><tr className="h-8">
                 <TableRowNumberHeader tone="soft"/>
@@ -1364,7 +1364,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                 {renderVolumeSelection(item)}
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0"><h4 className="font-bold text-slate-900 break-words">{item.title}</h4><div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-slate-600">{item.floor} · {item.category || 'Chung'} {renderVolumeStatus(item,isDone)}</div>{renderVolumeDueDate(item,isDone)}</div>
+                    <div className="min-w-0 flex-1"><h4 className="font-bold text-slate-900 [overflow-wrap:anywhere]">{item.title}</h4><div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-slate-600">{item.floor} · {item.category || 'Chung'} {renderVolumeStatus(item,isDone)}</div>{renderVolumeDueDate(item,isDone)}</div>
                     <span data-hnl-volume-progress className="shrink-0 font-bold text-blue-600">{itemPercent}%</span>
                   </div>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
@@ -1414,8 +1414,8 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
 
                   <div className="flex-1 min-w-0 space-y-2.5">
                     <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="flex items-center gap-1.5 mb-1">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5 mb-1">
                           <span className="bg-slate-100 text-slate-700 font-extrabold text-[10px] px-1.5 py-0.5 rounded">
                             {item.floor}
                           </span>
@@ -1429,7 +1429,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                             {isDone ? 'Đã hoàn thành' : item.actual > 0 ? 'Đang thi công' : 'Chưa làm'}
                           </span>
                         </div>
-                        <h4 className="text-xs font-bold text-slate-900 leading-snug">{item.title}</h4>
+                        <h4 className="text-xs font-bold text-slate-900 leading-snug [overflow-wrap:anywhere]">{item.title}</h4>
                         {canReorderVolumes && (
                           <MoveOrderControls
                             showDragHandle

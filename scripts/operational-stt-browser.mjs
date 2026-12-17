@@ -71,6 +71,7 @@ try{
     if(dark)await assertDarkReadable(table.locator('thead th'),profile+' catalog');
     const layout=await page.locator('[data-hnl-volume-catalog-scroll]').evaluate(el=>({overflow:getComputedStyle(el).overflowX,wrapper:el.clientWidth,parent:el.parentElement.clientWidth,table:el.scrollWidth}));
     assert.equal(layout.overflow,'auto');assert(layout.wrapper<=layout.parent+1);if(width<640)assert(layout.table>layout.wrapper);
+    const scroll=page.getByRole('region',{name:'Cuộn bảng chi tiết khối lượng'});await scroll.focus();assert.equal(await scroll.evaluate(el=>document.activeElement===el),true);
    }
    await page.screenshot({path:out+'/volume-catalog-'+profile+'-'+mode+'.png',fullPage:true});
    await row.getByRole('button',{name:'Xem chi tiết',exact:true}).click();
