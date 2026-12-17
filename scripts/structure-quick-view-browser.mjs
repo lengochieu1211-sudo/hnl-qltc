@@ -122,6 +122,7 @@ try{
     assert.equal(await roomTable.count(),mode==='details'?1:0);assert.equal(await defectTable.count(),mode==='details'?1:0);
     if(mode==='details'){
       assert.equal(await roomTable.locator('thead th').count(),7);assert.equal(await defectTable.locator('thead th').count(),9);
+      for(const table of [roomTable,defectTable]){const wrapper=table.locator('..');assert.equal(await wrapper.getAttribute('tabindex'),'0');assert(await wrapper.evaluate(el=>el.clientWidth<=el.parentElement.clientWidth+1&&getComputedStyle(el).overflowX==='auto'));}
       assert.equal(await roomTable.locator('tbody tr[data-hnl-active-floor-room-card]').count(),6);
       assert.equal(await defectTable.locator('tbody tr[data-hnl-defect-list-card]').count(),6);
       assert.equal(await roomTable.locator('tbody tr[data-hnl-active-floor-room-card]').first().locator('td').nth(1).innerText(),'1');

@@ -8,12 +8,12 @@ interface QuickViewBarProps<K extends string> {
   ariaLabel?: string;
 }
 export function QuickViewBar<K extends string>({labels,value,onChange,ariaLabel='Kiểu hiển thị'}: QuickViewBarProps<K>) {
-  return <div data-hnl-quick-view-bar="true" className="flex min-w-0 shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[11px] text-slate-700">
-    <label className="flex min-w-0 items-center gap-2 text-[11px] font-bold text-slate-600"><span data-hnl-quick-view-label="true" className="shrink-0">Hiển thị:</span>
+  return <div data-hnl-quick-view-bar="true" className="flex min-w-0 max-w-full shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[11px] text-slate-700">
+    <label className="flex min-w-0 flex-1 items-center gap-2 text-[11px] font-bold text-slate-600"><span data-hnl-quick-view-label="true" className="shrink-0">Hiển thị:</span>
       <select aria-label={ariaLabel} value={value} onChange={e=>{
         const next=e.target.value;
         if(Object.prototype.hasOwnProperty.call(labels,next))onChange(next as K);
-      }} className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-bold text-slate-700 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 sm:bg-white sm:py-1">
+      }} className="min-h-9 min-w-0 max-w-full flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-bold text-slate-700 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 sm:min-h-8 sm:bg-white sm:py-1">
         {(Object.keys(labels) as K[]).map(key=><option key={key} value={key} className="text-[11px]">{labels[key]}</option>)}
       </select>
     </label>

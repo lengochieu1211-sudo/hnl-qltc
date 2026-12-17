@@ -275,6 +275,7 @@ try{
  await nav.getByRole('button',{name:'Đầu',exact:true}).click();assert.equal(await count(),30);
  for(const [size,expected,pages] of [['50',50,'1/3'],['100',100,'1/2'],['all',107,'1/1']]){
    await p.getByLabel('Số ảnh mỗi trang').selectOption(size);assert.equal(await count(),expected);assert.equal(await nav.locator('[data-hnl-library-page]').textContent(),pages);
+   assert.equal(await nav.getByRole('button',{name:'Chọn tối đa 30 ảnh',exact:true}).count(),1,'Batch limit must be clear even for 50/100 images');
  }
  await p.getByLabel('Kiểu hiển thị ảnh').selectOption('details');assert.equal(await count(),107);
  await p.getByRole('button',{name:'Chọn tối đa 30 ảnh',exact:true}).click();assert.equal(await p.locator('input[type=checkbox]:checked').count(),30);
@@ -333,7 +334,24 @@ try{
  }));
  assert.deepEqual(await read(a+'/photos/b'),beforeMutation);await viewer.ctx.close();
  const editor=await rolePage('EDITOR');
- const ep=editor.page; await ep.getByRole('button',{name:'Chọn trang này'}).click();
+ const ep=editor.page;
+ // Exercise action layout at narrow phone and tablet/desktop widths without changing any data.
+ for(const width of [320,393,1366]){
+   await ep.setViewportSize({width,height:852});
+   for(const mode of ['list','extra-large','large','medium','small']){
+     await ep.getByLabel('Kiểu hiển thị ảnh').selectOption(mode);
+     const layout=await ep.locator('[data-hnl-project-photo-library]').evaluate(root=>{
+       const rows=[...root.querySelectorAll('[data-hnl-library-row]')];
+       const fits=rows.every(row=>row.scrollWidth<=row.clientWidth+1&&[...row.querySelectorAll('button')].every(btn=>{const r=row.getBoundingClientRect(),b=btn.getBoundingClientRect();return b.left>=r.left-1&&b.right<=r.right+1;}));
+       return {fits,count:rows.length,rootFits:root.scrollWidth<=root.clientWidth+1};
+     });
+     assert(layout.fits&&layout.rootFits&&layout.count===4,'Photo card actions stay inside panel '+width+' '+mode+' '+JSON.stringify(layout));
+   }
+   await ep.screenshot({path:out+'/editor-display-'+width+'.png',fullPage:true});
+ }
+ await ep.setViewportSize({width:393,height:852});
+ await ep.getByLabel('Kiểu hiển thị ảnh').selectOption('list');
+ await ep.getByRole('button',{name:'Chọn trang này'}).click();
  assert(await ep.getByRole('button',{name:'Xóa ảnh đã chọn'}).isDisabled(),'Mixed floor selection may not be deleted');
  await ep.getByRole('button',{name:'Bỏ chọn'}).click();
  assert.equal(await ep.locator('[data-hnl-library-row="floor:F"]').getByRole('button',{name:/Xóa/}).count(),0);
@@ -355,7 +373,17 @@ try{
  const adminCtx=await browser.newContext({viewport:{width:1366,height:768}});
  await adminCtx.route('**/*',r=>['localhost','127.0.0.1'].includes(new URL(r.request().url()).hostname)?r.continue():r.abort());
  const ap=await adminCtx.newPage();await ap.goto(origin+'/scripts/fixtures/project-photo-library/index.html?role=ADMIN');
- await ap.getByRole('button',{name:'Ảnh đã xóa',exact:true}).click();
+ const scope=ap.getByRole('group',{name:'Phạm vi ảnh'});
+ const activeNow=scope.getByRole('button',{name:'Ảnh hiện tại',exact:true}),trash=scope.getByRole('button',{name:'Ảnh đã xóa',exact:true});
+ await activeNow.waitFor();
+ assert.equal(await activeNow.getAttribute('aria-pressed'),'true');
+ const color=async btn=>btn.evaluate(el=>getComputedStyle(el).backgroundColor);
+ assert.notEqual(await color(activeNow),await color(trash),'Active scope must be visible');
+ await trash.click();
+ assert.equal(await trash.getAttribute('aria-pressed'),'true');
+ assert.equal(await activeNow.getAttribute('aria-pressed'),'false');
+ assert.notEqual(await color(activeNow),await color(trash));
+
  await ap.locator('[data-hnl-library-row="photo:b"]').waitFor({timeout:30000});
  await ap.locator('[data-hnl-library-row="photo:b"]').getByRole('button',{name:'Khôi phục Xuất kho: Tấm'}).click();
  await ap.getByRole('button',{name:'Khôi phục 1 ảnh',exact:true}).click();

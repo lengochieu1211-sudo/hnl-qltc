@@ -220,7 +220,7 @@ const WarehouseVoucherPhotoDraft: React.FC<{ files: File[]; onChange: (files: Fi
 const JOURNAL_VIEW_LABELS = { list: 'Danh sách', details: 'Chi tiết' } as const;
 function WarehouseJournalLayout({details,children}:{details:boolean;children:React.ReactNode}){
   if(!details)return <div data-hnl-pc-v3-inner="warehouse-voucher-card-grid" className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">{children}</div>;
-  return <div data-hnl-pc-v3-inner="warehouse-voucher-card-grid" className="max-w-full min-w-0 overflow-x-auto rounded-xl border border-slate-200 bg-white">
+  return <div data-hnl-pc-v3-inner="warehouse-voucher-card-grid" role="region" aria-label="Cuộn bảng chi tiết nhật ký kho" tabIndex={0} className="max-w-full min-w-0 overflow-x-auto rounded-xl border border-slate-200 bg-white focus-visible:outline-2 focus-visible:outline-indigo-500">
     <table aria-label="Bảng chi tiết nhật ký nhập xuất kho" className="w-full min-w-[1080px] text-left text-[11px]">
       <thead className="bg-slate-50 text-slate-700"><tr>{['Chọn','STT','Mã phiếu','Loại phiếu / hàng','Vật tư / Thiết bị','Số lượng / ĐVT','Vị trí / Tầng','Ngày','Người thực hiện','Ghi chú / Điều chuyển','Thao tác'].map(label=><th key={label} scope="col" className="px-2 py-2 whitespace-nowrap">{label}</th>)}</tr></thead>
       <tbody>{children}</tbody>
