@@ -262,4 +262,18 @@ function VolumeSttFixture(){
  ];
  return <WorkVolumeTab isActive quickEditEnabled={false} currentProjectId="fixture-volume-stt" userRole="VIEWER" structureConfig={config} workVolumes={[testWork]} floorPlans={testFloors} roomProgressList={testRooms} onAddWorkVolume={forbidden} onUpdateActualVolume={forbidden} onDeleteWorkVolume={forbidden}/>;
 }
-createRoot(document.getElementById('root')!).render(params.get('mode')==='room-defect-view'?<RoomDefectViewFixture/>:params.get('mode')==='volume-stt'?<VolumeSttFixture/>:params.get('mode')==='structure-view'?<StructureViewFixture/>:params.get('mode')==='quick-structure'?<QuickStructureFixture/>:params.get('mode')==='deleted-grid'?<DeletedQuickGridFixture/>:params.get('mode')==='large-grid'?<LargeQuickGridFixture/>:params.get('mode')==='editor-resize'?<EditorResizeFixture/>:params.get('mode')==='completed-category'?<CompletedCategoryFixture/>:params.get('mode')==='editor-category'?<EditorCategoryFixture/>:params.get('mode')==='category'?<CategoryFixture/>:params.get('mode')==='layers'?<LayerFixture/>:params.get('mode')==='formula'?<FormulaFixture/>:['grid','detach'].includes(params.get('mode')||'')?<GridFixture/>:<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={room.floorId} floorName={room.floorName} workVolumes={[work]} onSaveRoom={forbidden} onDeleteRoom={forbidden}/>);
+function VolumeViewFixture(){
+ const role=params.get('role')==='ADMIN'?'ADMIN':params.get('role')==='EDITOR'?'EDITOR':'VIEWER';
+ const initial=React.useMemo<WorkVolume[]>(()=>Array.from({length:6},(_,i)=>({...work,id:'V'+i,workCategoryId:'V'+i,title:'Hạng mục '+(i+1),category:i===5?'Vách':'Trần',order:i+1,planned:i===2?0:100,actual:i===0?40:i===1?120:0,unitPrice:123456,dueDate:'2026-12-16',subItems:['Khung','Tấm']})),[]);
+ const [volumes,setVolumes]=React.useState(initial);
+ React.useEffect(()=>{document.body.dataset.fixtureVolumeData=JSON.stringify(volumes);},[volumes]);
+ return <WorkVolumeTab isActive quickEditEnabled={false} currentProjectId="fixture-volume-view" userRole={role} structureConfig={DEFAULT_STRUCTURE_CONFIG} workVolumes={volumes} floorPlans={floors} roomProgressList={[]} onAddWorkVolume={forbidden} onUpdateActualVolume={forbidden} onDeleteWorkVolume={forbidden} onReorderWorkVolumes={role==='ADMIN'?(ids)=>{
+   document.body.dataset.fixtureVolumeReorder=JSON.stringify(ids);
+   // The fixture only allows the original visible-subset reorder callback;
+   // simulate persistence without touching any data backend.
+   const changed=new Set(ids),ordered=volumes.filter(v=>changed.has(v.id)).sort((a,b)=>(a.order||0)-(b.order||0));
+   const ranks=new Map(ids.map((id,i)=>[id,ordered[i].order]));
+   setVolumes(old=>old.map(v=>ranks.has(v.id)?{...v,order:ranks.get(v.id)}:v));
+ }:undefined}/>;
+}
+createRoot(document.getElementById('root')!).render(params.get('mode')==='volume-view'?<VolumeViewFixture/>:params.get('mode')==='room-defect-view'?<RoomDefectViewFixture/>:params.get('mode')==='volume-stt'?<VolumeSttFixture/>:params.get('mode')==='structure-view'?<StructureViewFixture/>:params.get('mode')==='quick-structure'?<QuickStructureFixture/>:params.get('mode')==='deleted-grid'?<DeletedQuickGridFixture/>:params.get('mode')==='large-grid'?<LargeQuickGridFixture/>:params.get('mode')==='editor-resize'?<EditorResizeFixture/>:params.get('mode')==='completed-category'?<CompletedCategoryFixture/>:params.get('mode')==='editor-category'?<EditorCategoryFixture/>:params.get('mode')==='category'?<CategoryFixture/>:params.get('mode')==='layers'?<LayerFixture/>:params.get('mode')==='formula'?<FormulaFixture/>:['grid','detach'].includes(params.get('mode')||'')?<GridFixture/>:<RoomHighlightModal isOpen onClose={()=>{}} roomItem={room} floorId={room.floorId} floorName={room.floorName} workVolumes={[work]} onSaveRoom={forbidden} onDeleteRoom={forbidden}/>);

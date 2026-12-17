@@ -47,6 +47,8 @@ import {
 } from '../utils/structureGroupUtils';
 
 import { QuickSortBar } from './QuickSortBar';
+import { QuickViewBar, QuickViewSortToolbar } from './QuickViewSortToolbar';
+import { useViewPreferences } from '../hooks/useViewPreferences';
 import { MoveOrderControls } from './MoveOrderControls';
 import { compareWorkVolumeManualOrder } from '../utils/catalogDisplayOrder';
 import { DataManagementMenu } from './DataManagementMenu';
@@ -55,6 +57,7 @@ import type { QuickGridColumn, QuickGridRow } from './QuickEditGridModal';
 const LazyQuickEditGridModal = React.lazy(() => import('./QuickEditGridModal').then((m) => ({ default: m.QuickEditGridModal })));
 const LazyCatalogTemplatePickerModal = React.lazy(() => import('./CatalogTemplatePickerModal').then((m) => ({ default: m.CatalogTemplatePickerModal })));
 
+const VOLUME_VIEW_LABELS = { card: 'Thẻ', list: 'Danh sách', details: 'Chi tiết' } as const;
 const WORK_CATEGORY_SUGGESTIONS = ['Trần', 'Vách', 'Trần & Vách', 'Cửa', 'Khác'];
 const GLOBAL_WORK_SCOPE_LABEL = 'Toàn công trình';
 const isGlobalWorkScopeText = (value: unknown): boolean => {
@@ -162,6 +165,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
   }, [workVolumes]);
 
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [volumeView, setVolumeView] = useViewPreferences<keyof typeof VOLUME_VIEW_LABELS>('hnl:work-volume:view-mode:v1', VOLUME_VIEW_LABELS, 'card');
   const [volSortBy, setVolSortBy] = useState<'none' | 'title' | 'planned' | 'progress'>('none');
   const [volSortOrder, setVolSortOrder] = useState<'asc' | 'desc'>('asc');
   const [showAddForm, setShowAddForm] = useState(false);
@@ -923,6 +927,155 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
 
   useFormatSettings();
 
+
+  // All views are read-only projections of the same sorted catalog. Reuse the
+  // original permission-gated actions; the mode is device-local presentation.
+  const renderVolumeActions = (item: WorkVolume) => (
+    <div className="flex flex-wrap items-center gap-2 ml-auto">
+        <button
+          type="button"
+          onClick={() => {
+            setDetailVolumeTarget(item);
+            setDetailStructureGroupIds([]);
+            setDetailFloorIds([]);
+            setDetailRoomIds([]);
+            setDetailTeamNames([]);
+            setDetailSortBy('floor');
+            setDetailSortOrder('asc');
+            setDetailSearch('');
+          }}
+          className="text-indigo-600 hover:text-indigo-800 flex items-center gap-1 font-extrabold text-[11px]"
+          title="Xem chi tiết khối lượng theo Khu/Khối, Tầng, Căn / Phòng và đội"
+        >
+          <Eye className="w-3.5 h-3.5" /> Xem chi tiết
+        </button>
+      {hasStructureManageAccess && (
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              setEditingVolume(item);
+              setTitle(item.title);
+              const scopedFloorIds = Array.from(new Set([...(item.floorIds || []), item.floorId || ''].filter(Boolean)))
+                .filter((id) => floorPlans.some((floor) => floor.id === id));
+              setSelectedFloors(scopedFloorIds);
+              setCategory(item.category || '');
+              setCategoryManuallyEdited(Boolean(item.category));
+              setUnit(item.unit);
+              setPlanned(item.planned);
+              setPlannedStr(item.inputExpressions?.planned || item.planned.toString());
+              setActual(item.actual);
+              setUnitPrice(item.unitPrice);
+              setUnitPriceStr(item.inputExpressions?.unitPrice || item.unitPrice.toString());
+              setDueDate(item.dueDate || '');
+            }}
+            className="text-indigo-700 hover:text-indigo-800 flex items-center gap-1 font-semibold text-[11px]"
+            title="Sửa thông tin hạng mục khối lượng"
+            aria-label={`Sửa hạng mục khối lượng ${item.title}`}
+          >
+            <Edit2 className="w-3 h-3" /> Sửa
+          </button>
+          <button
+            type="button"
+            onClick={() => setDeletingVolumeTarget(item)}
+            className="text-rose-500 hover:text-rose-700 flex items-center gap-1 font-semibold text-[11px]"
+            title="Xóa hạng mục khối lượng"
+            aria-label={`Xóa hạng mục khối lượng ${item.title}`}
+          >
+            <Trash2 className="w-3.5 h-3.5" /> Xóa
+          </button>
+        </div>
+      )}
+      </div>
+  );
+  const renderVolumeSelection = (item: WorkVolume) => (
+    hasStructureManageAccess && (
+    <input
+      type="checkbox"
+      aria-label={`Chọn hạng mục ${item.title}`}
+      checked={selectedItemIds.includes(item.id)}
+      onChange={(e) => {
+        if (e.target.checked) {
+          setSelectedItemIds(prev => Array.from(new Set([...prev, item.id])));
+        } else {
+          setSelectedItemIds(prev => prev.filter(id => id !== item.id));
+        }
+      }}
+      className="mt-1 w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer shrink-0"
+    />
+  )
+  );
+  const renderVolumeDueDate = (item: WorkVolume, isDone: boolean) => (
+    item.dueDate && (
+          <div className="mt-1 flex items-center gap-1.5 text-[10px]">
+            {(() => {
+              const diffDays = calculateDiffDays(item.dueDate);
+              if (isDone) {
+                return (
+                  <span className="bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-md font-bold border border-emerald-200 flex items-center gap-1">
+                    <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                    Hạn: {formatDateVN(item.dueDate)} (Đã xong)
+                  </span>
+                );
+              }
+              if (diffDays < 0) {
+                return (
+                  <span className="bg-rose-100 text-rose-800 px-2 py-0.5 rounded-md font-extrabold border border-rose-300 flex items-center gap-1">
+                    <AlertTriangle className="w-3 h-3 text-rose-600 shrink-0 animate-bounce" />
+                    Quá hạn {Math.abs(diffDays)} ngày ({formatDateVN(item.dueDate)})
+                  </span>
+                );
+              }
+              if (diffDays === 0) {
+                return (
+                  <span className="bg-amber-100 text-amber-900 px-2 py-0.5 rounded-md font-extrabold border border-amber-300 flex items-center gap-1">
+                    <Clock className="w-3 h-3 text-amber-600 shrink-0 animate-pulse" />
+                    Hạn hôm nay ({formatDateVN(item.dueDate)})
+                  </span>
+                );
+              }
+              if (diffDays <= 3) {
+                return (
+                  <span className="bg-amber-50 text-amber-800 px-2 py-0.5 rounded-md font-bold border border-amber-200 flex items-center gap-1">
+                    <Bell className="w-3 h-3 text-amber-600 shrink-0" />
+                    Còn {diffDays} ngày ({formatDateVN(item.dueDate)})
+                  </span>
+                );
+              }
+              return (
+                <span className="bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md font-medium border border-slate-200 flex items-center gap-1">
+                  <Calendar className="w-3 h-3 text-slate-500 shrink-0" />
+                  Hạn: {formatDateVN(item.dueDate)}
+                </span>
+              );
+            })()}
+          </div>
+        )
+  );
+  const renderVolumeStatus = (item: WorkVolume, isDone: boolean) => (
+    <span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${isDone ? 'bg-emerald-100 text-emerald-800' : item.actual > 0 ? 'bg-blue-100 text-blue-800' : 'bg-slate-100 text-slate-600'}`}>
+      {isDone ? 'Đã hoàn thành' : item.actual > 0 ? 'Đang thi công' : 'Chưa làm'}
+    </span>
+  );
+  const renderVolumeRemaining = (item: WorkVolume, withUnit: boolean) => item.actual > item.planned
+    ? <span className="font-bold text-amber-700">Vượt KH: +{formatDecimal(item.actual-item.planned)}{withUnit ? ' '+item.unit : ''}</span>
+    : <span>{withUnit ? 'Còn lại: ' : ''}{formatDecimal(item.planned-item.actual)}{withUnit ? ' '+item.unit : ''}</span>;
+  const renderVolumeOrder = (item: WorkVolume,index: number) => canReorderVolumes && (
+    <MoveOrderControls showDragHandle label={`Sắp xếp thứ tự hạng mục ${item.title}`} disableUp={index===0}
+      disableDown={index===sortedFilteredVolumes.length-1} onMoveUp={()=>moveVisibleWorkVolume(item.id,-1)}
+      onMoveDown={()=>moveVisibleWorkVolume(item.id,1)} className="mt-1"/>
+  );
+  const volumeDragProps = (item: WorkVolume) => ({
+    draggable: canReorderVolumes,
+    onDragStart: canReorderVolumes ? (event: React.DragEvent) => {
+      event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',item.id);
+    } : undefined,
+    onDragOver: canReorderVolumes ? (event: React.DragEvent) => event.preventDefault() : undefined,
+    onDrop: canReorderVolumes ? (event: React.DragEvent) => {
+      event.preventDefault();const id=event.dataTransfer.getData('text/plain');if(id)reorderVisibleWorkVolumes(id,item.id);
+    } : undefined,
+  });
+
   return (
     <div data-hnl-workspace-module="volume" className="p-4 space-y-4 pb-24 w-full max-w-6xl mx-auto">
       <DesktopWorkspaceMetrics eyebrow="THI CÔNG · KHỐI LƯỢNG"
@@ -1085,7 +1238,9 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
 
       {/* Quick Sort Work Volumes */}
       <div className="min-w-0 lg:flex-1" data-hnl-volume-sort-controls="true">
-      <QuickSortBar
+      <QuickViewSortToolbar itemCount={sortedFilteredVolumes.length} viewMinItems={1}
+        view={<QuickViewBar labels={VOLUME_VIEW_LABELS} value={volumeView} onChange={setVolumeView} ariaLabel="Kiểu hiển thị khối lượng"/>}
+        sort={<QuickSortBar
         itemCount={sortedFilteredVolumes.length}
         options={[
           { key: 'title', label: 'Tên hạng mục', kind: 'alpha' },
@@ -1098,7 +1253,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
         onToggleOrder={() => setVolSortOrder((order) => order === 'asc' ? 'desc' : 'asc')}
         onReset={() => { setVolSortBy('none'); setVolSortOrder('asc'); }}
         resetLabel="Thứ tự thủ công"
-      />
+      />}/>
       </div>
       </div>
       {hasStructureManageAccess && volSortBy !== 'none' && (
@@ -1111,7 +1266,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
         <div className="hnl-pc-v3-section-copy"><strong>Danh mục & tiến độ</strong><small>Theo dõi từng hạng mục, phân bổ căn/phòng và hạn hoàn thành.</small></div>
       </div>
 
-      <div data-hnl-pc-v3-inner="volume-cards" className="space-y-3">
+      <div data-hnl-pc-v3-inner="volume-cards" className="min-w-0 space-y-3">
         {sortedFilteredVolumes.length > 0 && (
           <div className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs gap-2">
             {hasStructureManageAccess ? (
@@ -1162,8 +1317,72 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
           <div className="bg-white rounded-2xl p-6 text-center text-slate-400 text-xs border border-dashed border-slate-300">
             Chưa có hạng mục khối lượng nào phù hợp
           </div>
+        ) : volumeView === 'details' ? (
+          <div data-hnl-volume-catalog-scroll="true" className="min-w-0 max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white">
+            <table data-hnl-volume-catalog-table="true" className="w-max min-w-full table-auto text-[11px] leading-4">
+              <thead className="bg-slate-100 text-slate-700"><tr className="h-8">
+                <TableRowNumberHeader tone="soft"/>
+                {hasStructureManageAccess && <th scope="col" className="px-2 text-center">Chọn</th>}
+                <th scope="col" className="px-2 py-2 text-left">Tên hạng mục</th>
+                <th scope="col" className="px-2 text-left">Tầng / phạm vi</th>
+                <th scope="col" className="px-2 text-left">Đơn vị</th>
+                <th scope="col" className="px-2 text-right">Kế hoạch</th>
+                <th scope="col" className="px-2 text-right">Thực hiện</th>
+                <th scope="col" className="px-2 text-right">Còn lại</th>
+                <th scope="col" className="px-2 text-right">Tiến độ</th>
+                <th scope="col" className="px-2 text-left">Trạng thái / hạn</th>
+                {hasFinancialAccess && <><th scope="col" className="px-2 text-right">Đơn giá</th><th scope="col" className="px-2 text-right">Thành tiền</th></>}
+                <th scope="col" className="px-2 text-left">Thao tác</th>
+              </tr></thead>
+              <tbody>{sortedFilteredVolumes.map((item,index)=>{
+                const itemPercent = item.planned > 0 ? Math.min(100, Math.round((item.actual / item.planned) * 100)) : 0;
+                const isDone = item.planned > 0 && item.actual >= item.planned;
+                const selected = selectedItemIds.includes(item.id);
+                return <tr key={item.id} data-hnl-volume-catalog-row={item.id} className={`border-t border-slate-100 align-top ${selected ? 'bg-indigo-50' : 'bg-white'}`} {...volumeDragProps(item)}>
+                  <TableRowNumberCell index={index} selected={selected}/>
+                  {hasStructureManageAccess && <td className="px-2 py-1.5 text-center">{renderVolumeSelection(item)}</td>}
+                  <td className="max-w-64 px-2 py-1.5 font-semibold text-slate-900 break-words">{item.title}<div className="mt-0.5 text-[10px] font-normal text-slate-500">{item.category || 'Chung'}{item.subItems?.length ? ' · '+item.subItems.join(', ') : ''}</div>{renderVolumeOrder(item,index)}</td>
+                  <td className="max-w-40 px-2 py-1.5 break-words">{item.floor}</td>
+                  <td className="px-2 py-1.5 whitespace-nowrap">{item.unit}</td>
+                  <td data-hnl-volume-planned className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">{formatDecimal(item.planned)}</td>
+                  <td data-hnl-volume-actual className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">{formatDecimal(item.actual)}</td>
+                  <td data-hnl-volume-remaining className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">{renderVolumeRemaining(item,false)}</td>
+                  <td data-hnl-volume-progress className="px-2 py-1.5 text-right font-bold tabular-nums text-blue-600">{itemPercent}%</td>
+                  <td className="px-2 py-1.5 whitespace-nowrap">{renderVolumeStatus(item,isDone)}{renderVolumeDueDate(item,isDone)}</td>
+                  {hasFinancialAccess && <><td className="px-2 py-1.5 text-right whitespace-nowrap">{formatVND(item.unitPrice)}</td><td className="px-2 py-1.5 text-right whitespace-nowrap">{formatVND((item.actual ?? 0) * (item.unitPrice ?? 0))}</td></>}
+                  <td className="min-w-44 px-2 py-1.5">{renderVolumeActions(item)}</td>
+                </tr>;
+              })}</tbody>
+            </table>
+          </div>
+        ) : volumeView === 'list' ? (
+          <div data-hnl-volume-catalog-list="true" className="space-y-2">
+            {sortedFilteredVolumes.map((item,index)=>{
+              const itemPercent = item.planned > 0 ? Math.min(100, Math.round((item.actual / item.planned) * 100)) : 0;
+              const isDone = item.planned > 0 && item.actual >= item.planned;
+              return <article key={item.id} data-hnl-volume-catalog-row={item.id} {...volumeDragProps(item)} className={`flex items-start gap-2 rounded-xl border p-2.5 text-xs ${selectedItemIds.includes(item.id) ? 'border-indigo-300 bg-indigo-50/10' : 'border-slate-200 bg-white'}`}>
+                {renderVolumeSelection(item)}
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0"><h4 className="font-bold text-slate-900 break-words">{item.title}</h4><div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-slate-600">{item.floor} · {item.category || 'Chung'} {renderVolumeStatus(item,isDone)}</div>{renderVolumeDueDate(item,isDone)}</div>
+                    <span data-hnl-volume-progress className="shrink-0 font-bold text-blue-600">{itemPercent}%</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
+                    <span>KH: <strong data-hnl-volume-planned className="text-slate-900">{formatDecimal(item.planned)}</strong> {item.unit}</span>
+                    <span>TH: <strong data-hnl-volume-actual className="text-slate-900">{formatDecimal(item.actual)}</strong> {item.unit}</span>
+                    <span data-hnl-volume-remaining>{renderVolumeRemaining(item,true)}</span>
+                  </div>
+                  {item.subItems?.length ? <div className="break-words text-[10px] text-slate-500">Hạng mục con: {item.subItems.join(', ')}</div> : null}
+                  <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-1.5">
+                    {hasFinancialAccess && <span className="text-[10px] text-slate-600">Đơn giá: {formatVND(item.unitPrice)} · Thành tiền: {formatVND((item.actual ?? 0) * (item.unitPrice ?? 0))}</span>}
+                    {renderVolumeOrder(item,index)}{renderVolumeActions(item)}
+                  </div>
+                </div>
+              </article>;
+            })}
+          </div>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
+          <div data-hnl-volume-catalog-cards="true" className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
           {sortedFilteredVolumes.map((item, index) => {
             const itemPercent = item.planned > 0 ? Math.min(100, Math.round((item.actual / item.planned) * 100)) : 0;
             const isDone = item.planned > 0 && item.actual >= item.planned;
@@ -1171,6 +1390,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
             return (
               <div
                 key={item.id}
+                data-hnl-volume-catalog-row={item.id}
                 draggable={canReorderVolumes}
                 onDragStart={canReorderVolumes ? event => {
                   event.dataTransfer.effectAllowed = 'move';
@@ -1190,20 +1410,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                 }`}
               >
                 <div className="flex items-start gap-2.5">
-                  {hasStructureManageAccess && (
-                    <input
-                      type="checkbox"
-                      checked={selectedItemIds.includes(item.id)}
-                      onChange={(e) => {
-                        if (e.target.checked) {
-                          setSelectedItemIds(prev => [...prev, item.id]);
-                        } else {
-                          setSelectedItemIds(prev => prev.filter(id => id !== item.id));
-                        }
-                      }}
-                      className="mt-1 w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer shrink-0"
-                    />
-                  )}
+                  {renderVolumeSelection(item)}
 
                   <div className="flex-1 min-w-0 space-y-2.5">
                     <div className="flex items-start justify-between gap-2">
@@ -1236,51 +1443,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                         )}
 
                         {/* Due Date Badge */}
-                        {item.dueDate && (
-                          <div className="mt-1 flex items-center gap-1.5 text-[10px]">
-                            {(() => {
-                              const diffDays = calculateDiffDays(item.dueDate);
-                              if (isDone) {
-                                return (
-                                  <span className="bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-md font-bold border border-emerald-200 flex items-center gap-1">
-                                    <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
-                                    Hạn: {formatDateVN(item.dueDate)} (Đã xong)
-                                  </span>
-                                );
-                              }
-                              if (diffDays < 0) {
-                                return (
-                                  <span className="bg-rose-100 text-rose-800 px-2 py-0.5 rounded-md font-extrabold border border-rose-300 flex items-center gap-1">
-                                    <AlertTriangle className="w-3 h-3 text-rose-600 shrink-0 animate-bounce" />
-                                    Quá hạn {Math.abs(diffDays)} ngày ({formatDateVN(item.dueDate)})
-                                  </span>
-                                );
-                              }
-                              if (diffDays === 0) {
-                                return (
-                                  <span className="bg-amber-100 text-amber-900 px-2 py-0.5 rounded-md font-extrabold border border-amber-300 flex items-center gap-1">
-                                    <Clock className="w-3 h-3 text-amber-600 shrink-0 animate-pulse" />
-                                    Hạn hôm nay ({formatDateVN(item.dueDate)})
-                                  </span>
-                                );
-                              }
-                              if (diffDays <= 3) {
-                                return (
-                                  <span className="bg-amber-50 text-amber-800 px-2 py-0.5 rounded-md font-bold border border-amber-200 flex items-center gap-1">
-                                    <Bell className="w-3 h-3 text-amber-600 shrink-0" />
-                                    Còn {diffDays} ngày ({formatDateVN(item.dueDate)})
-                                  </span>
-                                );
-                              }
-                              return (
-                                <span className="bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md font-medium border border-slate-200 flex items-center gap-1">
-                                  <Calendar className="w-3 h-3 text-slate-500 shrink-0" />
-                                  Hạn: {formatDateVN(item.dueDate)}
-                                </span>
-                              );
-                            })()}
-                          </div>
-                        )}
+                        {renderVolumeDueDate(item, isDone)}
                       </div>
 
                       <div className="text-right shrink-0">
@@ -1350,60 +1513,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                           Hạng mục: {item.category || 'Chung'}
                         </span>
                       )}
-                      <div className="flex items-center gap-2 ml-auto">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDetailVolumeTarget(item);
-                            setDetailStructureGroupIds([]);
-                            setDetailFloorIds([]);
-                            setDetailRoomIds([]);
-                            setDetailTeamNames([]);
-                            setDetailSortBy('floor');
-                            setDetailSortOrder('asc');
-                            setDetailSearch('');
-                          }}
-                          className="text-indigo-600 hover:text-indigo-800 flex items-center gap-1 font-extrabold text-[11px]"
-                          title="Xem chi tiết khối lượng theo Khu/Khối, Tầng, Căn / Phòng và đội"
-                        >
-                          <Eye className="w-3.5 h-3.5" /> Xem chi tiết
-                        </button>
-                      {hasStructureManageAccess && (
-                        <div className="flex items-center gap-2">
-                          <button
-                            onClick={async () => {
-                              setEditingVolume(item);
-                              setTitle(item.title);
-                              const scopedFloorIds = Array.from(new Set([...(item.floorIds || []), item.floorId || ''].filter(Boolean)))
-                                .filter((id) => floorPlans.some((floor) => floor.id === id));
-                              setSelectedFloors(scopedFloorIds);
-                              setCategory(item.category || '');
-                              setCategoryManuallyEdited(Boolean(item.category));
-                              setUnit(item.unit);
-                              setPlanned(item.planned);
-                              setPlannedStr(item.inputExpressions?.planned || item.planned.toString());
-                              setActual(item.actual);
-                              setUnitPrice(item.unitPrice);
-                              setUnitPriceStr(item.inputExpressions?.unitPrice || item.unitPrice.toString());
-                              setDueDate(item.dueDate || '');
-                            }}
-                            className="text-indigo-700 hover:text-indigo-800 flex items-center gap-1 font-semibold text-[11px]"
-                            title="Sửa thông tin hạng mục khối lượng"
-                            aria-label={`Sửa hạng mục khối lượng ${item.title}`}
-                          >
-                            <Edit2 className="w-3 h-3" /> Sửa
-                          </button>
-                          <button
-                            onClick={() => setDeletingVolumeTarget(item)}
-                            className="text-rose-500 hover:text-rose-700 flex items-center gap-1 font-semibold text-[11px]"
-                            title="Xóa hạng mục khối lượng"
-                            aria-label={`Xóa hạng mục khối lượng ${item.title}`}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" /> Xóa
-                          </button>
-                        </div>
-                      )}
-                      </div>
+                      {renderVolumeActions(item)}
                     </div>
                   </div>
                 </div>
