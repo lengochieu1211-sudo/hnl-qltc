@@ -341,6 +341,12 @@ try{
  // Exercise action layout at narrow phone and tablet/desktop widths without changing any data.
  for(const width of [320,393,1366]){
    await ep.setViewportSize({width,height:852});
+   const navigation=ep.locator('[data-hnl-library-pagination="top"] [data-hnl-library-page-buttons]');
+   const navLayout=await navigation.evaluate(el=>{
+     const children=[...el.children].map(child=>child.getBoundingClientRect());
+     return {oneRow:children.every(r=>Math.abs((r.y+r.height/2)-(children[0].y+children[0].height/2))<=1),fits:el.scrollWidth<=el.clientWidth+1};
+   });
+   assert(navLayout.oneRow&&navLayout.fits,'Pagination buttons stay together at '+width+'px');
    for(const mode of ['list','extra-large','large','medium','small']){
      await ep.getByLabel('Kiểu hiển thị ảnh').selectOption(mode);
      const layout=await ep.locator('[data-hnl-project-photo-library]').evaluate(root=>{

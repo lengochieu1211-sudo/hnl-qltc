@@ -297,11 +297,13 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
       <span className="font-medium text-slate-600" aria-live="polite">{filtered.length?start+1:0}–{end} / {filtered.length} ảnh{position==='top'&&<> · Đã chọn {selected.length}/{LIBRARY_BATCH_LIMIT}{filtered.length!==rows.length&&<> · Tổng {rows.length} ảnh</>}</>}</span>
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
         {position==='top' && <label className="flex shrink-0 items-center gap-1 text-slate-600"><span className="sm:hidden">Ảnh/tr</span><span className="hidden sm:inline">Ảnh/trang</span><select aria-label="Số ảnh mỗi trang" value={pageSize} onChange={e=>{const v=e.target.value;if(v==='all')setPageSize('all');else if(v==='30'||v==='50'||v==='100')setPageSize(Number(v) as LibraryPageSize);}} className="min-h-9 rounded-lg border border-slate-200 bg-white px-2"><option value="30">30</option><option value="50">50</option><option value="100">100</option><option value="all">Tất cả</option></select></label>}
+        <div data-hnl-library-page-buttons="true" className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
         <button type="button" disabled={actualPage===1} onClick={()=>setPage(1)} className={navButton}>Đầu</button>
         <button type="button" disabled={actualPage===1} onClick={()=>setPage(actualPage-1)} className={navButton}>Trước</button>
         <span data-hnl-library-page="true" className="shrink-0 px-1 font-bold tabular-nums">{actualPage}/{pageCount}</span>
         <button type="button" disabled={actualPage===pageCount} onClick={()=>setPage(actualPage+1)} className={navButton}>Sau</button>
         <button type="button" disabled={actualPage===pageCount} onClick={()=>setPage(pageCount)} className={navButton}>Cuối</button>
+        </div>
       </div>
       {position==='top'&&<div data-hnl-library-selection-actions="true" className="flex min-w-0 flex-wrap items-center gap-1">
       <button disabled={busy||mutating||!visible.length} onClick={()=>setSelected(old=>Array.from(new Set([...old,...visible.map(r=>r.key)])).slice(0,LIBRARY_BATCH_LIMIT))} className="min-h-9 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{pageSize==='all'||new Set([...selected,...visible.map(r=>r.key)]).size>LIBRARY_BATCH_LIMIT?'Chọn tối đa 30 ảnh':'Chọn trang này'}</button>
