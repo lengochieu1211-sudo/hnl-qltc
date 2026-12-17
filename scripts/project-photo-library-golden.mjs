@@ -59,3 +59,16 @@ assert(!canMutateLibraryRow('EDITOR',deletedRows[0],'purge'));
 const library=readFileSync('src/components/ProjectPhotoLibrary.tsx','utf8');
 assert(!library.includes('setDeletedOnly'));assert(library.includes("if(showDeleted&&userRole!=='ADMIN')return null"));
 console.log('PASS photo Trash scope, deletion-date order, combined purge count and ADMIN-only recovery');
+
+// Selection follows filters, never a hidden row; paging and sorting do not discard matching IDs.
+const {librarySelectionInFilter,libraryFileName,formatLibraryBytes,libraryRowDate}=await import('../src/utils/projectPhotoLibrary.ts');
+assert.deepEqual(librarySelectionInFilter(['photo:a','photo:b','photo:a','foreign'],searchLibraryRows(rows,['crewRecord'],'')),['photo:a']);
+assert.deepEqual(librarySelectionInFilter(['photo:b','photo:a'],sortLibraryRows(rows,'name',true)),['photo:b','photo:a']);
+assert.deepEqual(librarySelectionInFilter(['photo:a'],[]),[]);
+assert.equal(librarySelectionInFilter(many.map(i=>'photo:'+i),many.map(i=>({...rows[0],key:'photo:'+i}))).length,30);
+const names=[{...rows[0],label:'Z',photo:{...rows[0].photo,fileName:'IMG_2.png'}},{...rows[1],label:'A',photo:{...rows[1].photo,fileName:'IMG_10.png'}}];
+assert.deepEqual(sortLibraryRows(names,'name',false).map(libraryFileName),['IMG_2.png','IMG_10.png']);
+assert.equal(formatLibraryBytes(1024),'1 KB');assert.equal(formatLibraryBytes(1048576),'1.00 MB');assert.equal(formatLibraryBytes(undefined),'—');
+assert.equal(libraryRowDate({...rows[0],date:''}),1);
+assert.deepEqual(sortLibraryRows([{...rows[0],date:'02/12/2026'},{...rows[1],date:'11/08/2026'}],'date',true).map(r=>r.key),['photo:a','photo:b']);
+console.log('PASS filter-scoped selection, actual filename sorting, date and size metadata');
