@@ -46,6 +46,9 @@ try{
   await page.goto(origin+'/scripts/fixtures/project-photo-library/index.html?dark='+(dark?'1':'0'));
   await page.getByText('1–4 / 4 ảnh · Đã chọn 0/30',{exact:true}).waitFor({timeout:30000});
   assert.equal(await page.getByLabel('Kiểu hiển thị ảnh').inputValue(),'list','New default is List');
+  if(width<1024)assert(await page.getByLabel('Kiểu hiển thị ảnh').evaluate(el=>{
+    const bar=el.closest('[data-hnl-quick-view-bar]');return Math.abs(bar.getBoundingClientRect().width-bar.parentElement.clientWidth)<=2&&el.getBoundingClientRect().width>bar.clientWidth*0.6;
+  }),'Mobile photo view must occupy the whole available row');
   assert.equal(await page.locator('article').count(),4);await assertDarkTheme(page,dark);
   if(dark)await assertDarkReadable(page.locator('[data-hnl-library-filter] button, [data-hnl-library-pagination] select, [data-hnl-library-pagination] button:not(:disabled)'),profile+' library controls');
   const cached=()=>page.evaluate(async()=>{const {getPhotoBlob}=await import('/src/utils/photoStorage.ts');return Promise.all(['a','b','c'].map(async id=>Boolean(await getPhotoBlob(id))));});
@@ -379,25 +382,32 @@ try{
  assert.deepEqual(await read(a+'/inventory/I'),fixedParent);
  assert.deepEqual(await read(a+'/photos/b/chunks/0'),fixedChunk);
  assert.deepEqual(await read(a+'/floor_plans/F'),fixedFloor);
- await ep.screenshot({path:out+'/editor-delete-mobile.png',fullPage:true});await editor.ctx.close();
+ await ep.screenshot({path:out+'/editor-delete-mobile.png',fullPage:true});await ep.goto(origin+'/scripts/fixtures/project-photo-library/index.html?role=EDITOR&settings=1');
+ await ep.locator('[data-hnl-settings-sheet-trigger="trash-recovery-card"]').click();
+ await ep.locator('[data-hnl-settings-sheet="trash-recovery-card"]').waitFor();
+ assert.equal(await ep.locator('[data-hnl-trash-photo-section]').count(),0);
+ await editor.ctx.close();
  const adminCtx=await browser.newContext({viewport:{width:1366,height:768}});
  await adminCtx.route('**/*',r=>['localhost','127.0.0.1'].includes(new URL(r.request().url()).hostname)?r.continue():r.abort());
- const ap=await adminCtx.newPage();await ap.goto(origin+'/scripts/fixtures/project-photo-library/index.html?role=ADMIN');
- const scope=ap.getByRole('group',{name:'Phạm vi ảnh'});
- const activeNow=scope.getByRole('button',{name:'Ảnh hiện tại',exact:true}),trash=scope.getByRole('button',{name:'Ảnh đã xóa',exact:true});
- await activeNow.waitFor();
- assert.equal(await activeNow.getAttribute('aria-pressed'),'true');
- const color=async btn=>btn.evaluate(el=>getComputedStyle(el).backgroundColor);
- assert.notEqual(await color(activeNow),await color(trash),'Active scope must be visible');
- await trash.click();
- assert.equal(await trash.getAttribute('aria-pressed'),'true');
- assert.equal(await activeNow.getAttribute('aria-pressed'),'false');
- assert.notEqual(await color(activeNow),await color(trash));
-
+ const ap=await adminCtx.newPage();await ap.goto(origin+'/scripts/fixtures/project-photo-library/index.html?role=ADMIN&settings=1');
+ const photoCard=ap.locator('[data-hnl-settings-sheet-trigger="project-photo-library"]');
+ const trashCard=ap.locator('[data-hnl-settings-sheet-trigger="trash-recovery-card"]');
+ await photoCard.click();await ap.locator('[data-hnl-photo-scope="active"] [data-hnl-library-row="floor:F"]').waitFor({timeout:30000});
+ assert.equal(await ap.locator('[data-hnl-photo-scope="active"] [data-hnl-library-row="photo:b"]').count(),0);
+ assert.equal(await ap.getByRole('button',{name:'Ảnh đã xóa',exact:true}).count(),0);
+ await ap.getByRole('button',{name:'Đóng Thư viện ảnh dự án'}).click();
+ await trashCard.click();
+ const trashSection=ap.locator('[data-hnl-trash-photo-section]');
+ await trashSection.getByText('Ảnh đã xóa (3)',{exact:true}).waitFor({timeout:30000});
+ assert.equal(await trashSection.locator('[data-hnl-photo-scope="trash"]').count(),1);
+ assert.equal(await trashSection.getByRole('button',{name:/Tải ảnh|Xóa ảnh|Xem /}).count(),0);
+ assert.equal(await trashSection.locator('[data-hnl-library-row]').count(),3);
+ assert.equal(await ap.locator('[data-hnl-settings-sheet="trash-recovery-card"] [data-hnl-photo-scope="active"]').count(),0);
  await ap.locator('[data-hnl-library-row="photo:b"]').waitFor({timeout:30000});
  await ap.locator('[data-hnl-library-row="photo:b"]').getByRole('button',{name:'Khôi phục Xuất kho: Tấm'}).click();
  await ap.getByRole('button',{name:'Khôi phục 1 ảnh',exact:true}).click();
  await ap.getByText('Khôi phục thành công 1/1 ảnh.',{exact:true}).waitFor({timeout:30000});
+ await trashSection.getByText('Ảnh đã xóa (2)',{exact:true}).waitFor();
  const restored=await read(a+'/photos/b');assert.equal(restored.deleted.booleanValue,false);assert.equal(restored.binaryUploadState.stringValue,'ready');
  assert.equal(restored.revision.integerValue,'2');assert.deepEqual(await read(a+'/photos/b/chunks/0'),fixedChunk);
  // Make the retained legacy binary incomplete; restoration must leave the tombstone intact.
@@ -407,7 +417,11 @@ try{
  await ap.getByText(/Khôi phục thành công 0\/1 ảnh/).waitFor({timeout:30000});
  assert.equal((await read(a+'/photos/c')).deleted.booleanValue,true);
  await ap.screenshot({path:out+'/admin-restore-desktop.png',fullPage:true});
- await ap.getByRole('button',{name:'Ảnh hiện tại',exact:true}).click();await ap.locator('[data-hnl-library-row="photo:b"]').waitFor();
+ await ap.setViewportSize({width:393,height:852});
+ assert(await trashSection.evaluate(el=>el.scrollWidth<=el.clientWidth+2),'Photo trash must not overflow mobile');
+ await ap.screenshot({path:out+'/admin-trash-mobile.png',fullPage:true});
+ await ap.getByRole('button',{name:'Đóng Thùng rác'}).click();
+ await photoCard.click();await ap.locator('[data-hnl-library-row="photo:b"]').waitFor();
  await ap.getByRole('button',{name:'Xóa Xuất kho: Tấm'}).click();
  // Change the server row after selecting: stale confirmation must fail without mutation.
  await seed(a+'/photos/b',{id:'b',projectId:'library-golden-A',entityType:'inventory',entityId:'I',category:'warehouse_receipt',fileName:'b.png',mimeType:'image/png',caption:'Changed by another device',createdAt:1,updatedAt:Date.now()+10,revision:3,chunkCount:1,binaryUploadState:'ready'});
@@ -415,6 +429,6 @@ try{
  await ap.getByText(/Xóa thành công 0\/1 ảnh/).waitFor({timeout:30000});
  assert.notEqual((await read(a+'/photos/b')).deleted?.booleanValue,true);
  await adminCtx.close();
- report.push({viewerWriteDenied:true,editorSoftDelete:true,batch:true,cancel:true,adminRestore:true,missingBinaryDenied:true,staleDenied:true,originalParentUnchanged:true,chunksPreserved:true,floorProtected:true});
+ report.push({viewerWriteDenied:true,editorSoftDelete:true,batch:true,cancel:true,adminRestore:true,unifiedSettingsTrash:true,activeLibraryNoTrashToggle:true,trashCountUpdates:true,mobileViewFullWidth:true,missingBinaryDenied:true,staleDenied:true,originalParentUnchanged:true,chunksPreserved:true,floorProtected:true});
  writeFileSync(out+'/report.json',JSON.stringify({status:'PASS',checks:report},null,2));console.log('PASS actual library component, emulator VIEWER, PC/mobile, filters, byte-exact exports, ZIP CRC, offline and cross-project denial');
 }finally{await browser?.close();server.kill('SIGTERM');}

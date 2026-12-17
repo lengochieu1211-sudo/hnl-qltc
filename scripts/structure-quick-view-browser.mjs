@@ -109,6 +109,9 @@ try{
     });
     assert(row.delta<3,'PC view and expand actions not aligned: '+JSON.stringify(row));
   }
+  if(width<1024)for(const control of [roomView,defectView])assert(await control.evaluate(el=>{
+    const bar=el.closest('[data-hnl-quick-view-bar]');return Math.abs(bar.getBoundingClientRect().width-bar.parentElement.clientWidth)<=2&&el.getBoundingClientRect().width>bar.clientWidth*.6;
+  }),'Mobile view selector must fill its row');
   await actions.getByRole('button',{name:'Mở rộng tất cả',exact:true}).click();
   const quantities=page.locator('[data-hnl-room-subitem-quantity]');
   assert.equal(await quantities.count(),12);

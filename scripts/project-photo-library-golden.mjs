@@ -40,3 +40,12 @@ assert(!/\b(?:deleteDoc|purgeBinaryObject|deleteStoragePath)\s*\(/.test(lifecycl
 const sync=readFileSync('src/lib/photoCloudSync.ts','utf8');
 assert(sync.includes('PHOTO_LIFECYCLE_CHANGED') && sync.includes('Number(current?.revision || 0) !== cloudRevision'));
 console.log('PASS transactional revision guard, no parent/physical deletion');
+
+const sortedTrash=collectLibraryRows('P',[{...base,id:'old-delete',deletedAt:10,createdAt:1000},{...base,id:'new-delete',deletedAt:20,createdAt:1},{...base,id:'other-project',projectId:'Q',deletedAt:30}],parents,parents.floorPlans,true);
+assert.deepEqual(sortLibraryRows(sortedTrash,'date',true).map(r=>r.key),['photo:new-delete','photo:old-delete']);
+const config=readFileSync('src/components/GoogleConfigTab.tsx','utf8');
+assert(config.includes('data-hnl-trash-photo-section')&&config.includes('scope="trash"')&&config.includes('trashOperations.length + warehouseTrashCount + equipmentTrashCount + photoTrashCount'));
+assert(config.includes('Ảnh đã xóa không nằm trong lần dọn này.'));
+const library=readFileSync('src/components/ProjectPhotoLibrary.tsx','utf8');
+assert(!library.includes('setDeletedOnly'));assert(library.includes("if(showDeleted&&userRole!=='ADMIN')return null"));
+console.log('PASS photo Trash scope, deletion-date order, separate nonpurgeable count and ADMIN-only recovery');

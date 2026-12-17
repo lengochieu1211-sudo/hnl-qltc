@@ -124,7 +124,7 @@ export type LibrarySort = 'date' | 'name' | 'source' | 'floor' | 'size';
 export function sortLibraryRows(rows: readonly LibraryRow[], key: LibrarySort, descending: boolean): LibraryRow[] {
   const collator = new Intl.Collator('vi',{numeric:true,sensitivity:'base'});
   return [...rows].sort((a,b)=>{
-    const dateValue=(r:LibraryRow)=>Date.parse(r.date)||Number(r.photo.takenAt||r.photo.createdAt)||0;
+    const dateValue=(r:LibraryRow)=>r.photo.deleted||r.photo.deletedAt ? Number(r.photo.deletedAt)||0 : Date.parse(r.date)||Number(r.photo.takenAt||r.photo.createdAt)||0;
     const n = key==='date' ? dateValue(a)-dateValue(b)
       : key==='size' ? (Number(a.photo.fileSize)||0)-(Number(b.photo.fileSize)||0)
       : collator.compare(key==='name'?a.label:key==='source'?librarySourceLabel[a.source]:a.floor,key==='name'?b.label:key==='source'?librarySourceLabel[b.source]:b.floor);
