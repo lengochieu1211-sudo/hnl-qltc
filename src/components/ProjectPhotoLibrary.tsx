@@ -320,7 +320,7 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
   const downloadButton=(r:LibraryRow)=>showDeleted?null:<button type="button" disabled={busy||mutating} onClick={()=>void download([r.key])} aria-label="Tải ảnh" className={actionButton}><Download className="h-4 w-4" aria-hidden="true"/>Tải ảnh</button>;
   const mutationButton=(r:LibraryRow)=>canChange(r)?<button type="button" disabled={externalBusy||busy||mutating||viewLoading} onClick={()=>void changePhotos([r.key])} aria-label={(showDeleted?'Khôi phục ':'Xóa ')+r.label} className={"inline-flex min-h-9 max-w-full items-center gap-1 rounded-lg border bg-white px-2 text-xs font-semibold disabled:opacity-50 "+lifecycleButton(showDeleted)}>{showDeleted?<RotateCcw className="h-4 w-4"/>:<Trash2 className="h-4 w-4"/>}{showDeleted?'Khôi phục':'Xóa'}</button>:null;
   if(showDeleted&&userRole!=='ADMIN')return null;
-  if(!online||!isCurrentUser(accessUid))return <p>Ảnh cần kết nối và quyền dự án đã xác minh.</p>;
+  if(!online||!isCurrentUser(accessUid))return <p>{showDeleted?'Ảnh đã xóa cần kết nối và quyền ADMIN đã xác minh.':'Thư viện ảnh cần kết nối và quyền dự án đã xác minh.'}</p>;
   return <div data-hnl-project-photo-library="true" data-hnl-photo-scope={scope} className="min-w-0 space-y-3 text-xs text-slate-700">
     {showDeleted
       ? <p className="text-[11px] leading-4 text-slate-600">Khôi phục ảnh về bản ghi gốc nếu tệp Cloud còn tồn tại. Ảnh giữ nguyên tệp; không nằm trong thao tác Dọn sạch hay thời hạn tự dọn.</p>
