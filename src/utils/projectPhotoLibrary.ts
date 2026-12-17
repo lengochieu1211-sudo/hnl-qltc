@@ -53,11 +53,15 @@ export function collectLibraryRows(projectId: string, photos: readonly PhotoAtta
   return out.sort((a,b) => (Number(b.photo.takenAt || b.photo.createdAt) || 0) - (Number(a.photo.takenAt || a.photo.createdAt) || 0) || a.key.localeCompare(b.key));
 }
 export const librarySourceLabel: Record<LibrarySource,string> = {crewRecord:'Quân số',defect:'Defect',inventory:'Kho vật tư',floorPlan:'Mặt bằng'};
+export function libraryFilterValues(rows: readonly LibraryRow[], field: 'floor' | 'team'): string[] {
+  const collator = new Intl.Collator('vi',{numeric:true,sensitivity:'base'});
+  return Array.from(new Set(rows.map(r=>r[field]).filter(Boolean))).sort((a,b)=>collator.compare(a,b)||a.localeCompare(b,'vi'));
+}
 export function searchLibraryRows(rows: readonly LibraryRow[], source: string | readonly string[], query: string, floor: string | readonly string[] = '', team: string | readonly string[] = ''): LibraryRow[] {
   const q = query.trim().normalize('NFC').toLocaleLowerCase('vi-VN');
   const matches=(value:string, choices:string|readonly string[], all:string)=>typeof choices==='string'?(choices===all||choices===value):(choices.length===0||choices.includes(value));
   return rows.filter(r => matches(r.source,source,'all') && matches(r.floor,floor,'') && matches(r.team,team,'') &&
-    (!q || [r.label,r.parentNote,r.photo.caption,r.photo.fileName,r.photo.entityId,r.floor,r.team,r.date].some(v=>String(v || '').normalize('NFC').toLocaleLowerCase('vi-VN').includes(q))));
+    (!q || [r.label,r.parentNote,r.photo.caption,r.photo.fileName,r.photo.id,r.photo.entityId,r.floor,r.team,r.date].some(v=>String(v || '').normalize('NFC').toLocaleLowerCase('vi-VN').includes(q))));
 }
 export function safeLibraryFileName(name: string): string {
   return String(name || 'anh').normalize('NFC').replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').replace(/^\.+|[. ]+$/g,'').slice(0,100) || 'anh';

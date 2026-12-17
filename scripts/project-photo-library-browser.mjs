@@ -287,5 +287,28 @@ try{
  await p.screenshot({path:out+'/pagination-mobile.png',fullPage:true});await paginationCtx.close();
  report.push({pagination:true,all107:true,selectionLimit:true,viewPreference:true,sixModes:true});
  assert.deepEqual(await snapshot(),before,'Library must not mutate photo documents');
+ // Only the isolated emulator fixture is altered, to simulate a document changed after listing.
+ const mismatchCtx=await browser.newContext({acceptDownloads:true});
+ await mismatchCtx.route('**/*',r=>['localhost','127.0.0.1'].includes(new URL(r.request().url()).hostname)?r.continue():r.abort());
+ const mp=await mismatchCtx.newPage();
+ await mp.goto(origin+'/scripts/fixtures/project-photo-library/index.html');
+ await mp.getByText('1–4 / 4 ảnh · Đã chọn 0/30',{exact:true}).waitFor({timeout:30000});
+ const changed=await fetch(base+a+'/photos/a?updateMask.fieldPaths=id',{method:'PATCH',headers:{Authorization:'Bearer owner','Content-Type':'application/json'},body:JSON.stringify({fields:{id:{stringValue:'conflicting-id'}}})});
+ assert(changed.ok,await changed.text());
+ const afterFixtureChange=await snapshot();
+ await mp.getByRole('button',{name:'Xem Khung xương',exact:true}).click();
+ await mp.getByText('Không tải được bản ảnh đầy đủ.',{exact:true}).waitFor({timeout:30000});
+ assert.equal(await mp.locator('[data-hnl-library-full-preview]').count(),0);
+ let unexpectedDownloads=0;mp.on('download',()=>unexpectedDownloads++);
+ await mp.locator('[data-hnl-library-row="photo:a"]').getByRole('button',{name:'Tải ảnh',exact:true}).click();
+ await mp.getByText('ID ảnh không khớp với bản ghi đã xác minh.',{exact:true}).waitFor({timeout:30000});
+ assert.equal(unexpectedDownloads,0);
+ assert.equal(await mp.evaluate(async()=>{const {getPhotoBlob}=await import('/src/utils/photoStorage.ts');return Boolean(await getPhotoBlob('a'));}),false,'Conflicting ID must not load binary');
+ assert.deepEqual(await snapshot(),afterFixtureChange,'Denied read must not modify fixture data');
+ await mp.getByRole('button',{name:'Tải lại',exact:true}).click();
+ await mp.getByText('1–3 / 3 ảnh · Đã chọn 0/30',{exact:true}).waitFor({timeout:30000});
+ assert.equal(await mp.locator('[data-hnl-library-row="photo:a"]').count(),0);
+ await mismatchCtx.close();report.push({conflictingEmbeddedIdDenied:true,deniedBinaryRead:true});
+
  writeFileSync(out+'/report.json',JSON.stringify({status:'PASS',checks:report},null,2));console.log('PASS actual library component, emulator VIEWER, PC/mobile, filters, byte-exact exports, ZIP CRC, offline and cross-project denial');
 }finally{await browser?.close();server.kill('SIGTERM');}

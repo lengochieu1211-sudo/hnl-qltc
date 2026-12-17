@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {libraryPage,sortLibraryRows,collectLibraryRows,searchLibraryRows,makePhotoLibraryZip,libraryCsv,LIBRARY_BATCH_LIMIT} from '../src/utils/projectPhotoLibrary.ts';
+import {libraryPage,libraryFilterValues,sortLibraryRows,collectLibraryRows,searchLibraryRows,makePhotoLibraryZip,libraryCsv,LIBRARY_BATCH_LIMIT} from '../src/utils/projectPhotoLibrary.ts';
 const base={id:'a',projectId:'P',entityId:'C',entityType:'crewRecord',category:'crew_progress',createdAt:1,updatedAt:1,mimeType:'image/png',fileName:'a.png'};
 const parents={crewRecords:[{id:'C',taskDescription:'Khung xương',notes:'Ghi chú đội',teamName:'Đội 1',date:'2026-12-16',floorId:'F'}],inventory:[{id:'I',type:'out',materialName:'Tấm',notes:'Phiếu xuất'}],defects:[{id:'D',description:'Sửa lỗi',floorId:'F'}],floorPlans:[{id:'F',floorName:'Tầng 1'}]};
 const list=[base,{...base,id:'b',entityType:'inventory',entityId:'I',category:'warehouse_receipt'},{...base,id:'c',entityType:'defect',entityId:'D',category:'defect_after'}, {...base,id:'foreign',projectId:'Q'}, {...base,id:'chat',entityType:'chat',category:'chat_attachment'}, {...base,id:'deleted',deletedAt:1}, {...base,id:'pending',binaryUploadState:'pending'}, {...base,id:'orphan',entityId:'missing'}, {...base,id:'wrong',category:'warehouse_receipt'}];
@@ -13,3 +13,11 @@ await assert.rejects(makePhotoLibraryZip([{name:'../x',blob:new Blob(['a'])},{na
 console.log('PASS project photo library scope, active parents, query filters, bounded ZIP format and CRC');
 
 const many=Array.from({length:107},(_,i)=>i);assert.equal(libraryPage(many,4,30).visible.length,17);assert.equal(libraryPage(many,9,50).page,3);assert.equal(libraryPage(many,2,100).visible.length,7);assert.equal(libraryPage(many,99,'all').visible.length,107);assert.equal(libraryPage([],9,30).page,1);assert.equal(sortLibraryRows(rows,'name',false).length,3);
+
+// Actual attachment ID may be unrelated to the original camera filename or parent ID.
+const opaqueRows=collectLibraryRows('P',[{...base,id:'photo-uuid-123',fileName:'IMG_20261216.png'}],parents);
+assert.deepEqual(searchLibraryRows(opaqueRows,'all','UUID-123').map(r=>r.key),['photo:photo-uuid-123']);
+const numberedRows=['10','2','1','2',''].map(n=>({...rows[0],floor:n?'Tầng '+n:'',team:n?'Đội '+n:''}));
+assert.deepEqual(libraryFilterValues(numberedRows,'floor'),['Tầng 1','Tầng 2','Tầng 10']);
+assert.deepEqual(libraryFilterValues(numberedRows,'team'),['Đội 1','Đội 2','Đội 10']);
+console.log('PASS opaque photo-ID search and natural numbered filters');

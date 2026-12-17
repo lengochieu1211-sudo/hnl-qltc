@@ -10,7 +10,7 @@ import { QuickSortBar } from './QuickSortBar';
 import { QuickViewBar, QuickViewSortToolbar } from './QuickViewSortToolbar';
 import { useViewPreferences } from '../hooks/useViewPreferences';
 import { saveBlobToDownloads } from '../utils/fileExport';
-import { collectLibraryRows, searchLibraryRows, librarySourceLabel, safeLibraryFileName, imageFileExtension, makePhotoLibraryZip, libraryCsv, LIBRARY_BATCH_LIMIT, LIBRARY_BYTES_LIMIT, type LibraryParents, type LibraryRow, libraryPage, libraryViewLabels, sortLibraryRows, type LibraryViewMode, type LibraryPageSize, type LibrarySort } from '../utils/projectPhotoLibrary';
+import { collectLibraryRows, libraryFilterValues, searchLibraryRows, librarySourceLabel, safeLibraryFileName, imageFileExtension, makePhotoLibraryZip, libraryCsv, LIBRARY_BATCH_LIMIT, LIBRARY_BYTES_LIMIT, type LibraryParents, type LibraryRow, libraryPage, libraryViewLabels, sortLibraryRows, type LibraryViewMode, type LibraryPageSize, type LibrarySort } from '../utils/projectPhotoLibrary';
 
 interface Props extends LibraryParents { projectId:string; accessUid:string; projectName:string; }
 // v2 resets the old implicit large-icon preference once; later user choices persist.
@@ -175,7 +175,9 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
     }
     const latest=await getDocFromServer(doc(db,'projects',projectId,'photos',row.photo.id));verify();
     if(!latest.exists()||latest.metadata.hasPendingWrites)throw Error('Ảnh không còn sẵn sàng.');
-    const meta={...latest.data(),id:latest.id} as PhotoAttachment;
+    const data=latest.data();
+    if(data.id && data.id!==latest.id)throw Error('ID ảnh không khớp với bản ghi đã xác minh.');
+    const meta={...data,id:latest.id} as PhotoAttachment;
     assertPhotoScope(meta,row,projectId);
     if(!rowRef.current.some(r=>r.key===row.key && r.photo.entityId===row.photo.entityId))throw Error('Bản ghi gốc không còn hiệu lực.');
     const parentCollection = {crewRecord:'crew_records',defect:'defects',inventory:'inventory'}[row.source];
@@ -227,8 +229,8 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
     }catch(e){if(active())setMessage(e instanceof Error?e.message:'Tải ảnh thất bại.');}
     finally{if(token===downloadGeneration.current){busyRef.current=false;if(alive.current)setBusy(false);}}
   }
-  const floors=Array.from(new Set<string>(rows.map(r=>r.floor).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'vi'));
-  const teams=Array.from(new Set<string>(rows.map(r=>r.team).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'vi'));
+  const floors=libraryFilterValues(rows,'floor');
+  const teams=libraryFilterValues(rows,'team');
   const renderFilter=(kind:'source'|'floor'|'team',label:string,allLabel:string,options:readonly {value:string;label:string}[],values:string[],setValues:React.Dispatch<React.SetStateAction<string[]>>)=>{
     const selectedLabels=options.filter(o=>values.includes(o.value)).map(o=>o.label);
     const summary=values.length===0?allLabel:values.length===1?(selectedLabels[0]||values[0]):values.length+' '+(kind==='source'?'nguồn':kind==='floor'?'tầng':'đội');
