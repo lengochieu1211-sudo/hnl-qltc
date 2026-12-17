@@ -335,6 +335,9 @@ try{
  assert.deepEqual(await read(a+'/photos/b'),beforeMutation);await viewer.ctx.close();
  const editor=await rolePage('EDITOR');
  const ep=editor.page;
+ // The earlier mismatched embedded ID fixture deliberately excluded photo:a.
+ await ep.getByText('1–3 / 3 ảnh · Đã chọn 0/30',{exact:true}).waitFor();
+ const expectedRoleRows=['floor:F','photo:b','photo:c'];
  // Exercise action layout at narrow phone and tablet/desktop widths without changing any data.
  for(const width of [320,393,1366]){
    await ep.setViewportSize({width,height:852});
@@ -343,9 +346,10 @@ try{
      const layout=await ep.locator('[data-hnl-project-photo-library]').evaluate(root=>{
        const rows=[...root.querySelectorAll('[data-hnl-library-row]')];
        const fits=rows.every(row=>row.scrollWidth<=row.clientWidth+1&&[...row.querySelectorAll('button')].every(btn=>{const r=row.getBoundingClientRect(),b=btn.getBoundingClientRect();return b.left>=r.left-1&&b.right<=r.right+1;}));
-       return {fits,count:rows.length,rootFits:root.scrollWidth<=root.clientWidth+1};
+       return {fits,ids:rows.map(row=>row.getAttribute('data-hnl-library-row')).sort(),rootFits:root.scrollWidth<=root.clientWidth+1};
      });
-     assert(layout.fits&&layout.rootFits&&layout.count===4,'Photo card actions stay inside panel '+width+' '+mode+' '+JSON.stringify(layout));
+     assert(layout.fits&&layout.rootFits,'Photo card actions stay inside panel '+width+' '+mode+' '+JSON.stringify(layout));
+     assert.deepEqual(layout.ids,expectedRoleRows,'Mode keeps the exact verified IDs');
    }
    await ep.screenshot({path:out+'/editor-display-'+width+'.png',fullPage:true});
  }
