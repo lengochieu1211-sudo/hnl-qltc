@@ -1,5 +1,6 @@
 import React from 'react';
 import {createRoot} from 'react-dom/client';
+import {GlobalConfirmModal} from '../../../src/components/GlobalConfirmModal';
 import {ProjectPhotoLibrary} from '../../../src/components/ProjectPhotoLibrary';
 import {QuickViewBar,QuickViewSortToolbar} from '../../../src/components/QuickViewSortToolbar';
 import {QuickSortBar} from '../../../src/components/QuickSortBar';
@@ -10,7 +11,7 @@ import '../../../src/index.css';
 if(APP_ENVIRONMENT!=='DEV'||!FIREBASE_EMULATOR_ENABLED||FIREBASE_EMULATOR_PROJECT_ID!=='demo-hnl-qltc-dev')throw Error('Isolated emulator only');
 const params=new URLSearchParams(location.search);
 if(params.get('dark')==='1')document.documentElement.dataset.hnlTheme='dark';
-const role=params.get('role')==='EDITOR'?'EDITOR':'VIEWER';
+const role=params.get('role')==='ADMIN'?'ADMIN':params.get('role')==='EDITOR'?'EDITOR':'VIEWER';
 const projectId=params.get('project')==='B'?'library-golden-B':params.get('project')==='C'?'library-golden-C':'library-golden-A';
 const parents:LibraryParents={
  crewRecords:[{id:'C',date:'2026-12-16',teamName:'Đội 1',leaderName:'Test',workerCount:2,taskDescription:'Khung xương',notes:'Ghi chú đội',floorId:'F'}],
@@ -31,6 +32,6 @@ function ViewHarness({scope}:{scope:string}){
 if(params.get('viewHarness')==='1')root.render(<ViewHarness scope={params.get('scope')==='B'?'B':'A'}/>);
 else {
 root.render(<p>Đăng nhập kiểm thử</p>);
-signInWithEmulatorTestAccount(role).then(user=>root.render(<ProjectPhotoLibrary {...parents} floorPlans={projectId==='library-golden-C'?[]:parents.floorPlans} projectId={projectId} accessUid={user.uid} projectName="Dự án thử"/>)).catch(e=>root.render(<p role="alert">{String(e)}</p>));
+signInWithEmulatorTestAccount(role).then(user=>root.render(<><ProjectPhotoLibrary {...parents} userRole={role} floorPlans={projectId==='library-golden-C'?[]:parents.floorPlans} projectId={projectId} accessUid={user.uid} projectName="Dự án thử"/><GlobalConfirmModal/></>)).catch(e=>root.render(<p role="alert">{String(e)}</p>));
 
 }

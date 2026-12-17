@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import {libraryPage,libraryFilterValues,sortLibraryRows,collectLibraryRows,searchLibraryRows,makePhotoLibraryZip,libraryCsv,LIBRARY_BATCH_LIMIT} from '../src/utils/projectPhotoLibrary.ts';
+import {readFileSync} from 'node:fs';
+import {canMutateLibraryRow,libraryPage,libraryFilterValues,sortLibraryRows,collectLibraryRows,searchLibraryRows,makePhotoLibraryZip,libraryCsv,LIBRARY_BATCH_LIMIT} from '../src/utils/projectPhotoLibrary.ts';
 const base={id:'a',projectId:'P',entityId:'C',entityType:'crewRecord',category:'crew_progress',createdAt:1,updatedAt:1,mimeType:'image/png',fileName:'a.png'};
 const parents={crewRecords:[{id:'C',taskDescription:'Khung xương',notes:'Ghi chú đội',teamName:'Đội 1',date:'2026-12-16',floorId:'F'}],inventory:[{id:'I',type:'out',materialName:'Tấm',notes:'Phiếu xuất'}],defects:[{id:'D',description:'Sửa lỗi',floorId:'F'}],floorPlans:[{id:'F',floorName:'Tầng 1'}]};
 const list=[base,{...base,id:'b',entityType:'inventory',entityId:'I',category:'warehouse_receipt'},{...base,id:'c',entityType:'defect',entityId:'D',category:'defect_after'}, {...base,id:'foreign',projectId:'Q'}, {...base,id:'chat',entityType:'chat',category:'chat_attachment'}, {...base,id:'deleted',deletedAt:1}, {...base,id:'pending',binaryUploadState:'pending'}, {...base,id:'orphan',entityId:'missing'}, {...base,id:'wrong',category:'warehouse_receipt'}];
@@ -21,3 +22,21 @@ const numberedRows=['10','2','1','2',''].map(n=>({...rows[0],floor:n?'Tầng '+n
 assert.deepEqual(libraryFilterValues(numberedRows,'floor'),['Tầng 1','Tầng 2','Tầng 10']);
 assert.deepEqual(libraryFilterValues(numberedRows,'team'),['Đội 1','Đội 2','Đội 10']);
 console.log('PASS opaque photo-ID search and natural numbered filters');
+
+const deletedRows=collectLibraryRows('P',list,parents,parents.floorPlans,true);
+assert.deepEqual(deletedRows.map(r=>r.photo.id),['deleted']);
+assert(canMutateLibraryRow('ADMIN',deletedRows[0],'restore'));
+assert(!canMutateLibraryRow('EDITOR',deletedRows[0],'restore'));
+for(const row of floorRows){
+  assert.equal(canMutateLibraryRow('ADMIN',row,'delete'),row.source!=='floorPlan');
+  assert.equal(canMutateLibraryRow('EDITOR',row,'delete'),row.source!=='floorPlan');
+  assert.equal(canMutateLibraryRow('VIEWER',row,'delete'),false);
+  assert.equal(canMutateLibraryRow('ADMIN',row,'restore'),false);
+}
+console.log('PASS lifecycle collection and role eligibility');
+const lifecycle=readFileSync('src/lib/projectPhotoLibraryLifecycle.ts','utf8');
+assert(lifecycle.includes('runTransaction(db') && lifecycle.includes('matchesVersion') && lifecycle.includes('transaction.get(parentRef)'));
+assert(!/\b(?:deleteDoc|purgeBinaryObject|deleteStoragePath)\s*\(/.test(lifecycle));
+const sync=readFileSync('src/lib/photoCloudSync.ts','utf8');
+assert(sync.includes('PHOTO_LIFECYCLE_CHANGED') && sync.includes('Number(current?.revision || 0) !== cloudRevision'));
+console.log('PASS transactional revision guard, no parent/physical deletion');
