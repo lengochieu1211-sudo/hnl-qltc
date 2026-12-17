@@ -310,5 +310,73 @@ try{
  assert.equal(await mp.locator('[data-hnl-library-row="photo:a"]').count(),0);
  await mismatchCtx.close();report.push({conflictingEmbeddedIdDenied:true,deniedBinaryRead:true});
 
+
+ // Mutations use the same real Firestore Rules in the isolated emulator.
+ for(const role of ['ADMIN','EDITOR'])await seed(a+'/members/'+role.toLowerCase()+'@hnl.test',{email:role.toLowerCase()+'@hnl.test',role,active:true,assignedAt:1});
+ async function read(path){const r=await fetch(base+path,{headers:{Authorization:'Bearer owner'}});assert(r.ok,await r.text());return (await r.json()).fields;}
+ const fixedParent=await read(a+'/inventory/I'),fixedChunk=await read(a+'/photos/b/chunks/0'),fixedFloor=await read(a+'/floor_plans/F');
+ const beforeMutation=await read(a+'/photos/b');
+ async function rolePage(role,width=393){
+   const ctx=await browser.newContext({viewport:{width,height:852}});
+   await ctx.route('**/*',r=>['localhost','127.0.0.1'].includes(new URL(r.request().url()).hostname)?r.continue():r.abort());
+   const page=await ctx.newPage();await page.goto(origin+'/scripts/fixtures/project-photo-library/index.html?role='+role);
+   await page.locator('[data-hnl-library-row="photo:b"]').waitFor({timeout:30000});return {ctx,page};
+ }
+ const viewer=await rolePage('VIEWER');
+ assert.equal(await viewer.page.getByRole('button',{name:/Xóa ảnh đã chọn|Ảnh đã xóa/}).count(),0);
+ assert.equal(await viewer.page.getByRole('button',{name:'Xóa Xuất kho: Tấm'}).count(),0);
+ // Bypass the UI to prove the server, not the button, refuses VIEWER writes.
+ assert(await viewer.page.evaluate(async()=>{
+   const {mutateLibraryPhoto}=await import('/src/lib/projectPhotoLibraryLifecycle.ts');
+   const {getCurrentRealFirebaseUser}=await import('/src/lib/firebase.ts');
+   try{await mutateLibraryPhoto('library-golden-A',getCurrentRealFirebaseUser().uid,{key:'photo:b',source:'inventory',photo:{id:'b',projectId:'library-golden-A',entityId:'I',entityType:'inventory',category:'warehouse_receipt',updatedAt:1}},'delete',()=>true);return false;}catch{return true;}
+ }));
+ assert.deepEqual(await read(a+'/photos/b'),beforeMutation);await viewer.ctx.close();
+ const editor=await rolePage('EDITOR');
+ const ep=editor.page; await ep.getByRole('button',{name:'Chọn trang này'}).click();
+ assert(await ep.getByRole('button',{name:'Xóa ảnh đã chọn'}).isDisabled(),'Mixed floor selection may not be deleted');
+ await ep.getByRole('button',{name:'Bỏ chọn'}).click();
+ assert.equal(await ep.locator('[data-hnl-library-row="floor:F"]').getByRole('button',{name:/Xóa/}).count(),0);
+ await ep.getByRole('button',{name:'Xóa Xuất kho: Tấm'}).click();
+ await ep.getByRole('button',{name:'Hủy',exact:true}).click();
+ assert.deepEqual(await read(a+'/photos/b'),beforeMutation);
+ await ep.locator('[data-hnl-library-row="photo:b"] input').check();
+ await ep.locator('[data-hnl-library-row="photo:c"] input').check();
+ await ep.getByRole('button',{name:'Xóa ảnh đã chọn'}).click();
+ await ep.getByRole('button',{name:'Xóa 2 ảnh',exact:true}).click();
+ await ep.getByText('Xóa thành công 2/2 ảnh.',{exact:true}).waitFor({timeout:30000});
+ assert.equal(await ep.locator('[data-hnl-library-row="photo:b"]').count(),0);
+ assert.equal((await read(a+'/photos/b')).deleted.booleanValue,true);
+ assert.equal((await read(a+'/photos/c')).deleted.booleanValue,true);
+ assert.deepEqual(await read(a+'/inventory/I'),fixedParent);
+ assert.deepEqual(await read(a+'/photos/b/chunks/0'),fixedChunk);
+ assert.deepEqual(await read(a+'/floor_plans/F'),fixedFloor);
+ await ep.screenshot({path:out+'/editor-delete-mobile.png',fullPage:true});await editor.ctx.close();
+ const adminCtx=await browser.newContext({viewport:{width:1366,height:768}});
+ await adminCtx.route('**/*',r=>['localhost','127.0.0.1'].includes(new URL(r.request().url()).hostname)?r.continue():r.abort());
+ const ap=await adminCtx.newPage();await ap.goto(origin+'/scripts/fixtures/project-photo-library/index.html?role=ADMIN');
+ await ap.getByRole('button',{name:'Ảnh đã xóa',exact:true}).click();
+ await ap.locator('[data-hnl-library-row="photo:b"]').waitFor({timeout:30000});
+ await ap.locator('[data-hnl-library-row="photo:b"]').getByRole('button',{name:'Khôi phục Xuất kho: Tấm'}).click();
+ await ap.getByRole('button',{name:'Khôi phục 1 ảnh',exact:true}).click();
+ await ap.getByText('Khôi phục thành công 1/1 ảnh.',{exact:true}).waitFor({timeout:30000});
+ const restored=await read(a+'/photos/b');assert.equal(restored.deleted.booleanValue,false);assert.equal(restored.binaryUploadState.stringValue,'ready');
+ assert.equal(restored.revision.integerValue,'2');assert.deepEqual(await read(a+'/photos/b/chunks/0'),fixedChunk);
+ // Make the retained legacy binary incomplete; restoration must leave the tombstone intact.
+ const absent=await fetch(base+a+'/photos/c/chunks/0',{method:'DELETE',headers:{Authorization:'Bearer owner'}});assert(absent.ok);
+ await ap.locator('[data-hnl-library-row="photo:c"]').getByRole('button',{name:/Khôi phục/}).click();
+ await ap.getByRole('button',{name:'Khôi phục 1 ảnh',exact:true}).click();
+ await ap.getByText(/Khôi phục thành công 0\/1 ảnh/).waitFor({timeout:30000});
+ assert.equal((await read(a+'/photos/c')).deleted.booleanValue,true);
+ await ap.screenshot({path:out+'/admin-restore-desktop.png',fullPage:true});
+ await ap.getByRole('button',{name:'Ảnh hiện tại',exact:true}).click();await ap.locator('[data-hnl-library-row="photo:b"]').waitFor();
+ await ap.getByRole('button',{name:'Xóa Xuất kho: Tấm'}).click();
+ // Change the server row after selecting: stale confirmation must fail without mutation.
+ await seed(a+'/photos/b',{id:'b',projectId:'library-golden-A',entityType:'inventory',entityId:'I',category:'warehouse_receipt',fileName:'b.png',mimeType:'image/png',caption:'Changed by another device',createdAt:1,updatedAt:Date.now()+10,revision:3,chunkCount:1,binaryUploadState:'ready'});
+ await ap.getByRole('button',{name:'Xóa 1 ảnh',exact:true}).click();
+ await ap.getByText(/Xóa thành công 0\/1 ảnh/).waitFor({timeout:30000});
+ assert.notEqual((await read(a+'/photos/b')).deleted?.booleanValue,true);
+ await adminCtx.close();
+ report.push({viewerWriteDenied:true,editorSoftDelete:true,batch:true,cancel:true,adminRestore:true,missingBinaryDenied:true,staleDenied:true,originalParentUnchanged:true,chunksPreserved:true,floorProtected:true});
  writeFileSync(out+'/report.json',JSON.stringify({status:'PASS',checks:report},null,2));console.log('PASS actual library component, emulator VIEWER, PC/mobile, filters, byte-exact exports, ZIP CRC, offline and cross-project denial');
 }finally{await browser?.close();server.kill('SIGTERM');}

@@ -863,7 +863,7 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
       {photoLibraryAccessUid && activeProjectId && (
         <SettingsAccordionCard key={activeProjectId + ':' + photoLibraryAccessUid} id="project-photo-library" icon={Layers3} title="Thư viện ảnh dự án" description="Xem, tìm và tải ảnh Mặt bằng, Quân số, Defect, phiếu kho đã đồng bộ." lazy unmountOnClose>
           <React.Suspense fallback={<div>Đang mở thư viện ảnh...</div>}>
-            <LazyProjectPhotoLibrary projectId={activeProjectId} accessUid={photoLibraryAccessUid} projectName={projectName} floorPlans={floorPlans} crewRecords={fullAppData?.crewRecords || []} defects={fullAppData?.defects || []} inventory={fullAppData?.inventory || []} />
+            <LazyProjectPhotoLibrary projectId={activeProjectId} accessUid={photoLibraryAccessUid} userRole={roleResolved ? userRole : 'VIEWER'} projectName={projectName} floorPlans={floorPlans} crewRecords={fullAppData?.crewRecords || []} defects={fullAppData?.defects || []} inventory={fullAppData?.inventory || []} />
           </React.Suspense>
         </SettingsAccordionCard>
       )}

@@ -1,6 +1,7 @@
 import type { PhotoAttachment } from './photoStorage';
 import type { CrewRecord, DefectItem, InventoryItem, FloorPlan } from '../types';
 
+export type LibraryMutation = 'delete' | 'restore';
 export type LibrarySource = 'crewRecord' | 'defect' | 'inventory' | 'floorPlan';
 // UI-only projection: never persisted as a PhotoAttachment.
 type LibraryPhoto = Omit<PhotoAttachment, 'entityType'> & { entityType: PhotoAttachment['entityType'] | 'floorPlan' };
@@ -20,8 +21,20 @@ export interface LibraryParents {
   inventory: readonly InventoryItem[];
   floorPlans: readonly FloorPlan[];
 }
+// Match only the same attachment categories used by the existing source pickers.
+export function libraryParentCollection(row:LibraryRow):'crew_records'|'defects'|'inventory'|null {
+  if(row.source==='crewRecord' && row.photo.entityType==='crewRecord' && row.photo.category==='crew_progress')return 'crew_records';
+  if(row.source==='defect' && row.photo.entityType==='defect' && (row.photo.category==='defect_before'||row.photo.category==='defect_after'))return 'defects';
+  if(row.source==='inventory' && row.photo.entityType==='inventory' && row.photo.category==='warehouse_receipt')return 'inventory';
+  return null;
+}
+export function canMutateLibraryRow(role:string,row:LibraryRow,operation:LibraryMutation):boolean {
+  return Boolean(libraryParentCollection(row)) && (operation==='restore'
+    ? role==='ADMIN' && Boolean(row.photo.deleted || row.photo.deletedAt)
+    : (role==='ADMIN'||role==='EDITOR') && !row.photo.deleted && row.photo.deletedAt==null && row.photo.binaryUploadState!=='deleted' && row.photo.binaryUploadState!=='pending');
+}
 const active = (v: {deletedAt?: number | null}) => v.deletedAt == null && !(v as {deleted?: boolean}).deleted;
-export function collectLibraryRows(projectId: string, photos: readonly PhotoAttachment[], parents: LibraryParents, readyFloorPlans: readonly FloorPlan[] = []): LibraryRow[] {
+export function collectLibraryRows(projectId: string, photos: readonly PhotoAttachment[], parents: LibraryParents, readyFloorPlans: readonly FloorPlan[] = [], deletedOnly=false): LibraryRow[] {
   const crews = new Map(parents.crewRecords.filter(active).map(v => [v.id,v]));
   const defects = new Map(parents.defects.filter(active).map(v => [v.id,v]));
   const inventory = new Map(parents.inventory.filter(active).map(v => [v.id,v]));
@@ -29,7 +42,7 @@ export function collectLibraryRows(projectId: string, photos: readonly PhotoAtta
   const seen = new Set<string>();
   const out: LibraryRow[] = [];
   for (const photo of photos) {
-    if (!photo.id || photo.projectId !== projectId || !active(photo) || photo.binaryUploadState === 'pending' || photo.binaryUploadState === 'deleted' || seen.has(photo.id)) continue;
+    if (!photo.id || photo.projectId !== projectId || (deletedOnly ? !(photo.deleted || photo.deletedAt) : (!active(photo) || photo.binaryUploadState === 'deleted')) || photo.binaryUploadState === 'pending' || seen.has(photo.id)) continue;
     const source = photo.entityType;
     if (source === 'crewRecord' && photo.category === 'crew_progress') {
       const parent = crews.get(photo.entityId); if (!parent) continue;
@@ -44,7 +57,7 @@ export function collectLibraryRows(projectId: string, photos: readonly PhotoAtta
     seen.add(photo.id);
   }
   const listedFloors = new Set<string>();
-  for (const plan of readyFloorPlans) {
+  for (const plan of deletedOnly ? [] : readyFloorPlans) {
     if (!plan.id || !active(plan) || !floors.has(plan.id) || listedFloors.has(plan.id)) continue;
     listedFloors.add(plan.id);
     const photo: LibraryPhoto = {id:plan.id,projectId,entityType:'floorPlan',entityId:plan.id,fileName:plan.floorName || plan.id,mimeType:plan.imageMimeType || '',fileSize:plan.imageFileSize,createdAt:Number(plan.createdAt || Date.parse(plan.uploadedAt) || 0),updatedAt:Number(plan.updatedAt || 0),revision:plan.revision};
