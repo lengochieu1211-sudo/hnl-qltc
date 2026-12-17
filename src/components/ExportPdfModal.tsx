@@ -16,6 +16,7 @@ import { saveHtmlPdf, saveTextFileToDownloads, isAndroidExportBridgeAvailable } 
 import { calculateStockSummary } from '../utils/inventoryUtils';
 import { isDisplayableFloorPlanUrl, loadFloorPlanImageFromCloud } from '../lib/floorPlanImageSync';
 import { computeWorkVolumeDetailBreakdown } from '../utils/workVolumeComputation';
+import { buildRoomReportDetails, formatRoomReportQuantity, getRoomReportCategorySubQuantities } from '../utils/roomReportDetails';
 import {
   getStructureGroupName,
   normalizeStructureGroupConfig,
@@ -150,32 +151,20 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
   const effectiveFloorPlans = resolvedFloorPlans.length === floorPlans.length ? resolvedFloorPlans : floorPlans;
 
 
-  // Report hygiene: legacy room metadata may retain categories that were removed from
-  // the active Khối lượng catalog. Keep that metadata for history/recovery, but never
-  // resurrect deleted categories in current PDF output.
-  const activeWorkCategoryNames = new Set(
-    workVolumes
-      .filter((item) => !item.deletedAt)
-      .map((item) => String(item.title || '').trim())
-      .filter(Boolean)
-  );
-  const isActiveReportCategory = (name: unknown): boolean => {
-    const normalized = String(name || '').trim();
-    if (!normalized) return false;
-    // Legacy projects without a WorkVolume catalog keep their historical display.
-    if (activeWorkCategoryNames.size === 0) return true;
-    return activeWorkCategoryNames.has(normalized);
+  // Share the same read-only active-category projection in the map legend,
+  // progress table and Excel human-readable summary. Durable IDs beat old titles.
+  const roomReportDetailCache = new Map<string, ReturnType<typeof buildRoomReportDetails>>();
+  const roomReportDetails = (room: RoomProgressItem) => {
+    const cached = roomReportDetailCache.get(room.id);
+    if (cached) return cached;
+    const details = buildRoomReportDetails(room, workVolumes, effectiveFloorPlans.find(f => f.id === room.floorId)?.floorName || room.floorName);
+    roomReportDetailCache.set(room.id, details);
+    return details;
   };
-  const getActiveRoomCategoryNames = (room: RoomProgressItem): string[] => Array.from(new Set([
-    ...Object.keys(room.categoryVolumes || {}),
-    ...(room.subItems || []).map((sub) => sub.category || room.workCategory || '').filter(Boolean),
-    ...(room.workCategory ? [room.workCategory] : []),
-  ].map((name) => String(name || '').trim()).filter(isActiveReportCategory)));
-  const getActiveRoomVolumeEntries = (room: RoomProgressItem): Array<[string, number]> =>
-    (Object.entries(room.categoryVolumes || {}) as Array<[string, number]>)
-      .filter(([name]) => isActiveReportCategory(name));
-  const getActiveRoomSubItems = (room: RoomProgressItem) => (room.subItems || [])
-    .filter((sub) => isActiveReportCategory(sub.category || room.workCategory || ''));
+  const roomReportVolumeHtml = (details: ReturnType<typeof buildRoomReportDetails>) =>
+    details.mainQuantities.length
+      ? details.mainQuantities.map(row => `${escapeHtml(row.category)}: ${escapeHtml(formatRoomReportQuantity(row))}`).join('<br/>')
+      : '—';
 
   // Module checkboxes
   const [androidReportBusy, setAndroidReportBusy] = useState(false);
@@ -685,6 +674,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
     const detailed = workVolumeReportItems.filter(({ detail }) => detail.rows.length > 0);
     if (detailed.length === 0) return '';
     const h = escapeHtml;
+    const roomsById = new Map(filteredRooms.map(room => [room.id,room]));
     const blocks = detailed.map(({ item, detail }) => {
       const body = detail.rows.map((row) => {
         const floor = effectiveFloorPlans.find((candidate) => candidate.id === row.floorId);
@@ -692,6 +682,9 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
           ? getStructureGroupName(resolveFloorStructureGroupId(floor, normalizedStructureConfig), normalizedStructureConfig)
           : '';
         const remaining = Math.max(0, Number(row.assignedVolume || 0) - Number(row.actualVolume || 0));
+        const room = roomsById.get(row.roomId);
+        const children = room ? getRoomReportCategorySubQuantities(room, workVolumes, item, floor?.floorName || row.floorName,
+          selectedTeamForScope ? { id:selectedTeamForScope.id, name:selectedTeamForScope.name, leader:selectedTeamForScope.leader } : undefined, roomReportDetails(room)) : [];
         return `
           <tr>
             ${normalizedStructureConfig.enabled ? `<td>${h(groupName)}</td>` : ''}
@@ -703,6 +696,11 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
             <td style="text-align:right;">${formatDecimal(remaining)}</td>
             <td style="text-align:right;font-weight:bold;">${row.progressPercent}%</td>
           </tr>
+          ${children.length > 0 ? `<tr data-hnl-report-work-volume-children="true" style="font-size:8.8px;">
+            <td colspan="${normalizedStructureConfig.enabled ? 8 : 7}" style="padding-left:14px;color:#334155;">
+              <strong>Hạng mục con:</strong> ${children.map(child => `${h(child.sub.name)}: <strong>${h(formatRoomReportQuantity(child))}</strong>`).join(' · ')}
+            </td>
+          </tr>` : ''}
         `;
       }).join('');
       return `
@@ -710,7 +708,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
           <div style="font-size:10.5px;font-weight:800;color:#1e3a8a;margin:0 0 5px;">
             ${h(item.title)} · ${h(item.unit || '')}
           </div>
-          <table>
+          <table data-hnl-report-work-volume-details="true">
             <thead>
               <tr>
                 ${normalizedStructureConfig.enabled ? `<th>${h(normalizedStructureConfig.label)}</th>` : ''}
@@ -802,6 +800,8 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
           .status-cell { text-align: center; vertical-align: middle; white-space: normal; word-break: break-word; overflow-wrap: anywhere; }
           .wrap-cell { white-space: normal; word-break: break-word; overflow-wrap: anywhere; line-height: 1.3; }
           .map-legend td, .map-legend th { padding: 4px 5px; }
+          [data-hnl-report-room-legend] th { background-color: #e2e8f0; border-color: #cbd5e1; }
+          .map-legend th { background-color: #ffe4e6; border-color: #fecdd3; }
           tr:nth-child(even) { background-color: #f8fafc; }
           .section-title { font-size: 12px; font-weight: 800; margin-top: 14px; margin-bottom: 8px; color: #1e3a8a; border-left: 4px solid #2563eb; padding-left: 8px; background: #f1f5f9; padding-top: 4px; padding-bottom: 4px; page-break-after: avoid; break-after: avoid; text-transform: uppercase; }
           .footer { font-size: 8.5px; color: #94a3b8; text-align: center; border-top: 1px solid #e2e8f0; padding-top: 6px; margin-top: 20px; }
@@ -1006,7 +1006,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
                     </p>
 
                     ${fp.imageUrl ? `
-                      <div style="position: relative; width: 100%; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; background: #ffffff; margin-bottom: 8px; font-size: 0; line-height: 0;">
+                      <div style="position: relative; width: 100%; border: 1px solid #cbd5e1; border-radius: 0; overflow: hidden; background: #ffffff; margin-bottom: 8px; font-size: 0; line-height: 0;">
                         <img src="${fp.imageUrl}" style="width: 100%; height: auto; display: block; margin: 0 auto; vertical-align: top;" />
 
                         <svg style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible;" viewBox="0 0 100 100" preserveAspectRatio="none">
@@ -1017,9 +1017,9 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
                               if (r.isPolyline) {
                                 return `<polyline points="${ptsStr}" fill="none" stroke="${borderColor}" stroke-width="${Math.max(0.1, pdfHighlightBorderWidth * 1.35)}" stroke-linecap="round" stroke-linejoin="round" opacity="${Math.max(0.35, pdfHighlightOpacity / 100)}" />`;
                               }
-                              return `<polygon points="${ptsStr}" fill="${bgCol}" fill-opacity="${pdfHighlightOpacity / 100}" stroke="${borderColor}" stroke-width="${pdfHighlightBorderWidth}" stroke-linejoin="round" />`;
+                              return `<polygon points="${ptsStr}" fill="${bgCol}" fill-opacity="${pdfHighlightOpacity / 100}" stroke="${borderColor}" stroke-width="${pdfHighlightBorderWidth}" stroke-linejoin="miter" stroke-miterlimit="2" data-hnl-report-room-polygon="true" />`;
                             }
-                            return `<rect x="${r.x}" y="${r.y}" width="${r.width || 15}" height="${r.height || 15}" fill="${bgCol}" fill-opacity="${pdfHighlightOpacity / 100}" stroke="${borderColor}" stroke-width="${pdfHighlightBorderWidth}" stroke-linejoin="round" rx="0.5" />`;
+                            return `<rect x="${r.x}" y="${r.y}" width="${r.width || 15}" height="${r.height || 15}" fill="${bgCol}" fill-opacity="${pdfHighlightOpacity / 100}" stroke="${borderColor}" stroke-width="${pdfHighlightBorderWidth}" stroke-linejoin="miter" rx="0" ry="0" data-hnl-report-room-rect="true" />`;
                           }).join('')}
 
                           <!-- Room marker labels - user adjustable in PDF export settings. -->
@@ -1065,7 +1065,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
                         <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 6px 8px; margin-bottom: 6px;">
                           <p style="margin: 0 0 4px 0; font-size: 9.5px; font-weight: bold; color: #1e3a8a;">Chú giải mã vị trí khu vực / phòng (${h(formatFloorName(fp.floorName))}):</p>
                           <p style="margin: 0 0 5px 0; font-size: 8.5px; color: #64748b;">🟣 Ký hiệu tím = Căn / Phòng. Mã trên bản vẽ khớp với cột Mã trong bảng chú giải.</p>
-                          <table style="width: 100%; border-collapse: collapse; margin-bottom: 0; font-size: 9px; table-layout: fixed;">
+                          <table data-hnl-report-room-legend="true" style="width: 100%; border-collapse: collapse; margin-bottom: 0; font-size: 9px; table-layout: fixed;">
                             <thead>
                               <tr style="background: #e2e8f0;">
                                 <th style="width: 7%; text-align: center; color: #334155; padding: 4px;">Mã</th>
@@ -1078,17 +1078,15 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
                             </thead>
                             <tbody>
                               ${fpRooms.map((r, rIdx) => {
-                                const categoryNames = getActiveRoomCategoryNames(r);
-                                const volumeEntries = getActiveRoomVolumeEntries(r);
-                                const volumeText = volumeEntries.length > 0
-                                  ? volumeEntries.map(([name, value]) => `${h(name)}: ${formatDecimal(value)} ${h(r.categoryVolumeUnits?.[name] || r.volumeUnit || 'm²')}`).join('<br/>')
-                                  : (typeof r.workVolume === 'number' && r.workVolume > 0 ? `${formatDecimal(r.workVolume)} ${r.volumeUnit || 'm²'}` : '—');
+                                const details = roomReportDetails(r);
+                                const { categoryNames } = details;
+                                const volumeText = roomReportVolumeHtml(details);
                                 const assignedTeams = Array.from(new Set([
                                   r.assignedTeam,
-                                  ...(r.subItems || []).map((sub) => sub.assignedTeam),
+                                  ...details.subs.map(({ sub }) => sub.assignedTeam),
                                 ].filter((value): value is string => Boolean(value && value.trim()))));
                                 return `
-                                  <tr>
+                                  <tr data-hnl-report-room-main="true">
                                     <td style="text-align: center; font-weight: 900; color: #2563eb; padding: 4px;">${getRoomMapCode(rIdx)}</td>
                                     <td style="font-weight: bold; padding: 4px; color: #0f172a; word-break: normal; overflow-wrap: break-word;">${h(r.roomName)}</td>
                                     <td style="padding: 4px; word-break: normal; overflow-wrap: break-word;">${categoryNames.length > 0 ? categoryNames.map((name) => h(name)).join('<br/>') : '—'}</td>
@@ -1096,6 +1094,16 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
                                     <td style="padding: 4px;"><span class="badge ${r.inspectionStatus === 'Đạt nghiệm thu' ? 'badge-passed' : r.inspectionStatus === 'Chưa đạt (Cần sửa)' ? 'badge-defect' : 'badge-pending'}">${r.inspectionStatus}</span></td>
                                     <td style="padding: 4px; word-break: normal; overflow-wrap: break-word;">${h(assignedTeams.length > 0 ? assignedTeams.join(', ') : '—')}<br/><span style="font-size: 8px; color: #64748b;">${h(r.inspectorName || displayInspector)}</span></td>
                                   </tr>
+                                  ${details.subs.map(({ sub, category, value, unit }) => `
+                                    <tr data-hnl-report-room-child="true" style="font-size: 8.5px;">
+                                      <td style="text-align:center;color:#64748b;">↳</td>
+                                      <td style="padding-left:10px;color:#334155;">${h(sub.name)}</td>
+                                      <td>${h(category)}</td>
+                                      <td><strong>${h(formatRoomReportQuantity({value,unit}))}</strong></td>
+                                      <td><span class="badge ${sub.inspectionStatus === 'Đạt nghiệm thu' ? 'badge-passed' : sub.inspectionStatus === 'Chưa đạt (Cần sửa)' ? 'badge-defect' : 'badge-pending'}">${h(sub.inspectionStatus || 'Chưa nghiệm thu')}</span></td>
+                                      <td>${h(sub.assignedTeam || r.assignedTeam || '—')}</td>
+                                    </tr>
+                                  `).join('')}
                                 `;
                               }).join('')}
                             </tbody>
@@ -1117,7 +1125,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
                       </p>
 
                       ${fp.imageUrl ? `
-                        <div style="position: relative; width: 100%; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; background: #ffffff; margin-bottom: 8px; font-size: 0; line-height: 0;">
+                        <div style="position: relative; width: 100%; border: 1px solid #cbd5e1; border-radius: 0; overflow: hidden; background: #ffffff; margin-bottom: 8px; font-size: 0; line-height: 0;">
                           <img src="${fp.imageUrl}" style="width: 100%; height: auto; display: block; margin: 0 auto; vertical-align: top;" />
 
                           <svg style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible;" viewBox="0 0 100 100" preserveAspectRatio="none">
@@ -1203,7 +1211,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
 
         ${includeFloorPlan && filteredRooms.length > 0 ? `
           <div class="section-title">🏠 TIẾN ĐỘ THI CÔNG &amp; NGHIỆM THU CĂN / PHÒNG</div>
-          <table style="table-layout: fixed; width: 100%;">
+          <table data-hnl-report-room-progress="true" style="table-layout: fixed; width: 100%;">
             <thead>
               <tr>
                 <th style="width: 19%;">Căn / Phòng</th>
@@ -1218,15 +1226,13 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
             <tbody>
               ${sortedRooms.map(r => {
                 const fp = effectiveFloorPlans.find(f => f.id === r.floorId);
-                const reportSubItems = getActiveRoomSubItems(r);
+                const details = roomReportDetails(r);
+                const reportSubItems = details.subs;
                 const hasSubs = reportSubItems.length > 0;
-                const categoryNames = getActiveRoomCategoryNames(r);
-                const volumeEntries = getActiveRoomVolumeEntries(r);
-                const volumeText = volumeEntries.length > 0
-                  ? volumeEntries.map(([name, value]) => `${h(name)}: ${formatDecimal(value)} ${h(r.categoryVolumeUnits?.[name] || r.volumeUnit || 'm²')}`).join('<br/>')
-                  : (typeof r.workVolume === 'number' && r.workVolume > 0 ? `${formatDecimal(r.workVolume)} ${r.volumeUnit || 'm²'}` : '—');
+                const { categoryNames } = details;
+                const volumeText = roomReportVolumeHtml(details);
                 const roomWorkStatus = hasSubs
-                  ? ((r.subItems || []).every((sub) => sub.status === 'Đã hoàn thành') ? 'Đã hoàn thành' : (r.subItems || []).some((sub) => sub.status === 'Đang làm' || sub.status === 'Đã hoàn thành') ? 'Đang làm' : 'Chưa làm')
+                  ? (reportSubItems.every(({sub}) => sub.status === 'Đã hoàn thành') ? 'Đã hoàn thành' : reportSubItems.some(({sub}) => sub.status === 'Đang làm' || sub.status === 'Đã hoàn thành') ? 'Đang làm' : 'Chưa làm')
                   : (r.frameStatus === 'Đã hoàn thành' && r.boardStatus === 'Đã hoàn thành' ? 'Đã hoàn thành' : r.frameStatus === 'Đang làm' || r.boardStatus === 'Đang làm' || r.frameStatus === 'Đã hoàn thành' || r.boardStatus === 'Đã hoàn thành' ? 'Đang làm' : 'Chưa làm');
 
                 const mainRow = `
@@ -1241,12 +1247,12 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
                   </tr>
                 `;
 
-                const subRows = hasSubs ? reportSubItems.map(sub => `
-                  <tr style="background-color: #ffffff; font-size: 8.5px;">
+                const subRows = hasSubs ? reportSubItems.map(({sub, category, value, unit}) => `
+                  <tr data-hnl-report-room-child="true" style="background-color: #ffffff; font-size: 8.5px;">
                     <td style="padding-left: 16px; color: #334155; word-break: normal; overflow-wrap: break-word;">↳ ${h(sub.name)}</td>
                     <td style="color: #64748b;">${h(formatFloorName(fp?.floorName))}</td>
-                    <td style="color: #334155; word-break: normal; overflow-wrap: break-word;">${h(sub.category || r.workCategory || '—')}</td>
-                    <td>${typeof sub.workVolume === 'number' && sub.workVolume > 0 ? `<strong>${formatDecimal(sub.workVolume)} ${sub.volumeUnit || r.volumeUnit || 'm²'}</strong>` : (typeof sub.progressWeight === 'number' ? `Tỷ trọng: ${formatDecimal(sub.progressWeight)}%` : '—')}</td>
+                    <td style="color: #334155; word-break: normal; overflow-wrap: break-word;">${h(category)}</td>
+                    <td>${value !== undefined ? `<strong>${h(formatRoomReportQuantity({value,unit}))}</strong>` : (typeof sub.progressWeight === 'number' ? `Tỷ trọng: ${formatDecimal(sub.progressWeight)}%` : '—')}</td>
                     <td><span class="badge ${sub.status === 'Đã hoàn thành' ? 'badge-passed' : sub.status === 'Đang làm' ? 'badge-pending' : ''}">${sub.status}</span></td>
                     <td><span class="badge ${sub.inspectionStatus === 'Đạt nghiệm thu' ? 'badge-passed' : sub.inspectionStatus === 'Chưa đạt (Cần sửa)' ? 'badge-defect' : 'badge-pending'}">${sub.inspectionStatus || 'Chưa nghiệm thu'}</span></td>
                     <td style="color: #475569;">${h(sub.assignedTeam || r.assignedTeam || '—')}</td>

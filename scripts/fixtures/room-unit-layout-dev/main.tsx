@@ -7,6 +7,7 @@ import { DEFAULT_STRUCTURE_CONFIG, type ProjectStructureConfig } from '../../../
 import { planQuickGroupRename } from '../../../src/utils/quickGridStructureEdits';
 import { subscribeConfirm } from '../../../src/utils/confirmAsync';
 import { validateEmptyRoomCategoryDetach } from '../../../src/utils/emptyRoomCategoryDetach';
+import { mergeOperationalFloorRoomOrder } from '../../../src/utils/operationalFloorCategories';
 import { validateHighlightLayerOrder } from '../../../src/utils/highlightLayerOrder';
 import {validateRoomMainCategoryChange} from '../../../src/utils/roomMainCategoryChange';
 import {createFloorMetricCalibration} from '../../../src/utils/highlightMetricGeometry';
@@ -241,7 +242,25 @@ function StructureViewFixture(){
 function RoomDefectViewFixture(){
  const count=params.get('count')==='5'?5:6;
  const role=params.get('role')==='VIEWER'?'VIEWER':'ADMIN';
- const rooms=React.useMemo<RoomProgressItem[]>(()=>Array.from({length:count},(_,i)=>({...room,id:'VR'+i,roomName:'Phòng '+(i+1),x:5+i*10,y:5,subItems:room.subItems!.map(sub=>({...sub,id:sub.id+'-'+i}))})),[count]);
+ const initialRooms=React.useMemo<RoomProgressItem[]>(()=>Array.from({length:count},(_,i)=>({...room,id:'VR'+i,roomName:'Phòng '+(i+1),x:5+i*10,y:5,subItems:room.subItems!.map(sub=>({...sub,id:sub.id+'-'+i,assignedTeam:'Đội thi công tên dài kiểm tra phần khối lượng và đơn vị',...(sub.id==='FIXTURE-S2'?{workVolume:0,volumeUnit:'cái'}:{})}))})),[count]);
+ const manualTest=params.get('manual-order')==='1';
+ const testStorageKey='fixture-room-manual-order-cloud-snapshot';
+ const [manualRooms,setManualRooms]=React.useState<RoomProgressItem[]>(()=>{
+  if(!manualTest)return initialRooms;
+  try{return JSON.parse(localStorage.getItem(testStorageKey)||'null')||initialRooms;}catch{return initialRooms;}
+ });
+ const rooms=manualTest?manualRooms:initialRooms;
+ const reorderRooms=(requested:RoomProgressItem[])=>{
+  if(!manualTest||role!=='ADMIN')return forbidden();
+  setManualRooms(prev=>{
+   const reordered=mergeOperationalFloorRoomOrder(prev,requested);
+   // Simulate a detached, document-ID-ordered Cloud snapshot, not a preserved array.
+   const snapshot=JSON.parse(JSON.stringify(reordered)) as RoomProgressItem[];
+   snapshot.sort((a,b)=>a.id.localeCompare(b.id));
+   localStorage.setItem(testStorageKey,JSON.stringify(snapshot));
+   return snapshot;
+  });
+ };
  const defects=React.useMemo<DefectItem[]>(()=>Array.from({length:count},(_,i)=>({id:'VD'+i,floorId:plan.id,floorName:plan.floorName,roomId:rooms[i].id,x:5+i*10,y:5,category:'Khác',description:'Lỗi thử '+(i+1),severity:'Thấp',assignedTo:'Đội kiểm thử',createdAt:i%2===0?'2026-12-16':'2026-08-15',status:'Mới phát hiện'})),[count,rooms]);
  const secondPlan=React.useMemo<FloorPlan>(()=>({...plan,id:'F2',floorName:'Tầng ít bản ghi'}),[]);
  const secondRooms=React.useMemo<RoomProgressItem[]>(()=>[{...room,id:'VR-B',floorId:'F2',floorName:secondPlan.floorName,roomName:'Phòng B',subItems:[]}],[secondPlan]);
@@ -249,7 +268,7 @@ function RoomDefectViewFixture(){
  const multi=params.get('multi')==='1';
  React.useEffect(()=>{document.body.dataset.fixtureRoomDefect=JSON.stringify({rooms,defects});},[rooms,defects]);
  return <FloorPlanDefectTab projectId="fixture-room-defect-view-no-cloud" isActive roleResolved userRole={role} floorPlans={multi?[plan,secondPlan]:floors} structureConfig={DEFAULT_STRUCTURE_CONFIG} roomProgressList={multi?[...rooms,...secondRooms]:rooms} defects={multi?[...defects,...secondDefects]:defects} workVolumes={catalog}
- onAddFloorPlan={forbidden} onUpdateFloorPlan={forbidden} onAddDefect={forbidden} onUpdateDefectStatus={forbidden} onUpdateDefect={forbidden} onDeleteDefect={forbidden} onSaveRoomProgress={forbidden} onDeleteRoomProgress={forbidden} onBatchSaveRooms={forbidden} onReorderRoomProgressList={forbidden}/>;
+ onAddFloorPlan={forbidden} onUpdateFloorPlan={forbidden} onAddDefect={forbidden} onUpdateDefectStatus={forbidden} onUpdateDefect={forbidden} onDeleteDefect={forbidden} onSaveRoomProgress={forbidden} onDeleteRoomProgress={forbidden} onBatchSaveRooms={forbidden} onReorderRoomProgressList={manualTest?reorderRooms:forbidden}/>;
 }
 function VolumeSttFixture(){
  const grouped=params.get('grouped')==='1';

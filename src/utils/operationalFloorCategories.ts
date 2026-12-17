@@ -84,6 +84,19 @@ export function resolveOperationalRoomCategoryKey(catalog: Catalog, room: RoomPr
   return resolveOperationalFloorCategory(catalog, key);
 }
 
+/** Ranked rooms retain their manual order across unordered Cloud snapshots.
+ * Unranked legacy/new rooms stay in their received relative order, after ranked rooms. */
+export function sortOperationalFloorRoomOrder(rooms: readonly RoomProgressItem[]): RoomProgressItem[] {
+  const rank = (room: RoomProgressItem) =>
+    typeof room.order === 'number' && Number.isFinite(room.order) ? room.order : Number.POSITIVE_INFINITY;
+  return [...rooms].sort((a, b) => {
+    const left = rank(a), right = rank(b);
+    if (left !== right) return left < right ? -1 : 1;
+    // Stable tie-break for duplicate persisted ranks (e.g. restoring an older room).
+    return Number.isFinite(left) ? a.id.localeCompare(b.id) : 0;
+  });
+}
+
 /**
  * A floor UI now supplies active rows only. Reorder IDs, never replace the
  * authoritative current records or remove historical rows. A concurrent
@@ -96,7 +109,12 @@ export function mergeOperationalFloorRoomOrder(current: RoomProgressItem[], requ
   const byId = new Map(active.map(room => [room.id, room]));
   const ids = requested.map(room => room.id);
   if (byId.size !== active.length || ids.length !== active.length || new Set(ids).size !== ids.length || ids.some(id => !byId.has(id))) return current;
-  if (active.every((room, index) => room.id === ids[index])) return current;
+  if (sortOperationalFloorRoomOrder(active).every((room, index) => room.id === ids[index])) return current;
   let index = 0;
-  return current.map(room => room.floorId === floorId && isOperationalFloorRecord(room) ? byId.get(ids[index++])! : room);
+  return current.map(room => {
+    if (room.floorId !== floorId || !isOperationalFloorRecord(room)) return room;
+    const record = byId.get(ids[index])!;
+    const order = ++index;
+    return record.order === order ? record : { ...record, order };
+  });
 }

@@ -90,6 +90,16 @@ try{
   assert.equal(await page.getByRole('button',{name:'Xóa đã chọn (29)'}).count(),1);
   assert.equal(await rows.first().getByRole('checkbox').isChecked(),true);
   assert.match(await top.innerText(),/31–59 \/ 59 phiếu/);
+  const longCode=cards.filter({hasText:'PAGE-0031-LONG-VOUCHER'});
+  assert.equal(await longCode.count(),1);
+  const codeCell=rows.filter({has:longCode}).locator('[data-hnl-warehouse-voucher-code-cell]');
+  const codeWidth=await codeCell.evaluate(el=>el.getBoundingClientRect().width);
+  assert(codeWidth<=110,'Compact ID column '+codeWidth);
+  await longCode.click();
+  assert.match(await longCode.innerText(),/1234567890ABCDEF0123456789/);
+  assert(await codeCell.evaluate(el=>el.getBoundingClientRect().width)<=110,'Expanded long ID must not widen column');
+  assert.equal(await codeCell.getByTitle('Sao chép đầy đủ mã phiếu').count(),1);
+  await longCode.click();
   await cards.first().click();assert.equal(await cards.first().getAttribute('aria-expanded'),'true');
   await view.selectOption('list');assert.equal(await table.count(),0);assert.equal(await cards.first().getAttribute('aria-expanded'),'true');
   assert.deepEqual(await cards.evaluateAll(els=>els.map(el=>el.getAttribute('data-hnl-warehouse-voucher-id'))),idsBefore);

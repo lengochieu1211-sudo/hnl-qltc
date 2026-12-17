@@ -7,7 +7,7 @@ import type { WarehouseOrderSync } from '../../../src/hooks/useWarehouseOrderSyn
 import '../../../src/index.css';
 const norms: MaterialNorm[] = ['A','B'].map(group=>({id:'N-'+group,materialId:'M-'+group,materialName:'Tấm nhóm '+group,category:'Vật tư',unit:'Tấm',quotaQuantity:100}));
 const rows: InventoryItem[] = Array.from({length:59},(_,i)=>({
- id:'PAGE-'+String(i+1).padStart(4,'0'),itemKind:'material',materialId:i<19?'M-A':'M-B',
+ id:'PAGE-'+String(i+1).padStart(4,'0')+(i===30?'-LONG-VOUCHER-20261217-1234567890ABCDEF0123456789':''),itemKind:'material',materialId:i<19?'M-A':'M-B',
  type:'in',materialName:'Tấm nhóm '+(i<19?'A':'B'),unit:'Tấm',quantity:1,date:'2026-11-29',location:'Kho A',handler:'Fixture',
 }));
 const orderSync = {draft:{},expectedDate:'',cloudState:'ready',cloudError:'',saveError:'',pendingCount:0,conflicts:[],eligibleLegacyCount:0,canEdit:false,

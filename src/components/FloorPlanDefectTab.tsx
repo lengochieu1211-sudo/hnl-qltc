@@ -1,7 +1,7 @@
 import { TableRowNumberHeader, TableRowNumberCell } from './TableRowNumber';
 import { DesktopWorkspaceMetrics } from './DesktopWorkspaceMetrics';
 import { FIREBASE_ONLY_RUNTIME } from '../config/runtimeArchitecture';
-import { isOperationalFloorRecord, buildOperationalFloorCategoryCatalog, resolveOperationalFloorCategory, resolveOperationalRoomCategoryKey, resolveOperationalFloorSubCategory } from '../utils/operationalFloorCategories';
+import { isOperationalFloorRecord, buildOperationalFloorCategoryCatalog, resolveOperationalFloorCategory, resolveOperationalRoomCategoryKey, resolveOperationalFloorSubCategory, sortOperationalFloorRoomOrder } from '../utils/operationalFloorCategories';
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useLanguage } from '../context/LanguageContext';
@@ -4333,7 +4333,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   };
 
   const sortedFloorRooms = React.useMemo(() => {
-    if (roomSortBy === 'manual') return displayedFloorRooms;
+    if (roomSortBy === 'manual') return sortOperationalFloorRoomOrder(displayedFloorRooms);
 
     const getCreatedAt = (room: RoomProgressItem) => {
       if (room.createdAt && Number.isFinite(room.createdAt)) return room.createdAt;
@@ -10129,8 +10129,30 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
               <>
                 {/* Quick Sort Controls */}
                 {/* Presentation only: sorting, selection and expansion keep their existing state. */}
-                <QuickViewSortToolbar itemCount={floorRooms.length} viewMinItems={1} className="mb-2.5"
-                  view={<QuickViewBar labels={ROOM_VIEW_LABELS} value={roomListView} onChange={setRoomListView} ariaLabel="Kiểu hiển thị Căn / Phòng"/>}
+                <QuickViewSortToolbar itemCount={floorRooms.length} viewMinItems={1} stacked className="mb-2.5"
+                  view={<div data-hnl-room-view-actions="true" className="flex min-w-0 flex-wrap items-center gap-2">
+                    <QuickViewBar labels={ROOM_VIEW_LABELS} value={roomListView} onChange={setRoomListView} ariaLabel="Kiểu hiển thị Căn / Phòng"/>
+                    <div data-hnl-room-expanded-actions="true" className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={collapseAllRooms}
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-50 active:scale-95 transition"
+                    title="Thu gọn nhanh toàn bộ Căn / Phòng"
+                  >
+                    <ChevronsUp className="w-3.5 h-3.5 text-indigo-500" />
+                    Thu gọn tất cả
+                  </button>
+                  <button
+                    type="button"
+                    onClick={expandAllRooms}
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-50 active:scale-95 transition"
+                    title="Mở nhanh toàn bộ Căn / Phòng"
+                  >
+                    <ChevronsDown className="w-3.5 h-3.5 text-indigo-500" />
+                    Mở rộng tất cả
+                  </button>
+                    </div>
+                  </div>}
                   sort={<QuickSortBar
                   itemCount={floorRooms.length}
                   options={[
@@ -10145,30 +10167,6 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                   onReset={() => { setRoomSortBy('manual'); setRoomSortOrder('asc'); }}
                   resetLabel="Thứ tự thủ công"
                 />}/>
-
-                <div className="flex items-center gap-1.5 flex-wrap mb-2.5">
-                  <button
-                    type="button"
-                    onClick={collapseAllRooms}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-50 active:scale-95 transition"
-                    title="Thu gọn nhanh toàn bộ Căn / Phòng"
-                  >
-                    <ChevronsUp className="w-3.5 h-3.5 text-indigo-500" />
-                    Thu gọn tất cả
-                  </button>
-                  <button
-                    type="button"
-                    onClick={expandAllRooms}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-50 active:scale-95 transition"
-                    title="Mở nhanh toàn bộ Căn / Phòng"
-                  >
-                    <ChevronsDown className="w-3.5 h-3.5 text-indigo-500" />
-                    Mở rộng tất cả
-                  </button>
-                  <span className="text-[10px] text-slate-500 font-medium">
-                    {floorRooms.length > 5 ? 'Nhiều Căn / Phòng: mặc định thu gọn để lướt nhanh.' : 'Có thể thu gọn để xem danh sách nhanh hơn.'}
-                  </span>
-                </div>
 
                 {/* Bulk structural actions are ADMIN-only. */}
                 {canManageStructure && (
@@ -10275,10 +10273,10 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                       e.preventDefault();
                       const draggedId = e.dataTransfer.getData('text/plain');
                       if (draggedId && draggedId !== room.id) {
-                        const draggedIndex = floorRooms.findIndex(r => r.id === draggedId);
-                        const targetIndex = floorRooms.findIndex(r => r.id === room.id);
+                        const draggedIndex = sortedFloorRooms.findIndex(r => r.id === draggedId);
+                        const targetIndex = sortedFloorRooms.findIndex(r => r.id === room.id);
                         if (draggedIndex !== -1 && targetIndex !== -1) {
-                          const updated = [...floorRooms];
+                          const updated = [...sortedFloorRooms];
                           const [removed] = updated.splice(draggedIndex, 1);
                           updated.splice(targetIndex, 0, removed);
                           if (onReorderRoomProgressList) {
@@ -10335,7 +10333,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                             disableUp={index === 0}
                             disableDown={index === sortedFloorRooms.length - 1}
                             onMoveUp={() => {
-                              const updated = [...floorRooms];
+                              const updated = [...sortedFloorRooms];
                               const idx = updated.findIndex(r => r.id === room.id);
                               if (idx > 0) {
                                 [updated[idx - 1], updated[idx]] = [updated[idx], updated[idx - 1]];
@@ -10343,7 +10341,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                               }
                             }}
                             onMoveDown={() => {
-                              const updated = [...floorRooms];
+                              const updated = [...sortedFloorRooms];
                               const idx = updated.findIndex(r => r.id === room.id);
                               if (idx !== -1 && idx < updated.length - 1) {
                                 [updated[idx], updated[idx + 1]] = [updated[idx + 1], updated[idx]];
@@ -10434,12 +10432,15 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                                 {subs.map((sub, idx) => (
                                   <div key={`${sub.id || 'sub'}-${idx}`} className="bg-white p-2 rounded-xl border border-slate-200/80 space-y-1.5">
                                     <div className="flex flex-col gap-1">
-                                      <div className="flex items-center justify-between font-bold text-[11px] text-slate-800 gap-1">
-                                        <span className="truncate">#{idx + 1}. {sub.name}</span>
-                                        {(sub.assignedTeam || sub.workVolume !== undefined) && (
-                                          <span className="text-[10px] text-indigo-800 bg-indigo-50 border border-indigo-100 px-1.5 py-0.2 rounded shrink-0 font-semibold truncate max-w-[120px]">
-                                            {sub.assignedTeam && `👷 ${sub.assignedTeam}`} {sub.workVolume !== undefined && `(${formatDecimal(sub.workVolume)} ${sub.volumeUnit || 'm²'})`}
+                                      <div className="min-w-0 break-words font-bold text-[11px] text-slate-800">#{idx + 1}. {sub.name}</div>
+                                      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                                        {sub.workVolume !== undefined && sub.workVolume !== null && (
+                                          <span data-hnl-room-subitem-quantity="true" className="max-w-full rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[11px] font-extrabold text-indigo-800 break-words">
+                                            KL: {formatDecimal(sub.workVolume)} {sub.volumeUnit || 'm²'}
                                           </span>
+                                        )}
+                                        {sub.assignedTeam && (
+                                          <span data-hnl-room-subitem-team="true" title={sub.assignedTeam} className="min-w-0 max-w-full break-words text-[10px] font-semibold text-slate-600">👷 {sub.assignedTeam}</span>
                                         )}
                                       </div>
                                     </div>
@@ -10585,7 +10586,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                   if(roomListView!=='details')return roomCard;
                   const move=(direction:-1|1)=>{
                     if(!canManageStructure||roomSortBy!=='manual')return;
-                    const updated=[...floorRooms],from=updated.findIndex(r=>r.id===room.id),to=from+direction;
+                    const updated=[...sortedFloorRooms],from=updated.findIndex(r=>r.id===room.id),to=from+direction;
                     if(from<0||to<0||to>=updated.length)return;
                     [updated[from],updated[to]]=[updated[to],updated[from]];onReorderRoomProgressList?.(updated);
                   };

@@ -4217,11 +4217,11 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
                             aria-label={`Mã phiếu ${item.id}. ${expandedInventoryId === item.id ? 'Thu gọn' : 'Xem đầy đủ'}`}
                             aria-expanded={expandedInventoryId === item.id}
                             onClick={() => setExpandedInventoryId((current) => current === item.id ? null : item.id)}
-                            className="min-w-0 max-w-full rounded text-left text-[10px] font-bold text-slate-500 hover:text-indigo-700 focus-visible:outline-2 focus-visible:outline-indigo-500"
+                            className={`min-w-0 max-w-full rounded text-left text-[10px] font-bold text-slate-500 hover:text-indigo-700 focus-visible:outline-2 focus-visible:outline-indigo-500 ${journalView === 'details' ? 'block w-full' : ''}`}
                           >
                             <span className={expandedInventoryId === item.id
                               ? 'block max-w-full break-all whitespace-normal select-text'
-                              : 'block max-w-[108px] truncate sm:max-w-[170px]'}>
+                              : journalView === 'details' ? 'block max-w-full truncate' : 'block max-w-[108px] truncate sm:max-w-[170px]'}>
                               [{item.id}]
                             </span>
                           </button>
@@ -4290,7 +4290,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
             if(journalView==='details')return <tr key={item.id} data-hnl-warehouse-journal-detail-row={item.id} className={`border-t border-slate-200 text-slate-700 ${selectedInventoryIds.has(item.id)?'bg-indigo-50':expandedInventoryId===item.id?'bg-indigo-50/50':'hover:bg-slate-50'}`}>
               <td className="px-2 py-2">{selection}</td>
               <td className="px-2 py-2 text-center tabular-nums text-slate-500">{journalStart+index+1}</td>
-              <td className="px-2 py-2 min-w-[116px] max-w-[200px]">{voucherIdentity}</td>
+              <td data-hnl-warehouse-voucher-code-cell="true" className="w-[100px] max-w-[100px] px-2 py-2"><div className="w-[84px] max-w-full">{voucherIdentity}</div></td>
               <td className="px-2 py-2 whitespace-nowrap"><span className={item.type==='in'?'font-semibold text-emerald-700':'font-semibold text-amber-700'}>{item.type==='in'?'Nhập kho':'Xuất kho'}</span><div>{item.itemKind==='equipment'?'Thiết bị':'Vật tư'}</div></td>
               <td className="px-2 py-2 min-w-[160px] font-bold break-words text-slate-900">{displayNames.forItem(item)}</td>
               <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums font-bold">{item.type==='in'?'+':'-'}{formatDecimal(item.quantity)} <span className="font-medium">{item.unit}</span></td>

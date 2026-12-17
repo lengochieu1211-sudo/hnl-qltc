@@ -343,6 +343,8 @@ export interface RoomProgressItem {
   id: string;
   floorId: string; // ID mặt bằng tầng
   floorName?: string; // Tên tầng tương ứng
+  /** User-defined list position within the floor; legacy rooms may omit it. */
+  order?: number;
   roomName: string; // Tên phòng / Căn hộ (VD: Căn A101, Phòng Khách, WC 1...)
   workCategory?: string; // Loại hạng mục thi công (VD: Trần Thạch Cao Khung Chìm Tấm Tiêu Chuẩn, Vách Thạch Cao Hai Mặt...)
   workCategoryId?: string;
