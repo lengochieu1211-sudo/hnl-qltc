@@ -12,6 +12,35 @@ let browser;const report=[];
 try{
  let ready=false;for(let i=0;i<120;i++){try{if((await fetch(url)).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}assert(ready);
  browser=await chromium.launch();
+ const orderChecks=[];
+ for(const width of [1366,393]){
+  const ctx=await browser.newContext({viewport:{width,height:852},locale:'vi-VN'});
+  await ctx.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
+  await ctx.addInitScript(()=>localStorage.setItem('construction_selected_view_mode_fixture-room-defect-view-no-cloud','all'));
+  const page=await ctx.newPage();
+  const manualUrl=origin+'/scripts/fixtures/room-unit-layout-dev/index.html?mode=room-defect-view&manual-order=1';
+  await page.goto(manualUrl);
+  const view=page.getByLabel('Kiểu hiển thị Căn / Phòng',{exact:true});
+  const rows=page.locator('[data-hnl-active-floor-room-card]');
+  const ids=()=>rows.evaluateAll(els=>els.map(el=>el.getAttribute('data-hnl-active-floor-room-card')));
+  await view.waitFor();const before=await ids();
+  assert.equal(before.length,6);
+  await rows.first().getByRole('button',{name:'Di chuyển xuống',exact:true}).click();
+  const expected=[before[1],before[0],...before.slice(2)];
+  assert.deepEqual(await ids(),expected,'Manual move uses persisted rank after document-ID snapshot');
+  await page.reload();await view.waitFor();assert.deepEqual(await ids(),expected,'Manual order survives reload of snapshot');
+  await view.selectOption('details');assert.deepEqual(await ids(),expected);
+  await rows.first().getByRole('button',{name:'Di chuyển xuống',exact:true}).click();
+  assert.deepEqual(await ids(),before,'Details move uses same canonical rank');
+  await page.reload();await view.waitFor();assert.deepEqual(await ids(),before);
+  await page.goto(manualUrl+'&role=VIEWER');await view.waitFor();
+  assert.equal(await rows.first().getByRole('button',{name:'Di chuyển xuống',exact:true}).count(),0);
+  await ctx.close();orderChecks.push({width,move:true,reload:true,details:true,viewer:true,syntheticCloudSnapshot:true});
+ }
+ writeFileSync(out+'/manual-order-report.json',JSON.stringify({status:'PASS',checks:orderChecks},null,2));
+ console.log('PASS room manual order controls PC/mobile, synthetic Cloud document-ID snapshot and reload');
+ if(process.env.HNL_MANUAL_ORDER_ONLY==='1') process.exitCode=0;
+ else {
  for(const [width,height,dark] of [[1366,768,false],[393,852,false],[1366,768,true],[393,852,true]]){
   const ctx=await browser.newContext({viewport:{width,height},locale:'vi-VN'});
   await ctx.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
@@ -69,6 +98,27 @@ try{
   const rooms=page.locator('[data-hnl-active-floor-room-card]'),defects=page.locator('[data-hnl-defect-list-card]');
   const roomView=page.getByLabel('Kiểu hiển thị Căn / Phòng',{exact:true}),defectView=page.getByLabel('Kiểu hiển thị Defect',{exact:true});
   await roomView.waitFor({timeout:20000});await defectView.waitFor({timeout:20000});
+  const viewActions=page.locator('[data-hnl-room-view-actions]');
+  const actions=page.locator('[data-hnl-room-expanded-actions]');
+  assert.equal(await actions.count(),1);
+  if(width>=1024){
+    const row=await viewActions.evaluate(el=>{
+      const a=el.querySelector('[data-hnl-quick-view-bar]').getBoundingClientRect();
+      const b=el.querySelector('[data-hnl-room-expanded-actions]').getBoundingClientRect();
+      return {delta:Math.abs((a.y+a.height/2)-(b.y+b.height/2)),width:el.clientWidth};
+    });
+    assert(row.delta<3,'PC view and expand actions not aligned: '+JSON.stringify(row));
+  }
+  await actions.getByRole('button',{name:'Mở rộng tất cả',exact:true}).click();
+  const quantities=page.locator('[data-hnl-room-subitem-quantity]');
+  assert.equal(await quantities.count(),12);
+  assert.equal(await quantities.filter({hasText:'KL: 20 bộ'}).count(),6);
+  assert.equal(await quantities.filter({hasText:'KL: 0 cái'}).count(),6);
+  assert(await quantities.evaluateAll(els=>els.every(el=>el.scrollWidth<=el.clientWidth+2&&el.getBoundingClientRect().width>0)));
+  await page.screenshot({path:out+'/room-expanded-'+profile+'.png',fullPage:true});
+  await actions.getByRole('button',{name:'Thu gọn tất cả',exact:true}).click();
+  assert.equal(await quantities.count(),0);
+
   assert.equal(await roomView.inputValue(),'list');assert.equal(await defectView.inputValue(),'list');
   assert.equal(await rooms.count(),6);assert.equal(await defects.count(),6);
   const baseline=await page.locator('body').getAttribute('data-fixture-room-defect');assert(baseline);
@@ -179,4 +229,5 @@ try{
   report.push({width,height,dark,roomDefectViews:true,independentPreferences:true,stableIdsSelectionExpansion:true,threshold:true,detailAccess:true,viewer:true,businessWrites:0});await ctx.close();
  }
  writeFileSync(out+'/report.json',JSON.stringify({status:'PASS',checks:report},null,2));console.log('PASS actual structure manager PC/mobile, threshold, local views, stable selection, permissions, zero business writes');
+ }
 }finally{await browser?.close();server.kill('SIGTERM');}

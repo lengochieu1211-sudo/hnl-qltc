@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import { appendRoomQuantityExcelSheet } from './roomQuantityExcel';
+import { buildRoomReportDetails, formatRoomReportSubSummary, getRoomReportCategorySubQuantities, formatRoomReportQuantity } from './roomReportDetails';
 import { resolveRoomQuantityGroup,readRoomQuantityRaw } from './roomQuickQuantity';
 import { InventoryItem, WorkVolume, DefectItem, ChecklistItem, FloorPlan, RoomProgressItem, MaterialNorm, CrewRecord, TeamInfo } from '../types';
 import { getDefectOverdueInfo } from './defectUtils';
@@ -294,6 +295,8 @@ function appendWorkVolumeDetailSheet(
   if (!params.workVolumes?.length || !params.roomProgressList?.length) return;
   const structure = normalizeStructureGroupConfig(params.structureConfig);
   const rows: Array<Record<string, any>> = [];
+  const roomsById = new Map(params.roomProgressList.map(room => [room.id,room]));
+  const roomDetails = new Map<string,ReturnType<typeof buildRoomReportDetails>>();
 
   params.workVolumes.forEach((item) => {
     const detail = computeWorkVolumeDetailBreakdown(
@@ -328,6 +331,11 @@ function appendWorkVolumeDetailSheet(
         record['Đơn Giá (VNĐ)'] = item.unitPrice || 0;
         record['Thành Tiền Thực Hiện (VNĐ)'] = (row.actualVolume || 0) * (item.unitPrice || 0);
       }
+      const room = roomsById.get(row.roomId);
+      if (room && !roomDetails.has(room.id)) roomDetails.set(room.id,buildRoomReportDetails(room,params.workVolumes,floor?.floorName || row.floorName));
+      record['Hạng Mục Con (KL / ĐVT)'] = room ? getRoomReportCategorySubQuantities(
+        room, params.workVolumes, item, floor?.floorName || row.floorName, params.teamFilter, roomDetails.get(room.id),
+      ).map(child => `${child.sub.name}: ${formatRoomReportQuantity(child)}`).join('; ') : '';
       rows.push(record);
     });
   });
@@ -360,9 +368,7 @@ export function exportFloorPlanToExcel(
 
   const roomData = roomProgressList.map((r, idx) => {
     const fp = floorPlans.find((f) => f.id === r.floorId);
-    const subItemsSummary = (r.subItems && r.subItems.length > 0)
-      ? r.subItems.map(s => `${s.name || (s as any).title || 'Hạng mục'}: ${s.status || s.inspectionStatus || 'Chưa làm'}`).join('; ')
-      : '';
+    const subItemsSummary = formatRoomReportSubSummary(r, workVolumes, fp?.floorName);
 
     return {
       'STT': idx + 1,
@@ -545,23 +551,9 @@ export function exportAllToExcel(params: {
   // 3. Tien do can ho & defect
   if (mods.floorPlan) {
     if (params.roomProgressList && params.roomProgressList.length > 0) {
-      const activeWorkCategoryNames = new Set(
-        (params.workVolumes || [])
-          .filter((item) => !item.deletedAt)
-          .map((item) => String(item.title || '').trim())
-          .filter(Boolean)
-      );
-      const isActiveCategory = (name: unknown) => {
-        const normalized = String(name || '').trim();
-        if (!normalized) return false;
-        return activeWorkCategoryNames.size === 0 || activeWorkCategoryNames.has(normalized);
-      };
       const roomData = params.roomProgressList.map((r, idx) => {
         const fp = params.floorPlans?.find((f) => f.id === r.floorId);
-        const activeSubItems = (r.subItems || []).filter((s) => isActiveCategory(s.category || r.workCategory || ''));
-        const subItemsSummary = activeSubItems.length > 0
-          ? activeSubItems.map(s => `${s.name || (s as any).title || 'Hạng mục'}: ${s.status || s.inspectionStatus || 'Chưa làm'}`).join('; ')
-          : '';
+        const subItemsSummary = formatRoomReportSubSummary(r, params.workVolumes, fp?.floorName);
 
         return {
           'STT': idx + 1,
@@ -768,9 +760,7 @@ export function exportAllToExcelBase64(params: {
     if (params.roomProgressList && params.roomProgressList.length > 0) {
       const roomData = params.roomProgressList.map((r, idx) => {
         const fp = params.floorPlans?.find((f) => f.id === r.floorId);
-        const subItemsSummary = (r.subItems && r.subItems.length > 0)
-          ? r.subItems.map(s => `${s.name || (s as any).title || 'Hạng mục'}: ${s.status || s.inspectionStatus || 'Chưa làm'}`).join('; ')
-          : '';
+        const subItemsSummary = formatRoomReportSubSummary(r, params.workVolumes, fp?.floorName);
 
         return {
           'STT': idx + 1,

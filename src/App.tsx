@@ -7741,11 +7741,13 @@ function AuthenticatedApp() {
     room: Omit<RoomProgressItem, 'id' | 'updatedAt'> & { id?: string }
   ) => {
     const updatedAt = Date.now();
+    // Only the manual-order handler owns this field; stale edit forms must not move rooms.
+    const { order: _incomingOrder, ...roomFields } = room;
     updateAppData((prev) => {
       const existing = room.id ? prev.roomProgressList.find((r) => r.id === room.id) : undefined;
       if (existing) {
         const candidate = canManageFloorPlanStructure(currentUserRole)
-          ? { ...existing, ...room, id: existing.id, createdAt: existing.createdAt || updatedAt, updatedAt }
+          ? { ...existing, ...roomFields, id: existing.id, createdAt: existing.createdAt || updatedAt, updatedAt }
           : { ...applyEditorRoomOperationalUpdate(existing, room), updatedAt };
         const nextRoom = canManageFloorPlanStructure(currentUserRole) && !existing.positionLocked && existing.inspectionStatus!=='Đạt nghiệm thu'
           ? recalculateLinkedRoomQuantities(candidate,prev.floorPlans.find(fp=>fp.id===candidate.floorId),prev.workVolumes) : candidate;
@@ -7758,7 +7760,7 @@ function AuthenticatedApp() {
       const newId = room.id || createEntityId('ROOM');
       return {
         ...prev,
-        roomProgressList: [{ ...room, id: newId, createdAt: updatedAt, updatedAt }, ...prev.roomProgressList],
+        roomProgressList: [{ ...roomFields, id: newId, createdAt: updatedAt, updatedAt }, ...prev.roomProgressList],
       };
     });
   };
@@ -7772,8 +7774,9 @@ function AuthenticatedApp() {
       roomProgressList: prev.roomProgressList.map((r) => {
         const updated = roomMap.get(r.id);
         if (!updated) return r;
+        const { order: _incomingOrder, ...updatedFields } = updated;
         const candidate = canManageFloorPlanStructure(currentUserRole)
-          ? { ...r, ...updated, updatedAt }
+          ? { ...r, ...updatedFields, updatedAt }
           : { ...applyEditorRoomOperationalUpdate(r, updated), updatedAt };
         return canManageFloorPlanStructure(currentUserRole) && !r.positionLocked && r.inspectionStatus!=='Đạt nghiệm thu'
           ? recalculateLinkedRoomQuantities(candidate,prev.floorPlans.find(fp=>fp.id===candidate.floorId),prev.workVolumes) : candidate;
@@ -7798,9 +7801,10 @@ function AuthenticatedApp() {
         .map((room) => {
           const incoming = incomingById.get(room.id);
           if (!incoming) return room;
+          const { order: _incomingOrder, ...incomingFields } = incoming;
           return {
             ...room,
-            ...incoming,
+            ...incomingFields,
             id: room.id,
             createdAt: room.createdAt || incoming.createdAt || updatedAt,
             updatedAt,
@@ -7843,7 +7847,7 @@ function AuthenticatedApp() {
       const existingIds = new Set(prev.roomProgressList.map((room) => room.id));
       const uniqueNewRooms = rooms
         .filter((room) => room.id && !existingIds.has(room.id))
-        .map((room) => ({ ...room, createdAt: room.createdAt || now, updatedAt: now }));
+        .map(({ order: _incomingOrder, ...room }) => ({ ...room, createdAt: room.createdAt || now, updatedAt: now }));
       if (uniqueNewRooms.length === 0) return prev;
       return { ...prev, roomProgressList: [...uniqueNewRooms, ...prev.roomProgressList] };
     });

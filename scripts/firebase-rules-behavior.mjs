@@ -757,6 +757,17 @@ try {
     },
   }));
 
+  const manualRoomRef = doc(db, 'projects', pid, 'rooms', 'ROOM-MANUAL-ORDER-RULE');
+  const manualRoomSeed = (await getDocFromServer(roomRef)).data();
+  const manualRoomTime = Date.now();
+  await expectAllowed('ADMIN creates legacy room without manual rank', () => setDoc(manualRoomRef, {
+    ...manualRoomSeed, id: manualRoomRef.id, revision: 1, updatedAt: manualRoomTime,
+  }));
+  await expectAllowed('ADMIN persists room manual rank without altering geometry or quantity', async () => {
+    await updateDoc(manualRoomRef, { order: 1, revision: 2, updatedAt: manualRoomTime + 1 });
+    const saved = (await getDocFromServer(manualRoomRef)).data();
+    assert.deepEqual(saved, {...manualRoomSeed, id: manualRoomRef.id, revision: 2, updatedAt: manualRoomTime + 1, order: 1});
+  });
   await signIn(editorEmail);
   await expectAllowed('EDITOR reads floor-plan and room structure', () => Promise.all([getDoc(floorPlanRef), getDoc(roomRef)]));
   await expectAllowed('EDITOR operational merge preserves main and sub formula settings',async()=>{
@@ -769,6 +780,9 @@ try {
     quantityFormulaSettings:{'main:id:CAT':{...formulaMain,expression:'60',value:60}},
     revision:6,updatedAt:ft+6
   },{merge:true}));
+  await expectDenied('EDITOR cannot change room manual rank', () => updateDoc(manualRoomRef, {
+    order: 2, revision: 3, updatedAt: manualRoomTime + 2,
+  }));
   await expectDenied('EDITOR cannot change room main category',()=>updateDoc(categoryRoomRef,{
     workCategory:'Trần',workCategoryId:'CAT',revision:3,updatedAt:ft+3
   }));
