@@ -269,7 +269,7 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
   const allTrashReady = Boolean(trashReadReady && (!canSeeEquipmentTrash || (warehouseReady && equipmentReady)) && syncDiagnostics?.online !== false);
   const purgeableTrashCount = trashOperations.length + warehouseTrashCount + equipmentTrashCount;
   const combinedTrashReady = allTrashReady && (!canSeeEquipmentTrash || photoReady);
-  const totalTrashCount = purgeableTrashCount + photoTrashCount;
+  const totalTrashCount = trashOperations.length + warehouseTrashCount + equipmentTrashCount + photoTrashCount;
   const formatTrashBytes = (bytes: number) => {
     if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
     if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
