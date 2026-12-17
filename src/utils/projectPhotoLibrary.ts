@@ -1,7 +1,7 @@
 import type { PhotoAttachment } from './photoStorage';
 import type { CrewRecord, DefectItem, InventoryItem, FloorPlan } from '../types';
 
-export type LibraryMutation = 'delete' | 'restore';
+export type LibraryMutation = 'delete' | 'restore' | 'purge';
 export type LibrarySource = 'crewRecord' | 'defect' | 'inventory' | 'floorPlan';
 // UI-only projection: never persisted as a PhotoAttachment.
 type LibraryPhoto = Omit<PhotoAttachment, 'entityType'> & { entityType: PhotoAttachment['entityType'] | 'floorPlan' };
@@ -28,9 +28,19 @@ export function libraryParentCollection(row:LibraryRow):'crew_records'|'defects'
   if(row.source==='inventory' && row.photo.entityType==='inventory' && row.photo.category==='warehouse_receipt')return 'inventory';
   return null;
 }
+export function photoTrashRecoverable(photo: Pick<PhotoAttachment,'deleted'|'deletedAt'|'trashDiscardedAt'|'binaryPurgedAt'|'binaryRetainedSharedAt'>):boolean {
+  return Boolean(photo.deleted || photo.deletedAt) && !photo.trashDiscardedAt && !photo.binaryPurgedAt && !photo.binaryRetainedSharedAt;
+}
+// Legacy rows inherit the selected retention, but expiry NEVER implicitly deletes
+// existing files: an ADMIN must confirm the overdue targets.
+export function photoTrashExpiry(photo: Pick<PhotoAttachment,'deletedAt'|'photoTrashExpiresAt'>, retentionDays:number):number {
+  const fixed=Number(photo.photoTrashExpiresAt||0), deleted=Number(photo.deletedAt||0);
+  if(Number.isFinite(fixed)&&fixed>0)return fixed;
+  return Number.isFinite(deleted)&&deleted>0 ? deleted+([3,7,15,30,60,90].includes(retentionDays)?retentionDays:7)*86400000 : 0;
+}
 export function canMutateLibraryRow(role:string,row:LibraryRow,operation:LibraryMutation):boolean {
-  return Boolean(libraryParentCollection(row)) && (operation==='restore'
-    ? role==='ADMIN' && Boolean(row.photo.deleted || row.photo.deletedAt)
+  return Boolean(libraryParentCollection(row)) && (operation!=='delete'
+    ? role==='ADMIN' && photoTrashRecoverable(row.photo)
     : (role==='ADMIN'||role==='EDITOR') && !row.photo.deleted && row.photo.deletedAt==null && row.photo.binaryUploadState!=='deleted' && row.photo.binaryUploadState!=='pending');
 }
 const active = (v: {deletedAt?: number | null}) => v.deletedAt == null && !(v as {deleted?: boolean}).deleted;
@@ -42,16 +52,16 @@ export function collectLibraryRows(projectId: string, photos: readonly PhotoAtta
   const seen = new Set<string>();
   const out: LibraryRow[] = [];
   for (const photo of photos) {
-    if (!photo.id || photo.projectId !== projectId || (deletedOnly ? !(photo.deleted || photo.deletedAt) : (!active(photo) || photo.binaryUploadState === 'deleted')) || photo.binaryUploadState === 'pending' || seen.has(photo.id)) continue;
+    if (!photo.id || photo.projectId !== projectId || (deletedOnly ? !photoTrashRecoverable(photo) : (!active(photo) || photo.binaryUploadState === 'deleted')) || photo.binaryUploadState === 'pending' || seen.has(photo.id)) continue;
     const source = photo.entityType;
     if (source === 'crewRecord' && photo.category === 'crew_progress') {
-      const parent = crews.get(photo.entityId); if (!parent) continue;
+      const parent = crews.get(photo.entityId); if (!parent) { if(deletedOnly && photo.photoTrashExpiresAt)out.push({key:'photo:'+photo.id,photo,source,label:photo.fileName || 'Ảnh quân số',parentNote:'Bản ghi gốc không còn hiệu lực',floor:floors.get(photo.floorId||'')||'',team:'',date:''}); continue; }
       out.push({key:'photo:'+photo.id,photo,source,label:parent.taskDescription || 'Báo quân số',parentNote:parent.notes || '',floor:floors.get(photo.floorId || parent.floorId || '') || parent.floorName || '',team:parent.teamName || '',date:parent.date || ''});
     } else if (source === 'defect' && (photo.category === 'defect_before' || photo.category === 'defect_after')) {
-      const parent = defects.get(photo.entityId); if (!parent) continue;
+      const parent = defects.get(photo.entityId); if (!parent) { if(deletedOnly && photo.photoTrashExpiresAt)out.push({key:'photo:'+photo.id,photo,source,label:photo.fileName || 'Ảnh Defect',parentNote:'Bản ghi gốc không còn hiệu lực',floor:floors.get(photo.floorId||'')||'',team:'',date:''}); continue; }
       out.push({key:'photo:'+photo.id,photo,source,label:(photo.category === 'defect_before' ? 'Trước khi sửa: ' : 'Sau khi sửa: ') + (parent.description || 'Defect'),parentNote:parent.description || '',floor:floors.get(photo.floorId || parent.floorId || '') || '',team:parent.assignedTo || '',date:parent.createdAt || ''});
     } else if (source === 'inventory' && photo.category === 'warehouse_receipt') {
-      const parent = inventory.get(photo.entityId); if (!parent) continue;
+      const parent = inventory.get(photo.entityId); if (!parent) { if(deletedOnly && photo.photoTrashExpiresAt)out.push({key:'photo:'+photo.id,photo,source,label:photo.fileName || 'Ảnh kho',parentNote:'Bản ghi gốc không còn hiệu lực',floor:floors.get(photo.floorId||'')||'',team:'',date:''}); continue; }
       out.push({key:'photo:'+photo.id,photo,source,label:(parent.type === 'in' ? 'Nhập kho: ' : 'Xuất kho: ') + parent.materialName,parentNote:parent.notes || '',floor:floors.get(photo.floorId || parent.sourceFloorId || '') || '',team:'',date:parent.date || ''});
     } else continue;
     seen.add(photo.id);

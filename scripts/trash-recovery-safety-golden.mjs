@@ -142,7 +142,8 @@ assert.doesNotMatch(whRecovery,/const currentRows = await listDeletedWarehouseVo
 assert.match(warehouse,/matchesWarehouseTrashTarget\(current, target\)/);
 assert.match(config,/snapshotWarehouseTrashTargets\(warehouseTrash.targets\)/);
 assert.match(config,/onEmptyTrash\?\.\(confirmedProject, confirmedOperations\)/);
-assert.match(config,/allTrashReady && purgeableTrashCount > 0/);
+assert.match(config,/combinedTrashReady && purgeableTrashCount > 0/);
+assert.match(config,/confirmedPhoto.length/);
 assert.equal((config.match(/data-hnl-trash-refresh="true"/g)||[]).length,1);
 assert.match(app,/if \(disposed \|\| sawCloudSnapshot\) return/);
 assert.match(app,/item.projectId === projectId && item.deletedAt === target.deletedAt/);
