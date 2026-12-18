@@ -198,7 +198,9 @@ export function normalizeImportedData(rawInput: any, activeProjectId?: string, s
     ? (effectiveProjectId.startsWith('proj_') ? `_${effectiveProjectId}` : `_proj_${effectiveProjectId}`)
     : '';
 
-  const sourceUpdatedAt = parseLegacyTimestamp(targetObj.updatedAt, 0);
+  const scopedUpdatedAt = targetObj[projectKey('construction_updated_at', effectiveProjectId)]
+    ?? targetObj[projectKey('updatedAt', effectiveProjectId)];
+  const sourceUpdatedAt = parseLegacyTimestamp(isDump ? scopedUpdatedAt : targetObj.updatedAt, 0);
 
   // Helper to extract array from multiple candidate keys or stringified JSON
   const extractArray = (candidateKeys: string[]): any[] | null => {
@@ -235,18 +237,11 @@ export function normalizeImportedData(rawInput: any, activeProjectId?: string, s
       }
     }
 
-    // 3. Fuzzy / substring match on keys, strictly avoiding foreign project keys
+    // A classic dump contains several projects. Never guess a collection from
+    // a different key when the target key is missing; an explicit [] above is valid.
+    if (isDump) return null;
     for (const k of Object.keys(targetObj)) {
-      if (isDump) {
-        // If effectiveProjectId is default or unsuffixed, any key containing _proj_ is a foreign project key!
-        if ((!effectiveProjectId || effectiveProjectId === 'default') && k.includes('_proj_')) {
-          continue;
-        }
-        // If effectiveProjectId is a specific project, skip keys containing _proj_ that don't match targetSuffix
-        if (effectiveProjectId && effectiveProjectId !== 'default' && targetSuffix && k.includes('_proj_') && !k.endsWith(targetSuffix)) {
-          continue;
-        }
-      } else if (k.includes('_proj_') && effectiveProjectId && targetSuffix && !k.endsWith(targetSuffix)) {
+      if (k.includes('_proj_') && effectiveProjectId && targetSuffix && !k.endsWith(targetSuffix)) {
         continue;
       }
 
@@ -315,7 +310,7 @@ export function normalizeImportedData(rawInput: any, activeProjectId?: string, s
         const scopedKey = projectKey(cand, effectiveProjectId);
         if (scopedKey in targetObj && targetObj[scopedKey] !== undefined && targetObj[scopedKey] !== null) {
           const val = targetObj[scopedKey];
-          if (typeof val === 'string' && val.trim()) return val.trim();
+          if (typeof val === 'string' && (isDump || val.trim())) return val.trim();
         }
       }
     }
@@ -326,20 +321,14 @@ export function normalizeImportedData(rawInput: any, activeProjectId?: string, s
           continue;
         }
         const val = targetObj[key];
-        if (typeof val === 'string' && val.trim()) {
+        if (typeof val === 'string' && (isDump || val.trim())) {
           return val.trim();
         }
       }
     }
+    if (isDump) return null;
     for (const k of Object.keys(targetObj)) {
-      if (isDump) {
-        if ((!effectiveProjectId || effectiveProjectId === 'default') && k.includes('_proj_')) {
-          continue;
-        }
-        if (effectiveProjectId && effectiveProjectId !== 'default' && targetSuffix && k.includes('_proj_') && !k.endsWith(targetSuffix)) {
-          continue;
-        }
-      } else if (k.includes('_proj_') && effectiveProjectId && targetSuffix && !k.endsWith(targetSuffix)) {
+      if (k.includes('_proj_') && effectiveProjectId && targetSuffix && !k.endsWith(targetSuffix)) {
         continue;
       }
 
@@ -357,7 +346,17 @@ export function normalizeImportedData(rawInput: any, activeProjectId?: string, s
     return null;
   };
 
-  const normalized: any = { ...targetObj };
+  // A selected dump project is a single-project projection, not a new dump.
+  // Retaining raw keys would make a later normalize for "import as a new copy"
+  // reinterpret the old multi-project dump under the new project's ID.
+  const normalized: any = isDump ? {} : { ...targetObj };
+  if (isDump) {
+    if (sourceUpdatedAt > 0) normalized.updatedAt = sourceUpdatedAt;
+    const tombstones = extractObject(['tombstones', 'construction_tombstones']);
+    if (tombstones) normalized.tombstones = tombstones;
+    const photoData = extractObject(['photoData', 'photoDataMap', 'construction_photo_data']);
+    if (photoData) normalized.photoData = photoData;
+  }
 
   // Collection normalization
   const defects = extractArray(['defects', 'defectList', 'defectsList', 'construction_defects']);
