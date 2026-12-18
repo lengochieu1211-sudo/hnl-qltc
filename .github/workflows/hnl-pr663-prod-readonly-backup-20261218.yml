@@ -1,0 +1,103 @@
+name: PR663 pre-release encrypted PROD read-only backup and scoped source evidence (NO DEPLOY)
+on:
+  push:
+    branches: ['qa/pr663-prod-readonly-backup-20261218']
+    paths:
+      - '.github/workflows/hnl-pr663-prod-readonly-backup-20261218.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: hnl-pr663-prod-readonly-backup
+  cancel-in-progress: false
+jobs:
+  backup:
+    if: ${{ github.repository == 'lengochieu1211-sudo/hnl-qltc' && github.ref == 'refs/heads/qa/pr663-prod-readonly-backup-20261218' }}
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'f03c850019904469740972dda77fa0dffb83565e'
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Pin exact current PROD source and existing audited read-only snapshot scripts
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 'f03c850019904469740972dda77fa0dffb83565e'
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = 'f03c850019904469740972dda77fa0dffb83565e'
+          test "$(git rev-parse HEAD:scripts/p2115-firestore-encrypted-snapshot.mjs)" = 'f71918188f26f328cab96f888589323ea9037336'
+          test "$(git rev-parse HEAD:scripts/p2115-firestore-traversal.mjs)" = 'a1d7b939a445847580f23d2965fedd677eea088b'
+          test "$(git rev-parse HEAD:scripts/p2115-firestore-backup-public.pem)" = 'b27d18fda5d05bbfc257725cc463772389af236d'
+      - name: Read-only PROD Firestore snapshot encrypted with existing pinned public key
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_COM_EXAMPLE_QLCT_61329 }}
+          P2115_FIRESTORE_PROJECT: com-example-qlct-61329
+          P2115_EXPECTED_PROJECT: com-example-qlct-61329
+          P2115_MAX_DOCS: '30000'
+          P2115_MAX_BYTES: '500000000'
+        run: |
+          set -euo pipefail
+          GITHUB_SHA=f03c850019904469740972dda77fa0dffb83565e node scripts/p2115-firestore-encrypted-snapshot.mjs
+      - name: Verify encrypted payload, manifest identity, count and SHA256
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'; import {createHash} from 'node:crypto';
+          const expected='P2115-FIRESTORE-com-example-qlct-61329-f03c85001990.jsonl.gz.aes256';
+          const m=JSON.parse(fs.readFileSync(expected+'.manifest.json','utf8'));
+          if(m.project!=='com-example-qlct-61329'||m.sourceHead!=='f03c850019904469740972dda77fa0dffb83565e'||m.encryptedFile!==expected||m.documents<1||m.algorithm!=='AES-256-GCM'||m.publicKeySha256!=='5b5c1d1b9f689fecc4be21d7a01400748e49a4a90834fe5fa29f7e9418520e28') throw Error('Snapshot manifest mismatch');
+          if(Object.values(m.collectionCounts).reduce((a,b)=>a+b,0)!==m.documents)throw Error('Document count mismatch');
+          const data=fs.readFileSync(expected); if(data.length!==m.encryptedBytes||createHash('sha256').update(data).digest('hex')!==m.encryptedSha256)throw Error('Encrypted snapshot digest mismatch');
+          console.log('PR663 encrypted snapshot metadata/hash PASS; docs='+m.documents+' encrypted SHA256='+m.encryptedSha256+'; non-atomic read-only snapshot, restore rehearsal not performed');
+          NODE
+      - name: Upload encrypted snapshot and manifest only
+        uses: actions/upload-artifact@v4
+        with:
+          name: HNL-QLTC-PR663-PROD-FIRESTORE-ENCRYPTED-f03c850
+          path: |
+            P2115-FIRESTORE-com-example-qlct-61329-f03c85001990.jsonl.gz.aes256
+            P2115-FIRESTORE-com-example-qlct-61329-f03c85001990.jsonl.gz.aes256.manifest.json
+          if-no-files-found: error
+          retention-days: 30
+  source-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '58387e393c3244bdc55d472b867e166ddb968705'
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate scoped source and immutable configs; package candidate FULL/PATCH
+        run: |
+          set -euo pipefail
+          BASE='f03c850019904469740972dda77fa0dffb83565e'
+          CANDIDATE='58387e393c3244bdc55d472b867e166ddb968705'
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin refs/heads/fix/prod-photo-library-trash-20261218 | cut -f1)" = "$CANDIDATE"
+          git merge-base --is-ancestor "$BASE" "$CANDIDATE"
+          git diff --exit-code "$BASE" "$CANDIDATE" -- .firebaserc firebase.json firebase.prod.json firestore.rules storage.rules package.json package-lock.json cloudflare/
+          OUT="$RUNNER_TEMP/pr663-source"
+          mkdir -p "$OUT"
+          git diff --name-only --diff-filter=ACMR "$BASE" "$CANDIDATE" > "$OUT/changed-files.txt"
+          git diff --name-only --diff-filter=D "$BASE" "$CANDIDATE" > "$OUT/deleted-files.txt"
+          test "$(wc -l < "$OUT/changed-files.txt")" = 32
+          test ! -s "$OUT/deleted-files.txt"
+          mapfile -t FILES < "$OUT/changed-files.txt"
+          git archive --format=zip --output="$OUT/FULL_SOURCE.zip" "$CANDIDATE"
+          git archive --format=zip --output="$OUT/PATCH.zip" "$CANDIDATE" "${FILES[@]}"
+          unzip -tq "$OUT/FULL_SOURCE.zip" && unzip -tq "$OUT/PATCH.zip"
+          printf '%s\n' "BASE=$BASE" "CANDIDATE=$CANDIDATE" 'PR663 scoped candidate only; no PROD deploy. No config, rules, dependency or R2 changes. Restore rehearsal and authenticated real-device runtime pending.' > "$OUT/REPORT.txt"
+          (cd "$OUT" && sha256sum FULL_SOURCE.zip PATCH.zip changed-files.txt deleted-files.txt REPORT.txt > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HNL-QLTC-PR663-CANDIDATE-SOURCE-58387e3
+          path: ${{ runner.temp }}/pr663-source/*
+          if-no-files-found: error
+          retention-days: 30
