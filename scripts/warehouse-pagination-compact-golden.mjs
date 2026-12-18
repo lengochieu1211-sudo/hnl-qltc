@@ -78,7 +78,10 @@ try{
   });
   assert.equal(typography.label.fontSize,'11px');assert.equal(typography.select.fontSize,'11px');
   assert.deepEqual(typography.label,typography.sortLabel,'View label must match QuickSort typography');
-  assert.deepEqual(typography.select,typography.sortControl,'View selection must match QuickSort typography');
+  // PR664 intentionally standardized the shared view select to 11px/600
+  // without changing QuickSort. Verify both controls against their contracts.
+  assert.deepEqual(typography.select,{fontSize:'11px',fontWeight:'600'},'View selection must match shared QuickView typography');
+  assert.deepEqual(typography.sortControl,{fontSize:'11px',fontWeight:'700'},'QuickSort control typography must stay unchanged');
   const table=page.getByRole('table',{name:'Bảng chi tiết nhật ký nhập xuất kho',exact:true});
   const rows=page.locator('[data-hnl-warehouse-journal-detail-row]');
   assert.equal(await view.inputValue(),'list');assert.equal(await table.count(),0);
