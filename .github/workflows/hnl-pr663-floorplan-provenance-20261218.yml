@@ -69,7 +69,7 @@ jobs:
             const usage={scanned:0,requiredOriginal:0,requiredThumb:0,historicalOriginal:0,historicalThumb:0,requiredKinds:{},historicalKinds:{},trashRecoverable:0,trashExpired:0};
            const unpack=v=>{if(!v||typeof v!=='object')return null;if('mapValue'in v)return Object.fromEntries(Object.entries(v.mapValue.fields||{}).map(([k,x])=>[k,unpack(x)]));if('arrayValue'in v)return(v.arrayValue.values||[]).map(unpack);for(const k of ['stringValue','booleanValue','integerValue','doubleValue','timestampValue','nullValue'])if(k in v)return k==='nullValue'?null:k==='integerValue'?Number(v[k]):v[k];return null};
            const has=v=>v!==null&&v!==undefined&&v!==false&&v!==0&&v!=='';
-           const safeKind=k=>['floor_plans','trash','photos','projects','cloud_backups','rooms','defects','crew_records','inventory','work_volumes','checklist','teams','material_norms'].includes(k)?k:'other';
+           const safeKind=k=>/^[a-zA-Z_][a-zA-Z_0-9]{0,64}$/.test(k)?k:'other';
            function scanDoc(d,kind){if(!d)return;usage.scanned++;if(usage.scanned>20000)fail('PROJECT_SCAN_LIMIT');const root=Object.fromEntries(Object.entries(d.fields||{}).map(([k,v])=>[k,unpack(v)]));const hits=new Set();
            function visit(v,history=false){if(!v||typeof v!=='object')return;if(Array.isArray(v)){for(const x of v)visit(x,history);return;}
            const inactive=history||has(v.trashDiscardedAt)||has(v.binaryPurgedAt)||has(v.binaryRetainedSharedAt)||((has(v.deletedAt)||v.deleted===true)&&kind!=='photos');
