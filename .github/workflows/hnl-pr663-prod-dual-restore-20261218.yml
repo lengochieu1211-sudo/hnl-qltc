@@ -185,6 +185,14 @@ jobs:
           install -d -m 700 "$P2115_QA_RESTORE_DIR/tmp"
           export TMPDIR="$P2115_QA_RESTORE_DIR/tmp"
           if ! GITHUB_SHA='f03c850019904469740972dda77fa0dffb83565e' node scripts/p2115-firestore-encrypted-snapshot.mjs > "$P2115_QA_RESTORE_DIR/snapshot.log" 2>&1; then
+            node --input-type=module <<'HNLERROR'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          const s=fs.readFileSync(path.join(process.env.P2115_QA_RESTORE_DIR,'snapshot.log'),'utf8');
+          const rest=s.match(/Firestore READ blocked (\d{3})/),auth=s.match(/Cannot get authorized Firestore read token (\d{3})/);
+          const code=rest?'FIRESTORE_READ_HTTP_'+rest[1]:auth?'OAUTH_HTTP_'+auth[1]:/snapshot exceeds safety limits|read request safety limit|pagination exceeded/i.test(s)?'SAFE_LIMIT':/project isolation failed|service-account project mismatch/i.test(s)?'PROJECT_PIN':/Missing Firestore service account|Invalid service account/i.test(s)?'CREDENTIAL_UNAVAILABLE':/timeout|AbortError/i.test(s)?'READ_TIMEOUT':/ENOSPC/i.test(s)?'DISK_LIMIT':/EACCES|EPERM/i.test(s)?'FILESYSTEM_PERMISSION':/QA_TEMP_DIR_PERMISSION|QA_AES_KEY|DUAL_ENVELOPE/i.test(s)?'EPHEMERAL_ENVELOPE':/SyntaxError/i.test(s)?'SCRIPT_SYNTAX':'REDACTED_UNKNOWN';
+          console.log(JSON.stringify({status:'READ_ONLY_SNAPSHOT_BLOCKED',code,prodWrites:0}));
+          HNLERROR
             echo "::error::Read-only snapshot failed; no raw logs uploaded"
             exit 1
           fi
