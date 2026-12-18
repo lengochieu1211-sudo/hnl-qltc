@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import './room-paste-formula-golden';
+import { computeWorkVolumeDetailBreakdown } from '../src/utils/workVolumeComputation';
 import { remapRoomCategoryFormulas, roomCategoryMergePaths } from '../src/utils/roomFormulaRetention';
 import { planRoomMainCategoryChange, validateRoomMainCategoryChange, canChangeRoomMainCategory, resolveQuickCategoryRecord } from '../src/utils/roomMainCategoryChange';
 import type { FloorPlan, RoomProgressItem, WorkVolume } from '../src/types';
@@ -428,6 +429,32 @@ assert.match(modal,/setRemappedFormulaSettings\(remapRoomCategoryFormulas/);
 assert.match(modal,/remappedFormulaSettings \?\? roomItem\?\.quantityFormulaSettings/);
 assert.match(categoryCloud,/roomCategoryMergePaths\(payload\)\.map/);
 console.log('Room editor category formula rebind and whole category map merge Golden PASS');
+
+// A formula-free editor submit also replaces category maps. Simulate the
+// recursive merge of the previous writer and the top-level category masks of
+// the centralized writer: the old A contribution must disappear after reload.
+const noFormulaRoom = { ...sourceCategoryRoom, quantityFormulaSettings: undefined };
+const noFormulaPatch = planRoomMainCategoryChange(noFormulaRoom, reclassCatalog, 'Vách').patch;
+assert.equal(Object.hasOwn(noFormulaPatch, 'quantityFormulaSettings'), false);
+const legacyReloaded = { ...noFormulaRoom, ...noFormulaPatch,
+  categoryVolumes: { ...noFormulaRoom.categoryVolumes, ...noFormulaPatch.categoryVolumes },
+  categoryVolumeUnits: { ...noFormulaRoom.categoryVolumeUnits, ...noFormulaPatch.categoryVolumeUnits },
+};
+const totalsForRoom = (room: RoomProgressItem) => reclassCatalog.map(work =>
+  computeWorkVolumeDetailBreakdown(work, reclassCatalog, [room]).totalAssigned);
+assert.deepEqual(totalsForRoom(legacyReloaded), [8, 8], 'Legacy recursive merge double-counts the old category');
+assert.deepEqual(roomCategoryMergePaths({
+  ...noFormulaPatch, unrelated: { notes: { selected: true, other: false } },
+}).filter(path => ['categoryVolumes', 'categoryVolumeUnits', 'unrelated'].includes(path[0])), [
+  ['categoryVolumes'], ['categoryVolumeUnits'], ['unrelated', 'notes', 'selected'], ['unrelated', 'notes', 'other'],
+]);
+const fixedReloaded = { ...noFormulaRoom, ...noFormulaPatch };
+assert.deepEqual(totalsForRoom(fixedReloaded), [0, 8]);
+assert.equal(fixedReloaded.subItems?.[0].id, sourceCategoryRoom.subItems?.[0].id);
+assert.match(categoryCloud, /if \(subcollection === 'rooms'\) \{\s*return \{ mergeFields: roomCategoryMergePaths/,
+  'Room category masks must apply even when the room has no formula map');
+console.log('Room category without formulas: old total 0, new total 8, other nested maps keep recursive merge');
+
 
 // PR591 follow-up: geometry and preview regression.
 import './room-editor-category-resize-golden';

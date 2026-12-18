@@ -2082,7 +2082,9 @@ export function sanitizePayloadForCloud(obj: any): any {
 // at the top level. Firestore merge:true recursively merges nonempty maps and
 // would keep removed keys. Missing maps here mean the editor cleared all keys.
 function businessRecordMergeOptions(subcollection: string, payload: Record<string, any>): SetOptions {
-  if (subcollection === 'rooms' && Object.prototype.hasOwnProperty.call(payload,'quantityFormulaSettings')) {
+  // A room without formulas can still replace its main category. Its complete
+  // category maps need the same field mask or Firestore keeps the old keys.
+  if (subcollection === 'rooms') {
     return { mergeFields: roomCategoryMergePaths(payload).map(path=>new FieldPath(...path)) };
   }
   if (subcollection !== 'material_norms') return { merge: true };
