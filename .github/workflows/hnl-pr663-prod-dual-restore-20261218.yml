@@ -1,0 +1,213 @@
+name: PR663 owner-encrypted backup and ephemeral isolated restore (NO DEPLOY)
+on:
+  push:
+    branches: ['qa/pr663-prod-dual-restore-20261218']
+    paths:
+      - '.github/workflows/hnl-pr663-prod-dual-restore-20261218.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: hnl-pr663-prod-readonly-backup
+  cancel-in-progress: false
+jobs:
+  dual-restore:
+    if: ${{ github.repository == 'lengochieu1211-sudo/hnl-qltc' && github.ref == 'refs/heads/qa/pr663-prod-dual-restore-20261218' }}
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 100
+    env:
+      CI: 'true'
+      FIREBASE_CLI_DISABLE_USAGE: 'true'
+      P2115_QA_RESTORE_DIR: ${{ runner.temp }}/pr663-ephemeral-restore
+      P2115_PUBLIC_ENCRYPTED_FILE: P2115-FIRESTORE-com-example-qlct-61329-f03c85001990.jsonl.gz.aes256
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'f03c850019904469740972dda77fa0dffb83565e'
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - name: Pin current MAIN and candidate, existing snapshot, restore and emulator source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 'f03c850019904469740972dda77fa0dffb83565e'
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = 'f03c850019904469740972dda77fa0dffb83565e'
+          test "$(git ls-remote origin refs/heads/fix/prod-photo-library-trash-20261218 | cut -f1)" = '58387e393c3244bdc55d472b867e166ddb968705'
+          test "$(git rev-parse HEAD:scripts/p2115-firestore-encrypted-snapshot.mjs)" = 'f71918188f26f328cab96f888589323ea9037336'
+          test "$(git rev-parse HEAD:scripts/p2115-firestore-traversal.mjs)" = 'a1d7b939a445847580f23d2965fedd677eea088b'
+          test "$(git rev-parse HEAD:scripts/p2115-firestore-backup-public.pem)" = 'b27d18fda5d05bbfc257725cc463772389af236d'
+          test "$(git rev-parse HEAD:scripts/p2115-firestore-restore-core.mjs)" = '1279325e44c5043085bd269834c7a0318219eb5b'
+          test "$(git rev-parse HEAD:scripts/p2115-firestore-isolated-restore.mjs)" = '3154c37a4a0a270162b9ae36719f701693f1e942'
+          test "$(git rev-parse HEAD:firebase.p2120-restore-emulator.json)" = '8f6065090a1cefc6c0bfc6360baa4688c6329cb2'
+          test ! -e "$P2115_QA_RESTORE_DIR"
+          install -d -m 700 "$P2115_QA_RESTORE_DIR"
+      - name: Prepare QA-only dual envelope and redacted reference proof (no source commit)
+        run: |
+          set -euo pipefail
+          cat > scripts/qa-pr663-dual-envelope.mjs <<'HNLNODE'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import {createHash,generateKeyPairSync,publicEncrypt,constants} from 'node:crypto';
+          export function createTemporaryRestoreEnvelope({key,dir,pubManifest}){
+            if(!dir||!fs.statSync(dir).isDirectory()||fs.statSync(dir).mode&0o077)throw Error('QA_TEMP_DIR_PERMISSION');
+            if(!Buffer.isBuffer(key)||key.length!==32)throw Error('QA_AES_KEY');
+            const pair=generateKeyPairSync('rsa',{modulusLength:3072,publicKeyEncoding:{type:'spki',format:'pem'},privateKeyEncoding:{type:'pkcs8',format:'pem'}});
+            const ephemeralManifest={...pubManifest,wrappedKeyBase64:publicEncrypt({key:pair.publicKey,oaepHash:'sha256',padding:constants.RSA_PKCS1_OAEP_PADDING},key).toString('base64'),publicKeySha256:createHash('sha256').update(pair.publicKey).digest('hex')};
+            fs.writeFileSync(path.join(dir,'ephemeral.pem'),pair.privateKey,{mode:0o600,flag:'wx'});
+            fs.writeFileSync(path.join(dir,'ephemeral.manifest.json'),JSON.stringify(ephemeralManifest),{mode:0o600,flag:'wx'});
+          }
+          
+          HNLNODE
+          cat > scripts/qa-pr663-media-inventory.mjs <<'HNLNODE'
+          import {createHash,randomBytes} from 'node:crypto';
+          const string=v=>typeof v==='string'?v:'';
+          const isPresent=v=>v!==null&&v!==undefined&&v!==false&&v!==0&&v!=='';
+          function unpack(v){if(!v||typeof v!=='object')return null;if('mapValue'in v)return Object.fromEntries(Object.entries(v.mapValue.fields||{}).map(([k,x])=>[k,unpack(x)]));if('arrayValue'in v)return(v.arrayValue.values||[]).map(unpack);for(const k of ['stringValue','booleanValue','integerValue','doubleValue','timestampValue','nullValue'])if(k in v)return k==='nullValue'?null:k==='integerValue'?Number(v[k]):v[k];return null}
+          const pointer=s=>s.startsWith('cloud-floorplan:r2:')?s.slice('cloud-floorplan:r2:'.length):s.startsWith('r2:')?s.slice(3):'';
+          const pathOK=s=>s.startsWith('projects/')&&!s.includes('://')&&!s.includes('\x00')&&s.length<2048;
+          export function mediaInventory(documents,salt=randomBytes(32).toString('hex')){
+            const required=new Set(),historical=new Set();let invalidRequired=0,explicitR2Records=0,requiredR2Records=0;
+            function visit(v,history=false,collection=''){
+              if(!v||typeof v!=='object')return;
+              if(Array.isArray(v)){for(const x of v)visit(x,history,collection);return;}
+              const deleted=isPresent(v.deletedAt)||v.deleted===true;
+              const terminal=isPresent(v.trashDiscardedAt)||isPresent(v.binaryPurgedAt)||isPresent(v.binaryRetainedSharedAt);
+              const inactive=history||terminal||(deleted&&collection!=='photos');
+              const tagged=['cloudFileId','cloudUrl','imageUrl'].map(k=>pointer(string(v[k]))).filter(Boolean);
+              const explicit=string(v.storageProvider).toLowerCase()==='r2'||tagged.length>0;
+              if(explicit){
+                explicitR2Records++;if(!inactive)requiredR2Records++;
+                const original=[string(v.storagePath),...tagged].filter(Boolean);
+                const keys=[...original,string(v.thumbnailPath)].filter(Boolean).map(k=>pointer(k)||k);
+                if(!inactive&&(!original.length||keys.some(k=>!pathOK(k))))invalidRequired++;
+                for(const k of keys)if(pathOK(k))(inactive?historical:required).add(k);
+              }
+              for(const [k,x] of Object.entries(v))if(x&&typeof x==='object')visit(x,inactive||k==='trashDiscardedBinary',collection);
+            }
+            for(const d of documents){const collection=d.path.split('/').at(-2);visit(Object.fromEntries(Object.entries(d.fields||{}).map(([k,v])=>[k,unpack(v)])),false,collection);}
+            for(const k of required)historical.delete(k);
+            const hash=k=>createHash('sha256').update(salt+'\0'+k).digest('hex');
+            return {format:'HNL-PR663-SALTED-R2-REFERENCES-V1',salt,explicitR2Records,requiredR2Records,invalidRequired,requiredKeyCount:required.size,historicalKeyCount:historical.size,requiredKeyHashes:[...required].map(hash).sort(),historicalKeyHashes:[...historical].map(hash).sort(),scope:'explicit storageProvider r2 / r2: / cloud-floorplan:r2:; active metadata and recoverable photo Trash required; terminal/deleted non-photo pointers historical'};
+          }
+          
+          HNLNODE
+          cat > scripts/qa-pr663-dual-proof.mjs <<'HNLNODE'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import {createHash} from 'node:crypto';
+          import {decryptSnapshot,inventory} from './p2115-firestore-restore-core.mjs';
+          import {mediaInventory} from './qa-pr663-media-inventory.mjs';
+          const d=process.env.P2115_QA_RESTORE_DIR,stem=process.env.P2115_PUBLIC_ENCRYPTED_FILE;
+          const publicManifest=JSON.parse(fs.readFileSync(stem+'.manifest.json','utf8'));
+          const em=JSON.parse(fs.readFileSync(path.join(d,'ephemeral.manifest.json'),'utf8'));
+          const diff=Object.keys(publicManifest).filter(k=>publicManifest[k]!==em[k]&&JSON.stringify(publicManifest[k])!==JSON.stringify(em[k])).sort();
+          if(JSON.stringify(diff)!==JSON.stringify(['publicKeySha256','wrappedKeyBase64'])||Object.keys(publicManifest).length!==Object.keys(em).length)throw Error('DUAL_ENVELOPE_DIFF');
+          const encrypted=fs.readFileSync(stem),sha=createHash('sha256').update(encrypted).digest('hex');
+          if(sha!==publicManifest.encryptedSha256||encrypted.length!==publicManifest.encryptedBytes)throw Error('PUBLIC_CIPHER_INTEGRITY');
+          const log=fs.readFileSync(path.join(d,'restore.log'),'utf8');
+          const matches=log.split(/\r?\n/).filter(s=>s.trim().startsWith('{"status":"ISOLATED_FIRESTORE_EMULATOR_RESTORE_PASS"'));
+          if(matches.length!==1)throw Error('RESTORE_PASS_MARKER_COUNT');
+          const parity=JSON.parse(matches[0].trim());
+          const docs=decryptSnapshot({encrypted,manifest:em,privateKeyPem:fs.readFileSync(path.join(d,'ephemeral.pem'))});
+          const src=inventory(docs);
+          if(src.documents!==publicManifest.documents||src.documents!==parity.source.documents||src.documents!==parity.restored.documents||src.sha256!==parity.source.sha256||src.sha256!==parity.restored.sha256)throw Error('RESTORE_PARITY_MISMATCH');
+          const media=mediaInventory(docs);
+          const proof={result:'CI_EPHEMERAL_DUAL_ENVELOPE_ISOLATED_RESTORE_PARITY_PASS',createdAt:new Date().toISOString(),sourceHead:publicManifest.sourceHead,sourceProject:publicManifest.project,backupCreatedAt:publicManifest.createdAt,sourceDocumentCount:src.documents,restoredDocumentCount:parity.restored.documents,inventorySha256:src.sha256,encryptedSnapshotSha256:sha,publicKeySha256:publicManifest.publicKeySha256,sourceVsReadbackParity:true,ownerCiphertextIdentical:true,ownerPrivateKeyTested:false,privateKeyIncluded:false,liveProdModified:false,emulatorTarget:'hnl-qltc-restore-isolated',snapshotConsistency:publicManifest.consistency,mediaReferenceInventoryPrepared:true,mediaR2ReferencesChecked:false,mediaReferenceSummary:{requiredKeyCount:media.requiredKeyCount,historicalKeyCount:media.historicalKeyCount,invalidRequired:media.invalidRequired}};
+          fs.writeFileSync('HNL-QLTC-PR663-CI-RESTORE-SAFE-PROOF.json',JSON.stringify(proof,null,2),{mode:0o600,flag:'wx'});
+          fs.writeFileSync('HNL-QLTC-PR663-R2-SALTED-REFS.json',JSON.stringify(media),{mode:0o600,flag:'wx'});
+          console.log(JSON.stringify(proof));
+          console.log('HNL_R2_REF_HEADER '+JSON.stringify({salt:media.salt,requiredKeyCount:media.requiredKeyCount,historicalKeyCount:media.historicalKeyCount,invalidRequired:media.invalidRequired}));
+          for(const kind of ['requiredKeyHashes','historicalKeyHashes'])for(let i=0;i<media[kind].length;i+=100)console.log('HNL_R2_REF_CHUNK '+JSON.stringify({kind,offset:i,hashes:media[kind].slice(i,i+100)}));
+          
+          HNLNODE
+          node --input-type=module <<'HNLNODE'
+          import fs from 'node:fs';
+          const marker="fs.rmSync(temp,{force:true,recursive:true});\nkey.fill(0);";
+          const file='scripts/p2115-firestore-encrypted-snapshot.mjs';
+          const source=fs.readFileSync(file,'utf8');
+          if(!source.startsWith('#!/usr/bin/env node\n')||source.split(marker).length!==2)throw Error('AUDITED_SNAPSHOT_PATCH_ANCHOR_CHANGED');
+          const patched=source.replace('#!/usr/bin/env node\n',"#!/usr/bin/env node\nimport {createTemporaryRestoreEnvelope} from './qa-pr663-dual-envelope.mjs';\n").replace(marker,"createTemporaryRestoreEnvelope({key,dir:process.env.P2115_QA_RESTORE_DIR,pubManifest:publicManifest});\n"+marker);
+          fs.writeFileSync(file,patched,{mode:0o600});
+          
+          HNLNODE
+          node --check scripts/p2115-firestore-encrypted-snapshot.mjs
+          node --check scripts/qa-pr663-dual-envelope.mjs
+          node --check scripts/qa-pr663-media-inventory.mjs
+          node --check scripts/qa-pr663-dual-proof.mjs
+      - name: Install pinned Firebase CLI and Firestore emulator without PROD credentials
+        run: |
+          set -euo pipefail
+          npx --yes firebase-tools@13.35.1 --version
+          npx --yes firebase-tools@13.35.1 setup:emulators:firestore
+      - name: Read PROD snapshot once and encrypt same ciphertext to owner and ephemeral key
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_COM_EXAMPLE_QLCT_61329 }}
+          P2115_FIRESTORE_PROJECT: com-example-qlct-61329
+          P2115_EXPECTED_PROJECT: com-example-qlct-61329
+          P2115_MAX_DOCS: '30000'
+          P2115_MAX_BYTES: '500000000'
+        run: |
+          set -euo pipefail
+          umask 077
+          install -d -m 700 "$P2115_QA_RESTORE_DIR/tmp"
+          export TMPDIR="$P2115_QA_RESTORE_DIR/tmp"
+          if ! GITHUB_SHA='f03c850019904469740972dda77fa0dffb83565e' node scripts/p2115-firestore-encrypted-snapshot.mjs > "$P2115_QA_RESTORE_DIR/snapshot.log" 2>&1; then
+            echo "::error::Read-only snapshot failed; no raw logs uploaded"
+            exit 1
+          fi
+          node --input-type=module <<'HNLNODE'
+          import fs from 'node:fs';import {createHash} from 'node:crypto';
+          const n=process.env.P2115_PUBLIC_ENCRYPTED_FILE, d=process.env.P2115_QA_RESTORE_DIR;
+          const m=JSON.parse(fs.readFileSync(n+'.manifest.json','utf8')),e=JSON.parse(fs.readFileSync(d+'/ephemeral.manifest.json','utf8'));
+          const data=fs.readFileSync(n);
+          if(m.project!=='com-example-qlct-61329'||m.sourceHead!=='f03c850019904469740972dda77fa0dffb83565e'||m.publicKeySha256!=='5b5c1d1b9f689fecc4be21d7a01400748e49a4a90834fe5fa29f7e9418520e28'||m.documents<1||m.documents>30000||m.encryptedFile!==n||m.algorithm!=='AES-256-GCM'||m.encryptedBytes!==data.length||m.encryptedSha256!==createHash('sha256').update(data).digest('hex')||Object.values(m.collectionCounts).reduce((a,b)=>a+b,0)!==m.documents)throw Error('OWNER_BACKUP_MANIFEST_INVALID');
+          if(Object.keys(m).length!==Object.keys(e).length||JSON.stringify(Object.keys(m).filter(k=>JSON.stringify(m[k])!==JSON.stringify(e[k])).sort())!==JSON.stringify(['publicKeySha256','wrappedKeyBase64']))throw Error('DUAL_WRAP_MISMATCH');
+          console.log(JSON.stringify({status:'OWNER_ENCRYPTED_BACKUP_SHA256_PASS',documents:m.documents,encryptedSha256:m.encryptedSha256,encryptedBytes:m.encryptedBytes,createdAt:m.createdAt}));
+          HNLNODE
+      - name: Upload owner encrypted payload and owner manifest only
+        uses: actions/upload-artifact@v4
+        with:
+          name: HNL-QLTC-PR663-PROD-OWNER-ENCRYPTED-DUAL-f03c850
+          path: |
+            P2115-FIRESTORE-com-example-qlct-61329-f03c85001990.jsonl.gz.aes256
+            P2115-FIRESTORE-com-example-qlct-61329-f03c85001990.jsonl.gz.aes256.manifest.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Restore same ciphertext with temporary key into empty loopback emulator, no PROD credentials
+        run: |
+          set -euo pipefail
+          test -z "${FIREBASE_SERVICE_ACCOUNT:-}"
+          test -z "${GOOGLE_APPLICATION_CREDENTIALS:-}"
+          export P2115_ENCRYPTED_FILE="$PWD/$P2115_PUBLIC_ENCRYPTED_FILE"
+          export P2115_MANIFEST_FILE="$P2115_QA_RESTORE_DIR/ephemeral.manifest.json"
+          export P2115_PRIVATE_KEY_FILE="$P2115_QA_RESTORE_DIR/ephemeral.pem"
+          export P2115_RESTORE_TARGET=hnl-qltc-restore-isolated
+          if ! npx --yes firebase-tools@13.35.1 emulators:exec --non-interactive --config firebase.p2120-restore-emulator.json --only firestore --project demo-hnl-qltc-restore 'node scripts/p2115-firestore-isolated-restore.mjs' > "$P2115_QA_RESTORE_DIR/restore.log" 2>&1; then
+            echo "::error::Isolated emulator restore failed; no raw logs uploaded"
+            exit 1
+          fi
+          node scripts/qa-pr663-dual-proof.mjs
+      - name: Upload redacted restore proof and salted R2 reference hashes only
+        uses: actions/upload-artifact@v4
+        with:
+          name: HNL-QLTC-PR663-CI-RESTORE-REDACTED-PROOF
+          path: |
+            HNL-QLTC-PR663-CI-RESTORE-SAFE-PROOF.json
+            HNL-QLTC-PR663-R2-SALTED-REFS.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Remove temporary key and local emulator logs
+        if: always()
+        run: |
+          set -euo pipefail
+          test "$P2115_QA_RESTORE_DIR" = "$RUNNER_TEMP/pr663-ephemeral-restore"
+          rm -f -- "$P2115_QA_RESTORE_DIR/ephemeral.pem" "$P2115_QA_RESTORE_DIR/ephemeral.manifest.json" "$P2115_QA_RESTORE_DIR/restore.log" "$P2115_QA_RESTORE_DIR/snapshot.log" firestore-debug.log firebase-debug.log
+          if [ -d "$P2115_QA_RESTORE_DIR/tmp" ]; then rm -rf -- "$P2115_QA_RESTORE_DIR/tmp"; fi
+          echo 'Temporary key and raw logs removed; only owner ciphertext and redacted proof artifacts retained.'
