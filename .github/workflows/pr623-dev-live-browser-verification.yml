@@ -1,0 +1,46 @@
+name: PR623 DEV live browser verification (NO DEPLOY)
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'scripts/dev-hosted-browser-golden.mjs'
+      - '.github/workflows/pr623-dev-live-browser-verification.yml'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DEV_HOSTING_URL: https://hnl-qltc-dev.web.app
+      PROD_FIREBASE_PROJECT_ID: com-example-qlct-61329
+      PROD_R2_URL: https://hnl-qltc-r2-gateway.lengochieu1211.workers.dev
+      VITE_GIT_COMMIT: 9b263f157174fe00b3adec8428d36744e351a21a
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify live DEV and source identity
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          curl -fsSL "$DEV_HOSTING_URL/hnl-dev-release.json?golden=$GITHUB_RUN_ID" > "$RUNNER_TEMP/dev-release.json"
+          node -e "const j=require(process.env.RUNNER_TEMP+'/dev-release.json');if(j.environment!=='DEV'||j.firebaseProjectId!=='hnl-qltc-dev'||j.gitCommit!==process.env.VITE_GIT_COMMIT)process.exit(1)"
+      - name: Install ephemeral browser tooling
+        run: |
+          npm install --prefix "$RUNNER_TEMP/hnl-playwright" --no-save --package-lock=false playwright@1.55.0
+          mkdir -p node_modules
+          ln -s "$RUNNER_TEMP/hnl-playwright/node_modules/playwright" node_modules/playwright
+          "$RUNNER_TEMP/hnl-playwright/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Full hosted DEV browser regression
+        run: node scripts/dev-hosted-browser-golden.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: PR623-live-browser-evidence
+          path: runtime-evidence/
+          if-no-files-found: warn
