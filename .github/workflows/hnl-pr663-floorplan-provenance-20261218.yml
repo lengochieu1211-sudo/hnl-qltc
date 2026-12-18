@@ -55,10 +55,10 @@ jobs:
            const val=v=>v?.stringValue??v?.integerValue??v?.doubleValue??v?.timestampValue??v?.booleanValue??null;
            const normalize=v=>String(v??'').replace(/^cloud-floorplan:r2:|^r2:/,'');
            const hash=k=>createHash('sha256').update(proof.salt+'\0'+k).digest('hex');
-           const found=[];
+           const found=[];const targetProjectPaths=new Set();
            for(const {document:d} of rows){if(!d)continue;const a=Object.fromEntries(Object.entries(d.fields??{}).map(([k,v])=>[k,val(v)]));const hs=['storagePath','cloudFileId','imageUrl'].map(k=>hash(normalize(a[k])));
            const o=hs.includes(proof.original.hash),th=hash(normalize(a.thumbnailPath))===proof.thumb.hash;if(!o&&!th)continue;
-           const path=d.name.split('/');const pid=path.at(-3),id=path.at(-1);
+           const path=d.name.split('/');const pid=path.at(-3),id=path.at(-1);targetProjectPaths.add('projects/'+pid);
            const digestNames=['imageSha256','imageContentSha256','storageSha256','sha256','contentSha256'];const digests=digestNames.map(k=>String(a[k]??'').toLowerCase()).filter(v=>/^[a-f0-9]{64}$/.test(v));
            const thDigest=String(a.thumbnailSha256??'').toLowerCase();
            const toMs=v=>typeof v==='string'&&/^\d+$/.test(v)?Number(v):typeof v==='number'?v:Date.parse(v??'');
@@ -66,7 +66,26 @@ jobs:
            const rev=Number(a.imageRevision),cloudRev=Number(a.imageCloudRevision);const etag=String(a.storageEtag??'').replace(/^\"|\"$/g,'').toLowerCase();const present=v=>v!==null&&v!==undefined&&v!==false&&v!==0&&v!=='0'&&v!=='';
            found.push({originalReference:o,thumbnailReference:th,idParity:hash(pid+'\0'+id)===proof.original.metadataIdHash,sizeKnown:Number(a.imageFileSize)>0,originalSizeMatches:Number(a.imageFileSize)===proof.original.size,originalEtagAvailable:!!etag,originalEtagMatches:!!etag&&hash(etag)===proof.original.etagToken,originalDigestAvailable:digests.length>0,originalDigestMatches:digests.length>0&&digests.every(d=>hash(d)===proof.original.contentDigestToken),thumbnailDigestAvailable:/^[a-f0-9]{64}$/.test(thDigest),thumbnailDigestMatches:hash(thDigest)===proof.thumb.contentDigestToken,cloudRevisionKnown:cloudRev>0,imageRevisionKnown:rev>0,revisionsEqual:cloudRev>0&&rev>0&&cloudRev===rev,imageUpdateTimeKnown:imgTimes.length>0,imageTimeNotLaterThanFirstBackup:imgTimes.length>0&&imgTimes.every(v=>v<=Date.parse('2026-10-27T06:03:14.494Z')),cloudSyncNearOriginalUpload:Number.isFinite(toMs(a.imageCloudSyncedAt))&&Math.abs(toMs(a.imageCloudSyncedAt)-proof.original.createdAt)<=86400000,terminal:present(a.binaryPurgedAt)||present(a.trashDiscardedAt),deleted:present(a.deletedAt)||a.deleted===true});
            }
-           const criteria=found.length>0&&found.every(x=>x.originalReference&&x.thumbnailReference&&!x.terminal&&x.sizeKnown&&x.originalSizeMatches&&x.originalDigestMatches&&x.thumbnailDigestMatches);
+            const usage={scanned:0,requiredOriginal:0,requiredThumb:0,historicalOriginal:0,historicalThumb:0,requiredKinds:{},historicalKinds:{},trashRecoverable:0,trashExpired:0};
+           const unpack=v=>{if(!v||typeof v!=='object')return null;if('mapValue'in v)return Object.fromEntries(Object.entries(v.mapValue.fields||{}).map(([k,x])=>[k,unpack(x)]));if('arrayValue'in v)return(v.arrayValue.values||[]).map(unpack);for(const k of ['stringValue','booleanValue','integerValue','doubleValue','timestampValue','nullValue'])if(k in v)return k==='nullValue'?null:k==='integerValue'?Number(v[k]):v[k];return null};
+           const has=v=>v!==null&&v!==undefined&&v!==false&&v!==0&&v!=='';
+           const safeKind=k=>['floor_plans','trash','photos','projects','cloud_backups','rooms','defects','crew_records','inventory','work_volumes','checklist','teams','material_norms'].includes(k)?k:'other';
+           function scanDoc(d,kind){if(!d)return;usage.scanned++;if(usage.scanned>20000)fail('PROJECT_SCAN_LIMIT');const root=Object.fromEntries(Object.entries(d.fields||{}).map(([k,v])=>[k,unpack(v)]));const hits=new Set();
+           function visit(v,history=false){if(!v||typeof v!=='object')return;if(Array.isArray(v)){for(const x of v)visit(x,history);return;}
+           const inactive=history||has(v.trashDiscardedAt)||has(v.binaryPurgedAt)||has(v.binaryRetainedSharedAt)||((has(v.deletedAt)||v.deleted===true)&&kind!=='photos');
+           const tagged=['cloudFileId','cloudUrl','imageUrl'].map(k=>typeof v[k]==='string'&&/^(r2:|cloud-floorplan:r2:)/.test(v[k])?normalize(v[k]):'').filter(Boolean);
+           if(String(v.storageProvider||'').toLowerCase()==='r2'||tagged.length){const keys=[v.storagePath,...tagged,v.thumbnailPath].filter(k=>typeof k==='string'&&k);for(const k of keys){const kh=hash(normalize(k));if(kh===proof.original.hash||kh===proof.thumb.hash){hits.add((inactive?'historical':'required')+(kh===proof.original.hash?'Original':'Thumb'));}}}
+           for(const [k,x] of Object.entries(v))if(x&&typeof x==='object')visit(x,inactive||k==='trashDiscardedBinary');
+           }visit(root);for(const h of hits){usage[h]++;const group=h.startsWith('required')?usage.requiredKinds:usage.historicalKinds;group[safeKind(kind)]=(group[safeKind(kind)]||0)+1;}
+           if(kind==='trash'&&hits.size){if(Number(root.expiresAt)>Date.now())usage.trashRecoverable++;else usage.trashExpired++;}
+           }
+           async function read(relative,payload){const root='https://firestore.googleapis.com/v1/projects/'+project+'/databases/(default)/documents';const response=await fetch(root+relative,{method:payload?'POST':'GET',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(payload?{body:JSON.stringify(payload)}:{}),signal:AbortSignal.timeout(60000)});if(!response.ok)fail('SCOPED_READ_'+response.status);return response.json();}
+           if(targetProjectPaths.size!==1)fail('TARGET_PROJECT_NOT_UNIQUE');
+           for(const proj of targetProjectPaths){const rel='/'+proj.split('/').map(encodeURIComponent).join('/');scanDoc(await read(rel),'projects');let pageToken;let collectionIds=[];do{const resp=await read(rel+':listCollectionIds',{pageSize:200,...(pageToken?{pageToken}:{})});collectionIds.push(...(resp.collectionIds||[]));pageToken=resp.nextPageToken;}while(pageToken);
+           for(const collectionId of collectionIds){const query=await read(rel+':runQuery',{structuredQuery:{from:[{collectionId}],limit:10001}});if(!Array.isArray(query)||query.length>10000)fail('COLLECTION_SCAN_LIMIT');for(const row of query)scanDoc(row.document,collectionId);}
+           }
+           console.log(JSON.stringify({status:'SCOPED_REFERENCE_RECHECK',usage,prodWrites:0,scope:'target project root and all immediate collection documents; recursive nested fields; excludes nested collection documents and other projects'}));
+                    const criteria=found.length>0&&found.every(x=>x.originalReference&&x.thumbnailReference&&!x.terminal&&x.sizeKnown&&x.originalSizeMatches&&x.originalDigestMatches&&x.thumbnailDigestMatches);
            console.log(JSON.stringify({status:criteria?'PROVENANCE_EXACT_DIGEST_PASS':'PROVENANCE_NEEDS_REVIEW',project,recordsScanned:rows.filter(x=>x.document).length,matchedRecordCount:found.length,records:found,prodWrites:0}));
           } catch {fail('REDACTED_READ_FAILURE');}
           HNLNODE
