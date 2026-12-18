@@ -1,3 +1,4 @@
+import { TableRowNumberHeader, TableRowNumberCell } from './TableRowNumber';
 import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import { DesktopWorkspaceMetrics } from './DesktopWorkspaceMetrics';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
@@ -4160,9 +4161,10 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                       </div>
                     ) : (
                       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-                        <table className="w-full min-w-[820px] text-[11px]">
+                        <table className="w-full min-w-[820px] text-[11px]" data-hnl-team-material-table="true">
                           <thead className="bg-slate-100 text-slate-700">
                             <tr>
+                              <TableRowNumberHeader tone="soft" />
                               <th className="p-2 text-left">Vật tư</th>
                               <th className="p-2 text-right">Nhu cầu theo KL giao</th>
                               <th className="p-2 text-right">Nhu cầu theo KL thực hiện</th>
@@ -4172,11 +4174,12 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
-                            {displayedMaterials.map((line) => {
+                            {displayedMaterials.map((line, index) => {
                               const over = line.varianceQty > 0.01;
                               const under = line.varianceQty < -0.01;
                               return (
                                 <tr key={line.materialKey} className="hover:bg-slate-50">
+                                  <TableRowNumberCell index={index} />
                                   <td className="p-2">
                                     <div className="font-extrabold text-slate-900">{line.materialName}</div>
                                     <div className="text-[10px] text-slate-500">{line.category} · {line.unit}</div>
@@ -4220,11 +4223,12 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white" data-hnl-team-equipment-table="true">
                         <table className="w-full min-w-[540px] text-xs text-left">
                           <thead className="bg-slate-100 text-slate-700">
-                            <tr><th className="p-2">Thiết bị</th><th className="p-2">Đơn vị</th><th className="p-2 text-right">Tổng đã cấp</th><th className="p-2 text-right">Số phiếu</th><th className="p-2">Lịch sử phiếu xuất</th></tr>
+                            <tr><TableRowNumberHeader tone="soft" /><th className="p-2">Thiết bị</th><th className="p-2">Đơn vị</th><th className="p-2 text-right">Tổng đã cấp</th><th className="p-2 text-right">Số phiếu</th><th className="p-2">Lịch sử phiếu xuất</th></tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
-                            {selectedTeamEquipmentIssues.map((line) => (
+                            {selectedTeamEquipmentIssues.map((line, index) => (
                               <tr key={line.equipmentKey} className="align-top hover:bg-slate-50">
+                                <TableRowNumberCell index={index} />
                                 <td className="p-2 font-extrabold text-slate-900">{line.equipmentName}</td>
                                 <td className="p-2 text-slate-600">{line.unit}</td>
                                 <td className="p-2 text-right font-extrabold text-blue-700">{formatDecimal(line.issuedQty)}</td>
