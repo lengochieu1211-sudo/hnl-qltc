@@ -1,0 +1,72 @@
+name: PR663 legacy floorplan provenance read-only (NO DEPLOY)
+on:
+  push:
+    branches: ['qa/pr663-prod-dual-restore-20261218']
+    paths:
+      - '.github/workflows/hnl-pr663-floorplan-provenance-20261218.yml'
+permissions:
+  contents: read
+concurrency:
+  group: hnl-pr663-prod-readonly-backup
+  cancel-in-progress: false
+jobs:
+  provenance:
+    if: ${{ github.repository == 'lengochieu1211-sudo/hnl-qltc' && github.ref == 'refs/heads/qa/pr663-prod-dual-restore-20261218' }}
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 'f03c850019904469740972dda77fa0dffb83565e'
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Assert exact MAIN and candidate pins
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 'f03c850019904469740972dda77fa0dffb83565e'
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = 'f03c850019904469740972dda77fa0dffb83565e'
+          test "$(git ls-remote origin refs/heads/fix/prod-photo-library-trash-20261218 | cut -f1)" = '58387e393c3244bdc55d472b867e166ddb968705'
+      - name: Verify selected floorplan reference metadata with a projected read-only query
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_COM_EXAMPLE_QLCT_61329 }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'HNLNODE'
+          import {createHash,createSign} from 'node:crypto';
+          const project='com-example-qlct-61329';
+          const proof={"salt":"0e31c2d25eb53939ac2461afef6c7f965724b22c236cb5a8c0836b84ff955859","original":{"hash":"f9b92c701d828fa2a85135ee3603f0dc05a3f19c35c028b1627a5033547a2cc5","size":1171670,"createdAt":1788164436830,"metadataIdHash":"4624216e5262461549b0da822fd50fc11b615cd3cc04a439b8db333ada6ae754","contentDigestToken":"a830481a9128dfbf23ddd8fd07cd8978bb7e4edbc3008cbb8cabc5e533a498bd"},"thumb":{"hash":"bd5046fd0ae2a8039c46d3aa55456936b0fcdbbaa3353b4e81c39429c9225131","size":22099,"contentDigestToken":"116693159d2f9cddfdc594970ffd3e2a3157bbc34d0ae4a8c4fab42ec65bc759"}};
+          const fail=(code)=>{console.log(JSON.stringify({status:'PROVENANCE_BLOCKED',code}));process.exit(1)};
+          try {
+           const sa=JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT||'{}');
+           if(sa.project_id!==project||sa.type!=='service_account'||!sa.private_key||!sa.client_email)fail('PROJECT_MISMATCH');
+           const jwt=v=>Buffer.from(JSON.stringify(v)).toString('base64url');
+           const now=Math.floor(Date.now()/1000),head=jwt({alg:'RS256',typ:'JWT'}),body=jwt({iss:sa.client_email,scope:'https://www.googleapis.com/auth/datastore',aud:'https://oauth2.googleapis.com/token',iat:now,exp:now+600});
+           const sign=createSign('RSA-SHA256');sign.update(head+'.'+body);sign.end();
+           const tokenResponse=await fetch('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:jwt-bearer',assertion:head+'.'+body+'.'+sign.sign(sa.private_key).toString('base64url')}),signal:AbortSignal.timeout(30000)});
+           if(!tokenResponse.ok)fail('AUTH_READ_'+tokenResponse.status);
+           const token=(await tokenResponse.json()).access_token;if(!token)fail('NO_READ_TOKEN');
+           const fields=['id','projectId','storageProvider','storagePath','thumbnailPath','cloudFileId','imageUrl','imageFileSize','imageCloudRevision','imageRevision','imageAssetId','imageSha256','imageContentSha256','storageSha256','sha256','contentSha256','thumbnailSha256','imageUpdatedAt','imageCloudUpdatedAt','createdAt','updatedAt','deletedAt','binaryPurgedAt','trashDiscardedAt'];
+           const response=await fetch('https://firestore.googleapis.com/v1/projects/'+project+'/databases/(default)/documents:runQuery',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:{from:[{collectionId:'floorPlans',allDescendants:true}],select:{fields:fields.map(fieldPath=>({fieldPath}))},limit:30001}}),signal:AbortSignal.timeout(60000)});
+           if(!response.ok)fail('FLOORPLAN_QUERY_'+response.status);
+           const rows=await response.json();if(!Array.isArray(rows)||rows.length>30000)fail('QUERY_LIMIT');
+           const val=v=>v?.stringValue??v?.integerValue??v?.doubleValue??v?.timestampValue??v?.booleanValue??null;
+           const normalize=v=>String(v??'').replace(/^cloud-floorplan:r2:|^r2:/,'');
+           const hash=k=>createHash('sha256').update(proof.salt+'\0'+k).digest('hex');
+           const found=[];
+           for(const {document:d} of rows){if(!d)continue;const a=Object.fromEntries(Object.entries(d.fields??{}).map(([k,v])=>[k,val(v)]));const hs=['storagePath','cloudFileId','imageUrl'].map(k=>hash(normalize(a[k])));
+           const o=hs.includes(proof.original.hash),th=hash(normalize(a.thumbnailPath))===proof.thumb.hash;if(!o&&!th)continue;
+           const path=d.name.split('/');const pid=path.at(-3),id=path.at(-1);
+           const digestNames=['imageSha256','imageContentSha256','storageSha256','sha256','contentSha256'];const digests=digestNames.map(k=>String(a[k]??'').toLowerCase()).filter(v=>/^[a-f0-9]{64}$/.test(v));
+           const thDigest=String(a.thumbnailSha256??'').toLowerCase();
+           const toMs=v=>typeof v==='string'&&/^\d+$/.test(v)?Number(v):typeof v==='number'?v:Date.parse(v??'');
+           const imgTimes=['imageUpdatedAt','imageCloudUpdatedAt'].map(k=>toMs(a[k])).filter(Number.isFinite);
+           const rev=Number(a.imageRevision),cloudRev=Number(a.imageCloudRevision);
+           found.push({originalReference:o,thumbnailReference:th,idParity:hash(pid+'\0'+id)===proof.original.metadataIdHash,sizeKnown:Number(a.imageFileSize)>0,originalSizeMatches:Number(a.imageFileSize)===proof.original.size,originalDigestAvailable:digests.length>0,originalDigestMatches:digests.length>0&&digests.every(d=>hash(d)===proof.original.contentDigestToken),thumbnailDigestAvailable:/^[a-f0-9]{64}$/.test(thDigest),thumbnailDigestMatches:hash(thDigest)===proof.thumb.contentDigestToken,cloudRevisionKnown:cloudRev>0,imageRevisionKnown:rev>0,revisionsEqual:cloudRev>0&&rev>0&&cloudRev===rev,imageUpdateTimeKnown:imgTimes.length>0,imageTimeNotLaterThanBackupUpload:imgTimes.length>0&&imgTimes.every(v=>v<=proof.original.createdAt),terminal:!!(a.binaryPurgedAt||a.trashDiscardedAt),deleted:!!a.deletedAt});
+           }
+           const criteria=found.length>0&&found.every(x=>x.originalReference&&x.thumbnailReference&&!x.terminal&&x.sizeKnown&&x.originalSizeMatches&&x.originalDigestMatches&&x.thumbnailDigestMatches);
+           console.log(JSON.stringify({status:criteria?'PROVENANCE_EXACT_DIGEST_PASS':'PROVENANCE_NEEDS_REVIEW',project,recordsScanned:rows.filter(x=>x.document).length,matchedRecordCount:found.length,records:found,prodWrites:0}));
+          } catch {fail('REDACTED_READ_FAILURE');}
+          HNLNODE
