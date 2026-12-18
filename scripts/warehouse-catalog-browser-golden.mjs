@@ -51,6 +51,15 @@ if(size.width>=960){
 }
 const catalogTable=sheet.locator('[data-hnl-warehouse-catalog-table="auto-width"]');
 assert.equal(await catalogTable.count(),1,label+': auto-width catalog table missing');
+async function checkStt(table,columns){
+  assert.equal(await table.locator('thead th').count(),columns,label+': column count including STT');
+  assert.equal(await table.locator('thead th').first().innerText(),'STT',label+': first header');
+  const rows=await table.locator('tbody tr').evaluateAll(rows=>rows.map(r=>({num:r.cells[0]?.textContent?.trim(),cells:r.cells.length,sticky:r.cells[0]&&getComputedStyle(r.cells[0]).position})));
+  assert(rows.length>0,label+': no rows');
+  assert(rows.every((r,i)=>r.num===String(i+1)&&r.cells===columns&&r.sticky==='sticky'),label+': missing consecutive sticky STT or misaligned data');
+}
+await checkStt(catalogTable,9);
+
 const layout=await catalogTable.evaluate(el=>({width:el.scrollWidth,viewport:el.parentElement.clientWidth,whiteSpace:getComputedStyle(el).whiteSpace,rows:[...el.tBodies[0].rows].map(row=>row.getBoundingClientRect().height)}));
 assert.equal(layout.whiteSpace,'nowrap',label+': warehouse names must not wrap');
 assert(layout.rows.every(height=>height>=31 && height<=33),label+': warehouse catalog rows must stay 32px on PC and mobile');
@@ -69,6 +78,7 @@ await history.getByText('Mã phiếu: P0-OUT-20261013-003').waitFor({state:'visi
 assert((await history.innerText()).includes('5 Tấm'),label+': OUT count');
 await sheet.getByRole('button',{name:/Danh mục kho/}).last().click();
 await sheet.getByRole('button',{name:'Thiết bị',exact:true}).click();
+await checkStt(catalogTable,7);
 await sheet.locator('[data-hnl-catalog-in-history^="equipment:"]').first().click();
 await history.getByText('Mã phiếu: P0-EQUIP-IN-004').waitFor({state:'visible'});
 assert((await history.innerText()).includes('3 Cái'),label+': equipment unit');

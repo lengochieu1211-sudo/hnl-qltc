@@ -55,6 +55,7 @@ import { SettingsFeatureSheet } from './SettingsFeatureSheet';
 import { WarehouseVoucherShareSheet } from './WarehouseVoucherShareSheet';
 import { WarehouseReportActions } from './WarehouseReportActions';
 import { WarehouseOrderSheet } from './WarehouseOrderSheet';
+import { TableRowNumberHeader, TableRowNumberCell } from './TableRowNumber';
 import type {WarehouseOrderSync} from '../hooks/useWarehouseOrderSync';
 import { warehouseOrderKey, evaluateWarehouseOrderInput, formatWarehouseOrderEditableNumber, isWarehouseOrderExpression, type WarehouseOrderItem } from '../utils/warehouseCatalogOrder';
 import type { WarehouseReport } from '../utils/warehouseCatalogReport';
@@ -2748,6 +2749,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
             <table className="w-max min-w-full table-auto whitespace-nowrap text-[11px] leading-4" data-hnl-warehouse-catalog-table="auto-width" data-hnl-table-row-height="32">
               <thead className="sticky top-0 z-10 bg-slate-50 text-[11px] font-bold text-slate-600">
                 <tr className="h-8" data-hnl-warehouse-catalog-header="aligned">
+                  <TableRowNumberHeader />
                   <th scope="col" className="px-2 py-0 text-left">Tên {warehouseCatalogTab === 'equipment' ? 'thiết bị' : 'vật tư'}</th>
                   <th scope="col" className="px-2 py-0 text-left">{warehouseCatalogTab === 'equipment' ? 'Nhóm thiết bị' : 'Chủng loại vật tư'}</th>
                   <th scope="col" className="px-2 py-0 text-left">ĐVT</th>
@@ -2760,11 +2762,12 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {warehouseCatalogStockRows.length === 0 ? (
-                  <tr><td colSpan={warehouseCatalogTab === 'material' ? 8 : 6} className="px-3 py-8 text-center text-xs text-slate-500">
+                  <tr><td colSpan={warehouseCatalogTab === 'material' ? 9 : 7} className="px-3 py-8 text-center text-xs text-slate-500">
                     {warehouseCatalogTab === 'equipment' ? 'Chưa có thiết bị. Bạn có thể thêm trước trong Vật tư & Thiết bị.' : 'Không có vật tư phù hợp.'}
                   </td></tr>
-                ) : warehouseCatalogStockRows.map((item) => (
+                ) : warehouseCatalogStockRows.map((item, index) => (
                   <tr key={item.key} className="h-8 hover:bg-slate-50/60">
+                    <TableRowNumberCell index={index} />
                     <td className="px-2 py-0">
                       <button type="button"
                         data-hnl-catalog-open-master={item.key}
@@ -3159,11 +3162,12 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
                 <div className="rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-600">Chưa có nhu cầu vật tư xác định cho phạm vi đã chọn.</div>
               ) : (
                 <div className="max-h-[52vh] overflow-auto overscroll-contain rounded-xl border border-indigo-100 bg-white sm:max-h-[28rem]">
-                  <table className="min-w-[900px] w-full whitespace-nowrap text-[11px] leading-4" data-hnl-table-row-height="32">
-                    <thead className="sticky top-0 z-10 bg-slate-50 text-slate-600"><tr className="h-8"><th className="px-2 py-0 text-left">Vật tư</th><th className="px-2 py-0 text-left">Chủng loại vật tư</th><th className="px-2 py-0 text-left">ĐVT</th><th className="px-2 py-0 text-right">Nhu cầu theo phạm vi</th><th className="px-2 py-0 text-right">Đã xuất</th>{hasMaterialAllocationFilter && <th className="px-2 py-0 text-right">Chưa phân bổ</th>}<th className="px-2 py-0 text-right">Còn cần theo phạm vi</th><th className="px-2 py-0 text-right">Tồn kho</th><th className="px-2 py-0 text-right">Thiếu</th></tr></thead>
+                  <table className="min-w-[900px] w-full whitespace-nowrap text-[11px] leading-4" data-hnl-table-row-height="32" data-hnl-material-need-table="true">
+                    <thead className="sticky top-0 z-10 bg-slate-50 text-slate-600"><tr className="h-8"><TableRowNumberHeader /><th className="px-2 py-0 text-left">Vật tư</th><th className="px-2 py-0 text-left">Chủng loại vật tư</th><th className="px-2 py-0 text-left">ĐVT</th><th className="px-2 py-0 text-right">Nhu cầu theo phạm vi</th><th className="px-2 py-0 text-right">Đã xuất</th>{hasMaterialAllocationFilter && <th className="px-2 py-0 text-right">Chưa phân bổ</th>}<th className="px-2 py-0 text-right">Còn cần theo phạm vi</th><th className="px-2 py-0 text-right">Tồn kho</th><th className="px-2 py-0 text-right">Thiếu</th></tr></thead>
                     <tbody>
-                      {materialNeedLines.map((line) => (
+                      {materialNeedLines.map((line, index) => (
                         <tr key={line.materialKey} className="h-8 border-t border-slate-100">
+                          <TableRowNumberCell index={index} />
                           <td className="px-2 py-0 font-bold text-slate-800">{line.materialName}</td>
                           <td className="px-2 py-0 text-slate-500">{line.category}</td>
                           <td className="px-2 py-0 text-slate-600">{line.unit}</td>
