@@ -99,8 +99,6 @@ export const EquipmentDeletedCatalogRecovery: React.FC<{
   return <section data-hnl-equipment-trash-common="true" className="space-y-2 rounded-xl border border-slate-200 p-3">
     <h3 className="text-xs font-bold text-slate-800">Danh mục thiết bị đã xóa ({online && status === 'ready' && !busy && !error ? rows.length : '…'})</h3>
     <p className="text-[10px] text-slate-600">Bỏ khỏi Thùng rác không xóa mã gốc, phiếu kho, ảnh hay dữ liệu đặt hàng. Mục cũ quá {retentionDays} ngày chỉ dọn khi ADMIN xác nhận.</p>
-    {online && rows.length > 0 && <button type="button" disabled={busy || status !== 'ready' || Boolean(error)} onClick={() => void discardRows(rows.map(({id,name,revision,deletedAt}) => ({id,name,revision,deletedAt})))}
-      className="min-h-10 rounded-lg border border-rose-200 px-3 text-xs font-bold text-rose-700 disabled:opacity-40">Dọn thiết bị đã xóa ({rows.length})</button>}
     {online && expired.length > 0 && <button type="button" disabled={busy || status !== 'ready' || Boolean(error)} onClick={() => void discardRows(expired)}
       className="min-h-10 rounded-lg border border-rose-200 px-3 text-xs font-bold text-rose-700 disabled:opacity-40">Dọn quá hạn ({expired.length})</button>}
     {!online ? <p role="status" className="text-[10px] text-slate-500">Ngoại tuyến – chưa xác minh thiết bị đã xóa.</p> : status === 'loading' && <p role="status" className="text-[10px] text-slate-500">Đang tải thiết bị đã xóa…</p>}

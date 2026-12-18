@@ -125,7 +125,7 @@ export async function deleteTrashOperationFromCloud(projectId: string, operation
   await deleteDoc(doc(db, 'projects', projectId, 'trash', operationId));
 }
 
-export function subscribeProjectTrash(projectId: string, onUpdate: (items: TrashOperation[]) => void): () => void {
+export function subscribeProjectTrash(projectId: string, onUpdate: (items: TrashOperation[], serverVerified: boolean) => void, onError?: () => void): () => void {
   if (!projectId) return () => {};
   let disposed = false;
   let snapshotUnsub: (() => void) | null = null;
@@ -134,7 +134,7 @@ export function subscribeProjectTrash(projectId: string, onUpdate: (items: Trash
     snapshotUnsub?.();
     snapshotUnsub = null;
     if (disposed || !getCurrentRealFirebaseUser()) return;
-    snapshotUnsub = onSnapshot(collection(db, 'projects', projectId, 'trash'), (snap) => {
+    snapshotUnsub = onSnapshot(collection(db, 'projects', projectId, 'trash'), { includeMetadataChanges: true }, (snap) => {
       const rows: TrashOperation[] = [];
       snap.forEach((entry) => {
         const raw = entry.data() as TrashOperation;
@@ -142,8 +142,8 @@ export function subscribeProjectTrash(projectId: string, onUpdate: (items: Trash
         rows.push({ ...raw, id: entry.id, projectId });
       });
       rows.sort((a, b) => Number(b.deletedAt || 0) - Number(a.deletedAt || 0));
-      if (!disposed) onUpdate(rows);
-    }, (err) => console.warn('Trash realtime subscription warning:', err));
+      if (!disposed) onUpdate(rows, !snap.metadata.fromCache && !snap.metadata.hasPendingWrites);
+    }, (err) => { if (!disposed) onError?.(); console.warn('Trash realtime subscription warning:', err); });
   };
 
   attach();
