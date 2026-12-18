@@ -13,7 +13,7 @@ export function QuickViewBar<K extends string>({labels,value,onChange,ariaLabel=
       <select aria-label={ariaLabel} value={value} onChange={e=>{
         const next=e.target.value;
         if(Object.prototype.hasOwnProperty.call(labels,next))onChange(next as K);
-      }} className="min-h-9 min-w-0 max-w-full flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-bold text-slate-700 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 sm:min-h-8 sm:bg-white sm:py-1">
+      }} className="h-8 min-w-0 max-w-full flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-0 text-[11px] font-bold text-slate-700 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 sm:h-7 sm:bg-white">
         {(Object.keys(labels) as K[]).map(key=><option key={key} value={key} className="text-[11px]">{labels[key]}</option>)}
       </select>
     </label>
