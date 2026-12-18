@@ -19,7 +19,6 @@ jobs:
     env:
       CI: 'true'
       FIREBASE_CLI_DISABLE_USAGE: 'true'
-      P2115_QA_RESTORE_DIR: ${{ runner.temp }}/pr663-ephemeral-restore
       P2115_PUBLIC_ENCRYPTED_FILE: P2115-FIRESTORE-com-example-qlct-61329-f03c85001990.jsonl.gz.aes256
     steps:
       - uses: actions/checkout@v4
@@ -46,8 +45,10 @@ jobs:
           test "$(git rev-parse HEAD:scripts/p2115-firestore-restore-core.mjs)" = '1279325e44c5043085bd269834c7a0318219eb5b'
           test "$(git rev-parse HEAD:scripts/p2115-firestore-isolated-restore.mjs)" = '3154c37a4a0a270162b9ae36719f701693f1e942'
           test "$(git rev-parse HEAD:firebase.p2120-restore-emulator.json)" = '8f6065090a1cefc6c0bfc6360baa4688c6329cb2'
+          export P2115_QA_RESTORE_DIR="$RUNNER_TEMP/pr663-ephemeral-restore"
           test ! -e "$P2115_QA_RESTORE_DIR"
           install -d -m 700 "$P2115_QA_RESTORE_DIR"
+          echo "P2115_QA_RESTORE_DIR=$P2115_QA_RESTORE_DIR" >> "$GITHUB_ENV"
       - name: Prepare QA-only dual envelope and redacted reference proof (no source commit)
         run: |
           set -euo pipefail
@@ -207,6 +208,7 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
+          if [ -z "${P2115_QA_RESTORE_DIR:-}" ]; then echo 'No temporary recovery directory created'; exit 0; fi
           test "$P2115_QA_RESTORE_DIR" = "$RUNNER_TEMP/pr663-ephemeral-restore"
           rm -f -- "$P2115_QA_RESTORE_DIR/ephemeral.pem" "$P2115_QA_RESTORE_DIR/ephemeral.manifest.json" "$P2115_QA_RESTORE_DIR/restore.log" "$P2115_QA_RESTORE_DIR/snapshot.log" firestore-debug.log firebase-debug.log
           if [ -d "$P2115_QA_RESTORE_DIR/tmp" ]; then rm -rf -- "$P2115_QA_RESTORE_DIR/tmp"; fi
