@@ -1786,6 +1786,9 @@ function AuthenticatedApp() {
       let resolved = '';
       if (cloudReady && hasCloudPointer) {
         resolved = String(await loadFloorPlanImageFromCloud(projectId, plan).catch(() => '') || '');
+        if (!resolved.startsWith('data:image/')) {
+          throw new Error(`Chưa xác minh được ảnh mặt bằng đúng phiên bản máy chủ ở tầng ${plan.floorName || plan.id}. Không xuất JSON bằng ảnh cũ trong bộ nhớ máy; hãy kết nối lại và thử xuất lại.`);
+        }
       }
       if (!resolved && currentUrl.startsWith('data:image/')) {
         resolved = currentUrl;
@@ -7060,10 +7063,17 @@ function AuthenticatedApp() {
   };
 
   const handleUpdateFloorPlanImage = async (id: string, imageUrl: string) => {
-    if (!isProjectRoleResolved || !canManageFloorPlanStructure(currentUserRole)) return;
+    if (!isProjectRoleResolved || !canManageFloorPlanStructure(currentUserRole) || (FIREBASE_ONLY_RUNTIME && businessDataSource === 'legacy-migration-fallback')) {
+      throw new Error('Không đủ quyền thay bản vẽ hoặc dữ liệu đang ở chế độ chỉ đọc.');
+    }
     const imageRevision = Date.now();
-    const projectId = activeProjectIdRef.current;
+    const projectId = activeProjectId;
     const uploaderUid = getCurrentRealFirebaseUser()?.uid || '';
+    const sameScope = () => Boolean(projectId && uploaderUid && !switchingProjectRef.current
+      && activeProjectIdRef.current === projectId && getCurrentRealFirebaseUser()?.uid === uploaderUid);
+    const scopeChangedMessage = 'Dự án hoặc tài khoản đã thay đổi hoặc chưa xác minh. Ảnh chưa được áp dụng vào bản vẽ hiện tại.';
+    if (!sameScope()) throw new Error(scopeChangedMessage);
+    if (!floorPlans.some(plan => plan.id === id)) throw new Error('Không tìm thấy tầng cần thay bản vẽ. Hãy mở lại mặt bằng.');
     try {
       await stageFloorPlanImageOutbox(projectId, id, imageRevision, imageUrl);
     } catch (err) {
@@ -7074,10 +7084,10 @@ function AuthenticatedApp() {
         code: 'OUTBOX_STAGE_FAILED',
         message: `Không thể lưu ảnh thay mặt bằng vào outbox: ${err instanceof Error ? err.message : String(err)}`,
       });
-      alert('Không thể lưu ảnh mặt bằng an toàn trên thiết bị. Ảnh chưa được thay; hãy thử lại.');
-      return;
+      throw new Error('Không thể lưu ảnh mặt bằng an toàn trên thiết bị. Ảnh chưa được thay; hãy thử lại.');
     }
-    updateAppData((prev) => ({
+    if (!sameScope()) throw new Error(scopeChangedMessage);
+    updateAppData((prev) => (!sameScope() || !prev.floorPlans.some((fp) => fp.id === id) ? prev : {
       ...prev,
       floorPlans: prev.floorPlans.map((fp) => (fp.id === id ? {
         ...fp,
