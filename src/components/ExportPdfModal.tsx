@@ -14,6 +14,8 @@ import { canViewFinancials, getCurrentUserRole, UserRole } from '../utils/securi
 import { apiFetch, hasApiBackend } from '../utils/api';
 import { saveHtmlPdf, saveTextFileToDownloads, isAndroidExportBridgeAvailable } from '../utils/fileExport';
 import { calculateStockSummary } from '../utils/inventoryUtils';
+import { createWarehouseDisplayNames } from '../utils/warehouseDisplayName';
+import { useProjectEquipmentLabels } from '../hooks/useProjectEquipmentLabels';
 import { isDisplayableFloorPlanUrl, loadFloorPlanImageFromCloud } from '../lib/floorPlanImageSync';
 import { computeWorkVolumeDetailBreakdown } from '../utils/workVolumeComputation';
 import { buildRoomReportDetails, formatRoomReportQuantity, getRoomReportCategorySubQuantities } from '../utils/roomReportDetails';
@@ -49,6 +51,7 @@ interface ExportPdfModalProps {
   contractorName?: string;
   inspectorName?: string;
   activeProjectId?: string;
+  warehouseLabelsEnabled?: boolean;
   userRole?: UserRole;
   inventory?: InventoryItem[];
   materialNorms?: MaterialNorm[];
@@ -70,6 +73,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
   contractorName,
   inspectorName,
   activeProjectId,
+  warehouseLabelsEnabled = false,
   userRole,
   inventory = [],
   materialNorms = [],
@@ -173,6 +177,11 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
   const [reportExportBusy, setReportExportBusy] = useState<'pdf' | 'xlsx' | 'html' | null>(null);
   const [reportExportMessage, setReportExportMessage] = useState('');
   const [includeWarehouse, setIncludeWarehouse] = useState(true);
+  const equipmentLabels = useProjectEquipmentLabels(activeProjectId, isOpen && includeWarehouse && warehouseLabelsEnabled);
+  const warehouseDisplayNames = useMemo(
+    () => createWarehouseDisplayNames(materialNorms, equipmentLabels),
+    [materialNorms, equipmentLabels],
+  );
   const [includeWorkVolumes, setIncludeWorkVolumes] = useState(true);
   const [includeFloorPlan, setIncludeFloorPlan] = useState(true);
   const [includeChecklist, setIncludeChecklist] = useState(true);
@@ -564,7 +573,8 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
     return 'Chưa làm';
   };
 
-  const sortedStockSummary = stockSummary.slice().sort((a, b) => {
+  // Aggregate using original ledger identities before applying display labels.
+  const sortedStockSummary = stockSummary.map(item => warehouseDisplayNames.forPresentation(item)).sort((a, b) => {
     if (warehouseReportSortMode === 'material-desc') return compareTextVi(b.materialName, a.materialName);
     if (warehouseReportSortMode === 'stock-desc') return Number(b.currentStock || 0) - Number(a.currentStock || 0) || compareTextVi(a.materialName, b.materialName);
     if (warehouseReportSortMode === 'stock-asc') return Number(a.currentStock || 0) - Number(b.currentStock || 0) || compareTextVi(a.materialName, b.materialName);
@@ -892,8 +902,8 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
               ${sortedStockSummary.map((item, idx) => `
                 <tr>
                   <td style="text-align: center;">${idx + 1}</td>
-                  <td><strong>${item.materialName || ''}</strong></td>
-                  <td style="text-align: center;">${item.unit || ''}</td>
+                  <td><strong>${escapeHtml(item.materialName)}</strong></td>
+                  <td style="text-align: center;">${escapeHtml(item.unit)}</td>
                   <td style="text-align: right;"><strong>${formatDecimal(item.currentStock)}</strong></td>
                   <td>Kho tổng</td>
                   <td><span class="badge ${item.statusSeverity === 'danger' ? 'badge-defect' : item.statusSeverity === 'warning' ? 'badge-pending' : 'badge-passed'}">${item.status}</span></td>
@@ -1719,6 +1729,7 @@ Báo cáo từ Hệ Thống Quản Lý Thi Công & Nghiệm Thu
       projectName,
       projectLocation: displayProjectLocation,
       inventory,
+      equipmentMaster: equipmentLabels,
       materialNorms,
       workVolumes,
       roomProgressList: filteredRooms,
@@ -1826,6 +1837,7 @@ Báo cáo từ Hệ Thống Quản Lý Thi Công & Nghiệm Thu
         projectName,
         projectLocation: displayProjectLocation,
         inventory,
+        equipmentMaster: equipmentLabels,
         materialNorms,
         workVolumes,
         roomProgressList: filteredRooms,

@@ -57,6 +57,8 @@ interface QuickEditGridModalProps {
   spreadsheetSelection?: boolean;
   requireCanonicalRows?: boolean;
   getCellActions?: (row:QuickGridRow,column:QuickGridColumn,rows:QuickGridRow[])=>QuickGridCellAction[];
+  /** Compute read-only presentation fields without changing the draft or save payload. */
+  presentRow?: (row: QuickGridRow, dirty: ReadonlySet<string>) => QuickGridRow;
   scopeFilters?: {groups:Array<{value:string;label:string}>;floors:Array<{value:string;label:string;groupId:string}>};
   onClose: () => void;
   onSave: (
@@ -137,6 +139,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
   requireCanonicalRows = false,
   getCellActions,
   scopeFilters,
+  presentRow,
   onClose,
   onSave,
   saveLabel = 'Lưu thay đổi',
@@ -299,9 +302,11 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
     setDirtyCellKeys(result.dirty);
   };
 
+  const presentationRows = useMemo(() => presentRow ? draftRows.map(row => presentRow(row, dirtyCellKeys)) : draftRows, [draftRows, dirtyCellKeys, presentRow]);
+
   const validation = useMemo(() => {
     const errors = new Map<string, string>();
-    draftRows.forEach((row) => {
+    presentationRows.forEach((row) => {
       columns.forEach((column) => {
         const value = row[column.key] as QuickGridCellValue;
         const normalized = normalizeCell(value).trim();
@@ -323,11 +328,11 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
       });
     });
     return errors;
-  }, [draftRows, columns]);
+  }, [presentationRows, columns]);
 
   const filteredRows = useMemo(() => {
     const q = displaySearchTokens(search);
-    const indexed = draftRows.map((row, index) => ({ row, index })).filter(({row})=>
+    const indexed = presentationRows.map((row, index) => ({ row, index })).filter(({row})=>
       (!requireCanonicalRows||canonicalKeys.has(row.__rowKey)) && (!scopeGroup||row.__structureGroupId===scopeGroup) && (!scopeFloor||row.__floorId===scopeFloor));
     const filtered = q.length
       ? indexed.filter(({ row }) => matchesDisplaySearch(q, ...columns.map(column => {
@@ -346,7 +351,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
         return compared || a.index - b.index;
       })
       .map(({ row }) => row);
-  }, [draftRows, columns, search, sortState,requireCanonicalRows,canonicalKeys,scopeGroup,scopeFloor]);
+  }, [presentationRows, columns, search, sortState,requireCanonicalRows,canonicalKeys,scopeGroup,scopeFloor]);
 
   visibleGridRef.current = { rows: filteredRows, columns };
   const clearTouchTimer = () => {

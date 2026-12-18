@@ -450,6 +450,7 @@ export function exportAllToExcel(params: {
   projectName: string;
   projectLocation?: string;
   inventory: InventoryItem[];
+  equipmentMaster?: readonly EquipmentCatalogRecord[];
   materialNorms: MaterialNorm[];
   workVolumes: WorkVolume[];
   roomProgressList: RoomProgressItem[];
@@ -475,6 +476,7 @@ export function exportAllToExcel(params: {
 
   // 1. Kho vat tu
   if (mods.inventory && params.inventory && params.inventory.length > 0) {
+    const names = createWarehouseDisplayNames(params.materialNorms, params.equipmentMaster);
     const inventoryData = params.inventory.map((item, idx) => ({
       'STT': idx + 1,
       'Mã Phiếu': item.id,
@@ -498,6 +500,8 @@ export function exportAllToExcel(params: {
       'Vị Trí Lưu Kho / Hạng Mục': item.location || 'Kho chính',
       'Người Thực Hiện': item.handler || '-',
       'Ngày Lập Phiếu': item.date ? formatDateDDMMYYYY(item.date) : '',
+      // Keep the original import/link column and formula addresses intact.
+      'Tên hiện tại (chỉ xem)': names.forItem(item),
     }));
     const wsInventory = XLSX.utils.json_to_sheet(inventoryData);
     applyInventoryInputFormulas(wsInventory, params.inventory);
@@ -665,6 +669,7 @@ export function exportAllToExcelBase64(params: {
   projectName: string;
   projectLocation?: string;
   inventory: InventoryItem[];
+  equipmentMaster?: readonly EquipmentCatalogRecord[];
   materialNorms: MaterialNorm[];
   workVolumes: WorkVolume[];
   roomProgressList: RoomProgressItem[];
@@ -689,6 +694,7 @@ export function exportAllToExcelBase64(params: {
   const canFinancials = params.canViewFinancials !== false;
 
   if (mods.inventory && params.inventory && params.inventory.length > 0) {
+    const names = createWarehouseDisplayNames(params.materialNorms, params.equipmentMaster);
     const inventoryData = params.inventory.map((item, idx) => ({
       'STT': idx + 1,
       'Mã Phiếu': item.id,
@@ -710,6 +716,8 @@ export function exportAllToExcelBase64(params: {
       'Vị Trí Lưu Kho / Hạng Mục': item.location || 'Kho chính',
       'Người Thực Hiện': item.handler || '-',
       'Ngày Lập Phiếu': item.date ? formatDateDDMMYYYY(item.date) : '',
+      // Keep the original import/link column and formula addresses intact.
+      'Tên hiện tại (chỉ xem)': names.forItem(item),
     }));
     const wsInventory = XLSX.utils.json_to_sheet(inventoryData);
     applyInventoryInputFormulas(wsInventory, params.inventory);
