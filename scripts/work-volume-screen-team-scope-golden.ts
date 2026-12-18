@@ -1,18 +1,23 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildWorkVolumeSelectedTeamMatcher, computeWorkVolumeDetailBreakdown } from '../src/utils/workVolumeComputation';
-import type { RoomProgressItem, WorkVolume } from '../src/types';
+import type { RoomProgressItem, RoomSubItem, WorkVolume } from '../src/types';
 
-const work = { id: 'WV', title: 'Vách', unit: 'm²', planned: 120 } as WorkVolume;
+const work: WorkVolume = {
+  id: 'WV', title: 'Vách', floor: 'Tầng thử', unit: 'm²', category: 'Vách',
+  planned: 120, actual: 0, unitPrice: 0, status: 'Chưa thi công',
+};
 const makeRoom = (crew: Array<[string | undefined, string]>): RoomProgressItem => ({
   id: 'ROOM', roomName: 'Phòng thử', floorId: 'F', floorName: 'Tầng thử',
   workCategoryId: 'WV', workCategory: 'Vách', categoryVolumes: { WV: 120 },
   categoryVolumeUnits: { WV: 'm²' }, assignedTeam: 'B', teamId: 'b',
-  subItems: crew.map(([teamId, assignedTeam], i) => ({
+  x: 0, y: 0, width: 100, height: 100, updatedAt: 1,
+  frameStatus: 'Chưa làm', boardStatus: 'Chưa làm', inspectionStatus: 'Chưa nghiệm thu',
+  subItems: crew.map<RoomSubItem>(([teamId, assignedTeam], i) => ({
     id: 'S' + i, name: 'Công đoạn ' + i, workCategoryId: 'WV', teamId,
     assignedTeam, status: 'Đã hoàn thành', workVolume: 40, volumeUnit: 'm²',
   })),
-} as RoomProgressItem);
+});
 const qty = (room: RoomProgressItem, names: string[]) => {
   const rooms = [room];
   return computeWorkVolumeDetailBreakdown(work, [work], rooms, [], buildWorkVolumeSelectedTeamMatcher(rooms, names));
