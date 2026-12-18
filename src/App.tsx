@@ -9218,6 +9218,7 @@ function AuthenticatedApp() {
               inspectorName={inspectorName}
               projectLocation={projectLocation}
               activeProjectId={activeProjectId}
+              warehouseLabelsEnabled={isProjectRoleResolved && projectRoleAllowed}
               userRole={currentUserRole}
               inventory={inventory}
               materialNorms={computedMaterialNorms}

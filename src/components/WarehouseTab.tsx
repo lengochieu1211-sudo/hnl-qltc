@@ -2501,6 +2501,8 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
       itemKind: item.itemKind === 'equipment' ? 'equipment' : 'material',
       date: item.date,
       materialName: item.materialName,
+      __baseMaterialName: item.materialName,
+      __baseMaterialId: item.materialId,
       currentDisplayName: displayNames.forItem(item),
       unit: item.unit,
       quantity: item.inputExpressions?.quantity || item.quantity,
@@ -2569,8 +2571,50 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
 
   const warehouseMaterialOptions = useMemo(() => showQuickEdit ? Array.from(new Set([
     ...materialNorms.map((norm) => norm.materialName),
+    ...equipmentCatalog.map((item) => item.name),
     ...inventory.map((item) => item.materialName),
-  ].filter(Boolean))) : [], [showQuickEdit, materialNorms, inventory]);
+  ].filter(Boolean))) : [], [showQuickEdit, materialNorms, equipmentCatalog, inventory]);
+  const presentQuickVoucherRow = useMemo(() => {
+    if (!showQuickEdit || (quickEditMode !== 'in' && quickEditMode !== 'out')) return undefined;
+    const vouchers = new Map<string, InventoryItem>(inventory.map(item => [item.id, item] as const));
+    const materials = new Map<string, MaterialNorm[]>();
+    const equipment = new Map<string, Set<string>>();
+    for (const norm of materialNorms) {
+      if (norm.deletedAt != null) continue;
+      const key = normalizeLinkText(norm.materialName);
+      if (!materials.has(key)) materials.set(key, []);
+      materials.get(key)!.push(norm);
+    }
+    for (const item of equipmentCatalog) {
+      const key = normalizeLinkText(item.name);
+      const unit = normalizeUnit(item.unit);
+      if (!unit) continue;
+      if (!equipment.has(key)) equipment.set(key, new Set());
+      equipment.get(key)!.add(unit);
+    }
+    return (row: QuickGridRow, dirty: ReadonlySet<string>): QuickGridRow => {
+      const existing = vouchers.get(String(row.__recordId || ''));
+      const name = String(row.materialName || '').trim();
+      const key = normalizeLinkText(name);
+      const kind = (existing?.itemKind ?? row.itemKind) === 'equipment' ? 'equipment' : 'material';
+      // A saved voucher is a ledger record, not a projection of the current
+      // catalog unit. Only a different draft selection gets a derived unit.
+      if (existing && (!dirty.has(`${row.__rowKey}::materialName`) || key === normalizeLinkText(existing.materialName))) {
+        return { ...row, materialName: existing.materialName, currentDisplayName: displayNames.forItem(existing), unit: existing.unit };
+      }
+      if (!key) return { ...row, currentDisplayName: '', unit: '' };
+      if (kind === 'equipment') {
+        const units = equipment.get(key);
+        const unit = units?.size === 1 ? [...units][0] : '';
+        return { ...row, unit, currentDisplayName: unit ? displayNames.forItem({ itemKind: kind, materialName: name, unit }) : '' };
+      }
+      const candidates = materials.get(key) ?? [];
+      const ids = new Set(candidates.map(resolveNormMaterialId));
+      const units = new Set(candidates.map(norm => normalizeUnit(norm.unit)));
+      const norm = ids.size === 1 && units.size === 1 && !units.has('') ? candidates[0] : undefined;
+      return { ...row, unit: norm ? normalizeUnit(norm.unit) : '', currentDisplayName: norm?.materialName ?? '' };
+    };
+  }, [showQuickEdit, quickEditMode, inventory, materialNorms, equipmentCatalog, displayNames]);
   const warehouseFloorOptions = useMemo(() => showQuickEdit ? floorPlans.map((floor) => floor.floorName) : [], [showQuickEdit, floorPlans]);
   const warehouseTeamOptions = useMemo(() => showQuickEdit ? teams.map((team) => team.name) : [], [showQuickEdit, teams]);
   const warehouseWorkOptions = useMemo(() => showQuickEdit ? (workVolumes || []).map((work) => work.title) : [], [showQuickEdit, workVolumes]);
@@ -2683,7 +2727,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
       { key: 'itemKind', label: 'Loại hàng', editable: (row) => hasImportAccess && Boolean(row.__new), type: 'select', options: [{ value: 'material', label: 'Vật tư' }, { value: 'equipment', label: 'Thiết bị' }], required: true, width: 115 },
       { key: 'materialName', label: 'Tên gốc (liên kết kho)', editable: hasImportAccess, type: 'select', options: warehouseMaterialOptions, required: true, width: 220 },
       { key: 'currentDisplayName', label: 'Tên hiện tại (chỉ xem)', editable: false, width: 220 },
-      { key: 'unit', label: 'ĐVT (tự lấy)', editable: false, required: true, width: 120 },
+      { key: 'unit', label: 'ĐVT (tự lấy)', editable: false, width: 120, validate: value => value ? null : 'Chưa xác định được một ĐVT. Kiểm tra mặt hàng và ĐVT trong danh mục.' },
       { key: 'quantity', label: 'Số lượng', editable: hasImportAccess, type: 'number', allowExpression: true, required: true, width: 110, validate: (value) => { const parsed = evaluateMathExpression(String(value ?? '')); return parsed !== null && parsed <= 0 ? 'Phải lớn hơn 0' : null; } },
     ];
     if (quickEditMode === 'out') {
@@ -3007,27 +3051,41 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
 
     const upserts: InventoryItem[] = dirtyRows.map((row) => {
       const existing = inventory.find((item) => item.id === String(row.__recordId || row.__rowKey));
-      const materialNameValue = String(row.materialName || '').trim();
+      const requestedName = String(row.materialName || '').trim();
+      const baseName = normalizeLinkText(String(row.__baseMaterialName || ''));
+      const selectionEdited = !existing || (dirtyCellKeys.has(`${row.__rowKey}::materialName`) && normalizeLinkText(requestedName) !== baseName);
+      const quantityEdited = !existing || dirtyCellKeys.has(`${row.__rowKey}::quantity`);
+      if (existing && (selectionEdited || quantityEdited) && (
+        normalizeLinkText(existing.materialName) !== baseName
+        || (existing.materialId || '') !== (row.__baseMaterialId || '')
+        || (existing.itemKind === 'equipment') !== (row.itemKind === 'equipment')
+        || !areSameUnit(existing.unit, String(row.unit || ''))
+      )) {
+        throw new Error('Tên hoặc ĐVT trên phiếu đã đổi khi đang chỉnh. Hãy đóng và mở lại bảng trước khi sửa mặt hàng hoặc số lượng.');
+      }
+      const materialNameValue = selectionEdited ? requestedName : existing.materialName;
       const resolvedItemKind: InventoryItemKind = existing
         ? (existing.itemKind === 'equipment' ? 'equipment' : 'material')
         : (row.itemKind === 'equipment' ? 'equipment' : 'material');
-      // Unit comes from the selected catalog identity, NEVER a stale spreadsheet cell.
-      const candidateNorms = resolvedItemKind === 'material'
-        ? materialNorms.filter((item) => normalizeLinkText(item.materialName) === normalizeLinkText(materialNameValue))
+      // Use catalog identity only for a changed selection; an unrelated edit
+      // must not rename or reinterpret a historical voucher.
+      const candidateNorms = selectionEdited && resolvedItemKind === 'material'
+        ? materialNorms.filter((item) => item.deletedAt == null && normalizeLinkText(item.materialName) === normalizeLinkText(materialNameValue))
         : [];
       const existingNorm = candidateNorms.find((item) => resolveNormMaterialId(item) === existing?.materialId);
       const uniqueUnits = Array.from(new Set(candidateNorms.map((item) => normalizeUnit(item.unit) || item.unit)));
-      const norm = existingNorm || (uniqueUnits.length === 1 ? candidateNorms[0] : undefined);
-      if (resolvedItemKind === 'material' && !norm) {
+      const uniqueIds = new Set(candidateNorms.map(resolveNormMaterialId));
+      const norm = existingNorm || (uniqueUnits.length === 1 && uniqueIds.size === 1 ? candidateNorms[0] : undefined);
+      if (selectionEdited && resolvedItemKind === 'material' && !norm) {
         throw new Error(`Không xác định được duy nhất ĐVT cho “${materialNameValue}”. Hãy chọn tại phiếu hoặc Định mức.`);
       }
-      const equipmentUnits = resolvedItemKind === 'equipment'
+      const equipmentUnits = selectionEdited && resolvedItemKind === 'equipment'
         ? Array.from(new Set(equipmentCatalog.filter((item) => normalizeLinkText(item.name) === normalizeLinkText(materialNameValue)).map((item) => normalizeUnit(item.unit) || item.unit)))
         : [];
-      if (resolvedItemKind === 'equipment' && equipmentUnits.length !== 1) {
+      if (selectionEdited && resolvedItemKind === 'equipment' && equipmentUnits.length !== 1) {
         throw new Error(`Thiết bị “${materialNameValue}” chưa có ĐVT danh mục duy nhất. Hãy tạo/chỉnh trong Danh mục thiết bị.`);
       }
-      const canonicalUnit = norm?.unit || equipmentUnits[0];
+      const canonicalUnit = selectionEdited ? (norm?.unit || equipmentUnits[0]) : existing.unit;
       const uniqueMatch = <T,>(items: T[], label: string, field: string): T | undefined => {
         if (!label) return undefined;
         if (items.length !== 1) throw new Error(`${field} “${label}” ${items.length ? 'bị trùng tên' : 'không còn tồn tại'}. Hãy chọn định danh rõ trước khi xuất kho.`);
@@ -3069,9 +3127,10 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
           ? (norm ? resolveNormMaterialId(norm) : existing?.materialId)
           : undefined,
         materialName: materialNameValue,
-        unit: normalizeUnit(canonicalUnit) || canonicalUnit,
-        quantity: Math.max(0, evaluateMathExpression(String(row.quantity ?? '')) ?? 0),
+        unit: selectionEdited ? normalizeUnit(canonicalUnit) || canonicalUnit : canonicalUnit,
+        quantity: quantityEdited ? Math.max(0, evaluateMathExpression(String(row.quantity ?? '')) ?? 0) : existing.quantity,
         inputExpressions: (() => {
+          if (!quantityEdited) return existing.inputExpressions;
           const next = { ...(existing?.inputExpressions || {}) };
           const raw = String(row.quantity ?? '').trim();
           delete next.quantity;
@@ -3531,6 +3590,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         onTabChange={(key) => setQuickEditMode(key as 'norms' | 'equipment' | 'in' | 'out' | 'stock' | 'order-material' | 'order-equipment')}
         columns={warehouseQuickColumns}
         rows={warehouseActiveQuickRows}
+        presentRow={presentQuickVoucherRow}
         canEdit={quickEditMode === 'stock' ? false : quickEditMode === 'order-material' || quickEditMode === 'order-equipment' ? hasEditAccess && orderSync.canEdit : quickEditMode === 'norms' || quickEditMode === 'equipment' ? hasNormManageAccess && (quickEditMode !== 'equipment' || equipmentMasterReady) : hasImportAccess}
         canAddRows={quickEditMode === 'norms' ? hasNormManageAccess : quickEditMode === 'equipment' ? hasNormManageAccess && equipmentMasterReady : quickEditMode === 'in' || quickEditMode === 'out' ? hasImportAccess : false}
         canDeleteRows={quickEditMode === 'norms' ? hasNormManageAccess : quickEditMode === 'in' || quickEditMode === 'out' ? hasDeleteAccess : false}
