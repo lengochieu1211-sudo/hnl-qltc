@@ -1168,3 +1168,17 @@ html[data-hnl-theme="dark"] [data-hnl-quick-view-sort-toolbar] .hover\:text-indi
 html[data-hnl-theme="dark"] [data-hnl-project-photo-library] input::placeholder {
   color: var(--hnl-dark-text-muted) !important;
 }
+
+/* Shared compact "Hiển thị" dropdowns: the PC volume/warehouse/form rules
+ * are intentionally broader (12–13px) than these compact toolbar controls.
+ * Keep the component's intended 11px typography in every workspace/theme,
+ * without resizing other native form fields or changing picker semantics. */
+html [data-hnl-quick-view-bar="true"] select:not([multiple]) {
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  line-height: 1.25;
+}
+html [data-hnl-quick-view-bar="true"] select:not([multiple]) option {
+  font-size: inherit;
+  font-weight: 500;
+}

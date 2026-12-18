@@ -98,6 +98,12 @@ try{
   const rooms=page.locator('[data-hnl-active-floor-room-card]'),defects=page.locator('[data-hnl-defect-list-card]');
   const roomView=page.getByLabel('Kiểu hiển thị Căn / Phòng',{exact:true}),defectView=page.getByLabel('Kiểu hiển thị Defect',{exact:true});
   await roomView.waitFor({timeout:20000});await defectView.waitFor({timeout:20000});
+  for(const control of [roomView,defectView]){
+    const typography=await control.evaluate(el=>({size:getComputedStyle(el).fontSize,weight:getComputedStyle(el).fontWeight,options:[...el.options].map(o=>getComputedStyle(o).fontSize)}));
+    assert.equal(typography.size,'11px',profile+' compact view dropdown font size');
+    assert.equal(typography.weight,'600',profile+' compact view dropdown font weight');
+    assert(typography.options.every(size=>size==='11px'),profile+' compact view option typography');
+  }
   const viewActions=page.locator('[data-hnl-room-view-actions]');
   const actions=page.locator('[data-hnl-room-expanded-actions]');
   assert.equal(await actions.count(),1);

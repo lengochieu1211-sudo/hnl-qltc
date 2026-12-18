@@ -43,6 +43,11 @@ try{
   await page.goto(catalogUrl);
   const selector=page.getByLabel('Kiểu hiển thị khối lượng');
   await selector.waitFor();
+  // Regression: unlayered PC filter CSS previously overrode the compact 11px select.
+  const typography=await selector.evaluate(el=>({size:getComputedStyle(el).fontSize,weight:getComputedStyle(el).fontWeight,options:[...el.options].map(o=>getComputedStyle(o).fontSize)}));
+  assert.equal(typography.size,'11px',profile+' volume view dropdown font size');
+  assert.equal(typography.weight,'600',profile+' volume view dropdown font weight');
+  assert(typography.options.every(size=>size==='11px'),profile+' volume view option typography');
   if(width<1024)assert(await selector.evaluate(el=>{
     const bar=el.closest('[data-hnl-quick-view-bar]');return Math.abs(bar.getBoundingClientRect().width-bar.parentElement.clientWidth)<=2&&el.getBoundingClientRect().width>bar.clientWidth*.6;
   }),'Mobile volume view selector must fill its row');
