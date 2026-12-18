@@ -73,14 +73,14 @@ jobs:
           function unpack(v){if(!v||typeof v!=='object')return null;if('mapValue'in v)return Object.fromEntries(Object.entries(v.mapValue.fields||{}).map(([k,x])=>[k,unpack(x)]));if('arrayValue'in v)return(v.arrayValue.values||[]).map(unpack);for(const k of ['stringValue','booleanValue','integerValue','doubleValue','timestampValue','nullValue'])if(k in v)return k==='nullValue'?null:k==='integerValue'?Number(v[k]):v[k];return null}
           const pointer=s=>s.startsWith('cloud-floorplan:r2:')?s.slice('cloud-floorplan:r2:'.length):s.startsWith('r2:')?s.slice(3):'';
           const pathOK=s=>s.startsWith('projects/')&&!s.includes('://')&&!s.includes('\x00')&&s.length<2048;
-          export function mediaInventory(documents,salt=randomBytes(32).toString('hex')){
+          export function mediaInventory(documents,salt=randomBytes(32).toString('hex'),now=Date.now()){
             const required=new Set(),historical=new Set();let invalidRequired=0,explicitR2Records=0,requiredR2Records=0;
-            function visit(v,history=false,collection=''){
+            function visit(v,history=false,collection='',recoverableTrash=false){
               if(!v||typeof v!=='object')return;
-              if(Array.isArray(v)){for(const x of v)visit(x,history,collection);return;}
+              if(Array.isArray(v)){for(const x of v)visit(x,history,collection,recoverableTrash);return;}
               const deleted=isPresent(v.deletedAt)||v.deleted===true;
               const terminal=isPresent(v.trashDiscardedAt)||isPresent(v.binaryPurgedAt)||isPresent(v.binaryRetainedSharedAt);
-              const inactive=history||terminal||(deleted&&collection!=='photos');
+              const inactive=history||terminal||(deleted&&collection!=='photos'&&!recoverableTrash);
               const tagged=['cloudFileId','cloudUrl','imageUrl'].map(k=>pointer(string(v[k]))).filter(Boolean);
               const explicit=string(v.storageProvider).toLowerCase()==='r2'||tagged.length>0;
               if(explicit){
@@ -90,12 +90,12 @@ jobs:
                 if(!inactive&&(!original.length||keys.some(k=>!pathOK(k))))invalidRequired++;
                 for(const k of keys)if(pathOK(k))(inactive?historical:required).add(k);
               }
-              for(const [k,x] of Object.entries(v))if(x&&typeof x==='object')visit(x,inactive||k==='trashDiscardedBinary',collection);
+              for(const [k,x] of Object.entries(v))if(x&&typeof x==='object')visit(x,inactive||k==='trashDiscardedBinary',collection,recoverableTrash);
             }
-            for(const d of documents){const collection=d.path.split('/').at(-2);visit(Object.fromEntries(Object.entries(d.fields||{}).map(([k,v])=>[k,unpack(v)])),false,collection);}
+            for(const d of documents){const collection=d.path.split('/').at(-2);const value=Object.fromEntries(Object.entries(d.fields||{}).map(([k,v])=>[k,unpack(v)]));const expiry=Number(value.expiresAt);const expiredTrash=collection==='trash'&&Number.isFinite(expiry)&&expiry>0&&expiry<=now;const recoverableTrash=collection==='trash'&&!expiredTrash;visit(value,collection==='activityLogs'||expiredTrash,collection,recoverableTrash);}
             for(const k of required)historical.delete(k);
             const hash=k=>createHash('sha256').update(salt+'\0'+k).digest('hex');
-            return {format:'HNL-PR663-SALTED-R2-REFERENCES-V1',salt,explicitR2Records,requiredR2Records,invalidRequired,requiredKeyCount:required.size,historicalKeyCount:historical.size,requiredKeyHashes:[...required].map(hash).sort(),historicalKeyHashes:[...historical].map(hash).sort(),scope:'explicit storageProvider r2 / r2: / cloud-floorplan:r2:; active metadata and recoverable photo Trash required; terminal/deleted non-photo pointers historical'};
+            return {format:'HNL-PR663-SALTED-R2-REFERENCES-V2',salt,explicitR2Records,requiredR2Records,invalidRequired,requiredKeyCount:required.size,historicalKeyCount:historical.size,requiredKeyHashes:[...required].map(hash).sort(),historicalKeyHashes:[...historical].map(hash).sort(),scope:'explicit storageProvider r2 / r2: / cloud-floorplan:r2:; active metadata and recoverable photo/operation Trash required; append-only activityLogs snapshots and expired/nonrecoverable deleted pointers historical; required wins if shared'};
           }
           
           HNLNODE
@@ -142,6 +142,31 @@ jobs:
           node --check scripts/qa-pr663-dual-envelope.mjs
           node --check scripts/qa-pr663-media-inventory.mjs
           node --check scripts/qa-pr663-dual-proof.mjs
+          node --input-type=module <<'HNLTEST'
+          import assert from 'node:assert/strict';
+          import {createHash} from 'node:crypto';
+          import {mediaInventory} from './scripts/qa-pr663-media-inventory.mjs';
+          const salt='fixture',now=1000;
+          const pointer=k=>({storageProvider:{stringValue:'r2'},storagePath:{stringValue:'projects/test/'+k}});
+          const doc=(collection,id,fields)=>({path:'projects/test/'+collection+'/'+id,fields});
+          const wrap=fields=>({mapValue:{fields}});
+          const docs=[
+            doc('activityLogs','historical',{beforeData:wrap(pointer('log-only')),afterData:wrap(pointer('shared'))}),
+            doc('floor_plans','active',pointer('shared')),
+            doc('floor_plans','deleted',{...pointer('deleted'),deletedAt:{integerValue:'5'}}),
+            doc('trash','recoverable',{deletedAt:{integerValue:'5'},expiresAt:{integerValue:'2000'},deletedItems:{arrayValue:{values:[wrap({snapshot:wrap({...pointer('recoverable'),deletedAt:{integerValue:'5'}})})]}}}),
+            doc('trash','expired',{deletedAt:{integerValue:'5'},expiresAt:{integerValue:'900'},deletedItems:{arrayValue:{values:[wrap({snapshot:wrap(pointer('expired'))})]}}}),
+            doc('trash','legacy',{deletedAt:{integerValue:'5'},deletedItems:{arrayValue:{values:[wrap({snapshot:wrap(pointer('legacy-receipt'))})]}}}),
+            doc('photos','soft-deleted',{...pointer('photo-trash'),deletedAt:{integerValue:'5'}}),
+            doc('photos','purged',{...pointer('purged'),binaryPurgedAt:{integerValue:'5'}})
+          ];
+          const hash=k=>createHash('sha256').update(salt+'\0projects/test/'+k).digest('hex');
+          const result=mediaInventory(docs,salt,now);
+          assert.deepEqual(result.requiredKeyHashes,['shared','recoverable','legacy-receipt','photo-trash'].map(hash).sort());
+          assert.deepEqual(result.historicalKeyHashes,['log-only','deleted','expired','purged'].map(hash).sort());
+          assert.equal(result.invalidRequired,0);
+          console.log('REFERENCE_CLASSIFICATION_REGRESSION_PASS 8 cases, active/Trash preserved, audit history segregated');
+          HNLTEST
       - name: Install pinned Firebase CLI and Firestore emulator without PROD credentials
         run: |
           set -euo pipefail
