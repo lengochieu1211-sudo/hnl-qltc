@@ -466,6 +466,11 @@ export async function refreshProjectPhotoMetadataFromCloud(projectId: string): P
   }
 }
 
+export function missingPhotoBinaryStatus(result: { missingBinary?: number }): PhotoCloudSyncStatus | null {
+  const count = Number(result.missingBinary || 0);
+  return count > 0 ? { phase: 'error', pending: count, message: `${count} ảnh chưa đồng bộ vì không tìm thấy tệp gốc.` } : null;
+}
+
 export async function syncProjectPhotosToCloud(
   projectId: string,
   options: {
@@ -473,7 +478,7 @@ export async function syncProjectPhotosToCloud(
     readyVerifyConcurrency?: number;
     onProgress?: (done: number, total: number) => void;
   } = {},
-): Promise<{ uploaded: number; skipped: number; migratedToStorage?: number; failed?: number; lastError?: string; lastErrorPhotoId?: string }> {
+): Promise<{ uploaded: number; skipped: number; migratedToStorage?: number; failed?: number; missingBinary?: number; lastError?: string; lastErrorPhotoId?: string }> {
   const requestedPhotoIds = Array.isArray(options.photoIds)
     ? new Set(options.photoIds.map((id) => String(id || '').trim()).filter(Boolean))
     : null;
@@ -485,6 +490,7 @@ export async function syncProjectPhotosToCloud(
   let skipped = 0;
   let migratedToStorage = 0;
   let failed = 0;
+  let missingBinary = 0;
   let lastError = '';
   let lastErrorPhotoId = '';
   let processed = 0;
@@ -548,11 +554,8 @@ export async function syncProjectPhotosToCloud(
 
   for (const photo of photos) {
     try {
-      if (photoUnrecoverableThisSession.has(`${projectId}:${photo.id}`)) {
-        skipped++;
-        continue;
-      }
       if (fastVerifiedReady.has(photo.id)) {
+        photoUnrecoverableThisSession.delete(`${projectId}:${photo.id}`);
         skipped++;
         continue;
       }
@@ -566,6 +569,16 @@ export async function syncProjectPhotosToCloud(
         || cloudData?.storageProvider === 'firestore-fallback'
         || String(cloudData?.cloudFileId || cloudData?.cloudUrl || '').startsWith('firestore:')
         || Number(cloudData?.chunkCount || 0) > 0;
+      const missingKey = `${projectId}:${photo.id}`;
+      if (photoUnrecoverableThisSession.has(missingKey)) {
+        if (!photo.deleted && !photo.deletedAt && !currentProviderBacked && !await getPhotoBlob(photo.id, false).catch(() => null)) {
+          missingBinary++;
+          lastErrorPhotoId = photo.id;
+          lastError = 'Không tìm thấy tệp ảnh gốc để đồng bộ.';
+          continue;
+        }
+        photoUnrecoverableThisSession.delete(missingKey);
+      }
       const needsStorageMigration = Boolean(!photo.deleted && cloudData && !currentProviderBacked && (storageBacked || legacyBacked));
       const localRepairCandidate = Boolean(!photo.deleted && currentProviderBacked && await getPhotoBlob(photo.id, false).catch(() => null));
 
@@ -586,7 +599,7 @@ export async function syncProjectPhotosToCloud(
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       if (message.startsWith('PHOTO_BINARY_UNRECOVERABLE:')) {
-        skipped++;
+        missingBinary++;
         lastError = message;
         lastErrorPhotoId = photo.id;
         appendRuntimeDiagnostic({
@@ -614,7 +627,7 @@ export async function syncProjectPhotosToCloud(
       options.onProgress?.(processed, photos.length);
     }
   }
-  return { uploaded, skipped, migratedToStorage, failed, lastError, lastErrorPhotoId };
+  return { uploaded, skipped, migratedToStorage, failed, missingBinary, lastError, lastErrorPhotoId };
 }
 
 async function downloadPhotoBlobFromFirestoreChunks(projectId: string, photoId: string, mimeType = 'image/jpeg'): Promise<Blob | null> {
@@ -778,10 +791,7 @@ export function subscribeProjectPhotosRealtime(
   const scheduleInitialUpload = () => {
     if (cancelled || !initialUploadNeeded || projectInitialPhotoSyncScheduled.has(projectId)) return;
     const lastSyncAt = projectLastPhotoSyncAt.get(projectId) || 0;
-    if (Date.now() - lastSyncAt < PHOTO_INITIAL_SYNC_MIN_INTERVAL_MS) {
-      initialUploadNeeded = false;
-      return;
-    }
+    const quietWindowRemaining = lastSyncAt ? Math.max(0, PHOTO_INITIAL_SYNC_MIN_INTERVAL_MS - (Date.now() - lastSyncAt)) : 0;
     projectInitialPhotoSyncScheduled.add(projectId);
 
     const run = () => {
@@ -799,6 +809,7 @@ export function subscribeProjectPhotosRealtime(
       const start = Date.now();
       syncProjectPhotosToCloud(projectId)
         .then((result) => {
+          if (cancelled) return;
           const failed = Number(result.failed || 0);
           console.debug('[photo initial sync]', projectId, result, 'duration=', Date.now() - start);
           if (failed > 0) {
@@ -813,6 +824,8 @@ export function subscribeProjectPhotosRealtime(
           }
           initialUploadNeeded = false;
           projectLastPhotoSyncAt.set(projectId, Date.now());
+          const missing = missingPhotoBinaryStatus(result);
+          if (missing) onStatus?.(missing);
         })
         .catch((err) => {
           console.warn('[Photo Cloud] delayed initial upload/migration warning:', err);
@@ -832,7 +845,7 @@ export function subscribeProjectPhotosRealtime(
       } else {
         run();
       }
-    }, PHOTO_INITIAL_SYNC_DELAY_MS);
+    }, Math.max(PHOTO_INITIAL_SYNC_DELAY_MS, quietWindowRemaining));
   };
 
   const handleVisibilityChange = () => {
@@ -880,7 +893,10 @@ export function subscribeProjectPhotosRealtime(
           onStatus?.({ phase: 'syncing', pending: pendingLocal, message: `${pendingLocal} ảnh đang chờ Cloud/R2.` });
           scheduleInitialUpload();
         } else {
-          onStatus?.({ phase: 'synced', pending: 0, lastSyncAt: Date.now() });
+          const missingBinary = localAfterMerge.filter(photo =>
+            !photo.deleted && !photo.deletedAt && photoUnrecoverableThisSession.has(`${projectId}:${photo.id}`)
+          ).length;
+          onStatus?.(missingPhotoBinaryStatus({ missingBinary }) || { phase: 'synced', pending: 0, lastSyncAt: Date.now() });
         }
 
         if (snapshotIsInitial && pendingLocal === 0) {

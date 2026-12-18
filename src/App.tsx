@@ -213,7 +213,7 @@ import {
   saveTextFileToAndroidAutoFolder
 } from './utils/fileExport';
 import { getProjectPhotos, getProjectPhotosWithBinary, restorePhotosFromBackup } from './utils/photoStorage';
-import { refreshProjectPhotoMetadataFromCloud, subscribeProjectPhotosRealtime, syncProjectPhotosToCloud, PhotoCloudSyncStatus } from './lib/photoCloudSync';
+import { missingPhotoBinaryStatus, refreshProjectPhotoMetadataFromCloud, subscribeProjectPhotosRealtime, syncProjectPhotosToCloud, PhotoCloudSyncStatus } from './lib/photoCloudSync';
 import { appendRuntimeDiagnostic } from './lib/runtimeDiagnostics';
 import { isPrimaryDriveReady, PRIMARY_DRIVE_OWNER_EMAIL, uploadProjectBackupToPrimaryDrive } from './lib/primaryDriveBridge';
 import { subscribeConversationReadState, subscribeConversationSummary } from './lib/chatService';
@@ -2483,7 +2483,7 @@ function AuthenticatedApp() {
             photoOutboxRetryTimerRef.current = window.setTimeout(() => void drainPhotoOutbox(), delay);
           } else {
             photoOutboxRetryAttemptRef.current = 0;
-            setPhotoCloudStatus({ phase: 'synced', pending: 0, lastSyncAt: Date.now() });
+            setPhotoCloudStatus(missingPhotoBinaryStatus(result) || { phase: 'synced', pending: 0, lastSyncAt: Date.now() });
           }
         } catch (err: any) {
           const attempt = ++photoOutboxRetryAttemptRef.current;
@@ -2528,7 +2528,7 @@ function AuthenticatedApp() {
             startupPhotoSyncKeyRef.current = '';
           }
         } else {
-          setPhotoCloudStatus({ phase: 'synced', pending: 0, lastSyncAt: Date.now() });
+          setPhotoCloudStatus(missingPhotoBinaryStatus(result) || { phase: 'synced', pending: 0, lastSyncAt: Date.now() });
         }
       } catch (err: any) {
         if (cancelled || activeProjectIdRef.current !== projectId) return;
@@ -2550,18 +2550,24 @@ function AuthenticatedApp() {
   }, [activeProjectId, cloudUserKey, isHydrated, isLoadingProject, isRestoring, isInitializing, isOnline, projectRoleSource, projectRoleAllowed]);
 
   useEffect(() => {
+    let cancelled = false;
     const retryWhenOnline = () => {
       startupPhotoSyncKeyRef.current = '';
       const photoProjectId = activeProjectIdRef.current;
-      if (photoProjectId && getCurrentRealFirebaseUser()) {
+      const photoUserId = getCurrentRealFirebaseUser()?.uid;
+      if (photoProjectId && photoUserId) {
+        const stillCurrent = () => !cancelled && activeProjectIdRef.current === photoProjectId && getCurrentRealFirebaseUser()?.uid === photoUserId;
         setPhotoCloudStatus({ phase: 'syncing' });
         void syncProjectPhotosToCloud(photoProjectId)
           .then((result) => {
+            if (!stillCurrent()) return;
             const failed = Number(result.failed || 0);
             if (failed > 0) setPhotoCloudStatus({ phase: 'error', pending: failed, message: `${failed} ảnh vẫn đang chờ Cloud/R2.${result.lastError ? ` Lỗi gần nhất: ${result.lastError}` : ''}` });
-            else setPhotoCloudStatus({ phase: 'synced', pending: 0, lastSyncAt: Date.now() });
+            else setPhotoCloudStatus(missingPhotoBinaryStatus(result) || { phase: 'synced', pending: 0, lastSyncAt: Date.now() });
           })
-          .catch((err) => setPhotoCloudStatus({ phase: 'error', message: err?.message || String(err) }));
+          .catch((err) => {
+            if (stillCurrent()) setPhotoCloudStatus({ phase: 'error', message: err?.message || String(err) });
+          });
       }
       floorPlanImageSyncRetryCountRef.current.clear();
       floorPlanImageHydrateRetryCountRef.current.clear();
@@ -2578,6 +2584,7 @@ function AuthenticatedApp() {
     window.addEventListener('online', retryWhenOnline);
     connection?.addEventListener?.('change', retryWhenConnectionImproves);
     return () => {
+      cancelled = true;
       window.removeEventListener('online', retryWhenOnline);
       connection?.removeEventListener?.('change', retryWhenConnectionImproves);
       if (floorPlanSmartCacheRetryTimerRef.current !== null) {
