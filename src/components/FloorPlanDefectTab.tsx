@@ -4202,7 +4202,12 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
 
     if (pendingDxfImport.createFloor && !existingFloor) onAddFloorPlan(floor);
     if (!pendingDxfImport.createFloor && pendingDxfImport.useCadFloorPlan && pendingDxfImport.cadFloorPlanDataUrl && existingFloor && !existingFloor.imageUrl && onUpdateFloorPlanImage) {
-      await onUpdateFloorPlanImage(existingFloor.id, pendingDxfImport.cadFloorPlanDataUrl);
+      try {
+        await onUpdateFloorPlanImage(existingFloor.id, pendingDxfImport.cadFloorPlanDataUrl);
+      } catch (error) {
+        alert(error instanceof Error ? error.message : 'Không thể lưu ảnh mặt bằng an toàn. Hãy thử lại.');
+        return;
+      }
     }
     if (onCreateMultipleRoomProgress) onCreateMultipleRoomProgress(newRooms);
     else newRooms.forEach((room) => onSaveRoomProgress(room));
@@ -5587,9 +5592,14 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
             : '';
         alert(`🎉 Đã áp dụng 1 bản vẽ chung cho ${applied} tầng.${suffix} Defect, Căn / Phòng và tiến độ từng tầng vẫn giữ riêng.`);
       } else if (effectiveTargetIds.length === 1 && onUpdateFloorPlanImage) {
-        await onUpdateFloorPlanImage(effectiveTargetIds[0], planUrl);
+        try {
+          await onUpdateFloorPlanImage(effectiveTargetIds[0], planUrl);
+        } catch (error) {
+          alert(error instanceof Error ? error.message : 'Không thể lưu ảnh mặt bằng an toàn. Hãy thử lại.');
+          return;
+        }
         const suffix = skippedPendingNames.length > 0 ? ` Bỏ qua ${skippedPendingNames.length} tầng đang đồng bộ.` : '';
-        alert(`🎉 Đã cập nhật bản vẽ cho 1 tầng.${suffix}`);
+        alert(`Đã lưu ảnh thay bản vẽ trên thiết bị. Chưa xác nhận đồng bộ lên máy chủ.${suffix}`);
       }
       resetFloorPlanApplyScope();
     } catch (err) {
