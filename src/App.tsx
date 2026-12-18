@@ -6709,10 +6709,33 @@ function AuthenticatedApp() {
     updateAppData((prev) => ({ ...prev, inventory: prev.inventory.filter((i) => i.id !== id) }));
   };
 
+  // Batch callbacks may outlive the render that started them (including the
+  // delete half of a quick-grid save). Never resolve a later row against a
+  // mutable active-project ref or another signed-in account.
+  const beginWarehouseBatchScope = () => {
+    const projectId = activeProjectId;
+    const actorUid = getCurrentRealFirebaseUser()?.uid;
+    const check = (confirmedCount: number) => {
+      if (!projectId || !actorUid || switchingProjectRef.current || activeProjectIdRef.current !== projectId
+          || getCurrentRealFirebaseUser()?.uid !== actorUid) {
+        throw new Error(`Đã dừng lô phiếu Kho vì dự án hoặc tài khoản thay đổi/chưa xác minh. Đã nhận xác nhận cho ${confirmedCount} phiếu ở bước này. Đối chiếu dự án gốc trước khi thử lại.`);
+      }
+    };
+    check(0);
+    return { projectId, check };
+  };
+
   const handleDeleteMultipleInventory = async (ids: string[]) => {
     if (!isProjectRoleResolved || !canDeleteBusinessData(currentUserRole)) throw new Error('Chỉ ADMIN được xóa giao dịch kho.');
     if (FIREBASE_ONLY_RUNTIME) {
-      for (const id of ids) await softDeleteWarehouseTransactionAtomic(activeProjectIdRef.current, id, trashSettingsRef.current);
+      const scope = beginWarehouseBatchScope();
+      const trashSettings = trashSettingsRef.current;
+      let confirmedCount = 0;
+      for (const id of ids) {
+        scope.check(confirmedCount);
+        await softDeleteWarehouseTransactionAtomic(scope.projectId, id, trashSettings);
+        scope.check(++confirmedCount);
+      }
       return;
     }
     const deleteSet = new Set(ids);
@@ -6735,17 +6758,22 @@ function AuthenticatedApp() {
     if (duplicateIds.length > 0) throw new Error(`File import có Mã Phiếu trùng: ${Array.from(new Set(duplicateIds)).join(', ')}`);
 
     if (FIREBASE_ONLY_RUNTIME) {
+      const scope = beginWarehouseBatchScope();
       if (TRUSTED_WAREHOUSE_DEMO_MODE) {
-        await trustedImportDemo(activeProjectIdRef.current, normalizedItems, existingItemsById);
+        await trustedImportDemo(scope.projectId, normalizedItems, existingItemsById);
+        scope.check(normalizedItems.length);
         return;
       }
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         throw new Error('Import kho cần online để cập nhật ledger + tồn kho bằng Firestore transaction an toàn.');
       }
       const existingIds = new Set(present.inventory.map((item) => item.id));
+      let confirmedCount = 0;
       for (const item of normalizedItems) {
-        if (existingIds.has(item.id)) await updateWarehouseTransactionAtomic(activeProjectIdRef.current, item.id, item);
-        else await commitWarehouseTransactionAtomic(activeProjectIdRef.current, item);
+        scope.check(confirmedCount);
+        if (existingIds.has(item.id)) await updateWarehouseTransactionAtomic(scope.projectId, item.id, item);
+        else await commitWarehouseTransactionAtomic(scope.projectId, item);
+        scope.check(++confirmedCount);
       }
       return;
     }
