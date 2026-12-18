@@ -82,6 +82,32 @@ try{
   // without changing QuickSort. Verify both controls against their contracts.
   assert.deepEqual(typography.select,{fontSize:'11px',fontWeight:'600'},'View selection must match shared QuickView typography');
   assert.deepEqual(typography.sortControl,{fontSize:'11px',fontWeight:'700'},'QuickSort control typography must stay unchanged');
+  if(width>=1024){
+    // Stress the real journal entry point with the same inheritance path as
+    // broader desktop form-label rules; the parent grows, not the caption.
+    const style=await page.addStyleTag({content:'html [data-hnl-workspace-module] [data-hnl-quick-view-bar] > label { font-size:16px !important; font-weight:900 !important; }'});
+    const inherited=await viewToolbar.locator('[data-hnl-quick-view-label="true"]').evaluate(el=>{
+      const caption=getComputedStyle(el),parent=getComputedStyle(el.parentElement);
+      const control=getComputedStyle(el.parentElement.querySelector('select'));
+      return [caption.fontSize,caption.fontWeight,parent.fontSize,parent.fontWeight,control.fontSize,control.fontWeight];
+    });
+    assert.deepEqual(inherited,['11px','700','16px','900','11px','600'],'PC Hiển thị caption must not inherit enlarged label styles');
+    const scope=await viewToolbar.locator('[data-hnl-quick-view-bar="true"]').evaluate(el=>{
+      const values=[];
+      for(const module of ['volume','floorplan']){
+        const wrap=document.createElement('div');
+        wrap.dataset.hnlWorkspaceModule=module;
+        wrap.append(el.cloneNode(true));
+        document.body.append(wrap);
+        const caption=getComputedStyle(wrap.querySelector('[data-hnl-quick-view-label]'));
+        values.push([caption.fontSize,caption.fontWeight]);
+        wrap.remove();
+      }
+      return values;
+    });
+    assert.deepEqual(scope,[['11px','700'],['16px','900']],'PC typography must cover volume markup only where intended');
+    await style.evaluate(el=>el.remove());
+  }
   const table=page.getByRole('table',{name:'Bảng chi tiết nhật ký nhập xuất kho',exact:true});
   const rows=page.locator('[data-hnl-warehouse-journal-detail-row]');
   assert.equal(await view.inputValue(),'list');assert.equal(await table.count(),0);
