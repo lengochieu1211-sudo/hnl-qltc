@@ -38,7 +38,7 @@ import { getCurrentUserRole, canViewFinancials, canManageWorkVolumeStructure, Us
 import { normalizeUnit, unitKey } from '../utils/unitUtils';
 import { createEntityId } from '../utils/idUtils';
 import { canonicalWorkCategoryId, validateWorkVolumeCatalog } from '../utils/linkageIntegrity';
-import { computeWorkVolumeDetailBreakdown } from '../utils/workVolumeComputation';
+import { buildWorkVolumeSelectedTeamMatcher, computeWorkVolumeDetailBreakdown } from '../utils/workVolumeComputation';
 import {
   getStructureGroupName,
   normalizeStructureGroupConfig,
@@ -554,13 +554,16 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
   const detailRows = useMemo(() => {
     if (!detailBreakdown) return [];
     const query = displaySearchTokens(detailSearch);
-    return detailBreakdown.rows.filter((row) => {
+    const teamMatcher = buildWorkVolumeSelectedTeamMatcher(roomProgressList, detailTeamNames);
+    const scoped = detailVolumeTarget && teamMatcher
+      ? computeWorkVolumeDetailBreakdown(detailVolumeTarget, workVolumes, roomProgressList, floorPlans, teamMatcher)
+      : detailBreakdown;
+    return scoped.rows.filter((row) => {
       const floor = floorPlans.find((item) => item.id === row.floorId);
       const groupId = floor ? resolveFloorStructureGroupId(floor, normalizedStructureConfig) : normalizedStructureConfig.defaultGroupId;
       if (detailStructureGroupIds.length > 0 && !detailStructureGroupIds.includes(groupId)) return false;
       if (detailFloorIds.length > 0 && !detailFloorIds.includes(row.floorId)) return false;
       if (detailRoomIds.length > 0 && !detailRoomIds.includes(row.roomId)) return false;
-      if (detailTeamNames.length > 0 && !row.teamNames.some((name) => detailTeamNames.includes(name))) return false;
       return matchesDisplaySearch(query, row.roomName, row.floorName, ...row.teamNames);
     }).sort((a, b) => {
       let comparison = 0;
@@ -572,7 +575,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
       else comparison = a.floorName.localeCompare(b.floorName, 'vi-VN', { numeric: true, sensitivity: 'base' });
       return detailSortOrder === 'asc' ? comparison : -comparison;
     });
-  }, [detailBreakdown, detailSearch, detailStructureGroupIds, detailFloorIds, detailRoomIds, detailTeamNames, detailSortBy, detailSortOrder, floorPlans, normalizedStructureConfig]);
+  }, [detailBreakdown, detailVolumeTarget, workVolumes, roomProgressList, detailSearch, detailStructureGroupIds, detailFloorIds, detailRoomIds, detailTeamNames, detailSortBy, detailSortOrder, floorPlans, normalizedStructureConfig]);
 
   // Do not clear a saved breakdown's filters during the first render of a contextual return:
   // the selected volume is restored by an effect and its computed rows arrive one render later.
@@ -2022,7 +2025,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                     </tbody>
                     <tfoot className="bg-slate-50 font-extrabold text-slate-800">
                       <tr className="h-8">
-                        <td colSpan={normalizedStructureConfig.enabled ? 5 : 4} className="px-2 py-0">TỔNG TRONG PHẠM VI ĐANG XEM · {detailRows.length} Căn / Phòng</td>
+                        <td colSpan={normalizedStructureConfig.enabled ? 5 : 4} className="px-2 py-0">TỔNG TRONG PHẠM VI ĐANG XEM · {detailRows.length} Căn / Phòng{detailTeamNames.length > 0 && <span className="block text-amber-800">Chỉ tính phần được xác định theo đội; không gộp tên trùng mã hoặc dòng cũ chưa rõ đội.</span>}</td>
                         <td className="px-2 py-0 text-right">{formatDecimal(detailRows.reduce((sum, row) => sum + row.assignedVolume, 0))} {detailVolumeTarget.unit}</td>
                         <td className="px-2 py-0 text-right text-emerald-700">{formatDecimal(detailRows.reduce((sum, row) => sum + row.actualVolume, 0))} {detailVolumeTarget.unit}</td>
                         <td className="px-2 py-0 text-right">—</td>
