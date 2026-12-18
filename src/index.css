@@ -1182,3 +1182,14 @@ html [data-hnl-quick-view-bar="true"] select:not([multiple]) option {
   font-size: inherit;
   font-weight: 500;
 }
+
+/* Do not inherit enlarged desktop form-label typography into the compact
+ * Hiển thị caption in Khối lượng or the Nhập/Xuất warehouse journal. */
+@media (min-width: 1024px) {
+  html :is([data-hnl-workspace-module="volume"], [data-hnl-workspace-module="warehouse"])
+    [data-hnl-quick-view-bar="true"] [data-hnl-quick-view-label="true"] {
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    line-height: 1.25;
+  }
+}
