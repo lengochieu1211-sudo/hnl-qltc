@@ -84,7 +84,7 @@ export function calculateStockSummary(
   // rows and source order are meaningful for the existing quota/alias semantics.
   type NormGroup = { indices: number[]; resolvedIds: Set<string> };
   const byNameUnit = new Map<string, Map<string, NormGroup>>();
-  const byMaterialId = new Map<string, number[]>();
+  const byMaterialIdUnit = new Map<string, Map<string, number[]>>();
   materialNorms.forEach((norm, index) => {
     const name = normalizeMaterialNameKey(norm.materialName);
     const unit = normalizeUnit(norm.unit) || norm.unit;
@@ -96,8 +96,10 @@ export function calculateStockSummary(
     const id = resolveNormMaterialId(norm);
     if (id) {
       group.resolvedIds.add(id);
-      let indices = byMaterialId.get(id);
-      if (!indices) { indices = []; byMaterialId.set(id, indices); }
+      let units = byMaterialIdUnit.get(id);
+      if (!units) { units = new Map(); byMaterialIdUnit.set(id, units); }
+      let indices = units.get(unit);
+      if (!indices) { indices = []; units.set(unit, indices); }
       indices.push(index);
     }
   });
@@ -162,12 +164,11 @@ export function calculateStockSummary(
   });
 
   return Object.values(stockMap).map((m) => {
-    // The old predicate was ID OR name+unit, including an ID match across
-    // different units. Preserve that exact predicate, deduplicate only row indices,
-    // and keep original order (including floating-point addition order).
+    // An ID alone cannot move a quota between different units; no conversion
+    // is implied by this summary. Keep alias, matching order and ledger totals.
     const matchingIndices = m.itemKind === 'equipment' ? [] : [
       ...new Set([
-        ...(m.materialId ? byMaterialId.get(m.materialId) || [] : []),
+        ...(m.materialId ? byMaterialIdUnit.get(m.materialId)?.get(normalizeUnit(m.unit) || m.unit) || [] : []),
         ...(findNormGroup(m.materialName, m.unit)?.indices || []),
       ]),
     ].sort((a, b) => a - b);

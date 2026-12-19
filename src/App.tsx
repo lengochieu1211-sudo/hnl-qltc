@@ -1853,7 +1853,13 @@ function AuthenticatedApp() {
     return { projectPhotos, projectPhotoData };
   };
 
-  const buildFirebaseOnlyCanonicalBackupSnapshot = async () => {
+  const buildFirebaseOnlyCanonicalBackupSnapshot = async (projectId = activeProjectId) => {
+    const assertActiveSnapshotScope = () => {
+      if (projectId !== activeProjectId || projectId !== activeProjectIdRef.current || switchingProjectRef.current) {
+        throw new Error('Dự án đã thay đổi trong lúc sao lưu. Vui lòng mở lại dự án và thử xuất JSON lại.');
+      }
+    };
+    if (FIREBASE_ONLY_RUNTIME) assertActiveSnapshotScope();
     const localSnapshot = {
       projectName,
       contractorName,
@@ -1877,7 +1883,8 @@ function AuthenticatedApp() {
       throw new Error('Bản sao lưu Firebase-only cần trực tuyến để xác minh dữ liệu Firestore trên máy chủ; từ chối tạo tệp có nguy cơ thiếu dữ liệu.');
     }
 
-    const cloudRecord = await fetchProjectFromCloud(activeProjectId, { serverOnly: true });
+    const cloudRecord = await fetchProjectFromCloud(projectId, { serverOnly: true });
+    assertActiveSnapshotScope();
     if (!cloudRecord) {
       throw new Error('Không đọc được bản chụp Firestore trên máy chủ của dự án hiện tại; từ chối tạo bản sao lưu không đầy đủ.');
     }
@@ -8524,6 +8531,7 @@ function AuthenticatedApp() {
             isOpen={true} 
             onClose={() => setIsProjectManagerOpen(false)} 
             activeProjectId={activeProjectId}
+            buildCanonicalActiveBackupSnapshot={buildFirebaseOnlyCanonicalBackupSnapshot}
             initialTab={projectManagerInitialTab}
             userRole={currentUserRole}
             autoSyncEnabled={autoSyncEnabled}
@@ -9150,6 +9158,7 @@ function AuthenticatedApp() {
                   isOpen={true}
                   onClose={() => undefined}
                   activeProjectId={activeProjectId}
+                  buildCanonicalActiveBackupSnapshot={buildFirebaseOnlyCanonicalBackupSnapshot}
                   initialTab="sync"
                   userRole={currentUserRole}
                   autoSyncEnabled={autoSyncEnabled}

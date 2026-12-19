@@ -116,8 +116,9 @@ assert.equal(renamedAgain.forItem(materialVoucher), 'Tấm lần 2');
 assert.equal(renamedAgain.forItem(equipmentVoucher), 'Máy khoan lần 2');
 console.log('WAREHOUSE DISPLAY NAME GOLDEN PASS: stable IDs, aliases, unit/kind/duplicate/deleted guards, immutable receipt copies, rename twice, ledger unchanged');
 
-// Exact pre-optimization oracle from DEV c6de150; do not update this merely to
-// make an optimized implementation pass. Compare whole outputs, including order.
+// Independent pre-optimization oracle from DEV c6de150, with one intentional
+// contract correction: quotas must match the stock unit even when the ID matches.
+// Compare whole outputs, including order.
 function referenceStockSummary(
   inventory: InventoryItem[] = [],
   materialNorms: MaterialNorm[] = []
@@ -189,10 +190,10 @@ function referenceStockSummary(
 
   return Object.values(stockMap).map((m) => {
     const matchingNorms = m.itemKind === 'equipment' ? [] : materialNorms.filter((n) => {
+      if ((normalizeUnit(n.unit) || n.unit) !== (normalizeUnit(m.unit) || m.unit)) return false;
       const resolved = resolveNormMaterialId(n);
       if (m.materialId && resolved === m.materialId) return true;
-      return normalizeMaterialNameKey(n.materialName) === normalizeMaterialNameKey(m.materialName)
-        && (normalizeUnit(n.unit) || n.unit) === (normalizeUnit(m.unit) || m.unit);
+      return normalizeMaterialNameKey(n.materialName) === normalizeMaterialNameKey(m.materialName);
     });
     const norm = matchingNorms[0];
 
@@ -254,6 +255,30 @@ const compareStock = (rows: InventoryItem[], norms: MaterialNorm[]) => {
   assert.deepEqual(calculateStockSummary(rows, norms), referenceStockSummary(rows, norms));
 };
 compareStock([], []);
+// A legacy voucher kept in Hộp is not 100 Tấm of projected demand.
+const mixedUnits = [
+  { ...legacyBoard, id: 'mixed-box', type: 'in' as const, materialId: 'MIXED', materialName: 'Tấm thử', unit: 'Hộp', quantity: 5 },
+  { ...legacyBoard, id: 'mixed-sheet', type: 'in' as const, materialId: 'MIXED', materialName: 'Tấm thử', unit: 'tam', quantity: 2 },
+];
+const mixedNorms: MaterialNorm[] = [
+  { id: 'mixed-60', materialId: 'MIXED', materialName: 'Tấm thử', unit: 'Tấm', quotaQuantity: 60 },
+  { id: 'mixed-40', materialId: 'MIXED', materialName: 'Tấm thử', unit: 'tam', quotaQuantity: 40 },
+];
+compareStock(mixedUnits, mixedNorms);
+const byMixedUnit = calculateStockSummary(mixedUnits, mixedNorms);
+assert.deepEqual(byMixedUnit.map(({ unit, currentStock, normQuantity, remainingNeed }) => ({ unit, currentStock, normQuantity, remainingNeed })), [
+  { unit: 'Tấm', currentStock: 2, normQuantity: 100, remainingNeed: 100 },
+  { unit: 'Hộp', currentStock: 5, normQuantity: 0, remainingNeed: 0 },
+]);
+const withBoxNorm = calculateStockSummary(mixedUnits, [...mixedNorms, {
+  id: 'mixed-box-7', materialId: 'MIXED', materialName: 'Tấm thử', unit: 'Hộp', quotaQuantity: 7,
+}]);
+assert.deepEqual(withBoxNorm.map(({ unit, currentStock, normQuantity }) => ({ unit, currentStock, normQuantity })), [
+  { unit: 'Tấm', currentStock: 2, normQuantity: 100 },
+  { unit: 'Hộp', currentStock: 5, normQuantity: 7 },
+]);
+console.log('WAREHOUSE UNIT QUOTA: same-unit aliases sum, different units do not mix, stock unchanged');
+
 for (let run = 0; run < 64; run++) {
   const norms = genNorms(1 + next(48));
   // Duplicate the same row object deliberately: old behavior counts both rows.

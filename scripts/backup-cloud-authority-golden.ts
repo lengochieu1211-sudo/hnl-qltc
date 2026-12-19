@@ -62,10 +62,24 @@ assert.equal(
 assert.equal(withLocalPending.updatedAt, 9000);
 
 const appSource = fs.readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+const canonicalSource = appSource.slice(
+  appSource.indexOf('const buildFirebaseOnlyCanonicalBackupSnapshot'),
+  appSource.indexOf('const buildSingleProjectBackupObject'),
+);
 assert.match(
-  appSource,
-  /fetchProjectFromCloud\(activeProjectId,\s*\{\s*serverOnly:\s*true\s*\}\)/,
-  'Single-project backup must fetch the active project from the Firestore server.',
+  canonicalSource,
+  /buildFirebaseOnlyCanonicalBackupSnapshot = async \(projectId = activeProjectId\)/,
+  'By default the canonical snapshot must target the active project.',
+);
+assert.match(
+  canonicalSource,
+  /projectId !== activeProjectId \|\| projectId !== activeProjectIdRef\.current \|\| switchingProjectRef\.current/,
+  'Neither a stale project callback nor an in-flight switch may export the wrong project.',
+);
+assert.match(
+  canonicalSource,
+  /fetchProjectFromCloud\(projectId,\s*\{\s*serverOnly:\s*true\s*\}\);\s*assertActiveSnapshotScope\(\);/,
+  'Single-project backup must fetch the active project from the Firestore server and verify scope after awaiting.',
 );
 assert.match(
   appSource,

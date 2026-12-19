@@ -1,7 +1,8 @@
+import { getCrewTaskDescription } from '../utils/crewTaskDescription';
 import { TableRowNumberHeader, TableRowNumberCell } from './TableRowNumber';
 import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import { DesktopWorkspaceMetrics } from './DesktopWorkspaceMetrics';
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { assertSafeExcelImportFile } from '../utils/excelImportUtils';
 import { 
@@ -53,7 +54,7 @@ const LazyCatalogTemplatePickerModal = React.lazy(() => import('./CatalogTemplat
 import { UserRole, canEditCrewData, canDeleteBusinessData, canDeleteCrewRecord, canManageTeams, canImportData } from '../utils/securityUtils';
 import { findWorsenedTeamNameConflict, normalizeTeamDirectoryName, resolveUniqueTeamByDirectoryName } from '../utils/teamDirectoryIntegrity';
 import { canonicalWorkCategoryId, isActiveRecord, normalizeLinkText, resolveWorkVolumeRef, workVolumeAppliesToFloor } from '../utils/linkageIntegrity';
-import { getCrewShiftCounts } from '../utils/crewUtils';
+import { buildCrewDailyIdentityResolver, getCrewShiftCounts } from '../utils/crewUtils';
 import { ContactMenu } from './ContactMenu';
 import { ShareEntityMenu } from './ShareEntityMenu';
 import { CrewReportShareModal } from './CrewReportShareModal';
@@ -151,7 +152,7 @@ const buildCrewRecordShareText = (record: CrewRecord, projectName?: string, proj
     ...(record.floorWorks || []).map((work) => work.floorName),
   ].map((value) => String(value || '').trim()).filter(Boolean)));
   const tasks = Array.from(new Set([
-    record.taskDescription,
+    getCrewTaskDescription(record),
     ...(record.floorWorks || []).flatMap((work) => (work.categories || []).flatMap((category) => [
       category.categoryName,
       ...(category.subItems || []),
@@ -304,7 +305,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
     [floorPlans],
   );
 
-  const getRecordStructureGroupIds = (record: CrewRecord): string[] => {
+  const getRecordStructureGroupIds = useCallback((record: CrewRecord): string[] => {
     const ids = new Set<string>();
     const floorRefs = [
       ...(record.floorId ? [record.floorId] : []),
@@ -323,7 +324,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
     }
     if (ids.size === 0) ids.add(normalizedStructureConfig.defaultGroupId);
     return Array.from(ids);
-  };
+  }, [floorById, normalizedStructureConfig]);
 
   const recordMatchesStructureGroup = (record: CrewRecord, groupId: string): boolean =>
     groupId === 'all' || getRecordStructureGroupIds(record).includes(groupId);
@@ -1232,9 +1233,19 @@ export const CrewTab: React.FC<CrewTabProps> = ({
     // workers are not counted twice when they work both Sáng and Chiều.
     const teamMaxMap: Record<string, number> = {};
     const teamSet = new Set<string>();
+    const resolveTeamKey = buildCrewDailyIdentityResolver<CrewRecord>(filteredRecords, teams, (record) => {
+      if (!normalizedStructureConfig.enabled) return '';
+      // Do not reconcile unresolved or multi-Khu legacy aliases by guesswork.
+      const hasKnownFloor = Boolean(record.floorId && floorById.has(record.floorId))
+        || (record.floorWorks || []).some((work) => Boolean(work.floorId && floorById.has(work.floorId)));
+      const hasKnownGroup = normalizedStructureConfig.groups.some((group) => group.id === record.structureGroupId);
+      if (!hasKnownFloor && !hasKnownGroup) return undefined;
+      const groups = getRecordStructureGroupIds(record);
+      return groups.length === 1 ? groups[0] : undefined;
+    });
 
     filteredRecords.forEach((r) => {
-      const teamKey = r.teamId || r.teamName.trim().toLowerCase();
+      const teamKey = resolveTeamKey(r);
       teamSet.add(teamKey);
       teamMaxMap[teamKey] = Math.max(teamMaxMap[teamKey] || 0, Number(r.workerCount) || 0);
     });
@@ -1247,7 +1258,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
     const floorTeamMax = new Map<string, { name: string; teams: Map<string, number> }>();
     filteredRecords.forEach((r) => {
       if (!r.floorId) return;
-      const teamKey = r.teamId || r.teamName.trim().toLowerCase();
+      const teamKey = resolveTeamKey(r);
       const bucket = floorTeamMax.get(r.floorId) || { name: r.floorName || 'Tầng', teams: new Map<string, number>() };
       bucket.teams.set(teamKey, Math.max(bucket.teams.get(teamKey) || 0, Number(r.workerCount) || 0));
       floorTeamMax.set(r.floorId, bucket);
@@ -1261,7 +1272,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
       totalTeams,
       activeFloorsList
     };
-  }, [filteredRecords]);
+  }, [filteredRecords, teams, normalizedStructureConfig, floorById, getRecordStructureGroupIds]);
 
   // Centralized calculations for all construction teams
   const allTeamStatsMap = useMemo(() => {
@@ -2569,7 +2580,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
 
                         <div className="flex items-center gap-1.5 text-slate-600">
                           <Briefcase className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          <span>Nhiệm vụ: <span className="font-medium text-slate-700">{record.taskDescription}</span></span>
+                          <span>Nhiệm vụ: <span className="font-medium text-slate-700">{getCrewTaskDescription(record)}</span></span>
                         </div>
                       </div>
 
@@ -4587,7 +4598,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                             </div>
 
                             <div className="text-slate-600 font-medium">
-                              Nhiệm vụ: <span className="text-slate-800">{log.taskDescription}</span>
+                              Nhiệm vụ: <span className="text-slate-800">{getCrewTaskDescription(log)}</span>
                             </div>
 
                             {log.notes && (

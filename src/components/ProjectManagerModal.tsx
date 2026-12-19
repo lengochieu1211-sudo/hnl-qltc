@@ -84,6 +84,7 @@ interface ProjectManagerModalProps {
   handleExportAllJson?: () => void;
   handleImportAllJson?: (e: React.ChangeEvent<HTMLInputElement>) => void;
   fullAppData?: any;
+  buildCanonicalActiveBackupSnapshot?: (projectId: string) => Promise<Record<string, any>>;
   onRestoreData?: (
     data: any,
     targetProjectId?: string,
@@ -124,6 +125,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
   onUnlinkLocalAllFile,
   onRequestLocalAllFilePermission,
   fullAppData,
+  buildCanonicalActiveBackupSnapshot,
   onRestoreData,
   autosaveVersions = [],
   onRestoreAutoSaveVersion,
@@ -756,6 +758,9 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
       let resolved = '';
       if (cloudReady && hasCloudPointer) {
         resolved = String(await loadFloorPlanImageFromCloud(projectId, plan).catch(() => '') || '');
+        if (!resolved.startsWith('data:image/')) {
+          throw new Error(`Chưa xác minh được ảnh mặt bằng đúng phiên bản máy chủ ở tầng ${plan.floorName || plan.id}. Không xuất JSON bằng ảnh cũ trong bộ nhớ máy; hãy kết nối lại và thử xuất lại.`);
+        }
       }
       if (!resolved && currentUrl.startsWith('data:image/')) {
         resolved = currentUrl;
@@ -806,11 +811,11 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
     for (const [projectIndex, projectId] of uniqueIds.entries()) {
       let payload: any = null;
       const projectInfo = projects.find((project) => project.id === projectId);
-      if (projectId === activeId && fullAppData) {
-        payload = normalizeImportedData({
-          ...fullAppData,
-          projectName: fullAppData.projectName || projectInfo?.name || projectId,
-        }, projectId);
+      if (projectId === activeId) {
+        if (!buildCanonicalActiveBackupSnapshot) {
+          throw new Error('Không có bộ xác minh bản sao lưu của dự án đang mở; từ chối xuất JSON có nguy cơ thiếu dữ liệu.');
+        }
+        payload = await buildCanonicalActiveBackupSnapshot(projectId);
       } else {
         const cloudRecord = await fetchProjectFromCloud(projectId, { serverOnly: true });
         payload = cloudRecord ? getCloudPayload(cloudRecord) : null;
@@ -836,6 +841,9 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
       data[getKey('construction_checklist', projectId)] = JSON.stringify(payload.checklist || []);
       data[getKey('construction_crew_records', projectId)] = JSON.stringify(payload.crewRecords || []);
       data[getKey('construction_teams', projectId)] = JSON.stringify(payload.teams || []);
+      if (payload.tombstones && typeof payload.tombstones === 'object' && !Array.isArray(payload.tombstones)) {
+        data[getKey('construction_tombstones', projectId)] = JSON.stringify(payload.tombstones);
+      }
       data[getKey('construction_updated_at', projectId)] = String(payload.updatedAt || projectInfo?.updatedAt || Date.now());
       onProgress?.('project', projectIndex + 1, uniqueIds.length, projectName);
     }
