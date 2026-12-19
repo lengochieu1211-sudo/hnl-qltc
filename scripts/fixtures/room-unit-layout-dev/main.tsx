@@ -14,6 +14,8 @@ import {createFloorMetricCalibration} from '../../../src/utils/highlightMetricGe
 import {recalculateLinkedRoomQuantities} from '../../../src/utils/roomQuantityAutoUpdate';
 import type { FloorPlan, RoomProgressItem, WorkVolume, InventoryItem, MaterialNorm, DefectItem } from '../../../src/types';
 import '../../../src/index.css';
+import '../../../src/styles/desktopWorkspaceGeminiModules.css';
+import '../../../src/styles/desktopWorkspacePro.css';
 import '../../../src/styles/desktopWorkspace.css';
 import '../../../src/styles/desktopWorkspaceDeep.css';
 import '../../../src/styles/desktopWorkspaceCompact.css';
