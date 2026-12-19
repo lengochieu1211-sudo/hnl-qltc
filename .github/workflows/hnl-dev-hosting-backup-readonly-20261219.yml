@@ -41,6 +41,8 @@ jobs:
           const live=c.find(x=>x.name?.endsWith('/channels/live'));
           const v=live?.release?.version?.name;
           if(!v)process.exit(1);
+          const active=live?.release?.version;
+          console.log(JSON.stringify({retainedReleaseCount:live?.retainedReleaseCount??null,liveVersionStatus:active?.status??null,liveFileCount:active?.fileCount??null,liveReleaseTime:live?.release?.releaseTime??null}));
           const previews=c.filter(x=>x!==live);
           const automatic=previews.filter(x=>x.name?.split('/').at(-1)?.startsWith('hnl-auto-backup-'));
           const sameVersion=previews.filter(x=>x.release?.version?.name===v);
