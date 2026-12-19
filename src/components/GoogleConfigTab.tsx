@@ -70,6 +70,8 @@ import {
 
 declare const __BUILD_TIME__: string;
 
+const LazyProjectPhotoLibrary = React.lazy(() => import('./ProjectPhotoLibrary').then(module => ({ default: module.ProjectPhotoLibrary })));
+
 interface GoogleConfigTabProps {
   projectName: string;
   setProjectName: (name: string) => void;
@@ -94,6 +96,7 @@ interface GoogleConfigTabProps {
   onDriveSyncUp: (customFolderId?: string) => Promise<{ success: boolean; message?: string; error?: string }>;
   onDriveSyncDown: (customFolderId?: string, forceOverwrite?: boolean) => Promise<{ success: boolean; updated?: boolean; message?: string; error?: string }>;
   activeProjectId?: string;
+  photoLibraryAccessUid?: string;
   
   // Local File Auto Save props
   localFileHandle?: any;
@@ -171,6 +174,7 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
   onDriveSyncUp,
   onDriveSyncDown,
   activeProjectId,
+  photoLibraryAccessUid,
   
   localFileHandle,
   localSyncStatus = 'idle',
@@ -827,6 +831,14 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
             <WindowsDesktopSyncBridgeCard activeProjectId={activeProjectId} userRole={userRole} />
             {syncCenterContent}
           </div>
+        </SettingsAccordionCard>
+      )}
+
+      {photoLibraryAccessUid && activeProjectId && roleResolved && (
+        <SettingsAccordionCard key={activeProjectId + ':' + photoLibraryAccessUid} id="project-photo-library" icon={Layers3} title="Thư viện ảnh dự án" description="Chỉ xem, lọc và tải ảnh đã đồng bộ." lazy unmountOnClose>
+          <React.Suspense fallback={<div>Đang mở thư viện ảnh...</div>}>
+            <LazyProjectPhotoLibrary projectId={activeProjectId} accessUid={photoLibraryAccessUid} projectName={projectName} floorPlans={floorPlans} crewRecords={fullAppData?.crewRecords || []} defects={fullAppData?.defects || []} inventory={fullAppData?.inventory || []} />
+          </React.Suspense>
         </SettingsAccordionCard>
       )}
 

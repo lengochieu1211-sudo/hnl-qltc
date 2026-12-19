@@ -8872,6 +8872,7 @@ function AuthenticatedApp() {
               setAutoSyncEnabled={setAutoSyncEnabled}
               onDriveSyncUp={!FIREBASE_ONLY_RUNTIME ? handleDriveSyncUp : undefined}
               onDriveSyncDown={!FIREBASE_ONLY_RUNTIME ? handleDriveSyncDown : undefined}
+              photoLibraryAccessUid={isOnline && isProjectRoleResolved && projectRoleAllowed && projectRoleSource === 'cloud' ? getCurrentRealFirebaseUser()?.uid : undefined}
               activeProjectId={activeProjectId}
               localFileHandle={localFileHandle}
               localSyncStatus={localSyncStatus}

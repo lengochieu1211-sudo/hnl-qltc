@@ -1,0 +1,11 @@
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {GoogleConfigTab} from '../../../src/components/GoogleConfigTab';
+import {APP_ENVIRONMENT,FIREBASE_EMULATOR_ENABLED,FIREBASE_EMULATOR_PROJECT_ID,signInWithEmulatorTestAccount} from '../../../src/lib/firebaseBase';
+import '../../../src/index.css';
+if (APP_ENVIRONMENT!=='DEV'||!FIREBASE_EMULATOR_ENABLED||FIREBASE_EMULATOR_PROJECT_ID!=='demo-hnl-qltc-dev') throw Error('Isolated emulator only');
+const role=new URLSearchParams(location.search).get('role')==='ADMIN'?'ADMIN':'VIEWER';
+const root=createRoot(document.getElementById('root')!);
+const parents:any={crewRecords:[{id:'C',date:'2026-12-16',teamName:'Đội mẫu',taskDescription:'Công việc mẫu',floorId:'F'}],defects:[],inventory:[],floorPlans:[{id:'F',floorName:'Tầng mẫu',imageUrl:'',uploadedAt:'2026-12-16',imageRevision:1,imageCloudRevision:1,storageProvider:'firestore-fallback',cloudFileId:'firestore:F',imageMimeType:'image/png',imageFileSize:68}]};
+const noop=()=>{};
+void signInWithEmulatorTestAccount(role).then(user=>root.render(<GoogleConfigTab projectName="Công trình mẫu" setProjectName={noop} contractorName="" setContractorName={noop} inspectorName="" setInspectorName={noop} projectLocation="" setProjectLocation={noop} floorPlans={parents.floorPlans} structureConfig={{enabled:false,label:'Khu',groups:[],defaultGroupId:''}} onSyncAll={async()=>({success:true})} isSyncing={false} fullAppData={parents} driveSyncStatus="idle" driveLastSyncTime={null} autoSyncEnabled={false} setAutoSyncEnabled={noop} onDriveSyncUp={async()=>({success:true})} onDriveSyncDown={async()=>({success:true})} activeProjectId="gallery-ro-A" userRole={role} roleResolved photoLibraryAccessUid={user.uid}/>)).catch(e=>root.render(<p role="alert">{String(e)}</p>));

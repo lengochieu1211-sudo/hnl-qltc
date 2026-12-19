@@ -5,6 +5,7 @@ import {
   getDoc,
   getDocFromServer,
   getDocs,
+  getDocsFromServer,
   orderBy,
   query,
   runTransaction,
@@ -927,6 +928,30 @@ function parseStoragePointer(plan: FloorPlan): { provider: string; path: string 
   if (raw.startsWith('r2:')) return { provider: 'r2', path: raw.slice(3) };
   if (raw.startsWith('storage:')) return { provider: 'firebase-storage', path: raw.slice('storage:'.length) };
   return { provider: '', path: '' };
+}
+
+/** The gallery must not downgrade a new object pointer to older chunks or device cache. */
+export async function downloadGalleryFloorPlanBlobFromCloud(projectId: string, plan: FloorPlan): Promise<Blob | null> {
+  if (!projectId || !isFloorPlanCloudBinaryReady(plan) || plan.deletedAt != null) return null;
+  const pointer = parseStoragePointer(plan);
+  let blob: Blob | null = null;
+  if (pointer.path && (pointer.provider === 'r2' || pointer.provider === 'firebase-storage')) {
+    blob = await downloadBinaryBlob(pointer.provider, pointer.path);
+  } else if (plan.storageProvider === 'firestore-fallback' || String(plan.cloudFileId || '').startsWith('firestore:')) {
+    const meta = await getDocFromServer(doc(db, 'projects', projectId, 'floor_plan_images', plan.id));
+    if (!meta.exists() || meta.metadata.hasPendingWrites || meta.data().deleted) return null;
+    const chunks = query(collection(meta.ref, 'chunks'), orderBy('index', 'asc'));
+    const snap = await getDocsFromServer(chunks);
+    const expected = Number(meta.data().chunkCount || 0);
+    if (snap.empty || snap.metadata.hasPendingWrites || (expected > 0 && snap.size !== expected)) return null;
+    const parts = snap.docs.map((item, index) => {
+      const data = item.data();
+      return data.index === index && typeof data.data?.toUint8Array === 'function' ? data.data.toUint8Array() as Uint8Array<ArrayBuffer> : null;
+    });
+    if (!parts.every((part): part is Uint8Array<ArrayBuffer> => Boolean(part))) return null;
+    blob = new Blob(parts, { type: plan.imageMimeType || meta.data().mimeType || 'image/jpeg' });
+  }
+  return blob?.size && (!plan.imageFileSize || blob.size === Number(plan.imageFileSize)) ? blob : null;
 }
 
 async function downloadFloorPlanBlobFromCloud(projectId: string, plan: FloorPlan): Promise<{ blob: Blob; source: 'cloud' | 'legacy' } | null> {
