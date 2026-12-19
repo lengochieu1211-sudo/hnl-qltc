@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import net from 'node:net';
+import { spawn } from 'node:child_process';
+import { chromium } from 'playwright';
+
+const port = await new Promise((resolve, reject) => {
+  const server = net.createServer();
+  server.once('error', reject);
+  server.listen(0, '127.0.0.1', () => {
+    const port = server.address().port;
+    server.close(() => resolve(port));
+  });
+});
+const origin = 'http://127.0.0.1:' + port;
+const url = origin + '/scripts/fixtures/guide-local/';
+const vite = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
+  stdio: 'inherit',
+  env: { ...process.env, VITE_APP_ENV: 'DEV', VITE_RUNTIME_BACKEND: 'firebase-only', VITE_USE_FIREBASE_EMULATORS: 'true', VITE_FIREBASE_EMULATOR_PROJECT_ID: 'demo-hnl-qltc-dev' },
+});
+let browser;
+try {
+  let ready = false;
+  for (let i = 0; i < 120; i++) {
+    try { if ((await fetch(url)).ok) { ready = true; break; } } catch {}
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  assert(ready, 'Fixture did not start');
+  const portable = process.env.CHROMIUM_MODULE
+    ? (await import(process.env.CHROMIUM_MODULE)).default
+    : null;
+  for (const width of [1280, 393]) {
+    browser = await chromium.launch(portable
+      ? { executablePath: await portable.executablePath(), args: [...portable.args, '--no-proxy-server'] }
+      : { executablePath: process.env.CHROMIUM_PATH, args: ['--no-sandbox', '--no-proxy-server'] });
+    const context = await browser.newContext({ viewport: { width, height: width === 393 ? 852 : 800 }, locale: 'vi-VN', serviceWorkers:'block', hasTouch: width === 393, isMobile: width === 393 });
+    await context.route('**/*', async route => route.request().url().startsWith(origin + '/') ? route.fulfill({response: await route.fetch({timeout:30000})}) : route.abort());
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('console', m => { if(m.type()==='error') console.log('CHROME',m.text()); });
+    await page.goto(url, {waitUntil:'domcontentloaded',timeout:90000});
+    const mobile = width === 393;
+    await page.locator(`[data-hnl-guide-platform="${mobile ? 'mobile' : 'pc'}"][aria-pressed="true"]`).waitFor();
+    const search = page.getByRole('searchbox');
+    await search.fill('bang chinh nhanh');
+    await page.locator('[data-hnl-guide-topic="stock-quick-edit"]').click();
+    const article = page.locator('[data-hnl-guide-current-topic="stock-quick-edit"]');
+    await article.locator('[data-hnl-guide-checks]').getByRole('heading', {name:'Kiểm tra sau thao tác'}).waitFor();
+    const img = article.getByRole('img');
+    await img.scrollIntoViewIfNeeded();
+    await img.evaluate(el => el.decode());
+    const src = await img.getAttribute('src');
+    assert.match(src, mobile ? /393x852/ : /1280x800/);
+    const fullSize = article.getByRole('link', {name: 'Mở ảnh cỡ đầy đủ'});
+    assert.equal(await fullSize.getAttribute('href'), src);
+    assert.equal(await fullSize.getAttribute('rel'), 'noopener noreferrer');
+    const opposite = mobile ? 'pc' : 'mobile';
+    await page.locator(`[data-hnl-guide-platform="${opposite}"]`).click();
+    await article.locator(`[data-hnl-guide-steps="${opposite}"]`).waitFor();
+    await search.fill('ghi de hoan toan');
+    const restore = page.locator('[data-hnl-guide-topic="settings-json-restore"]');
+    await restore.click();
+    await page.getByText(/Tạo dự án mới độc lập/).first().waitFor();
+    await search.fill('zzzznotopic');
+    await page.getByText(/Không có chủ đề khớp/).waitFor();
+    await search.fill('bang chinh nhanh');
+    await page.locator('[data-hnl-guide-topic="stock-quick-edit"]').click();
+    await page.locator(`[data-hnl-guide-platform="${mobile ? 'mobile' : 'pc'}"]`).click();
+    if (mobile) await article.scrollIntoViewIfNeeded();
+    await page.evaluate(() => document.fonts.ready);
+    assert.deepEqual(errors, []);
+    const dimensions = page.viewportSize();
+    if (process.argv[2]) await page.screenshot({path:`${process.argv[2]}/guide-check-${width}x${dimensions.height}.png`, animations:'disabled'});
+    console.log(`HNL GUIDE ${width}px PASS: device, search, screenshot, full-size link, restore and no results`);
+    await browser.close();
+    browser = undefined;
+  }
+} finally {
+  await browser?.close();
+  vite.kill();
+}

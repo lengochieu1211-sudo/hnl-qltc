@@ -1,13 +1,19 @@
 /**
  * HNL QLTC – in-app, read-only user guide.
- * UI names refer to DEV 21420a955 (2026-10-24). The Golden screenshots are
- * reference images, not authorisation to make changes or a claim of Native Golden.
+ * UI labels follow the current shipped controls. Test screenshots use
+ * synthetic data; uncaptured topics keep a labelled diagram.
  */
 export interface GuideTopic {
   id: string;
   title: string;
   summary: string;
   steps: string[];
+  pcEntry?: string;
+  mobileEntry?: string;
+  pcSteps?: string[];
+  mobileSteps?: string[];
+  verify?: string[];
+  imageCaption?: string;
   mobileNote?: string;
   caution?: string;
   example?: string;
@@ -55,12 +61,19 @@ export const guideGroups: GuideGroup[] = [
         'Cuộn dọc nội dung; mở từng thẻ/cửa sổ để xem chức năng bên trong.',
         'Sử dụng nút Đóng hoặc thao tác Back của hệ thống để trở về đúng màn hình.'
       ],{mobileImage:image('mobile'),mobileNote:'Không cần bật “Trang web cho máy tính”; nên dùng giao diện di động mặc định.'}),
+      T("guide-search","Tìm thao tác trong sổ tay","Tìm theo tên nút hoặc chức năng đang dùng.",[
+        "Chọn Máy tính (PC) hoặc Điện thoại để xem đường dẫn cho máy đang dùng.",
+        "Gõ tên nút, chẳng hạn «Xuất JSON», «Bảng chỉnh nhanh» hoặc «Chia sẻ báo cáo quân số».",
+        "Mở chủ đề khớp ở mục lục. Làm từng bước, đọc phần Kiểm tra sau thao tác trước khi đóng."
+      ],{pcEntry:"Cài đặt → Hướng dẫn sử dụng & Trợ giúp.",
+        mobileEntry:"Thêm → Cài đặt → Hướng dẫn sử dụng & Trợ giúp.",
+        verify:["Ảnh chụp và sơ đồ có nhãn khác nhau; chưa có ảnh không có nghĩa là tính năng không tồn tại."]}),
       T('sync-status','Đọc trạng thái đồng bộ','Phân biệt dữ liệu mới trên máy và dữ liệu đã có trên Cloud.',[
         'Xem biểu tượng/trạng thái kết nối và thông tin đồng bộ hiện trên giao diện.',
         'Nếu đang offline, giữ ứng dụng và dữ liệu cục bộ; không coi dữ liệu là đã xuất hiện ở thiết bị khác.',
         'Khi có mạng, mở Trung tâm đồng bộ trong Cài đặt để đối chiếu trạng thái và hàng đợi.',
         'Đăng nhập thiết bị khác để kiểm tra dữ liệu/ảnh thật sau khi đồng bộ hoàn tất.'
-      ],{caution:'Tin nhắn offline và một số hàng đợi vẫn thuộc nhóm cần kiểm toán P1; không đóng ứng dụng ngay khi còn tác vụ chờ.'})
+      ],{caution:'Không đóng ứng dụng hoặc xóa bộ nhớ khi còn tác vụ chờ.'})
     ]
   },
   {
@@ -99,12 +112,13 @@ export const guideGroups: GuideGroup[] = [
     desktopEntry:'Chọn Mặt bằng trên thanh điều hướng trái.',
     mobileEntry:'Chạm Mặt bằng ở thanh điều hướng dưới.',
     topics:[
-      T('floor-list','Chọn khu, tầng và mặt bằng','Đúng tầng và đúng căn trước khi đánh dấu.',[
-        'Mở danh sách mặt bằng và chọn đúng Khu/Khối, Tầng.',
-        'Kiểm tra tên hoặc mã tầng; với tên tầng giống nhau, dùng đúng nhóm Khu/Khối.',
-        'Chọn mặt bằng tương ứng và đợi ảnh/PDF hiển thị rõ.',
-        'Xác minh căn/vị trí trực tiếp trên mặt bằng trước khi thao tác.'
-      ],{caution:'Không suy luận tầng chỉ từ tên khi nhiều khu cùng có Tầng 1.'}),
+      T("floor-list","Chọn đúng khu, tầng và căn","Xác nhận đúng vị trí trước khi xem hoặc chấm điểm trên mặt bằng.",[
+        "Kiểm tra tên công trình ở đầu màn hình.",
+        "Mở bộ lọc khu/khối. Tên bộ lọc có thể là Xưởng theo cấu hình dự án; bỏ chọn «Tất cả» nếu chỉ cần một khu.",
+        "Chọn tầng trong khu vừa lọc, chờ bản vẽ hiển thị. Nếu cần, mở danh sách căn và chọn đúng mã căn.",
+        "Khi đổi khu, kiểm tra lại tầng và căn đang chọn trước khi ghi dữ liệu."
+      ],{verify:["Tên khu và tên tầng đúng với bản vẽ.","Bản vẽ đã tải; vị trí căn khớp hồ sơ trước khi thêm Defect."],
+        caution:"Hai khu có thể cùng tên Tầng 1. Đừng chỉ dựa vào tên tầng."}),
       T('floor-upload','Thêm hoặc thay mặt bằng','Quản lý bản vẽ đúng quyền và không mất liên kết.',[
         'Mở phần quản lý mặt bằng của tầng.',
         'Nếu được cấp quyền, chọn chức năng thêm/thay và chọn ảnh/PDF nguồn.',
@@ -154,12 +168,13 @@ export const guideGroups: GuideGroup[] = [
     desktopEntry:'Chọn Quân số ở thanh điều hướng trái.',
     mobileEntry:'Chạm Quân số ở thanh dưới.',
     topics:[
-      T('crew-daily','Nhập quân số theo ngày','Theo dõi đội, công việc, số người và địa điểm.',[
-        'Chọn ngày báo cáo và đúng dự án/khu/tầng.',
-        'Chọn đội thi công hoặc nhân sự theo danh mục hiện có.',
-        'Điền số lượng, công việc thực tế, ghi chú cần thiết.',
-        'Lưu và kiểm tra dòng mới trong bảng quân số/ngày.'
-      ],{example:'Ví dụ: Đội trần chìm 8 người thi công tầng 3 khu B.'}),
+      T("crew-daily","Ghi nhận quân số theo ngày và ca","Nhập số người thực tế theo đội, vị trí và ca.",[
+        "Mở Quân số, chọn ngày báo cáo rồi bấm Ghi nhận quân số.",
+        "Chọn đội, khu/tầng và hạng mục. Điền nhiệm vụ hoặc công đoạn thực hiện theo đúng vị trí.",
+        "Nhập số người vào các ca Sáng, Chiều, Tối theo thực tế; chỉ điền ghi chú và ảnh khi cần.",
+        "Lưu, rồi mở lại đúng dòng của ngày và đội để kiểm tra."
+      ],{verify:["Đúng ngày, đội và vị trí.","Các ô ca khớp với nhật ký hiện trường; tổng ca không phải số người duy nhất."],
+        example:"Đội A: 5 người ca sáng và 5 người ca chiều có thể là cùng 5 người."}),
       T('crew-photos','Gắn ảnh nhật ký hiện trường','Minh chứng thực tế theo đúng bản ghi.',[
         'Mở mục quân số/nhật ký phù hợp.',
         'Chọn ảnh hiện trường, kiểm tra ngày, góc chụp và nội dung.',
@@ -172,18 +187,24 @@ export const guideGroups: GuideGroup[] = [
         'Mở bản ghi để xem ảnh và thông tin chi tiết.',
         'Nếu chỉnh sửa bản ghi cũ, kiểm tra quyền và lịch sử thay đổi.'
       ]),
-      T('crew-copy','Sao chép nhật ký sang ngày khác','Phân biệt sao chép bổ sung và sao chép đè toàn ngày.',[
-        'Chọn ngày nguồn và ngày đích.',
-        'Xem kỹ cảnh báo nếu ngày đích đã có dữ liệu.',
-        'Đối chiếu số dòng và phạm vi trước khi xác nhận sao chép đè.',
-        'Kiểm tra dữ liệu ngày đích sau đồng bộ; phục hồi nếu nhầm.'
-      ],{caution:'Cơ chế sao chép đè ngày có thể thay toàn bộ bản ghi ngày đích; tuyệt đối không xác nhận khi chưa kiểm tra.'}),
-      T('crew-report','Xuất báo cáo quân số','Kiểm tra số liệu, chia sẻ và xuất file.',[
-        'Mở bộ lọc báo cáo Quân số, chọn khoảng ngày và nhóm/tầng.',
-        'Xem lại bảng tổng hợp và các hình ảnh minh chứng.',
-        'Chọn hình thức xuất/chia sẻ được hỗ trợ.',
-        'Mở file xuất kiểm tra định dạng, ngày và tổng số người.'
-      ],{desktopImage:image('crew-share-1280x800'),mobileImage:image('crew-share-393x852')})
+      T("crew-copy","Sao chép quân số sang ngày khác","Kiểm tra ngày nguồn và ngày đích trước khi xác nhận.",[
+        "Đọc ngày đang mở; đó là ngày nguồn. Chọn ngày đích trong cửa sổ sao chép.",
+        "Kiểm tra phạm vi bản ghi và cảnh báo nếu ngày đích đã có dữ liệu.",
+        "Chỉ xác nhận sau khi đối chiếu ngày, đội và nội dung cần sao chép.",
+        "Mở ngày đích để đối chiếu từng đội và ca."
+      ],{pcEntry:"Quân số → Sao chép quân số.",
+        mobileEntry:"Quân số → Sao chép.",
+        caution:"Nếu chọn sao chép đè cả ngày, bản ghi ngày đích có thể bị thay. Kiểm tra ngày đích trước."}),
+      T("crew-report","Xuất hoặc chia sẻ báo cáo quân số","Lọc đúng phạm vi và xem trước trước khi gửi.",[
+        "Chọn Ngày hoặc Khoảng ngày, rồi kiểm tra công trình và đội được chọn.",
+        "Mở bảng xem trước; đối chiếu ngày, đội, tên tầng và số người từng ca.",
+        "Chọn Nội dung, Ảnh hoặc Excel. Nếu dùng Excel, chọn Tải Excel hoặc Chia sẻ Excel.",
+        "Mở tệp đã tải để kiểm tra trước khi gửi."
+      ],{pcEntry:"Quân số → Chia sẻ báo cáo quân số.",
+        mobileEntry:"Quân số → Chia sẻ.",
+        desktopImage:image('crew-share-1280x800'),
+        mobileImage:image('crew-share-393x852'),
+        verify:["Tệp mở được và đúng khoảng ngày, đúng đội.","Nếu chỉ sửa số liệu, dùng màn Quân số hoặc Quản lý dữ liệu, không sửa trong bảng xem trước báo cáo."]})
     ]
   },
   {
@@ -191,36 +212,53 @@ export const guideGroups: GuideGroup[] = [
     desktopEntry:'Chọn Kho ở thanh điều hướng bên trái.',
     mobileEntry:'Chạm Kho ở thanh điều hướng dưới.',
     topics:[
-      T('stock-catalog','Danh mục vật tư','Tra mã vật tư, quy cách, đơn vị và nhóm.',[
-        'Mở danh mục vật tư trong phân hệ Kho.',
-        'Tìm theo tên/mã, kiểm tra đơn vị tính và nhóm vật tư.',
-        'Nếu có quyền quản lý, thêm hoặc sửa đúng trường danh mục.',
-        'Kiểm tra liên kết của vật tư với phiếu cũ trước khi đổi mã/tên.'
-      ],{desktopImage:image('catalog-click-1280x800'),mobileImage:image('catalog-click-393x852')}),
-      T('stock-in','Tạo phiếu nhập kho','Nhập vật tư và ghi nhận chứng từ.',[
-        'Mở danh sách phiếu, chọn tạo phiếu Nhập.',
-        'Chọn ngày, nguồn nhập, vật tư, đơn vị và số lượng.',
-        'Kiểm tra số phiếu và dòng vật tư trùng trước khi lưu.',
-        'Đợi xác nhận lưu, mở lại phiếu và đối chiếu số dư kho.'
-      ],{caution:'Không bấm lưu lặp liên tục khi mạng yếu; kiểm tra danh sách phiếu để tránh nhập trùng.'}),
-      T('stock-out','Tạo phiếu xuất kho','Theo dõi vật tư xuất cho đội và công việc.',[
-        'Mở phiếu Xuất, chọn ngày và đối tượng nhận.',
-        'Chọn vật tư theo mã, nhập khối lượng hoặc số lượng xuất.',
-        'Kiểm tra tồn khả dụng, đơn vị và mục đích sử dụng.',
-        'Lưu, mở phiếu và đối chiếu ảnh hưởng tồn kho.'
-      ],{caution:'Tồn kho đang có rủi ro kiểm toán liên kết phiếu–số dư P1-07; với số liệu quan trọng cần kiểm chứng bằng chứng từ.'}),
-      T('stock-balance','Kiểm tra tồn kho & đối chiếu phiếu','Tồn phải khớp nhập – xuất – điều chỉnh hợp lệ.',[
-        'Mở báo cáo tồn kho, chọn dự án/kho/nhóm vật tư.',
-        'So sánh số dư với các phiếu nhập, xuất đã lưu.',
-        'Kiểm tra phiếu bị xóa mềm/khôi phục hoặc chờ đồng bộ.',
-        'Nếu lệch, ghi nhận mã vật tư và chứng từ; không sửa thẳng balance bằng cách không kiểm soát.'
-      ],{caution:'P1-07: Rules balance chưa chứng nhận bắt buộc ledger đối ứng; không dùng chỉnh số dư trực tiếp để vá lệch.'}),
-      T('stock-request','Đơn đặt hàng và nhu cầu vật tư','Lập yêu cầu và theo dõi trạng thái.',[
-        'Mở phần yêu cầu/đơn đặt hàng hoặc nhu cầu vật tư.',
-        'Chọn nhóm vật tư, khối lượng, đơn vị và dự án/khu tương ứng.',
-        'Kiểm tra trạng thái bản nháp, chờ gửi và đã đồng bộ.',
-        'Đối chiếu đơn từ tài khoản khác trước khi dùng làm cơ sở mua hàng.'
-      ]),
+      T("stock-catalog","Tra danh mục vật tư và thiết bị","Xem đúng nhóm, đơn vị và số liệu trước khi lập phiếu.",[
+        "Chọn Vật tư hoặc Thiết bị trong danh mục.",
+        "Gõ tên để lọc. Mở dòng cần xem và so sánh tên, đơn vị, nhóm với chứng từ.",
+        "Dùng số liệu ở cột nhập, xuất và tồn để đối chiếu; chuyển Nhật ký nhập/xuất nếu cần xem mã phiếu."
+      ],{pcEntry:"Kho → Danh mục kho.",
+        mobileEntry:"Kho → Danh mục.",
+        desktopImage:image('catalog-click-1280x800'),
+        mobileImage:image('catalog-click-393x852'),
+        verify:["Không nhầm cùng tên nhưng khác vật tư/thiết bị hoặc khác đơn vị."]}),
+      T("stock-in","Tạo phiếu nhập kho","Ghi nhận từ chứng từ nhập, không dùng màn Đặt hàng.",[
+        "Ở Kho, bấm Nhập kho; chọn Vật tư hoặc Thiết bị, rồi chọn mặt hàng.",
+        "Kiểm tra đơn vị tính, nhập số lượng, ngày, người/nguồn giao và ghi chú theo chứng từ.",
+        "Lưu một lần, rồi vào Nhật ký nhập/xuất tìm mã phiếu vừa tạo.",
+        "Mở phiếu và so lại mặt hàng, đơn vị và số lượng với chứng từ."
+      ],{verify:["Phiếu thuộc đúng công trình, đúng loại Nhập và đúng số lượng."],
+        caution:"Nếu ứng dụng còn báo chờ hoặc mất mạng, tìm phiếu vừa lưu trước khi nhập lại."}),
+      T("stock-out","Tạo phiếu xuất kho","Ghi mặt hàng xuất cho đúng đội và mục đích.",[
+        "Ở Kho, bấm Xuất kho; chọn Vật tư hoặc Thiết bị và đúng dòng hàng.",
+        "Nhập số lượng, ngày và người nhận. Chọn mục đích và liên kết khu/tầng/đội nếu biểu mẫu yêu cầu.",
+        "So đơn vị với phiếu gốc; kiểm tra số tồn khả dụng trước khi lưu.",
+        "Tìm lại mã phiếu trong Nhật ký nhập/xuất và đối chiếu số tồn sau khi lưu."
+      ],{verify:["Đúng đơn vị, người nhận và mục đích.","Tồn thay đổi theo số lượng trên phiếu đã lưu."],
+        caution:"Không nhập lại phiếu nếu đang chờ đồng bộ; tra Nhật ký trước."}),
+      T("stock-quick-edit","Sửa nhiều phiếu trong Bảng chỉnh nhanh","Chọn đúng loại phiếu, xem dòng thay đổi và xác nhận trước khi lưu.",[
+        "Chọn tab Nhập kho hoặc Xuất kho. Kiểm tra số dòng và bộ lọc.",
+        "Chỉnh các ô được phép. Cột Tên hiện tại chỉ để xem; lấy mã phiếu làm mốc đối chiếu.",
+        "Bấm Lưu thay đổi. Nếu có hộp xác nhận, đọc lại số dòng và bấm Đồng ý khi đúng.",
+        "Trở lại Nhật ký và đối chiếu từng mã phiếu sau khi cập nhật."
+      ],{pcEntry:"Kho → Quản lý dữ liệu → Bảng chỉnh nhanh.",
+        mobileEntry:"Kho → Quản lý dữ liệu → Bảng chỉnh nhanh. Vuốt ngang trong bảng để xem Tên hiện tại, ĐVT và Số lượng.",
+        verify:["Mã phiếu, loại phiếu và đơn vị sau lưu đúng với phần đã duyệt."],
+        desktopImage:image('warehouse-quick-edit-1280x800'), mobileImage:image('warehouse-quick-edit-393x852'),
+        imageCaption:"Ảnh chụp Bảng chỉnh nhanh trên bản DEV với dữ liệu mẫu. Ảnh điện thoại dùng khung màn hình mô phỏng.",
+        caution:"Không xóa hàng loạt khi bộ lọc đang ẩn các dòng đã chọn."}),
+      T("stock-balance","Đối chiếu tồn kho và định mức","Phân biệt số tồn thực tế và nhu cầu theo định mức.",[
+        "Kho → Tồn kho hoặc Danh mục; kiểm tra cùng mặt hàng và cùng đơn vị.",
+        "Đối chiếu tổng nhập, tổng xuất và phiếu điều chỉnh hoặc khôi phục đã xác nhận.",
+        "Nếu chứng từ còn đơn vị cũ thì xem riêng từng đơn vị. Chỉ quy đổi khi có hệ số đã được xác nhận.",
+        "Nếu vẫn lệch, ghi lại mã phiếu, thời điểm và trạng thái đồng bộ trước khi báo người quản trị."
+      ],{example:"Định mức 100 tấm không phải 100 hộp. Khi chưa xác nhận số tấm mỗi hộp, giữ hai đơn vị riêng.",
+        caution:"Không chỉnh trực tiếp số dư để che phiếu thiếu hoặc sai chứng từ."}),
+      T("stock-request","Đặt hàng và nhu cầu vật tư","Bản nháp đặt hàng không phải phiếu nhập/xuất kho.",[
+        "Ở Kho, mở Đặt hàng nếu nút này được hiển thị và chọn tab vật tư hoặc thiết bị.",
+        "Kiểm tên, đơn vị và lượng dự kiến; nếu nhập khối lượng theo đơn vị, kiểm riêng cột kg.",
+        "Xem trạng thái bản nháp và kết quả đồng bộ trước khi chia sẻ hoặc xuất.",
+        "Khi hàng thực tế về, lập phiếu Nhập kho riêng theo chứng từ."
+      ],{verify:["Đổi bản nháp đặt hàng không tự làm tăng hoặc giảm số tồn."]}),
       T('stock-export','Xuất/chia sẻ phiếu kho','Tải Excel/PDF đúng biểu mẫu.',[
         'Mở phiếu hoặc danh sách phiếu và chọn thao tác Xuất/Chia sẻ.',
         'Chọn định dạng PDF, Excel hoặc ảnh nếu màn hình cung cấp.',
@@ -258,18 +296,21 @@ export const guideGroups: GuideGroup[] = [
         'Kiểm tra đơn vị, công thức và các liên kết liên quan.',
         'Lưu, mở lại dòng để xác nhận ID tầng không đổi khi chỉ sửa ô khác.'
       ],{caution:'Nếu các khu có tên tầng giống nhau, cần xác nhận đúng Khu/Khối trước khi lưu.'}),
-      T('quick-edit','Bảng chỉnh nhanh','Nhập/sửa hàng loạt và lưu an toàn.',[
-        'Mở Bảng chỉnh nhanh tại đúng phân hệ, chọn các dòng cần làm việc.',
-        'Lọc theo hạng mục, tầng hoặc khóa tìm kiếm.',
-        'Chỉnh nội dung, kiểm tra ô đổi màu hoặc cảnh báo trước khi bấm Lưu.',
-        'Sau lưu, đối chiếu các dòng được thay đổi, đặc biệt nếu trước đó có lọc/ẩn hàng.'
-      ],{caution:'Đang kiểm toán trường hợp chọn dòng A rồi lọc ẩn A nhưng bấm Xóa; tránh xóa nhiều dòng khi bộ lọc thay đổi.'}),
-      T('excel-io','Nhập/xuất Excel khối lượng','Kiểm tra định dạng số, tên và ID kỹ thuật.',[
-        'Chọn tệp Excel/nguồn nhập đúng biểu mẫu phần mềm.',
-        'Xem trước dữ liệu, dấu thập phân, tên tầng và hạng mục.',
-        'Chỉ xác nhận sau khi kiểm tra số dòng mới, dòng sửa và xung đột.',
-        'Xuất Excel đối chiếu lại số lượng, đơn vị, công thức và bảng nguồn.'
-      ]),
+      T("quick-edit","Bảng chỉnh nhanh khối lượng","Sửa nhiều dòng theo đúng tầng, hạng mục và đơn vị.",[
+        "Kiểm tra bộ lọc tầng, khu hoặc phạm vi đang dùng.",
+        "Nhìn bậc hạng mục chính/con trước khi chỉnh; đọc đơn vị ở đúng hàng.",
+        "Chỉ đổi những ô cần thiết. Xem dòng đã sửa trước khi bấm Lưu thay đổi và đọc hộp xác nhận.",
+        "Quay lại Khối lượng để đối chiếu lại hàng và đơn vị ở đúng tầng."
+      ],{pcEntry:"Khối lượng → Quản lý dữ liệu → Bảng chỉnh nhanh.",
+        mobileEntry:"Thêm → Khối lượng → Quản lý dữ liệu → Bảng chỉnh nhanh.",
+        mobileNote:"Có thể cuộn ngang bảng; đừng nhập lệch cột ĐVT và khối lượng.",
+        verify:["Chỉnh đúng hạng mục chính/con, không đổi phạm vi do bộ lọc."]}),
+      T("excel-io","Nhập/xuất Excel khối lượng","Phân biệt file báo cáo và file dùng để chỉnh sửa rồi nhập lại.",[
+        "Trong Khối lượng, dùng Xuất hạng mục để chỉnh sửa nếu cần nhập lại. File báo cáo không thay mẫu nhập.",
+        "Giữ các cột mã nhận diện, tầng và đơn vị khi chỉnh Excel. Không điền số nếu chưa rõ dấu thập phân.",
+        "Khi nhập lại, đọc màn xem trước: dòng thêm, dòng sửa và dòng có xung đột.",
+        "Xác nhận sau khi đối chiếu phạm vi, rồi mở lại một vài hàng đại diện để kiểm."
+      ],{caution:"Đừng sửa hoặc bỏ cột mã nhận diện để ghép theo tên khi nhiều tầng/hạng mục giống nhau."}),
       T('norms','Định mức vật tư','Dùng định mức theo hạng mục và phiên bản.',[
         'Mở danh sách Định mức trong Khối lượng hoặc Cài đặt/Quản lý mẫu.',
         'Chọn hạng mục và định mức tương ứng, đối chiếu đơn vị.',
@@ -331,7 +372,7 @@ export const guideGroups: GuideGroup[] = [
         'Gắn ảnh/tệp nếu cần và xem trước trước khi gửi.',
         'Bấm Gửi, đợi trạng thái được lưu hoặc đồng bộ.',
         'Kiểm tra nội dung xuất hiện từ tài khoản nhận trước khi đóng phiên.'
-      ],{caution:'Tin offline chưa lưu bền vào outbox có nguy cơ mất khi tải lại trang (P1-02). Nếu đang mất mạng, không coi “đã xếp hàng” là chắc chắn đã gửi.'}),
+      ],{caution:'Nếu đang mất mạng, không coi “đã xếp hàng” là đã gửi. Sao chép nội dung quan trọng trước khi tải lại trang.'}),
       T('chat-offline','Tin nhắn khi mất mạng','An toàn với mạng yếu, tránh thất lạc.',[
         'Kiểm tra trạng thái mạng trước khi gửi nội dung quan trọng.',
         'Nếu có cảnh báo chờ, giữ nguyên bản nháp hoặc sao chép nội dung quan trọng bên ngoài.',
@@ -357,12 +398,30 @@ export const guideGroups: GuideGroup[] = [
         'Nếu là ADMIN, chỉnh trường cần thiết và lưu.',
         'Kiểm tra tên hiển thị/báo cáo sau đồng bộ trên thiết bị khác.'
       ],{caution:'EDITOR và VIEWER chỉ xem thông tin dự án; không tự vượt quyền.'}),
-      T('settings-sync','Trung tâm đồng bộ & sao lưu','Quan sát tình trạng Cloud và bản sao.',[
-        'Mở thẻ Trung tâm đồng bộ & sao lưu trong Cài đặt.',
-        'Đọc trạng thái kết nối, số lượng bản ghi/ảnh chờ nếu hiển thị.',
-        'Chỉ thực hiện đồng bộ, sao lưu/khôi phục khi đã hiểu nguồn dữ liệu nào là mới nhất.',
-        'Kiểm tra kết quả và so sánh trên thiết bị khác, không ghi đè dữ liệu mù.'
-      ],{caution:'Sao lưu không thay thế xác minh ảnh thật trên R2 hoặc dữ liệu của tài khoản khác.'}),
+      T("settings-sync","Trung tâm đồng bộ và sao lưu","Đọc trạng thái chờ trước khi xuất hoặc khôi phục dữ liệu.",[
+        "Mở Trung tâm đồng bộ & sao lưu trong Cài đặt.",
+        "Kiểm tra kết nối, hàng đợi và ảnh chưa được xác nhận nếu màn hình có hiển thị.",
+        "Nếu còn tác vụ chờ, đợi mạng ổn định trước khi lấy tệp làm bản lưu chính.",
+        "Khi cần lưu bản JSON để dùng lại, mở chức năng Xuất bản sao JSON theo hướng dẫn dưới đây."
+      ],{verify:["Không coi bản ghi nhìn thấy trên một máy là đã đến máy khác khi ứng dụng còn báo chờ."]}),
+      T("settings-json-export","Xuất bản sao JSON","Lưu riêng một công trình hoặc nhiều công trình để khôi phục sau.",[
+        "Kiểm tra đang chọn đúng công trình. Bấm Xuất bản sao JSON.",
+        "Chọn Dự án hiện tại, Chọn nhiều dự án hoặc Tất cả dự án và kiểm lại danh sách.",
+        "Bấm Xuất JSON. Đợi ứng dụng đọc dữ liệu, đóng gói và báo lưu tệp.",
+        "Mở tệp đã tải hoặc kiểm tra tên, mốc ngày và dung lượng trước khi cất."
+      ],{pcEntry:"Mở cửa sổ quản lý công trình → Nhập / Xuất dữ liệu.",
+        mobileEntry:"Mở quản lý công trình → Nhập / Xuất dữ liệu; cuộn đến khu vực nút JSON.",
+        verify:["Đúng công trình/phạm vi, tệp JSON đã xuất xong và mở được."],
+        caution:"Trong chế độ Firebase-only, cần có mạng và quyền ADMIN để kiểm tra dữ liệu máy chủ. Nếu ứng dụng báo không xác minh được dữ liệu hoặc ảnh, không dùng một tệp cũ để ghi đè."}),
+      T("settings-json-restore","Khôi phục từ JSON","Kiểm tra nội dung tệp và dự án đích trước khi ghi.",[
+        "Bấm Khôi phục từ JSON và chọn đúng tệp trên máy.",
+        "Ở bước xem trước, kiểm tên/mã công trình, thời điểm và số bản ghi theo nhóm.",
+        "Nếu cần thử trước, chọn Tạo dự án mới độc lập. Chỉ dùng Ghi đè hoàn toàn bằng dữ liệu tệp sau khi đã sao lưu và xác nhận đúng dự án đích.",
+        "Sau khôi phục, đối chiếu thử Quân số, Kho, Khối lượng và một ảnh mặt bằng."
+      ],{pcEntry:"Mở cửa sổ quản lý công trình → Nhập / Xuất dữ liệu.",
+        mobileEntry:"Mở quản lý công trình → Nhập / Xuất dữ liệu; cuộn đến khu vực nút JSON.",
+        verify:["Kiểm đúng dự án đích và một số dữ liệu, ảnh đại diện."],
+        caution:"Nếu báo lỗi giữa chừng, dừng và đối chiếu phần đã ghi; không mặc định mọi thay đổi đã tự hoàn tác."}),
       T('settings-health','Health Center – kiểm tra dữ liệu','Phát hiện bất nhất trước khi sửa.',[
         'Mở Cài đặt → Trung tâm kiểm tra dữ liệu (Health Center).',
         'Chạy hoặc xem kết quả kiểm tra theo khả năng giao diện.',
@@ -450,12 +509,14 @@ export const guideGroups: GuideGroup[] = [
         'Đọc kết quả và các nguồn tham chiếu nếu hiển thị.',
         'Đối chiếu số liệu quan trọng với bảng gốc; không dùng trả lời AI để trực tiếp xóa/sửa dữ liệu.'
       ],{caution:'AI có thể nhầm số liệu hoặc phạm vi; không coi là bằng chứng nghiệm thu độc lập.'}),
-      T('reports','Xuất và chia sẻ báo cáo','PDF/Excel phải đúng phạm vi và có thể mở lại.',[
-        'Mở chức năng xuất trong đúng phân hệ (Kho, Quân số, Khối lượng, Defect…).',
-        'Chọn bộ lọc ngày/khu/tầng, khổ giấy và loại dữ liệu.',
-        'Xem trước nội dung, hình ảnh, định dạng số và tên tệp.',
-        'Xuất file, mở kiểm tra trên thiết bị đích; chỉ chia sẻ cho người được phép.'
-      ]),
+      T("reports","Xuất báo cáo PDF & Excel","Giới hạn đúng phạm vi và kiểm tra tệp trước khi gửi.",[
+        "Trong Xuất báo cáo PDF & Excel, mở Phạm vi & bộ lọc báo cáo. Chọn Khu/Khối nếu có, rồi chọn Tầng, Căn / Phòng và Đội.",
+        "Chỉ lọc trạng thái, hạng mục, người tạo hoặc ngày ở mục Defect trong phạm vi trên nếu cần. Các bộ lọc này không loại bớt hạng mục khối lượng hay dòng quân số.",
+        "Trong Hạng mục chọn xuất báo cáo, chọn các phần cần có. Nếu xuất PDF, kiểm tra thêm Sắp xếp từng phần trong PDF.",
+        "Bấm Nội dung để xem trước nếu cần, rồi bấm PDF hoặc Excel. Trên điện thoại, cuộn trong cửa sổ báo cáo để thấy các nút xuất."
+      ],{verify:["Mở tệp vừa tải: kiểm tra tên dự án, tầng/căn, số liệu, đơn vị và phần ảnh đã chọn.","Nếu kết quả rộng hơn dự kiến, kiểm tra lại phạm vi chung. Bộ lọc Defect chỉ tác động phần Defect và phụ lục ảnh Defect."],
+        desktopImage:image('room-export-1280x800'), mobileImage:image('room-export-393x852'),
+        imageCaption:"Ảnh chụp cửa sổ Xuất báo cáo PDF & Excel trên DEV với dữ liệu mẫu. Không phải ảnh công trình thật."}),
       T('offline-reconnect','Làm việc offline và kết nối lại','Không mất ảnh, phiếu và trạng thái chờ.',[
         'Trước khi mất mạng, mở đúng dự án và kiểm tra dữ liệu đang được lưu cục bộ.',
         'Trong offline, theo dõi trạng thái bản ghi/ảnh chờ, hạn chế thay đổi quan trọng đồng thời trên nhiều máy.',
@@ -467,7 +528,7 @@ export const guideGroups: GuideGroup[] = [
         'Kiểm tra thùng rác, lịch sử khôi phục, chứng từ và các liên kết liên quan.',
         'Với ảnh, cần đối chiếu các tham chiếu đến cùng tệp Cloud, kích thước và checksum khi có.',
         'Không tiến hành purge khi chưa qua gate an toàn và xác nhận dữ liệu không còn được sử dụng.'
-      ],{caution:'Xóa vật lý Cloud có thể không phục hồi. P1 Cloud purge/orphan vẫn đang audit, vì vậy đây là hướng dẫn phòng ngừa, không phải nút xóa tự động.'})
+      ],{caution:'Xóa vĩnh viễn trên Cloud có thể không phục hồi. Kiểm tra bản sao lưu và tham chiếu trước khi thực hiện.'})
     ]
   }
 ];

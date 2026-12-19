@@ -8,10 +8,10 @@ type GuideDevice = 'pc' | 'mobile';
 const GuideIllustration: React.FC<{ topic: GuideTopic; entry: string; device: GuideDevice }> = ({ topic, entry, device }) => {
   const actualImage = device === 'pc' ? topic.desktopImage : topic.mobileImage;
   const [imageError, setImageError] = useState(false);
-  const hasGolden = Boolean(actualImage && !imageError);
+  const hasScreenshot = Boolean(actualImage && !imageError);
   return (
-    <figure className="mb-4 space-y-2" data-hnl-guide-illustration={hasGolden ? 'golden-screenshot' : 'diagram'}>
-      {hasGolden ? (
+    <figure className="mb-4 space-y-2" data-hnl-guide-illustration={hasScreenshot ? 'golden-screenshot' : 'diagram'}>
+      {hasScreenshot ? (
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 p-2 sm:p-3">
           <img
             src={actualImage}
@@ -20,6 +20,14 @@ const GuideIllustration: React.FC<{ topic: GuideTopic; entry: string; device: Gu
             onError={() => setImageError(true)}
             className="mx-auto max-h-[420px] w-full rounded-xl object-contain object-top"
           />
+          <a
+            href={actualImage}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mx-auto mt-2 block w-fit rounded-md px-2 py-1 text-xs font-semibold text-indigo-700 underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600"
+          >
+            Mở ảnh cỡ đầy đủ
+          </a>
         </div>
       ) : (
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3 sm:p-4" aria-label={`Sơ đồ thao tác ${topic.title}`}>
@@ -46,7 +54,7 @@ const GuideIllustration: React.FC<{ topic: GuideTopic; entry: string; device: Gu
       )}
       <figcaption className="flex items-start gap-1.5 text-xs leading-4 text-slate-500">
         <ImageIcon className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-        {hasGolden ? 'Ảnh giao diện kiểm thử DEV Golden #784 (24/10/2026), mang tính tham khảo; vị trí nút có thể thay đổi theo tài khoản/quyền/độ rộng màn hình.' : 'Sơ đồ minh họa thao tác, không phải ảnh chụp ứng dụng. Mục này còn thiếu ảnh màn hình kiểm thử riêng.'}
+        {hasScreenshot ? (topic.imageCaption ?? 'Ảnh chụp giao diện kiểm thử. Tên hoặc vị trí nút có thể khác theo quyền tài khoản và kích thước màn hình.') : 'Sơ đồ minh họa thao tác, không phải ảnh chụp ứng dụng. Mục này còn thiếu ảnh màn hình kiểm thử riêng.'}
       </figcaption>
     </figure>
   );
@@ -57,7 +65,7 @@ const GuideIllustration: React.FC<{ topic: GuideTopic; entry: string; device: Gu
  * Its host is the existing SettingsAccordionCard/SettingsFeatureSheet.
  */
 export const UserGuideCenter: React.FC = () => {
-  const [device, setDevice] = useState<GuideDevice>('pc');
+  const [device, setDevice] = useState<GuideDevice>(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches ? 'mobile' : 'pc');
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState('login');
   const [allGroupsOpen, setAllGroupsOpen] = useState(false);
@@ -66,13 +74,16 @@ export const UserGuideCenter: React.FC = () => {
     if (!search.length) return guideGroups;
     return guideGroups.map((group) => ({
       ...group,
-      topics: group.topics.filter((topic) => matchesDisplaySearch(search, group.title, group.summary, topic.title, topic.summary, ...topic.steps)),
+      topics: group.topics.filter((topic) => matchesDisplaySearch(search, group.title, group.summary, topic.title, topic.summary, topic.pcEntry ?? group.desktopEntry, topic.mobileEntry ?? group.mobileEntry, ...topic.steps, ...(topic.pcSteps ?? []), ...(topic.mobileSteps ?? []), ...(topic.verify ?? []))),
     })).filter((group) => group.topics.length > 0);
   }, [query]);
   const displayedTopics = filteredGroups.flatMap((group) => group.topics);
   const selectedTopic = displayedTopics.find((topic) => topic.id === selectedId) || displayedTopics[0];
   const selectedGroup = filteredGroups.find((group) => group.topics.some((topic) => topic.id === selectedTopic?.id));
-  const entry = device === 'pc' ? selectedGroup?.desktopEntry : selectedGroup?.mobileEntry;
+  const entry = device === 'pc'
+    ? selectedTopic?.pcEntry ?? selectedGroup?.desktopEntry
+    : selectedTopic?.mobileEntry ?? selectedGroup?.mobileEntry;
+  const deviceSteps = device === 'pc' ? selectedTopic?.pcSteps : selectedTopic?.mobileSteps;
   const pictureCount = guideGroups.reduce((count, group) => count + group.topics.filter((topic) => topic.desktopImage || topic.mobileImage).length, 0);
 
   return (
@@ -82,7 +93,7 @@ export const UserGuideCenter: React.FC = () => {
           <BookOpen className="mt-0.5 h-5 w-5 shrink-0 text-indigo-700" aria-hidden="true" />
           <div className="min-w-0 flex-1">
             <h3 className="font-bold text-slate-900 sm:text-sm">Sổ tay sử dụng HNL QLTC</h3>
-            <p className="mt-1 text-xs leading-5 text-slate-600">{guideGroups.length} nhóm · {getGuideTopicCount()} chủ đề · {pictureCount} chủ đề có ảnh Golden liên quan. Xem được offline khi ứng dụng đã tải trang hướng dẫn; nội dung chỉ đọc, không thay đổi dữ liệu.</p>
+            <p className="mt-1 text-xs leading-5 text-slate-600">{guideGroups.length} nhóm · {getGuideTopicCount()} chủ đề · {pictureCount} chủ đề có ảnh chụp kiểm thử. Phần hướng dẫn chỉ đọc. Khi mất mạng, ảnh chưa được tải có thể không hiển thị.</p>
           </div>
         </div>
       </div>
@@ -150,13 +161,21 @@ export const UserGuideCenter: React.FC = () => {
 
             <h4 className="font-bold text-slate-900">Các bước thực hiện</h4>
             <ol className="space-y-3" data-hnl-guide-steps={device}>
-              {[entry,...selectedTopic.steps].map((step, index) => (
+              {[entry, ...(deviceSteps ?? selectedTopic.steps)].map((step, index) => (
                 <li key={index} className="flex items-start gap-2.5">
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-xs font-extrabold text-indigo-700">{index + 1}</span>
                   <p className="min-w-0 pt-0.5 text-xs leading-5 text-slate-700">{step}</p>
                 </li>
               ))}
             </ol>
+            {!!selectedTopic.verify?.length && (
+              <section className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs leading-5 text-emerald-950" data-hnl-guide-checks="true">
+                <h4 className="font-bold">Kiểm tra sau thao tác</h4>
+                <ul className="mt-1 list-disc space-y-1 pl-4">
+                  {selectedTopic.verify.map((check, index) => <li key={index}>{check}</li>)}
+                </ul>
+              </section>
+            )}
             {device === 'mobile' && selectedTopic.mobileNote && (
               <div className="rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs leading-5 text-blue-900"><Info className="mr-1 inline h-4 w-4" aria-hidden="true" /> <strong>Riêng trên điện thoại:</strong> {selectedTopic.mobileNote}</div>
             )}
@@ -166,7 +185,7 @@ export const UserGuideCenter: React.FC = () => {
                 <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /><span><strong>Lưu ý an toàn:</strong> {selectedTopic.caution}</span>
               </div>
             )}
-            <p className="border-t border-slate-100 pt-3 text-xs leading-4 text-slate-500">Hướng dẫn biên soạn theo source DEV 21420a955. Chức năng được hiển thị còn phụ thuộc quyền tài khoản và cấu hình ứng dụng; hướng dẫn không tự thực hiện thao tác.</p>
+            <p className="border-t border-slate-100 pt-3 text-xs leading-4 text-slate-500">Nếu không thấy nút trong hướng dẫn, hãy kiểm tra dự án đang mở và quyền của tài khoản.</p>
           </article>
         ) : null}
       </div>
