@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit
 
 /** Disposable loopback TEST only. Never reads or writes ProjectDb. */
 internal class SyncPilotPanel(private val activity: Activity) {
+    private val pilotQuantity = Regex("^(0|[1-9][0-9]{0,8})(\\.[0-9]{1,4})?$")
     private data class Snapshot(val quantity: String, val revision: Long)
     private data class Draft(val id: String, val quantity: String, val base: Long, val conflict: Boolean)
     private val db = object : SQLiteOpenHelper(activity, "hnl-loopback-pilot.db", null, 1) {
@@ -60,8 +61,8 @@ internal class SyncPilotPanel(private val activity: Activity) {
         input = editor
         addView(editor)
         save = action("Lưu bản nháp mẫu") {
-            val qty = Domain.canonicalQuantity(editor.text.toString())
-            if (qty == null) editor.error = "Nhập khối lượng hợp lệ"
+            val qty = Domain.canonicalQuantity(editor.text.toString())?.takeIf(pilotQuantity::matches)
+            if (qty == null) editor.error = "Nhập số không âm, tối đa 9 chữ số và 4 số lẻ"
             else submit {
                 val confirmed = state()
                 if (confirmed != null && draft() == null) insert(qty, confirmed.revision)
@@ -132,6 +133,7 @@ internal class SyncPilotPanel(private val activity: Activity) {
         val connection = URL("http://127.0.0.1:4818/v1/quantity").openConnection(Proxy.NO_PROXY) as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
+            connection.setRequestProperty("X-HNL-Pilot-Client", "android")
             connection.connectTimeout = 1200
             connection.readTimeout = 1600
             if (d != null) {
@@ -162,7 +164,7 @@ internal class SyncPilotPanel(private val activity: Activity) {
     private fun snapshot(obj: JSONObject): Snapshot {
         val qty=obj.get("quantity") as String
         val revision=obj.getLong("revision")
-        check(Domain.canonicalQuantity(qty)==qty && obj.getString("unit")=="m²" && revision>0)
+        check(pilotQuantity.matches(qty) && Domain.canonicalQuantity(qty)==qty && obj.getString("unit")=="m²" && revision>0)
         return Snapshot(qty,revision)
     }
     private fun tick() {

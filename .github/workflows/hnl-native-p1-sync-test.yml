@@ -27,6 +27,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.428'
       - name: Verify loopback bridge against real Firestore emulator
         working-directory: native-p1-test
         shell: bash
@@ -65,6 +68,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          dotnet build native-p0/windows/Tests/Hnl.Native.Tests.csproj -c Release
           test -c /dev/kvm
           sudo chmod a+rw /dev/kvm
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
@@ -78,12 +82,13 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -avd hnl-native-p1-test -port 5554 -no-window -no-snapshot -no-audio -gpu swiftshader_indirect -memory 3072 > p1-evidence/android-emulator.log 2>&1 &
           avd=$!
           export ANDROID_SERIAL=emulator-5554
-          emu= bridge=
+          emu= bridge= observer=
           close_all() {
             adb shell dumpsys activity activities > p1-evidence/activity.log 2>&1 || true
             adb exec-out screencap -p > p1-evidence/screen.png 2>/dev/null || true
             [[ -z "$bridge" ]] || kill "$bridge" 2>/dev/null || true
             [[ -z "$emu" ]] || kill "$emu" 2>/dev/null || true
+            [[ -z "$observer" ]] || kill "$observer" 2>/dev/null || true
             kill "$avd" 2>/dev/null || true
           }
           trap close_all EXIT
@@ -104,11 +109,89 @@ jobs:
           HNL_P1_TEST_CONTROL=1 node native-p1-test/bridge.mjs > p1-evidence/bridge.log 2>&1 &
           bridge=$!
           timeout 45 bash -c 'until grep -q "TEST Firestore emulator bridge listening" p1-evidence/bridge.log; do sleep .4; done'
+          dotnet run --no-build --project native-p0/windows/Tests/Hnl.Native.Tests.csproj -c Release -- --observe-sync-bridge > p1-evidence/windows-observer.log 2>&1 &
+          observer=$!
+          timeout 40 bash -c 'until grep -q "PASS OBSERVING" p1-evidence/windows-observer.log; do sleep .3; done'
           python3 native-p1-test/android-pilot-golden.py --serial "$ANDROID_SERIAL" --request-log p1-evidence/bridge.log | tee p1-evidence/android-pilot.log
+          wait "$observer"
+          grep -F 'Cross-client observer received 13.5' p1-evidence/windows-observer.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: HNL-QLTC-Native-P1-Android-TEST
           path: p1-evidence/
           if-no-files-found: warn
+  windows-pilot:
+    runs-on: windows-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.428'
+      - name: WinForms EXE native smoke and local SQLite gates
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $fixture=(Resolve-Path native-p0/shared/fixtures/baseline.v1.json).Path
+          $env:HNL_NATIVE_TEST_EXPORT=Join-Path $env:RUNNER_TEMP 'hnl-native-p1-windows-export.json'
+          & ./native-p0/windows/build.ps1 -Fixture $fixture -Publish
+          if ($LASTEXITCODE -ne 0) { throw "Native Windows build failed: $LASTEXITCODE" }
+          python -X utf8 native-p0/shared/verify_export.py "$env:HNL_NATIVE_TEST_EXPORT" --expected native-p0/shared/fixtures/expected-summary.v1.json
+          if ($LASTEXITCODE -ne 0) { throw 'Windows export stayed incompatible' }
+          New-Item -ItemType Directory -Path 'p1-evidence' -Force | Out-Null
+          $exe=(Resolve-Path 'native-p0/windows/artifacts/win-x64/HNL-QLTC-Native-Windows-P0.exe').Path
+          $output=(Resolve-Path p1-evidence).Path
+          $p=Start-Process -FilePath $exe -WorkingDirectory $output -ArgumentList '--smoke-window','windows-ui-smoke.log' -PassThru
+          if (-not $p.WaitForExit(45000)) { Stop-Process -Id $p.Id; throw 'WinForms smoke timed out' }
+          if ($p.ExitCode -ne 0) { throw "WinForms smoke failed: $($p.ExitCode)" }
+          Get-Content p1-evidence/windows-ui-smoke.log
+          Copy-Item $exe 'p1-evidence/HNL-QLTC-Native-Windows-P1-TEST.exe'
+      - name: Windows client uses actual loopback bridge and Firestore emulator
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out=(Resolve-Path p1-evidence).Path
+          $jar=Join-Path $env:RUNNER_TEMP 'firestore-1.19.8.jar'
+          Invoke-WebRequest -Uri 'https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.19.8.jar' -OutFile $jar
+          if ((Get-FileHash $jar -Algorithm SHA256).Hash.ToLowerInvariant() -ne '9d43599ed6151199e8d604dc87fac51218e49e5f3a48519b1ae560bbe5e3382d') { throw 'Emulator SHA mismatch' }
+          npm ci --prefix native-p1-test --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'Bridge dependencies failed' }
+          $fire=Start-Process -FilePath 'java' -ArgumentList @('-jar', $jar, '--host','127.0.0.1','--port','4800','--project_id','demo-hnl-native-p1-fixture') -RedirectStandardOutput (Join-Path $out 'firestore.out') -RedirectStandardError (Join-Path $out 'firestore.err') -PassThru
+          function Wait-Log($pattern,$files,$limit) {
+            for ($n=0; $n -lt $limit; $n++) {
+              if (Select-String -Path $files -Pattern $pattern -SimpleMatch -Quiet -ErrorAction SilentlyContinue) { return }
+              Start-Sleep -Milliseconds 500
+            }
+            throw "Loopback fixture startup timed out: $pattern"
+          }
+          $bridge=$null
+          try {
+            Wait-Log 'Dev App Server is now running' @((Join-Path $out 'firestore.out'),(Join-Path $out 'firestore.err')) 100
+            $env:HNL_P1_TEST_CONTROL='1'
+            $bridge=Start-Process -FilePath 'node' -ArgumentList 'native-p1-test/bridge.mjs' -RedirectStandardOutput (Join-Path $out 'bridge.log') -RedirectStandardError (Join-Path $out 'bridge.err') -PassThru
+            Wait-Log 'TEST Firestore emulator bridge listening' (Join-Path $out 'bridge.log') 100
+            dotnet run --project native-p0/windows/Tests/Hnl.Native.Tests.csproj -c Release -- --sync-bridge | Tee-Object -FilePath (Join-Path $out 'windows-bridge-golden.log')
+            if ($LASTEXITCODE -ne 0) { throw 'Windows bridge golden failed' }
+          } finally {
+            if ($bridge -and -not $bridge.HasExited) { Stop-Process -Id $bridge.Id -Force }
+            if (-not $fire.HasExited) { Stop-Process -Id $fire.Id -Force }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: HNL-QLTC-Native-P1-Windows-TEST-x64
+          path: p1-evidence/
+          if-no-files-found: warn
+
 

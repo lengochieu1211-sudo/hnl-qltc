@@ -19,7 +19,7 @@ internal static class Program
             using var mutex=new Mutex(true,@"Local\HNL_QLTC_Native_P0_Windows_DEV",out var first);
             if(!first){MessageBox.Show("Bản thử nghiệm đã mở; không khởi chạy thêm phiên ghi.","HNL QLTC Native P0");return 2;}
             var store=new Store(Path.Combine(root,"workspace-p0.db"));
-            Application.Run(new MainForm(store));
+            Application.Run(new MainForm(store, Path.Combine(root,"sync-pilot-p1.db")));
             return 0;
         }
         catch(Exception e){MessageBox.Show(e.Message,"Không mở được HNL QLTC Native P0",MessageBoxButtons.OK,MessageBoxIcon.Error);return 1;}
@@ -31,7 +31,7 @@ internal static class Program
         {
             var path=Path.Combine(directory,"fixture.db");
             var store=new Store(path);store.Save(Contract.Example());
-            using var form=new MainForm(store);
+            using var form=new MainForm(store, Path.Combine(directory,"sync-pilot-p1.db"));
             var passed=false;
             using var watchdog=new System.Windows.Forms.Timer{Interval=15000};
             watchdog.Tick+=(_,_)=>form.Close();
@@ -58,6 +58,7 @@ internal sealed class MainForm : Form
     bool _syncingControls=true;
     bool _dirty;
     readonly NativeShell _shell;
+    readonly string _pilotPath;
     readonly TextBox _project=new(){Dock=DockStyle.Fill,MaxLength=200,AccessibleName="Tên công trình"};
     readonly TextBox _room=new(){Dock=DockStyle.Fill,MaxLength=200,AccessibleName="Tên phòng"};
     readonly TextBox _main=new(){Dock=DockStyle.Fill,MaxLength=200,AccessibleName="Hạng mục chính"};
@@ -70,9 +71,9 @@ internal sealed class MainForm : Form
     readonly TextBox _warnings=new(){Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,AccessibleName="Cảnh báo tổng hợp"};
 
     record DisplayRow(string Main,string Child,string Quantity,string Unit);
-    public MainForm(Store store)
+    public MainForm(Store store,string pilotPath)
     {
-        _store=store; _draft=store.Load()??Contract.Empty();
+        _store=store; _pilotPath=pilotPath; _draft=store.Load()??Contract.Empty();
         Text="HNL QLTC Native • Windows TEST";MinimumSize=new Size(760,640);Size=new Size(1180,805);
         BackColor=Color.White;
         StartPosition=FormStartPosition.CenterScreen;Font=new Font("Segoe UI",10); AutoScaleMode=AutoScaleMode.Dpi;
@@ -101,6 +102,7 @@ internal sealed class MainForm : Form
         Add("Nạp dữ liệu mẫu",LoadExample);
         Add("Xuất JSON P0",Export);
         Add("Xem JSON chỉ đọc",OpenArchive);
+        Add("Đồng bộ mẫu",OpenQuantityPilot);
         root.Controls.Add(buttons,0,4);
         var detail=new GroupBox{Text="Các dòng đã lưu • bấm đúp để sửa",Dock=DockStyle.Fill};
         detail.Controls.Add(_rows);root.Controls.Add(detail,0,5);
@@ -118,12 +120,22 @@ internal sealed class MainForm : Form
         _project.Text=_draft.Project.Name;_room.Text=_draft.Rooms[0].Name;_syncingControls=false;
         Render(_store.Load()==null?"Bản thử nghiệm mới. Có thể nạp dữ liệu mẫu hoặc tự nhập.":"Đã mở lại dữ liệu SQLite trên máy.");
     }
+    private void OpenQuantityPilot()
+    {
+        using var pilot=new QuantityPilot(_pilotPath);
+        using var view=new QuantityPilotForm(pilot);
+        view.ShowDialog(this);
+    }
     internal bool SmokeCheck()
     {
         var exactMenu = new[] {"Tổng quan","Công trình","Mặt bằng","Khối lượng","Highlight","Quân số","Kho vật tư","Nhu cầu vật tư","Defect","Thư viện ảnh","Thùng rác","Báo cáo","Chat","HNL AI","Cài đặt","Quản lý tài khoản và phân quyền","Hướng dẫn"};
         if(!_shell.VisibleMenuLabels.SequenceEqual(exactMenu) || _shell.IsPlaceholderVisible ||
             _project.Text!="Công trình mẫu" || _rows.Rows.Count!=4 || _totals.Rows.Count!=2 ||
             !_warnings.Text.Contains("thiếu",StringComparison.Ordinal)) return false;
+        if(File.Exists(_pilotPath))return false;
+        using(var pilot=new QuantityPilot(_pilotPath))
+        using(var view=new QuantityPilotForm(pilot))
+            if(!view.SmokeCheck()||pilot.Read().Server is not null)return false;
         string draft=_qty.Text;bool oldDirty=_dirty;
         try
         {

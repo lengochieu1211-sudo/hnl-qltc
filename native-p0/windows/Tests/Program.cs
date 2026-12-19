@@ -3,6 +3,8 @@ using Hnl.Native;
 
 CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("vi-VN");
 CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("vi-VN");
+if(args.Length==1 && args[0]=="--sync-pilot") {await PilotTests.Run();return;}
+if(args.Length==1 && args[0] is "--sync-bridge" or "--observe-sync-bridge") {await FixtureBridgeTests.Run(args[0]=="--observe-sync-bridge");return;}
 var tmp = Path.Combine(Path.GetTempPath(),"hnl-native-p0-test-"+Contract.NewId());
 Directory.CreateDirectory(tmp);
 static void Check(bool condition,string label) {

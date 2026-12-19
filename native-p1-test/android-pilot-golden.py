@@ -18,7 +18,7 @@ def host():
     with urllib.request.build_opener(urllib.request.ProxyHandler({})).open("http://127.0.0.1:4818/v1/quantity",timeout=5) as response:
         return json.load(response)
 def count():
-    return args.request_log.read_text().count("/v1/quantity")
+    return len([line for line in args.request_log.read_text().splitlines() if line.startswith("fixture request android ")])
 def ui():
     shell("uiautomator","dump","/sdcard/hnl-pilot-window.xml")
     return ET.fromstring(shell("cat","/sdcard/hnl-pilot-window.xml"))

@@ -65,7 +65,10 @@ const app = createServer(async (req, res) => {
       return reply(res, 200, stats);
     }
     if (req.url !== '/v1/quantity') return reply(res, 404, {error:'fixture_route_not_found'});
-    if (control) console.log('fixture request', req.method, '/v1/quantity');
+    if (control) {
+      const tag = req.headers['x-hnl-pilot-client'];
+      console.log('fixture request', tag === 'android' || tag === 'windows' ? tag : 'other', req.method, '/v1/quantity');
+    }
     if (req.method === 'GET') {
       stats.reads += 1;
       return reply(res, 200, snapshotOf(await getDocFromServer(row(db))));
