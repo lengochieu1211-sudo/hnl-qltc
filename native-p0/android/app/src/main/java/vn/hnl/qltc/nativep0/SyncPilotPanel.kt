@@ -134,6 +134,7 @@ internal class SyncPilotPanel(private val activity: Activity) {
         try {
             connection.instanceFollowRedirects = false
             connection.setRequestProperty("X-HNL-Pilot-Client", "android")
+            connection.setRequestProperty("Connection", "close")
             connection.connectTimeout = 1200
             connection.readTimeout = 1600
             if (d != null) {

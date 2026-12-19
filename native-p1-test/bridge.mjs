@@ -28,7 +28,9 @@ const quantityOk = s => typeof s === 'string' && /^(0|[1-9][0-9]{0,8})(\.[0-9]{1
 const revOk = n => Number.isSafeInteger(n) && n >= 1;
 const idOk = s => typeof s === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 const reply = (res, status, value) => {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  // One fixture request per socket: removing adb reverse must really cut the
+  // next request instead of reusing a previously forwarded keep-alive socket.
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Connection': 'close' });
   res.end(JSON.stringify(value));
 };
 const readBody = async req => {
