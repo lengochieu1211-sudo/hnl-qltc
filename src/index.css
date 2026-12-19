@@ -748,6 +748,12 @@ html :is([data-hnl-workspace-module="floorplan"], [data-hnl-pc-v32-window="room-
   padding-inline-end: 28px !important;
 }
 html :is([data-hnl-workspace-module="floorplan"], [data-hnl-pc-v32-window="room-editor"]) select:not([multiple]):not(:disabled) { cursor: pointer; }
+/* Match the floor structure filter to its label, not the larger desktop form controls. */
+@media (min-width: 1024px) {
+  html [data-hnl-pc-region="commands"] select[data-hnl-floor-structure-select="true"] {
+    font-size: inherit !important;
+  }
+}
 .hnl-disclosure-chevron {
   flex-shrink: 0;
   transition: transform 160ms ease-out, rotate 160ms ease-out;

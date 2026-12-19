@@ -7039,6 +7039,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                 <span className="font-bold whitespace-nowrap">{normalizedStructureConfig.label}:</span>
                 {normalizedStructureConfig.groups.length > 1 ? (
                   <select
+                    data-hnl-floor-structure-select="true"
                     value={selectedStructureGroupId}
                     onChange={(event) => setSelectedStructureGroupId(event.target.value)}
                     className="min-w-0 max-w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 sm:w-auto sm:max-w-[220px]"
