@@ -10430,7 +10430,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                                   <span className="text-[9px] font-bold text-slate-400 shrink-0">({subs.length})</span>
                                 </button>
                                 {room.categoryVolumes?.[catName] !== undefined && room.categoryVolumes[catName] !== null && (
-                                  <span className="text-[10px] font-extrabold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.2 rounded shrink-0">
+                                  <span className="text-[11px] font-extrabold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.2 rounded shrink-0">
                                     {formatDecimal(room.categoryVolumes[catName])} {room.categoryVolumeUnits?.[catName] || room.volumeUnit || 'm²'}
                                   </span>
                                 )}
@@ -10445,7 +10445,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                                       <div className="min-w-0 break-words font-bold text-[11px] text-slate-800">#{idx + 1}. {sub.name}</div>
                                       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                                         {sub.workVolume !== undefined && sub.workVolume !== null && (
-                                          <span data-hnl-room-subitem-quantity="true" className="max-w-full rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[11px] font-normal text-indigo-800 break-words">
+                                          <span data-hnl-room-subitem-quantity="true" className="max-w-full rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-normal text-indigo-800 break-words">
                                             KL: {formatDecimal(sub.workVolume)} {sub.volumeUnit || 'm²'}
                                           </span>
                                         )}
