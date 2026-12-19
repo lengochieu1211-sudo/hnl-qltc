@@ -132,11 +132,11 @@ const getSubItemsForCategory = (catName: string): string[] => {
   return ['Thi công khung', 'Thi công tấm'];
 };
 
-const ChildStageNameSuggestions: React.FC<{ options: string[]; onChoose: (name: string) => void }> = ({ options, onChoose }) => options.length > 0 ? (
-  <select aria-label="Gợi ý tên hạng mục con" value=""
-    className="max-w-[7.5rem] shrink-0 rounded-lg border border-indigo-200 bg-white px-1.5 py-1.5 text-[10px] font-semibold text-indigo-800"
+const ChildStageNameSuggestions: React.FC<{ options: string[]; currentName: string; fullWidth?: boolean; onChoose: (name: string) => void }> = ({ options, currentName, fullWidth = false, onChoose }) => options.length > 0 ? (
+  <select aria-label="Chọn tên đã có" value={options.includes(currentName) ? currentName : ''}
+    className={`${fullWidth ? 'w-full' : 'max-w-full'} min-w-0 rounded-lg border border-indigo-200 bg-white px-2 py-2 text-xs font-semibold text-indigo-800`}
     onChange={event => { if (event.target.value) onChoose(event.target.value); }}>
-    <option value="">Gợi ý tên</option>
+    <option value="" disabled>Chọn tên đã có</option>
     {options.map(name => <option key={name} value={name}>{name}</option>)}
   </select>
 ) : null;
@@ -2179,7 +2179,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                   value={mapPickerRenameText} onChange={e => setMapPickerRenameText(e.target.value)}
                                   className="mt-1 w-full rounded-lg border border-indigo-200 bg-white px-2 py-1.5 text-xs" />
                               </label>
-                              <ChildStageNameSuggestions options={nameSuggestions} onChoose={setMapPickerRenameText} />
+                              <ChildStageNameSuggestions options={nameSuggestions} currentName={mapPickerRenameText} onChoose={setMapPickerRenameText} />
                               <button type="button" className="rounded-lg bg-indigo-700 px-3 py-1.5 text-white font-bold"
                                 onClick={() => {
                                   const selected = itemsInCat.find(s => s.id === mapPickerTarget);
@@ -2207,7 +2207,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                               className="mt-1 w-full rounded-lg border border-indigo-200 bg-white px-2 py-1.5 text-xs"
                               placeholder="VD: Thi công khung" />
                           </label>
-                          <ChildStageNameSuggestions options={nameSuggestions} onChoose={setMapPickerNewName} />
+                          <ChildStageNameSuggestions options={nameSuggestions} currentName={mapPickerNewName} onChoose={setMapPickerNewName} />
                           <button type="button" onClick={() => {
                             const name = mapPickerNewName.trim();
                             const matched = itemsInCat.find(stage => stage.name.trim().toLocaleLowerCase('vi-VN') === name.toLocaleLowerCase('vi-VN'));
@@ -2287,17 +2287,6 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                 />
                               )}
                             </div>
-                            <input
-                              type="text"
-                              value={item.name}
-                              aria-label="Tên hạng mục con"
-                              disabled={structureReadOnly}
-                              onChange={(e) => handleUpdateSubItem(item.id, { name: e.target.value })}
-                              placeholder="Tên hạng mục thi công..."
-                              className="flex-1 font-extrabold text-slate-900 text-xs border border-slate-200 rounded-lg px-2 py-1 focus:ring-1 focus:ring-indigo-500 outline-none min-w-0"
-                            />
-                            {!structureReadOnly && <ChildStageNameSuggestions options={nameSuggestions}
-                              onChoose={name => handleUpdateSubItem(item.id, { name })} />}
                             {!structureReadOnly && (deletingSubItemId === item.id ? (
                               <div className="flex items-center gap-1 bg-rose-50 border border-rose-200 px-1.5 py-1 rounded-lg animate-in fade-in shrink-0">
                                 <span className="text-[10px] font-bold text-rose-800">Xóa?</span>
@@ -2329,6 +2318,22 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                 <Trash2 className="w-4 h-4" />
                               </button>
                             ))}
+                            </div>
+
+                            <div className="min-w-0 space-y-1.5">
+                              <label className="block text-xs font-bold text-slate-700">
+                                Tên hạng mục con
+                                <input
+                                  type="text"
+                                  value={item.name}
+                                  disabled={structureReadOnly}
+                                  onChange={(e) => handleUpdateSubItem(item.id, { name: e.target.value })}
+                                  placeholder="Nhập tên hạng mục con"
+                                  className="mt-1 block w-full min-w-0 rounded-lg border border-slate-200 px-2 py-2 text-base font-semibold text-slate-900 outline-none focus:ring-1 focus:ring-indigo-500 sm:text-xs"
+                                />
+                              </label>
+                              {!structureReadOnly && <ChildStageNameSuggestions options={nameSuggestions} currentName={item.name} fullWidth
+                                onChoose={name => handleUpdateSubItem(item.id, { name })} />}
                             </div>
 
                             {/* Quantity and team are separate business sections. */}

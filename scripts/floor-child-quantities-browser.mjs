@@ -9,7 +9,7 @@ let browser;
 try {
  let ready=false;for(let i=0;i<100;i++){try{if((await fetch(url)).ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,200))}
  assert(ready,'Synthetic browser fixture did not start');
- for(const viewport of [{width:1280,height:800},{width:393,height:852}]){
+ for(const viewport of [{width:1280,height:800},{width:393,height:852},{width:320,height:790}]){
    browser=await chromium.launch(portable?{executablePath:await portable.executablePath(),args:[...portable.args,'--no-proxy-server']}:{executablePath:process.env.CHROMIUM_PATH});
    const ctx=await browser.newContext({ viewport,locale:'vi-VN',serviceWorkers:'block',isMobile:viewport.width<500,hasTouch:viewport.width<500 });
    await ctx.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
@@ -19,6 +19,13 @@ try {
    const summary=card.locator('[data-hnl-child-quantity-summary]');
    assert.equal(await summary.getAttribute('open'),null,'Details default collapsed');
    await summary.locator('summary').click();const items=await summary.locator('li').allTextContents();
+   const textMetrics=await card.evaluate(el=>{
+     const parent=el.querySelector(':scope > div:first-child > span:first-child');
+     const summary=el.querySelector('[data-hnl-child-quantity-summary] summary');
+     const child=el.querySelector('[data-hnl-child-quantity-summary] li');
+     return [parent,summary,child].map(x=>parseFloat(getComputedStyle(x).fontSize));
+   });
+   assert.deepEqual(textMetrics,[11,11,11],'Parent and child summary use the same 11px typography');
    assert(items.some(x=>x.includes('Lắp khung')&&x.includes('5 m²')));
    assert(items.some(x=>x.includes('Lắp khung')&&x.includes('4 Bộ')));
    assert(items.some(x=>x.includes('Lắp khung')&&x.includes('2 Hộp mẫu')));
@@ -28,8 +35,11 @@ try {
    assert.match(await wall.innerText(),/11 m/);
    const room=p.locator('[data-hnl-active-floor-room-card="A"]');await room.getByRole('button',{name:/^Sửa Căn \/ Phòng/}).click();
    const row=p.locator('[data-hnl-room-subitem-card="S"]');const input=row.getByLabel('Tên hạng mục con',{exact:true});await input.waitFor();
-   const namePicker=row.getByRole('combobox',{name:'Gợi ý tên hạng mục con',exact:true});
+   const namePicker=row.getByRole('combobox',{name:'Chọn tên đã có',exact:true});
    assert(await namePicker.isVisible(),'Mobile/PC must expose an explicit dropdown');
+   await input.scrollIntoViewIfNeeded();
+   const inputBox=await input.boundingBox();
+   assert(inputBox&&inputBox.width>=140&&inputBox.x>=0&&inputBox.x+inputBox.width<=viewport.width+1,'Name input must have usable width inside the viewport');
    assert.equal(await namePicker.locator('option[value="Bắn tấm"]').count(),1);
    assert.equal(await input.inputValue(),'Lắp khung');
    const unit=row.locator('select[data-hnl-sub-count-unit]');
@@ -41,6 +51,7 @@ try {
    await namePicker.click();
    await namePicker.selectOption('Bắn tấm');
    assert.equal(await input.inputValue(),'Bắn tấm');
+   assert.equal(await namePicker.inputValue(),'Bắn tấm','Picker must reflect the selected existing name');
    assert.equal(await unit.inputValue(),'m²','Selecting a suggested name must not select another unit');
    assert.equal(await childQuantity.inputValue(),originalChildQuantity);
    await input.fill('Lắp khung');
@@ -54,7 +65,13 @@ try {
    await namePicker.selectOption('Công đoạn chưa rõ ĐVT');
    assert.equal(await input.inputValue(),'Công đoạn chưa rõ ĐVT');
    assert.equal(await unit.locator('optgroup').count(),0,'Keep the name suggestion but not its ambiguous unit');
+   await input.click();await input.fill('');
+   await input.pressSequentially('Nhap tay 123');
+   assert.equal(await input.inputValue(),'Nhap tay 123','Keyboard edits the real name field');
    await input.fill('Tên mới nhập tay');assert.equal(await input.inputValue(),'Tên mới nhập tay');
+   assert.equal(await namePicker.inputValue(),'','A custom name is independent of the existing-name picker');
+   await namePicker.selectOption('Bắn tấm');
+   assert.equal(await input.inputValue(),'Bắn tấm','Can select an existing name after typing a custom one');
    assert.equal(await p.locator('body').getAttribute('data-fixture-unexpected-write'),null);
    assert.deepEqual(errors,[]);
    console.log('PASS floor child quantities UI at '+viewport.width+'px');
