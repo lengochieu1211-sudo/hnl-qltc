@@ -31,6 +31,6 @@ const room:RoomProgressItem={
 };
 if(new URLSearchParams(location.search).get('dark')==='1') document.documentElement.dataset.hnlTheme='dark';
 const forbidden=()=>{throw new Error('Read-only fixture: writes forbidden');};
-createRoot(document.getElementById('root')!).render(<CrewTab isActive quickEditEnabled={false} projectId="fixture-team-detail-dev" projectName="Golden" roleResolved userRole="VIEWER"
+createRoot(document.getElementById('root')!).render(<CrewTab isActive quickEditEnabled={false} projectId="fixture-team-detail-dev" projectName="Golden" roleResolved userRole="ADMIN"
   crewRecords={[]} floorPlans={[floor]} structureConfig={DEFAULT_STRUCTURE_CONFIG} roomProgressList={[room]} defects={[]} workVolumes={[work]} inventory={[]} materialNorms={[]} teams={[teamA,teamB]}
   onAddCrewRecord={forbidden} onUpdateCrewRecord={forbidden} onDeleteCrewRecord={forbidden} onCopyCrewRecordsFromDate={forbidden}/>);

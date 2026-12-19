@@ -1,0 +1,36 @@
+name: HNL Guide DEV coverage screenshots (no deployment)
+on:
+  push:
+    branches: [diagnostic/guide-screenshot-coverage-20261219]
+    paths: ['.github/workflows/hnl-guide-screenshot-coverage-20261219.yml']
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      CAPTURE_BASE: 112e99fc3d91216c6e3baa527d15735dc84f66f8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Assert exact source and install local tools
+        run: |
+          test "$(git rev-parse HEAD^)" = "$CAPTURE_BASE"
+          npm ci
+          npm install --prefix "$RUNNER_TEMP/hnl-playwright" --no-save --package-lock=false playwright@1.55.0
+          if [ ! -e node_modules/playwright ]; then ln -s "$RUNNER_TEMP/hnl-playwright/node_modules/playwright" node_modules/playwright; fi
+          "$RUNNER_TEMP/hnl-playwright/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Capture real components with sample data only
+        run: node scripts/guide-coverage-capture.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hnl-guide-coverage-visuals
+          path: guide-capture/
