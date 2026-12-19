@@ -1,3 +1,4 @@
+import { getCrewTaskDescription } from '../utils/crewTaskDescription';
 import { downloadOrShareFile } from '../utils/downloadUtils';
 import React, { useState, useEffect, useMemo } from 'react';
 import { ViewportModalPortal } from './ViewportModalPortal';
@@ -1459,7 +1460,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
                   <td style="text-align: center;">${escapeHtml(getCrewShiftSummary(c))}</td>
                   <td>${escapeHtml(c.floorName || '-')}</td>
                   <td>
-                    <div><strong>${escapeHtml(c.taskDescription)}</strong></div>
+                    <div><strong>${escapeHtml(getCrewTaskDescription(c))}</strong></div>
                     ${c.notes ? `<div style="color: #64748b; font-size: 8.5px;">Ghi chú: ${escapeHtml(c.notes)}</div>` : ''}
                   </td>
                 </tr>
@@ -1487,7 +1488,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
                         <span style="color: #1d4ed8;">${formatDateDDMMYYYY(c.date)} | Đội: <strong>${escapeHtml(c.teamName)}</strong></span>
                         <span style="font-size: 8.5px; background: #f1f5f9; padding: 1px 6px; border-radius: 4px; color: #475569;">Tầng: ${escapeHtml(c.floorName || 'Công trình')} | ${c.workerCount} người</span>
                       </div>
-                      <div style="font-size: 9px; color: #334155; margin-bottom: 6px;">Nhiệm vụ: ${escapeHtml(c.taskDescription)}</div>
+                      <div style="font-size: 9px; color: #334155; margin-bottom: 6px;">Nhiệm vụ: ${escapeHtml(getCrewTaskDescription(c))}</div>
                       <div style="display: flex; flex-wrap: wrap; gap: 6px;">
                         ${photos.map(url => `
                           <div style="width: 120px; height: 100px; background: #f8fafc; border-radius: 4px; overflow: hidden; border: 1px solid #cbd5e1;">

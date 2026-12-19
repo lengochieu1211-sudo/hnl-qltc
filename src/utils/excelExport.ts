@@ -1,3 +1,4 @@
+import { getCrewTaskDescription } from './crewTaskDescription';
 import * as XLSX from 'xlsx';
 import { appendRoomQuantityExcelSheet } from './roomQuantityExcel';
 import { buildRoomReportDetails, formatRoomReportSubSummary, getRoomReportCategorySubQuantities, formatRoomReportQuantity } from './roomReportDetails';
@@ -655,7 +656,7 @@ export function exportAllToExcel(params: {
       'Ca Tối (Người)': getCrewShiftCounts(item).evening,
       'Ca Làm Việc': item.shift === 'Hành chính' ? 'Sáng, Chiều' : item.shift === 'Tăng ca' ? 'Tối (Tăng ca)' : (item.shift || 'Sáng, Chiều'),
       'Vị Trí Làm Việc (Tầng)': item.floorName || '',
-      'Nhiệm Vụ / Hạng Mục': item.taskDescription,
+      'Nhiệm Vụ / Hạng Mục': getCrewTaskDescription(item),
       'Ghi Chú': item.notes || '',
     }));
     const wsCrew = XLSX.utils.json_to_sheet(crewData);
@@ -870,7 +871,7 @@ export function exportAllToExcelBase64(params: {
       'Ca Tối (Người)': getCrewShiftCounts(item).evening,
       'Ca Làm Việc': item.shift === 'Hành chính' ? 'Sáng, Chiều' : item.shift === 'Tăng ca' ? 'Tối (Tăng ca)' : (item.shift || 'Sáng, Chiều'),
       'Vị Trí Làm Việc (Tầng)': item.floorName || '',
-      'Nhiệm Vụ / Hạng Mục': item.taskDescription,
+      'Nhiệm Vụ / Hạng Mục': getCrewTaskDescription(item),
       'Ghi Chú': item.notes || '',
     }));
     const wsCrew = XLSX.utils.json_to_sheet(crewData);
@@ -912,7 +913,7 @@ export function exportCrewRecordsToExcel(crewRecords: CrewRecord[], teams: TeamI
       'Ca Tối (Người)': getCrewShiftCounts(item).evening,
       'Ca Làm Việc': item.shift === 'Hành chính' ? 'Sáng, Chiều' : item.shift === 'Tăng ca' ? 'Tối (Tăng ca)' : (item.shift || 'Sáng, Chiều'),
       'Vị Trí Làm Việc (Tầng)': item.floorName || '',
-      'Nhiệm Vụ / Hạng Mục': item.taskDescription || '',
+      'Nhiệm Vụ / Hạng Mục': getCrewTaskDescription(item),
       'Ghi Chú': item.notes || '',
     };
   });
@@ -1350,7 +1351,7 @@ export function exportTeamStatisticsToExcel(params: {
       'Ca Sáng (Người)': getCrewShiftCounts(l).morning,
       'Ca Chiều (Người)': getCrewShiftCounts(l).afternoon,
       'Ca Tối (Người)': getCrewShiftCounts(l).evening,
-      'Nhiệm Vụ / Công Việc': l.taskDescription,
+      'Nhiệm Vụ / Công Việc': getCrewTaskDescription(l),
       'Ghi Chú': l.notes || ''
     }));
     if (logRows.length === 0) {
@@ -1567,7 +1568,7 @@ export function exportTeamStatisticsToExcel(params: {
         'Ca Sáng (Người)': shifts.morning,
         'Ca Chiều (Người)': shifts.afternoon,
         'Ca Tối (Người)': shifts.evening,
-        'Nhiệm Vụ / Công Việc': record.taskDescription,
+        'Nhiệm Vụ / Công Việc': getCrewTaskDescription(record),
         'Ghi Chú': record.notes || '',
       });
     });

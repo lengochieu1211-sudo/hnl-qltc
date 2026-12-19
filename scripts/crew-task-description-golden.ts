@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { formatCrewTaskDescription, sanitizeCrewTaskDescriptionText } from '../src/utils/crewTaskDescription.ts';
+import { formatCrewTaskDescription, getCrewTaskDescription, sanitizeCrewTaskDescriptionText } from '../src/utils/crewTaskDescription.ts';
 
 assert.equal(
   formatCrewTaskDescription({ categoryName: 'Đóng vách', subItems: [] }),
@@ -54,3 +54,30 @@ assert(customEntry.includes("e.key !== 'Enter'") && customEntry.includes('e.prev
 assert(crewTabSource.includes('const duplicate = fw.categories.some('), 'Avoid duplicate category names on the same floor');
 assert(crewTabSource.includes('selected.subItems.some(existing => normalizeLinkText(existing) === normalizeLinkText(normalizedName))'), 'Do not add duplicate sub-items');
 console.log('Crew custom category/sub-item picker submit regression: PASS');
+
+// The rename handler updates structured floor links by ID; the snapshot remains
+// stale, including another floor that legitimately still has the old name.
+const renamed = {
+  taskDescription: '[Tầng cũ]: Trần (Khung) | [Tầng cũ]: Vách',
+  notes: 'Đối chiếu bản vẽ Tầng cũ',
+  floorWorks: [
+    { floorId: 'renamed', floorName: 'Tầng mới', categories: [{ categoryName: 'Trần', subItems: ['Khung'] }] },
+    { floorId: 'untouched', floorName: 'Tầng cũ', categories: [{ categoryName: 'Vách', subItems: [] }] },
+  ],
+};
+const beforeRender = JSON.stringify(renamed);
+assert.equal(getCrewTaskDescription(renamed), '[Tầng mới]: Trần (Khung) | [Tầng cũ]: Vách');
+assert.equal(JSON.stringify(renamed), beforeRender, 'Rendering must not change notes, keys, or stored snapshot');
+const manual = { taskDescription: '  Kiểm tra [Tầng cũ]: đúng như bản vẽ  ' };
+assert.equal(getCrewTaskDescription(manual), manual.taskDescription);
+assert.equal(getCrewTaskDescription({ ...manual, floorWorks: [] }), manual.taskDescription);
+assert.equal(getCrewTaskDescription({ ...manual, floorWorks: [{ floorId: 'empty', floorName: 'Tầng mới', categories: [] }] }), manual.taskDescription);
+assert.equal(getCrewTaskDescription({ ...manual, floorWorks: [renamed.floorWorks[0], { floorId: 'empty', floorName: 'Tầng khác', categories: [] }] }), '[Tầng mới]: Trần (Khung)');
+assert.equal(crewTabSource.match(/getCrewTaskDescription\((?:record|log)\)/g)?.length, 3,
+  'Daily cards, source log and plain-text share must all render the same current text');
+const excelSource = readFileSync(new URL('../src/utils/excelExport.ts', import.meta.url), 'utf8');
+assert.equal(excelSource.match(/'Nhiệm Vụ \/ (?:Hạng Mục|Công Việc)': getCrewTaskDescription\(/g)?.length, 5);
+const pdfSource = readFileSync(new URL('../src/components/ExportPdfModal.tsx', import.meta.url), 'utf8');
+assert.equal(pdfSource.match(/escapeHtml\(getCrewTaskDescription\(c\)\)/g)?.length, 2,
+  'Both PDF variants must still HTML-escape rendered data');
+console.log('Crew renamed floor display/share/Excel/PDF golden: PASS');

@@ -77,3 +77,56 @@ export function getShiftDayFactor(shift?: string): number {
   if (raw.includes('tối') || raw.includes('tăng ca')) factor += 0.5;
   return factor > 0 ? factor : 1;
 }
+
+type CrewDailyIdentityRecord = Pick<CrewRecord, 'id' | 'date' | 'teamId' | 'teamName'>;
+
+/** Match a legacy name only if the active directory has one stable ID and
+ * there is an ID-backed witness in the same day and structure scope.
+ * Never displace an explicit ID or bind an ambiguous label to a crew. */
+export function buildCrewDailyIdentityResolver<T extends CrewDailyIdentityRecord>(
+  records: readonly T[],
+  teams: ReadonlyArray<{ id?: string; name?: string; deletedAt?: unknown }>,
+  scopeOf: (record: T) => string | undefined,
+): (record: T) => string {
+  const normalize = (value?: string) => String(value || '').trim().toLocaleLowerCase('vi-VN');
+  const idsByName = new Map<string, Set<string>>();
+  for (const team of teams) {
+    if (team.deletedAt != null) continue;
+    const id = String(team.id || '').trim();
+    const name = normalize(team.name);
+    if (!id || !name) continue;
+    const ids = idsByName.get(name) || new Set<string>();
+    ids.add(id);
+    idsByName.set(name, ids);
+  }
+  const witnessed = new Set<string>();
+  const observedIdsByName = new Map<string, Set<string>>();
+  for (const record of records) {
+    const id = String(record.teamId || '').trim();
+    const scope = scopeOf(record);
+    if (!id || !record.date || scope === undefined) continue;
+    witnessed.add(JSON.stringify([record.date, scope, id]));
+    const name = normalize(record.teamName);
+    if (!name) continue;
+    const key = JSON.stringify([record.date, scope, name]);
+    const observedIds = observedIdsByName.get(key) || new Set<string>();
+    observedIds.add(id);
+    observedIdsByName.set(key, observedIds);
+  }
+  return (record) => {
+    const id = String(record.teamId || '').trim();
+    if (id) return `id:${id}`;
+    const name = normalize(record.teamName);
+    const scope = scopeOf(record);
+    const directoryIds = idsByName.get(name);
+    if (record.date && scope !== undefined && directoryIds?.size === 1) {
+      const candidate = [...directoryIds][0];
+      const observed = observedIdsByName.get(JSON.stringify([record.date, scope, name]));
+      if ((!observed?.size || (observed.size === 1 && observed.has(candidate))) &&
+          witnessed.has(JSON.stringify([record.date, scope, candidate]))) {
+        return `id:${candidate}`;
+      }
+    }
+    return name ? `name:${name}` : `record:${record.id}`;
+  };
+}
