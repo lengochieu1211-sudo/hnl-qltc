@@ -225,7 +225,8 @@ assert(config.includes('description="Đồng bộ dữ liệu · R2/ảnh · sao
 assert(config.includes('id="sync-backup-card"'), 'Sync Center needs a stable Settings navigation id');
 assert(config.includes('id="system-sync-card"'), 'Health Center needs a stable navigation id');
 assert(config.includes('id="trash-recovery-card"'), 'Trash/history card needs a stable navigation id');
-assert((config.match(/<SettingsAccordionCard/g) || []).length === 7, 'Settings must render exactly seven cards including the user guide through the shared feature-sheet component');
+assert((config.match(/<SettingsAccordionCard/g) || []).length === 8, 'Settings must retain seven existing shared cards and add one scoped photo library card');
+assert(/\{photoLibraryAccessUid && activeProjectId && roleResolved && \(\s*<SettingsAccordionCard[^>]*id="project-photo-library"[^>]*\blazy\s+unmountOnClose\b/.test(config), 'The eighth card is the photo library, available only to a resolved project session, and mounts on demand');
 assert(config.includes('id="user-guide-center-card"') && config.includes('title="Hướng dẫn sử dụng & Trợ giúp"'), 'Settings must keep the read-only guide entry');
 assert(config.indexOf('id="user-guide-center-card"') > config.indexOf('id="trash-recovery-card"'), 'Settings must place the user guide after Trash as the final section for PC and mobile');
 assert(config.includes('syncCenterContent'), 'Sync Center must reuse the existing ProjectManager business engine inside the Settings sheet');

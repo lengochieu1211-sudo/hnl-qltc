@@ -52,6 +52,8 @@ import { getFloorPlanImageCacheSnapshot, getFloorPlanImageOutboxSnapshot } from 
 import { getProjectPhotoDiagnosticSnapshot } from '../utils/photoStorage';
 import { HealthCenterPanel } from '../healthCenter/HealthCenterPanel';
 import { SettingsAccordionCard } from './SettingsAccordionCard';
+import type { LibraryRow } from '../utils/projectPhotoLibrary';
+import type { PhotoTrashPurgeRequest } from './ProjectPhotoLibrary';
 import { UserGuideCenter } from './UserGuideCenter';
 import { WarehouseDeletedVoucherRecovery } from './WarehouseDeletedVoucherRecovery';
 import { EquipmentDeletedCatalogRecovery } from './EquipmentDeletedCatalogRecovery';
@@ -69,6 +71,8 @@ import {
 } from '../utils/structureGroupUtils';
 
 declare const __BUILD_TIME__: string;
+
+const LazyProjectPhotoLibrary = React.lazy(() => import('./ProjectPhotoLibrary').then(module => ({ default: module.ProjectPhotoLibrary })));
 
 interface GoogleConfigTabProps {
   projectName: string;
@@ -94,6 +98,7 @@ interface GoogleConfigTabProps {
   onDriveSyncUp: (customFolderId?: string) => Promise<{ success: boolean; message?: string; error?: string }>;
   onDriveSyncDown: (customFolderId?: string, forceOverwrite?: boolean) => Promise<{ success: boolean; updated?: boolean; message?: string; error?: string }>;
   activeProjectId?: string;
+  photoLibraryAccessUid?: string;
   
   // Local File Auto Save props
   localFileHandle?: any;
@@ -171,6 +176,7 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
   onDriveSyncUp,
   onDriveSyncDown,
   activeProjectId,
+  photoLibraryAccessUid,
   
   localFileHandle,
   localSyncStatus = 'idle',
@@ -215,6 +221,24 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
   const [numberFormatPreset, setNumberFormatPresetState] = useState<NumberFormatPreset>(getNumberFormatPreset());
   const [dateFormatPreset, setDateFormatPresetState] = useState<DateFormatPreset>(getDateFormatPreset());
   const [imageQualitySettings, setImageQualitySettingsState] = useState(getImageQualitySettings());
+  const [showPhotoTrash, setShowPhotoTrash] = useState(false);
+  const [photoTrash, setPhotoTrash] = useState<{projectId:string;accessUid:string;ready:boolean;mutating:boolean;targets:readonly LibraryRow[]}|null>(null);
+  const [photoPurgeRequest, setPhotoPurgeRequest] = useState<PhotoTrashPurgeRequest|null>(null);
+  const photoSequence = React.useRef(0);
+  const photoEpoch = React.useRef(0);
+  const latestPhotoScope = React.useRef({projectId:activeProjectId,accessUid:photoLibraryAccessUid});
+  latestPhotoScope.current = {projectId:activeProjectId,accessUid:photoLibraryAccessUid};
+  const onPhotoTrashOpen = React.useCallback((open:boolean) => {
+    photoEpoch.current++;
+    setShowPhotoTrash(open);
+    setPhotoTrash(null);
+    setPhotoPurgeRequest(null);
+  },[]);
+  const onPhotoTrashState = React.useCallback((projectId:string,accessUid:string,targets:readonly LibraryRow[],ready:boolean,mutating:boolean) => {
+    if(latestPhotoScope.current.projectId!==projectId||latestPhotoScope.current.accessUid!==accessUid)return;
+    setPhotoTrash(previous=>previous?.projectId===projectId&&previous.accessUid===accessUid&&previous.ready===ready&&previous.mutating===mutating&&JSON.stringify(previous.targets)===JSON.stringify(targets) ? previous : {projectId,accessUid,ready,mutating,targets});
+  },[]);
+  const scopedPhotoTrash = photoTrash && activeProjectId===photoTrash.projectId && photoLibraryAccessUid===photoTrash.accessUid ? photoTrash : null;
   const [warehouseTrashCount, setWarehouseTrashCount] = useState(0);
   const [warehousePurgeAllToken, setWarehousePurgeAllToken] = useState(0);
   useEffect(() => { setWarehouseTrashCount(0); }, [activeProjectId]);
@@ -830,6 +854,14 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
         </SettingsAccordionCard>
       )}
 
+      {photoLibraryAccessUid && activeProjectId && roleResolved && (
+        <SettingsAccordionCard key={activeProjectId + ':' + photoLibraryAccessUid} id="project-photo-library" icon={Layers3} title="Thư viện ảnh dự án" description="Xem, lọc và tải ảnh đã đồng bộ. Xóa hoặc khôi phục theo quyền dự án." lazy unmountOnClose>
+          <React.Suspense fallback={<div>Đang mở thư viện ảnh...</div>}>
+            <LazyProjectPhotoLibrary projectId={activeProjectId} accessUid={photoLibraryAccessUid} userRole={userRole} projectName={projectName} floorPlans={floorPlans} crewRecords={fullAppData?.crewRecords || []} defects={fullAppData?.defects || []} inventory={fullAppData?.inventory || []} />
+          </React.Suspense>
+        </SettingsAccordionCard>
+      )}
+
       {syncDiagnostics && (
         <SettingsAccordionCard
           id="system-sync-card"
@@ -1106,6 +1138,8 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
       {/* LIGHTWEIGHT TRASH / RECOVERY CARD */}
       <SettingsAccordionCard
         id="trash-recovery-card"
+        onOpenChange={onPhotoTrashOpen}
+        beforeClose={() => !scopedPhotoTrash?.mutating}
         icon={Trash2}
         iconClassName="text-rose-600"
         title="Thùng rác"
@@ -1229,6 +1263,29 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
           <EquipmentDeletedCatalogRecovery key={`equipment-trash:${activeProjectId}`} projectId={activeProjectId} onCountChange={onEquipmentTrashCount} retentionDays={trashSettings.retentionDays} online={syncDiagnostics?.online !== false} />
         )}
 
+        {showPhotoTrash && userRole === 'ADMIN' && roleResolved && activeProjectId && photoLibraryAccessUid && (
+          <section data-hnl-trash-photo-section="true" className="min-w-0 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-bold text-slate-800">Ảnh đã xóa ({scopedPhotoTrash?.ready ? scopedPhotoTrash.targets.length : '…'})</h3>
+              {!!scopedPhotoTrash?.ready && scopedPhotoTrash.targets.length > 0 && (
+                <button type="button" disabled={scopedPhotoTrash.mutating} className="min-h-9 rounded-lg border border-rose-200 px-3 text-xs font-semibold text-rose-700 disabled:opacity-50"
+                  onClick={async () => {
+                    const {projectId,accessUid}=scopedPhotoTrash;
+                    const epoch=photoEpoch.current;
+                    const targets=scopedPhotoTrash.targets.map(row=>({...row,photo:{...row.photo}}));
+                    const ok=await confirmAsync('Xóa vĩnh viễn '+targets.length+' ảnh khỏi Thùng rác? Không thể khôi phục trong ứng dụng. Tệp Cloud dùng chung được giữ lại.',{confirmLabel:'Xóa vĩnh viễn',cancelLabel:'Hủy'});
+                    if(!ok||photoEpoch.current!==epoch||latestPhotoScope.current.projectId!==projectId||latestPhotoScope.current.accessUid!==accessUid)return;
+                    setPhotoPurgeRequest({projectId,accessUid,targets,token:++photoSequence.current});
+                  }}>Dọn ảnh đã xóa</button>
+              )}
+            </div>
+            <React.Suspense fallback={<p className="text-xs text-slate-500">Đang đọc ảnh đã xóa…</p>}>
+              <LazyProjectPhotoLibrary key={activeProjectId+':'+photoLibraryAccessUid} scope="trash" projectId={activeProjectId} accessUid={photoLibraryAccessUid} userRole={userRole} projectName={projectName}
+                floorPlans={floorPlans} crewRecords={fullAppData?.crewRecords || []} defects={fullAppData?.defects || []} inventory={fullAppData?.inventory || []}
+                retentionDays={trashSettings.retentionDays} purgeRequest={photoPurgeRequest} onTrashState={onPhotoTrashState}/>
+            </React.Suspense>
+          </section>
+        )}
         {userRole !== 'ADMIN' && (
           <p className="text-[10px] text-slate-500">Chỉ quản trị viên được thay đổi và dọn Thùng rác.</p>
         )}

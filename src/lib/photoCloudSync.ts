@@ -8,6 +8,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   setDoc,
   writeBatch,
 } from 'firebase/firestore';
@@ -274,6 +275,15 @@ async function uploadPhotoToCloudOnce(projectId: string, photo: PhotoAttachment)
   const currentProviderRepairMode = Boolean(localRepairBlob && currentProviderBacked && !localPendingBinaryReplacement && !currentProviderVerified);
   const binaryRepairMode = legacyMigrationMode || currentProviderRepairMode;
 
+  // A stale device's background upload must not undo a newer library tombstone.
+  // Retain an unsynced local edit for recovery; do not publish it over a deletion.
+  if ((cloudData?.deleted || cloudData?.deletedAt) && !photo.deleted &&
+      (cloudRevision >= localRevision || cloudUpdatedAt >= localUpdatedAt)) {
+    await mergeCloudPhotoMetadata(projectId, [{id:photo.id,...cloudData} as PhotoAttachment]);
+    if (localPendingBinaryReplacement) throw Error('PHOTO_LIFECYCLE_CHANGED: Ảnh đã bị xóa trên Cloud; bản chỉnh sửa cục bộ vẫn được giữ.');
+    return;
+  }
+
   const cloudIsAuthoritative = Boolean(cloudData?.deleted) || cloudHasResolvedBinaryState;
   const localIsStale = !localPendingBinaryReplacement && Boolean(cloudData) && cloudIsAuthoritative && (
     (cloudRevision > 0 && localRevision > 0 && localRevision <= cloudRevision) ||
@@ -393,9 +403,16 @@ async function uploadPhotoToCloudOnce(projectId: string, photo: PhotoAttachment)
     createdAt: Number(photo.createdAt || now),
   });
 
-  await setDoc(metaRef, {
-    ...baseMeta,
-    mimeType: uploaded.mimeType || blob.type || photo.mimeType || 'image/jpeg',
+  await runTransaction(db, async transaction => {
+    const latest = await transaction.get(metaRef);
+    const current = latest.exists() ? latest.data() : null;
+    if (Boolean(current?.deleted || current?.deletedAt) !== Boolean(cloudData?.deleted || cloudData?.deletedAt) ||
+        Number(current?.revision || 0) !== cloudRevision || Number(current?.updatedAt || 0) !== cloudUpdatedAt) {
+      throw Error('PHOTO_LIFECYCLE_CHANGED: Ảnh đã bị xóa hoặc khôi phục trong khi tải lên.');
+    }
+    transaction.set(metaRef, {
+      ...baseMeta,
+      mimeType: uploaded.mimeType || blob.type || photo.mimeType || 'image/jpeg',
     fileSize: Number(uploaded.size || blob.size || photo.fileSize || 0),
     chunkCount: 0,
     contentVersion,
@@ -417,7 +434,8 @@ async function uploadPhotoToCloudOnce(projectId: string, photo: PhotoAttachment)
     deletedBy: null,
     updatedAt: contentVersion,
     cloudSyncedAt: now,
-  }, { merge: true });
+    }, { merge: true });
+  });
 
   // Legacy binary is intentionally NOT deleted here. A separate migration/purge job
   // may clean Drive/chunks only after count + checksum + reference verification.
@@ -628,6 +646,32 @@ async function downloadPhotoBlobFromFirestoreChunks(projectId: string, photoId: 
   const blob = new Blob(parts, { type: metaSnap.data()?.mimeType || mimeType });
   await cachePhotoBlob(photoId, blob, true, { id: photoId, projectId, ...metaSnap.data() } as PhotoAttachment);
   return blob;
+}
+
+/** Read-only gallery path: use the server-verified metadata supplied by the gallery.
+ * Do not fall back to an unrelated provider and do not write the photo cache. */
+export async function downloadGalleryPhotoBlobFromCloud(projectId: string, meta: PhotoAttachment): Promise<Blob | null> {
+  if (!projectId || meta?.projectId !== projectId || !meta.id || meta.deleted || meta.deletedAt || !isPhotoSharedCloudReady(meta)) return null;
+  const pointer = parseStoragePointer(meta.cloudFileId || meta.cloudUrl);
+  const path = String(meta.storagePath || pointer.path || '');
+  const provider = String(meta.storageProvider || pointer.provider || '');
+  let blob: Blob | null = null;
+  if ((provider === 'r2' || provider === 'firebase-storage') && path) {
+    blob = await downloadBinaryBlob(provider, path);
+  } else if (provider === 'firestore-fallback' || String(meta.cloudFileId || meta.cloudUrl || '').startsWith('firestore:') || (!provider && !path && Number(meta.chunkCount) > 0)) {
+    const expected = Number(meta.chunkCount);
+    if (!Number.isSafeInteger(expected) || expected <= 0) return null;
+    const q = query(collection(db, 'projects', projectId, 'photos', meta.id, 'chunks'), orderBy('index', 'asc'));
+    const snap = await getDocsFromServer(q);
+    if (snap.metadata.hasPendingWrites || snap.size !== expected) return null;
+    const parts = snap.docs.map((item, index) => {
+      const data = item.data();
+      return data.index === index && typeof data.data?.toUint8Array === 'function' ? data.data.toUint8Array() as Uint8Array<ArrayBuffer> : null;
+    });
+    if (!parts.every((part): part is Uint8Array<ArrayBuffer> => Boolean(part))) return null;
+    blob = new Blob(parts, { type: meta.mimeType || 'image/jpeg' });
+  }
+  return blob?.size && (!meta.fileSize || blob.size === Number(meta.fileSize)) ? blob : null;
 }
 
 export async function downloadPhotoBlobFromCloud(projectId: string, photoId: string, mimeType = 'image/jpeg'): Promise<Blob | null> {
