@@ -42,7 +42,7 @@ internal static class Program
             watchdog.Start();
             Application.Run(form);
             watchdog.Stop();
-            File.WriteAllText(output,passed?"PASS: native WinForms controls loaded 4 fixture rows and 2 totals":"FAIL: native WinForms controls did not load");
+            File.WriteAllText(output,passed?"PASS: native WinForms controls loaded 4 fixture rows and 2 totals; 17 menu routes and draft navigation checked":"FAIL: native WinForms shell or offline Khối lượng check failed");
             return passed ? 0 : 1;
         }
         catch(Exception e){File.WriteAllText(output,"FAIL: "+e.Message);return 1;}
@@ -57,6 +57,7 @@ internal sealed class MainForm : Form
     Item? _item;
     bool _syncingControls=true;
     bool _dirty;
+    readonly NativeShell _shell;
     readonly TextBox _project=new(){Dock=DockStyle.Fill,MaxLength=200,AccessibleName="Tên công trình"};
     readonly TextBox _room=new(){Dock=DockStyle.Fill,MaxLength=200,AccessibleName="Tên phòng"};
     readonly TextBox _main=new(){Dock=DockStyle.Fill,MaxLength=200,AccessibleName="Hạng mục chính"};
@@ -72,23 +73,27 @@ internal sealed class MainForm : Form
     public MainForm(Store store)
     {
         _store=store; _draft=store.Load()??Contract.Empty();
-        Text="HNL QLTC Native • Windows Offline P0";MinimumSize=new Size(900,660);Size=new Size(1080,780);
+        Text="HNL QLTC Native • Windows TEST";MinimumSize=new Size(760,640);Size=new Size(1180,805);
+        BackColor=Color.White;
         StartPosition=FormStartPosition.CenterScreen;Font=new Font("Segoe UI",10); AutoScaleMode=AutoScaleMode.Dpi;
         _unit.Items.AddRange(new object[]{"","m²","m³","m","bộ","cái","kg","tấm"});
-        var root=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(16),ColumnCount=1,RowCount=7,AutoScroll=true};
-        root.RowStyles.Add(new(SizeType.Absolute,44));root.RowStyles.Add(new(SizeType.Absolute,39));
-        root.RowStyles.Add(new(SizeType.Absolute,39));root.RowStyles.Add(new(SizeType.Absolute,46));
-        root.RowStyles.Add(new(SizeType.Percent,55));root.RowStyles.Add(new(SizeType.Percent,45));root.RowStyles.Add(new(SizeType.Absolute,46));
-        Controls.Add(root);
-        root.Controls.Add(new Label{Dock=DockStyle.Fill,Text="HNL QLTC Native P0  |  Chỉ lưu trên máy • không dùng WebView",AutoEllipsis=true,Font=new Font(Font,FontStyle.Bold)},0,0);
-        var metadata=Columns(1,3,1,3);
+        var root=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(12,6,12,6),ColumnCount=1,RowCount=8,AutoScroll=true};
+        root.Name="QuantityWorkspace";
+        root.RowStyles.Add(new(SizeType.Absolute,32));root.RowStyles.Add(new(SizeType.Absolute,37));
+        root.RowStyles.Add(new(SizeType.Absolute,37));root.RowStyles.Add(new(SizeType.Absolute,37));
+        root.RowStyles.Add(new(SizeType.Absolute,76));root.RowStyles.Add(new(SizeType.Percent,55));
+        root.RowStyles.Add(new(SizeType.Percent,45));root.RowStyles.Add(new(SizeType.Absolute,34));
+        root.Controls.Add(new Label{Dock=DockStyle.Fill,Text="Một công trình thử • Một phòng • Lưu dữ liệu nội bộ",AutoEllipsis=true,Font=new Font(Font,FontStyle.Bold)},0,0);
+        var metadata=Columns(1.15f,3,1.05f,3);
         Attach(metadata,0,"Công trình",_project);Attach(metadata,2,"Phòng",_room);
         root.Controls.Add(metadata,0,1);
-        var input=Columns(1,2,1,2,1,1.2f,1,1.2f);
-        Attach(input,0,"Hạng mục chính",_main);Attach(input,2,"Hạng mục con",_child);
-        Attach(input,4,"Khối lượng",_qty);Attach(input,6,"Đơn vị",_unit);
-        root.Controls.Add(input,0,2);
-        var buttons=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.LeftToRight,WrapContents=false,AutoScroll=true};
+        var category=Columns(1.4f,3,1.4f,3);
+        Attach(category,0,"Hạng mục chính",_main);Attach(category,2,"Hạng mục con",_child);
+        root.Controls.Add(category,0,2);
+        var quantity=Columns(1.4f,3,1.4f,3);
+        Attach(quantity,0,"Khối lượng",_qty);Attach(quantity,2,"Đơn vị",_unit);
+        root.Controls.Add(quantity,0,3);
+        var buttons=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.LeftToRight,WrapContents=true,AutoScroll=true};
         void Add(string title,Action run){var b=new Button{Text=title,AutoSize=true,Height=34};b.Click+=(_,_)=>Run(run);buttons.Controls.Add(b);}
         Add("Lưu công trình",SaveNames);
         Add("Lưu dòng",SaveItem);
@@ -96,14 +101,16 @@ internal sealed class MainForm : Form
         Add("Nạp dữ liệu mẫu",LoadExample);
         Add("Xuất JSON P0",Export);
         Add("Xem JSON chỉ đọc",OpenArchive);
-        root.Controls.Add(buttons,0,3);
+        root.Controls.Add(buttons,0,4);
         var detail=new GroupBox{Text="Các dòng đã lưu • bấm đúp để sửa",Dock=DockStyle.Fill};
-        detail.Controls.Add(_rows);root.Controls.Add(detail,0,4);
+        detail.Controls.Add(_rows);root.Controls.Add(detail,0,5);
         var rollup=new GroupBox{Text="Tổng theo hạng mục và đơn vị",Dock=DockStyle.Fill};
         var split=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1};
         split.ColumnStyles.Add(new(SizeType.Percent,62));split.ColumnStyles.Add(new(SizeType.Percent,38));
-        split.Controls.Add(_totals,0,0);split.Controls.Add(_warnings,1,0);rollup.Controls.Add(split);root.Controls.Add(rollup,0,5);
-        root.Controls.Add(_status,0,6);
+        split.Controls.Add(_totals,0,0);split.Controls.Add(_warnings,1,0);rollup.Controls.Add(split);root.Controls.Add(rollup,0,6);
+        root.Controls.Add(_status,0,7);
+        _shell=new NativeShell(root);
+        Controls.Add(_shell);
         WireGrid(_rows);WireGrid(_totals);
         _rows.CellDoubleClick+=(_,e)=>{if(e.RowIndex<0||e.RowIndex>=_draft.Rooms[0].Items.Count||!ConfirmDiscard())return; Edit(_draft.Rooms[0].Items[e.RowIndex]);};
         foreach(var x in new Control[]{_main,_child,_qty,_unit,_project,_room})x.TextChanged+=(_,_)=>{if(!_syncingControls)_dirty=true;};
@@ -111,7 +118,36 @@ internal sealed class MainForm : Form
         _project.Text=_draft.Project.Name;_room.Text=_draft.Rooms[0].Name;_syncingControls=false;
         Render(_store.Load()==null?"Bản thử nghiệm mới. Có thể nạp dữ liệu mẫu hoặc tự nhập.":"Đã mở lại dữ liệu SQLite trên máy.");
     }
-    internal bool SmokeCheck()=> _project.Text=="Công trình mẫu" && _rows.Rows.Count==4 && _totals.Rows.Count==2 && _warnings.Text.Contains("thiếu",StringComparison.Ordinal);
+    internal bool SmokeCheck()
+    {
+        var exactMenu = new[] {"Tổng quan","Công trình","Mặt bằng","Khối lượng","Highlight","Quân số","Kho vật tư","Nhu cầu vật tư","Defect","Thư viện ảnh","Thùng rác","Báo cáo","Chat","HNL AI","Cài đặt","Quản lý tài khoản và phân quyền","Hướng dẫn"};
+        if(!_shell.VisibleMenuLabels.SequenceEqual(exactMenu) || _shell.IsPlaceholderVisible ||
+            _project.Text!="Công trình mẫu" || _rows.Rows.Count!=4 || _totals.Rows.Count!=2 ||
+            !_warnings.Text.Contains("thiếu",StringComparison.Ordinal)) return false;
+        string draft=_qty.Text;bool oldDirty=_dirty;
+        try
+        {
+            _qty.Text="17,25"; // Unsaved text stays in memory, not written to the SQLite fixture.
+            foreach(var name in exactMenu.Where(x=>x!=NativeShell.WorkingModule))
+            {
+                _shell.ActivateMenuButtonForSmoke(name);
+                if(_shell.SelectedModule!=name || !_shell.IsPlaceholderVisible || _rows.Visible ||
+                    _shell.PlaceholderText!="Chưa có trên bản cài TEST")return false;
+            }
+            _shell.ActivateMenuButtonForSmoke(NativeShell.WorkingModule);
+            if(_shell.SelectedModule!=NativeShell.WorkingModule||_shell.IsPlaceholderVisible||!_rows.Visible||
+                _qty.Text!="17,25"||!_dirty||_store.Load()!.Rooms[0].Items.Count!=4)return false;
+            _shell.ToggleMenuForSmoke();
+            if(_shell.IsMenuVisible || !_rows.Visible)return false;
+            _shell.ToggleMenuForSmoke();
+            return _shell.IsMenuVisible && _rows.Rows.Count==4 && _totals.Rows.Count==2;
+        }
+        finally
+        {
+            _qty.Text=draft;
+            _dirty=oldDirty;
+        }
+    }
     private static TableLayoutPanel Columns(params float[] widths)
     {
         var p=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=widths.Length,RowCount=1};

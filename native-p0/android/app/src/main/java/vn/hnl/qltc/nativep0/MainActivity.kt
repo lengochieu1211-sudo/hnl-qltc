@@ -26,6 +26,15 @@ class MainActivity : Activity() {
     private lateinit var db: ProjectDb
     private lateinit var root: ScrollView
     private lateinit var body: LinearLayout
+    private enum class Section(val label: String) {
+        OVERVIEW("Tổng quan"), PROJECT("Công trình"), FLOOR("Mặt bằng"), QUANTITY("Khối lượng"),
+        HIGHLIGHT("Highlight"), CREW("Quân số"), STOCK("Kho vật tư"), DEMAND("Nhu cầu vật tư"),
+        DEFECT("Defect"), PHOTOS("Thư viện ảnh"), TRASH("Thùng rác"), REPORT("Báo cáo"),
+        CHAT("Chat"), AI("HNL AI"), SETTINGS("Cài đặt"),
+        ACCOUNTS("Quản lý tài khoản và phân quyền"), HELP("Hướng dẫn")
+    }
+
+    private var section = Section.QUANTITY
     private var selectedRoomId: String? = null
     private var transientStatus = ""
     private val foreground = Color.rgb(22, 37, 61)
@@ -36,6 +45,8 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         db = ProjectDb(this)
         selectedRoomId = savedInstanceState?.getString("room_id")
+        section = Section.values().firstOrNull { it.name == savedInstanceState?.getString("section") }
+            ?: Section.QUANTITY
         root = ScrollView(this).apply {
             isFillViewport = true
             setBackgroundColor(Color.rgb(243,246,251))
@@ -56,6 +67,7 @@ class MainActivity : Activity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString("room_id", selectedRoomId)
+        outState.putString("section", section.name)
     }
 
     override fun onDestroy() {
@@ -102,17 +114,54 @@ class MainActivity : Activity() {
         stack(parent, it, top)
     }
 
+    private fun navigate(next: Section) {
+        if (section == next) return
+        section = next
+        render()
+        root.scrollTo(0, 0)
+    }
+
+    private fun showNavigation() {
+        val sections = Section.values()
+        AlertDialog.Builder(this)
+            .setTitle("Danh mục HNL QLTC")
+            .setSingleChoiceItems(sections.map { it.label }.toTypedArray(), section.ordinal) { dialog, index ->
+                dialog.dismiss()
+                navigate(sections[index])
+            }
+            .setNegativeButton("Đóng", null)
+            .show()
+    }
+
+    @Deprecated("Framework-only TEST navigation on API 23+.")
+    override fun onBackPressed() {
+        if (section != Section.QUANTITY) navigate(Section.QUANTITY)
+        else super.onBackPressed()
+    }
+
     private fun displayAmount(value: String) = value.replace('.', ',')
 
     private fun render(keepPosition: Boolean = false) {
         val oldY = root.scrollY
         body.removeAllViews()
+        stack(body, text("HNL QLTC Native TEST", 23f, true, primary))
+        stack(body, text("Ngoại tuyến · Dữ liệu mẫu · Chỉ lưu trên thiết bị", 13f, color = dim))
+        stack(body, button("Mở danh mục") { showNavigation() }, 5)
+        stack(body, text(section.label, 20f, true).apply {
+            if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+        }, 7)
+        if (section != Section.QUANTITY) {
+            val notice = card(body)
+            stack(notice, text("Chưa có trên bản cài TEST", 17f, true))
+            stack(notice, text("Mục này mới có trong danh mục. Bản TEST hiện chỉ sử dụng được Khối lượng.", 14f, color = dim), 5)
+            stack(notice, button("Về Khối lượng") { navigate(Section.QUANTITY) }, 6)
+            return
+        }
+
         val project = db.readProject()
         val selected = project.rooms.firstOrNull { it.id == selectedRoomId } ?: project.rooms.first()
         selectedRoomId = selected.id
-        stack(body, text("HNL QLTC Native TEST", 23f, true, primary))
-        stack(body, text("Ngoại tuyến · Dữ liệu mẫu · Chỉ lưu trên thiết bị", 13f, color = dim))
-        stack(body, text(project.name, 18f, true), 7)
+        stack(body, text(project.name, 16f, true), 3)
         if (transientStatus.isNotEmpty()) stack(body, text(transientStatus, 14f, true, Color.rgb(14,111,77)), 4)
         stack(body, button("Xuất JSON mẫu") { launchExport() }, 5)
 
@@ -150,7 +199,7 @@ class MainActivity : Activity() {
             edit.contentDescription = "Sửa hạng mục con ${row.id}"
             stack(panel, edit)
         }
-        stack(body, text("Bản P0 không đăng nhập, không đồng bộ và không kết nối máy chủ. Chỉ dùng dữ liệu mẫu.", 12f, color = dim), 14)
+        stack(body, text("Bản TEST không đăng nhập, không đồng bộ và không kết nối máy chủ. Chỉ dùng dữ liệu mẫu.", 12f, color = dim), 14)
         if (keepPosition) root.post { root.scrollTo(0, oldY) }
     }
 
