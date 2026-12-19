@@ -11,14 +11,26 @@ try {
  assert(ready,'Synthetic browser fixture did not start');
  for(const viewport of [{width:1280,height:800},{width:393,height:852},{width:320,height:790}]){
    browser=await chromium.launch(portable?{executablePath:await portable.executablePath(),args:[...portable.args,'--no-proxy-server']}:{executablePath:process.env.CHROMIUM_PATH});
-   const ctx=await browser.newContext({ viewport,locale:'vi-VN',serviceWorkers:'block',isMobile:viewport.width<500,hasTouch:viewport.width<500 });
+   const ctx=await browser.newContext({ viewport,reducedMotion:'reduce',locale:'vi-VN',serviceWorkers:'block',isMobile:viewport.width<500,hasTouch:viewport.width<500 });
    await ctx.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
    const p=await ctx.newPage();const errors=[];p.on('pageerror',e=>errors.push(e.message));
    await p.goto(url,{waitUntil:'domcontentloaded',timeout:90000});
    const card=p.locator('[data-hnl-active-floor-category-card="Trần chính"]');await card.waitFor({timeout:60000});
    const summary=card.locator('[data-hnl-child-quantity-summary]');
    assert.equal(await summary.getAttribute('open'),null,'Details default collapsed');
-   await summary.locator('summary').click();const items=await summary.locator('li').allTextContents();
+   const trigger=summary.locator('summary');
+   const chevron=trigger.locator('svg.hnl-disclosure-chevron');
+   assert.equal(await chevron.count(),1,'Use one shared disclosure icon');
+   assert.equal(await chevron.getAttribute('aria-hidden'),'true');
+   assert.equal(await trigger.evaluate(el=>getComputedStyle(el).listStyleType),'none','Suppress the native disclosure marker');
+   assert.equal(await chevron.evaluate(el=>getComputedStyle(el).rotate),'none');
+   await trigger.click();
+   assert.notEqual(await summary.getAttribute('open'),null);
+   assert.equal(await chevron.evaluate(el=>getComputedStyle(el).rotate),'180deg','Shared icon reflects the open state');
+   await trigger.press('Enter');
+   assert.equal(await summary.getAttribute('open'),null,'Keyboard can collapse child totals again');
+   await trigger.click();
+   const items=await summary.locator('li').allTextContents();
    const textMetrics=await card.evaluate(el=>{
      const parent=el.querySelector(':scope > div:first-child > span:first-child');
      const summary=el.querySelector('[data-hnl-child-quantity-summary] summary');

@@ -10093,8 +10093,11 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                       <div className="text-[9.5px] text-slate-500 font-medium">Công đoạn: {stat.doneSteps}/{stat.totalSteps} xong · {stat.inspectedSteps}/{stat.totalSteps} đạt NT</div>
                     )}
                     {childQuantities && (
-                      <details className="mt-1 border-t border-indigo-200/60 pt-1.5 text-[11px] leading-4" data-hnl-child-quantity-summary="true">
-                        <summary className="cursor-pointer font-semibold text-indigo-800">Tổng KL hạng mục con{childQuantities.rows.length ? ` (${childQuantities.rows.length})` : ''}</summary>
+                      <details className="group/child-summary mt-1 border-t border-indigo-200/60 pt-1.5 text-[11px] leading-4" data-hnl-child-quantity-summary="true">
+                        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-semibold text-indigo-800 [&::-webkit-details-marker]:hidden">
+                          <span className="min-w-0">Tổng KL hạng mục con{childQuantities.rows.length ? ` (${childQuantities.rows.length})` : ''}</span>
+                          <ChevronDown className="hnl-disclosure-chevron h-3.5 w-3.5 shrink-0 group-open/child-summary:rotate-180" aria-hidden="true" />
+                        </summary>
                         {childQuantities.ambiguousCategory ? <p className="mt-1 text-amber-800">Trùng tên hạng mục chính khác mã; không gộp KL con.</p> : (
                           <ul className="mt-1 space-y-1">
                             {childQuantities.rows.map(row => <li key={row.key} className="flex justify-between gap-2 rounded bg-white/70 px-2 py-1">
