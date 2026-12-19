@@ -40,7 +40,10 @@ function Fixture() {
     window.addEventListener('fixture-sync', replace);
     return () => window.removeEventListener('fixture-sync', replace);
   }, []);
+  const synced = inventory.some(row => row.id === 'material-voucher' && row.unit === 'Bao')
+    && catalog.some(row => row.id === 'MAT-A' && row.materialName === 'Thạch cao sau đồng bộ' && row.unit === 'Bao');
   return <>
+    <output hidden data-fixture-warehouse-sync={synced ? 'committed' : 'initial'} />
     <WarehouseTab isActive quickEditEnabled currentProjectId="" roleResolved userRole="ADMIN"
       inventory={inventory} materialNorms={catalog} structureConfig={DEFAULT_STRUCTURE_CONFIG} orderSync={orderSync}
       onAddInventory={forbidden} onDeleteInventory={forbidden} onOpenNormModal={forbidden}
