@@ -122,15 +122,32 @@ class MainActivity : Activity() {
     }
 
     private fun showNavigation() {
-        val sections = Section.values()
-        AlertDialog.Builder(this)
+        val choices = column(12)
+        val scroll = ScrollView(this).apply {
+            clipToPadding = false
+            isFocusable = true
+            addView(choices)
+        }
+        val dialog = AlertDialog.Builder(this)
             .setTitle("Danh mục HNL QLTC")
-            .setSingleChoiceItems(sections.map { it.label }.toTypedArray(), section.ordinal) { dialog, index ->
-                dialog.dismiss()
-                navigate(sections[index])
-            }
+            .setView(scroll)
             .setNegativeButton("Đóng", null)
-            .show()
+            .create()
+        for (option in Section.values()) {
+            stack(choices, button(option.label) {
+                dialog.dismiss()
+                navigate(option)
+            }.apply {
+                gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+                isSelected = option == section
+                if (isSelected) {
+                    background = round(Color.rgb(223, 234, 255))
+                    if (Build.VERSION.SDK_INT >= 30) stateDescription = "Đang mở"
+                }
+                setPadding(dp(16), dp(8), dp(16), dp(8))
+            }, 2)
+        }
+        dialog.show()
     }
 
     @Deprecated("Framework-only TEST navigation on API 23+.")

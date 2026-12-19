@@ -20,15 +20,35 @@ class P0Instrumentation : Instrumentation() {
         start()
     }
 
+    private fun visibleNodes(root: AccessibilityNodeInfo?): Sequence<AccessibilityNodeInfo> = sequence {
+        if (root == null) return@sequence
+        if (root.isVisibleToUser) yield(root)
+        for (i in 0 until root.childCount) yieldAll(visibleNodes(root.getChild(i)))
+    }
+
+    private fun visibleLabel(label: String) = visibleNodes(uiAutomation.rootInActiveWindow).firstOrNull {
+        it.text?.toString() == label || it.contentDescription?.toString() == label
+    }
+
     private fun nodeWithLabel(label: String, timeoutMillis: Long = 5_000): AccessibilityNodeInfo {
         val until = SystemClock.elapsedRealtime() + timeoutMillis
         do {
-            val matching = uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(label)
-                ?.firstOrNull { it.isVisibleToUser && it.text?.toString() == label }
-            if (matching != null) return matching
+            visibleLabel(label)?.let { return it }
             SystemClock.sleep(60)
         } while (SystemClock.elapsedRealtime() < until)
-        error("Visible Android UI label not found: $label")
+        val visible = visibleNodes(uiAutomation.rootInActiveWindow).mapNotNull { it.text?.toString() }.toList()
+        error("Visible Android UI label not found: $label. Current visible labels: $visible")
+    }
+
+    private fun scrollToMenuLabel(label: String) {
+        repeat(16) {
+            if (visibleLabel(label) != null) return
+            val scroller = visibleNodes(uiAutomation.rootInActiveWindow).firstOrNull {
+                it.actionList.any { action -> action.id == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD }
+            } ?: return@repeat
+            scroller.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            SystemClock.sleep(200)
+        }
     }
 
     private fun clickLabel(label: String) {
@@ -51,6 +71,14 @@ class P0Instrumentation : Instrumentation() {
             clickLabel("Về Khối lượng")
             nodeWithLabel("Khối lượng")
             // A real control from the existing working Native screen, not a mock placeholder.
+            nodeWithLabel("Xuất JSON mẫu")
+            clickLabel("Mở danh mục")
+            nodeWithLabel("Danh mục HNL QLTC")
+            scrollToMenuLabel("Hướng dẫn")
+            clickLabel("Hướng dẫn")
+            nodeWithLabel("Hướng dẫn")
+            nodeWithLabel("Chưa có trên bản cài TEST")
+            clickLabel("Về Khối lượng")
             nodeWithLabel("Xuất JSON mẫu")
         } finally {
             runOnMainSync { activity.finish() }
