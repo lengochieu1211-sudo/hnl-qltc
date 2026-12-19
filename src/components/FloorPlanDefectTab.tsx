@@ -10445,7 +10445,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                                       <div className="min-w-0 break-words font-bold text-[11px] text-slate-800">#{idx + 1}. {sub.name}</div>
                                       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                                         {sub.workVolume !== undefined && sub.workVolume !== null && (
-                                          <span data-hnl-room-subitem-quantity="true" className="max-w-full rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[11px] font-extrabold text-indigo-800 break-words">
+                                          <span data-hnl-room-subitem-quantity="true" className="max-w-full rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[11px] font-normal text-indigo-800 break-words">
                                             KL: {formatDecimal(sub.workVolume)} {sub.volumeUnit || 'm²'}
                                           </span>
                                         )}
