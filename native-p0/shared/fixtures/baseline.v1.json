@@ -1,0 +1,17 @@
+{
+  "format": "hnl-qltc-native-p0",
+  "version": 1,
+  "project": {"id": "p0-demo", "name": "Công trình thử offline"},
+  "rooms": [
+    {"id": "p0-a101", "name": "A-101", "items": [
+      {"id": "stage-1", "main": "Trần chính", "child": "Lắp khung", "quantity": "12", "unit": "m²"},
+      {"id": "stage-2", "main": "Trần chính", "child": "Lắp khung", "quantity": "3", "unit": "bộ"},
+      {"id": "stage-3", "main": "Vách chính", "child": "Lắp khung", "quantity": "2.25", "unit": "m²"}
+    ]},
+    {"id": "p0-a102", "name": "A-102", "items": [
+      {"id": "stage-4", "main": "Trần chính", "child": "Lắp  khung", "quantity": "8", "unit": "m2"},
+      {"id": "stage-5", "main": "Trần chính", "child": "Lắp khung", "quantity": "5", "unit": ""},
+      {"id": "stage-6", "main": "Trần chính", "child": "Đóng tấm", "quantity": "0", "unit": "tấm"}
+    ]}
+  ]
+}

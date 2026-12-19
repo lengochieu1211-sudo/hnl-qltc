@@ -1,0 +1,10 @@
+{
+  "project_id": "p0-demo", "room_count": 2, "item_count": 6,
+  "groups": [
+    {"main":"trần chính","child":"lắp khung","unit":"bộ","quantity":"3"},
+    {"main":"trần chính","child":"lắp khung","unit":"m²","quantity":"20"},
+    {"main":"trần chính","child":"đóng tấm","unit":"tấm","quantity":"0"},
+    {"main":"vách chính","child":"lắp khung","unit":"m²","quantity":"2.25"}
+  ],
+  "unresolved": 1
+}
