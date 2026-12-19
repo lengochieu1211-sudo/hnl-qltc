@@ -66,6 +66,14 @@ try {
     await field('material-voucher', 'notes').fill('Giữ bản nháp ghi chú');
     await field('material-voucher', 'notes').blur();
     await page.evaluate(() => window.dispatchEvent(new Event('fixture-sync')));
+    // Dispatch completion is not a React commit. Wait for both fixture inputs,
+    // then require the real grid to render the exact new name and unit.
+    await page.locator('[data-fixture-warehouse-sync="committed"]').waitFor({ state: 'attached', timeout: 5000 });
+    await page.waitForFunction(() => {
+      const row = '[data-hnl-pc-v32-window="quick-grid"] [data-quick-grid-cell][data-row-key="material-voucher"]';
+      const inputValue = key => document.querySelector(row + '[data-column-key="' + key + '"] input')?.value;
+      return inputValue('currentDisplayName') === 'Thạch cao sau đồng bộ' && inputValue('unit') === 'Bao';
+    }, null, { timeout: 5000 });
     await verify('material-voucher', 'Thạch cao sau đồng bộ', 'Bao');
     assert.equal(await field('material-voucher', 'notes').inputValue(), 'Giữ bản nháp ghi chú');
     const [untouched] = await commit();
