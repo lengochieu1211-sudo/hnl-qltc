@@ -1,0 +1,17 @@
+{
+  "name": "hnl-qltc-native-p1-loopback-test",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node bridge.mjs",
+    "test": "node golden.mjs"
+  },
+  "dependencies": {
+    "firebase": "11.2.0",
+    "@firebase/rules-unit-testing": "4.0.1"
+  }
+}

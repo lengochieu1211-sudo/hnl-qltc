@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application android:networkSecurityConfig="@xml/pilot_network" android:label="HNL QLTC Đồng bộ TEST" tools:replace="android:label">
+        <meta-data android:name="hnl.loopbackPilot" android:value="true" />
+    </application>
+</manifest>

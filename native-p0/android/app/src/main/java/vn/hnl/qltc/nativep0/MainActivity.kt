@@ -23,6 +23,7 @@ import android.widget.TextView
 import android.widget.Toast
 
 class MainActivity : Activity() {
+    private var pilot: SyncPilotPanel? = null
     private lateinit var db: ProjectDb
     private lateinit var root: ScrollView
     private lateinit var body: LinearLayout
@@ -44,6 +45,11 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         db = ProjectDb(this)
+        @Suppress("DEPRECATION")
+        val metadata = packageManager.getApplicationInfo(packageName, android.content.pm.PackageManager.GET_META_DATA).metaData
+        if (packageName == "vn.hnl.qltc.nativep0.syncpilot" && metadata?.getBoolean("hnl.loopbackPilot") == true) {
+            pilot = SyncPilotPanel(this)
+        }
         selectedRoomId = savedInstanceState?.getString("room_id")
         section = Section.values().firstOrNull { it.name == savedInstanceState?.getString("section") }
             ?: Section.QUANTITY
@@ -70,7 +76,11 @@ class MainActivity : Activity() {
         outState.putString("section", section.name)
     }
 
+    override fun onStart() { super.onStart(); pilot?.start() }
+    override fun onStop() { pilot?.stop(); super.onStop() }
+
     override fun onDestroy() {
+        pilot?.close()
         db.close()
         super.onDestroy()
     }
@@ -116,6 +126,7 @@ class MainActivity : Activity() {
 
     private fun navigate(next: Section) {
         if (section == next) return
+        pilot?.exitTab()
         section = next
         render()
         root.scrollTo(0, 0)
@@ -175,6 +186,7 @@ class MainActivity : Activity() {
             return
         }
 
+        pilot?.let { stack(card(body), it.view()) }
         val project = db.readProject()
         val selected = project.rooms.firstOrNull { it.id == selectedRoomId } ?: project.rooms.first()
         selectedRoomId = selected.id

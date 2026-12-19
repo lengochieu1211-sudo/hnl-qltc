@@ -1,0 +1,17 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function editor() { return request.auth != null && request.auth.uid == 'p1-fixture-editor'; }
+    match /demo/v1 {
+      allow get: if editor();
+      allow update: if editor() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quantity','revision'])
+        && request.resource.data.revision == resource.data.revision + 1
+        && request.resource.data.quantity is string;
+    }
+    match /demo/v1/receipts/{id} {
+      allow get: if editor();
+      allow create: if editor() && request.resource.data.keys().hasOnly(['quantity','baseRevision'])
+        && request.resource.data.quantity is string && request.resource.data.baseRevision is int;
+    }
+  }
+}

@@ -1,0 +1,114 @@
+name: HNL QLTC Native P1 synthetic loopback TEST
+on:
+  push:
+    branches: [research/hnl-qltc-native-p1-sync-20261220]
+    paths: ['native-p0/**', 'native-p1-test/**', '.github/workflows/hnl-native-p1-sync-test.yml']
+permissions:
+  contents: read
+jobs:
+  android-pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exact isolated research scope
+        run: |
+          set -euo pipefail
+          BASE=bb4a53155d393a156b864a1f7fd3d4ab62cc3b9a
+          git merge-base --is-ancestor "$BASE" HEAD
+          git diff --name-only "$BASE" HEAD | awk '!/^native-p0\/(android|windows)\// && !/^native-p1-test\// && !/^\.github\/workflows\/hnl-native-p1-sync-test\.yml$/ {bad=1} END {exit bad}'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify loopback bridge against real Firestore emulator
+        working-directory: native-p1-test
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .local
+          curl -fsSL --retry 3 https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.19.8.jar -o .local/firestore.jar
+          echo '9d43599ed6151199e8d604dc87fac51218e49e5f3a48519b1ae560bbe5e3382d  .local/firestore.jar' | sha256sum -c -
+          npm ci --ignore-scripts --no-audit --no-fund
+          bash run-local.sh
+      - name: Build P0 untouched and isolated P1 TEST APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/hnl-gradle"; mkdir -p "$d"
+          url='https://services.gradle.org/distributions/gradle-8.9-bin.zip'
+          curl -fsSL --retry 3 "$url" -o "$d/gradle.zip"
+          hash="$(curl -fsSL --retry 3 "$url.sha256" | tr -d '[:space:]')"
+          printf '%s  %s\n' "$hash" "$d/gradle.zip" | sha256sum -c -
+          unzip -q "$d/gradle.zip" -d "$d"
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
+          g="$d/gradle-8.9/bin/gradle"; aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          p=native-p0/android/app/build/outputs/apk/debug/app-debug.apk
+          mkdir -p p1-evidence
+          "$g" --no-daemon -p native-p0/android :app:testDebugUnitTest :app:assembleDebug
+          "$aapt" dump badging "$p" | grep -F "package: name='vn.hnl.qltc.nativep0'"
+          ! "$aapt" dump permissions "$p" | grep -F 'android.permission.INTERNET'
+          "$g" --no-daemon -p native-p0/android :app:assembleDebug -PhnlSyncPilot=true
+          "$aapt" dump badging "$p" | grep -F "package: name='vn.hnl.qltc.nativep0.syncpilot'"
+          "$aapt" dump permissions "$p" | grep -F 'android.permission.INTERNET'
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$p"
+          ! unzip -Z1 "$p" | grep -E '^assets/(www/|index\.html$)'
+          cp "$p" p1-evidence/hnl-native-android-p1-TEST.apk
+          sha256sum p1-evidence/hnl-native-android-p1-TEST.apk
+      - name: Actual Android AOSP offline screen and bridge
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image='system-images;android-35;default;x86_64'
+          "$sdk/sdkmanager" platform-tools emulator "$image"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/hnl-android-user"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$sdk/avdmanager" create avd --force --name hnl-native-p1-test --path "$ANDROID_AVD_HOME/hnl-native-p1-test.avd" --package "$image"
+          "$ANDROID_HOME/emulator/emulator" -avd hnl-native-p1-test -port 5554 -no-window -no-snapshot -no-audio -gpu swiftshader_indirect -memory 3072 > p1-evidence/android-emulator.log 2>&1 &
+          avd=$!
+          export ANDROID_SERIAL=emulator-5554
+          emu= bridge=
+          close_all() {
+            adb shell dumpsys activity activities > p1-evidence/activity.log 2>&1 || true
+            adb exec-out screencap -p > p1-evidence/screen.png 2>/dev/null || true
+            [[ -z "$bridge" ]] || kill "$bridge" 2>/dev/null || true
+            [[ -z "$emu" ]] || kill "$emu" 2>/dev/null || true
+            kill "$avd" 2>/dev/null || true
+          }
+          trap close_all EXIT
+          timeout 210 adb wait-for-device
+          timeout 180 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+          adb shell input keyevent 82
+          timeout 45 bash -c 'until adb shell pm path android | grep -q "^package:"; do sleep 2; done'
+          adb shell input keyevent KEYCODE_HOME
+          sleep 5
+          adb shell cmd connectivity airplane-mode enable
+          adb shell svc wifi disable
+          adb shell svc data disable
+          test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = 1
+          adb install p1-evidence/hnl-native-android-p1-TEST.apk
+          java -jar native-p1-test/.local/firestore.jar --host 127.0.0.1 --port 4800 --project_id demo-hnl-native-p1-fixture > p1-evidence/firestore.log 2>&1 &
+          emu=$!
+          timeout 45 bash -c 'until grep -q "Dev App Server is now running" p1-evidence/firestore.log; do sleep .4; done'
+          HNL_P1_TEST_CONTROL=1 node native-p1-test/bridge.mjs > p1-evidence/bridge.log 2>&1 &
+          bridge=$!
+          timeout 45 bash -c 'until grep -q "TEST Firestore emulator bridge listening" p1-evidence/bridge.log; do sleep .4; done'
+          python3 native-p1-test/android-pilot-golden.py --serial "$ANDROID_SERIAL" --request-log p1-evidence/bridge.log | tee p1-evidence/android-pilot.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: HNL-QLTC-Native-P1-Android-TEST
+          path: p1-evidence/
+          if-no-files-found: warn
+
