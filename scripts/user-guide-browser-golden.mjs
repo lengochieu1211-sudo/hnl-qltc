@@ -33,16 +33,25 @@ try {
       ? { executablePath: await portable.executablePath(), args: [...portable.args, '--no-proxy-server'] }
       : { executablePath: process.env.CHROMIUM_PATH, args: ['--no-sandbox', '--no-proxy-server'] });
     const context = await browser.newContext({ viewport: { width, height: width === 393 ? 852 : 800 }, locale: 'vi-VN', serviceWorkers:'block', hasTouch: width === 393, isMobile: width === 393 });
-    await context.route('**/*', async route => route.request().url().startsWith(origin + '/') ? route.fulfill({response: await route.fetch({timeout:30000})}) : route.abort());
+    await context.route('**/*', async route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
     const page = await context.newPage();
     const errors = [];
+    const imageRequests = [];
+    page.on('request', request => {
+      const imagePath = new URL(request.url()).pathname;
+      if (imagePath.startsWith('/user-guide/')) imageRequests.push(imagePath);
+    });
     page.on('pageerror', error => errors.push(error.message));
     page.on('console', m => { if(m.type()==='error') console.log('CHROME',m.text()); });
     await page.goto(url, {waitUntil:'domcontentloaded',timeout:90000});
     const mobile = width === 393;
     await page.locator(`[data-hnl-guide-platform="${mobile ? 'mobile' : 'pc'}"][aria-pressed="true"]`).waitFor();
     const search = page.getByRole('searchbox');
+    await page.locator('[data-hnl-guide-load-image="true"]').waitFor();
+    assert.equal(await page.locator('img[src^="/user-guide/"]').count(), 0, 'Never mount images on initial open');
     await search.fill('bang chinh nhanh');
+    assert.equal(await page.locator('img[src^="/user-guide/"]').count(), 0, 'Search must not mount images');
+    assert.deepEqual(imageRequests, [], 'Only explicit choices can request images');
     await page.locator('[data-hnl-guide-topic="stock-quick-edit"]').click();
     const article = page.locator('[data-hnl-guide-current-topic="stock-quick-edit"]');
     await article.locator('[data-hnl-guide-checks]').getByRole('heading', {name:'Kiểm tra sau thao tác'}).waitFor();
@@ -51,6 +60,7 @@ try {
     await img.evaluate(el => el.decode());
     const src = await img.getAttribute('src');
     assert.match(src, mobile ? /393x852/ : /1280x800/);
+    assert.deepEqual(imageRequests, [src], 'Click loads only the chosen topic and device');
     const fullSize = article.getByRole('link', {name: 'Mở ảnh cỡ đầy đủ'});
     assert.equal(await fullSize.getAttribute('href'), src);
     assert.equal(await fullSize.getAttribute('rel'), 'noopener noreferrer');
@@ -61,6 +71,17 @@ try {
     const restore = page.locator('[data-hnl-guide-topic="settings-json-restore"]');
     await restore.click();
     await page.getByText(/Tạo dự án mới độc lập/).first().waitFor();
+    const requestsBeforeNextSearch = imageRequests.length;
+    await search.fill('Danh sách khối lượng');
+    assert.equal(await page.locator('img[src^="/user-guide/"]').count(), 0, 'Switching search resets permission to fetch an image');
+    assert.equal(imageRequests.length, requestsBeforeNextSearch, 'Search does not request the next topic automatically');
+    const volume = page.locator('[data-hnl-guide-topic="volume-list"]');
+    await volume.click();
+    await page.locator('[data-hnl-guide-platform="pc"]').click();
+    const volumeShot = page.locator('[data-hnl-guide-current-topic="volume-list"] [data-hnl-guide-image-device="mobile"]');
+    await volumeShot.getByText('Ảnh chụp trên điện thoại.', {exact:true}).waitFor();
+    await volumeShot.getByRole('img').scrollIntoViewIfNeeded();
+    await volumeShot.getByRole('img').evaluate(el => el.decode());
     await search.fill('zzzznotopic');
     await page.getByText(/Không có chủ đề khớp/).waitFor();
     await search.fill('bang chinh nhanh');

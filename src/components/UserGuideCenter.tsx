@@ -6,16 +6,21 @@ import { getGuideTopicCount, guideGroups, type GuideTopic } from './UserGuideCon
 type GuideDevice = 'pc' | 'mobile';
 
 const GuideIllustration: React.FC<{ topic: GuideTopic; entry: string; device: GuideDevice }> = ({ topic, entry, device }) => {
-  const actualImage = device === 'pc' ? topic.desktopImage : topic.mobileImage;
+  const deviceImage = device === 'pc' ? topic.desktopImage : topic.mobileImage;
+  const otherImage = device === 'pc' ? topic.mobileImage : topic.desktopImage;
+  const actualImage = deviceImage ?? otherImage;
+  const imageDevice: GuideDevice = deviceImage ? device : device === 'pc' ? 'mobile' : 'pc';
+  const imageDeviceLabel = imageDevice === 'pc' ? 'máy tính (PC)' : 'điện thoại';
+  const crossDeviceImage = Boolean(!deviceImage && otherImage);
   const [imageError, setImageError] = useState(false);
   const hasScreenshot = Boolean(actualImage && !imageError);
   return (
-    <figure className="mb-4 space-y-2" data-hnl-guide-illustration={hasScreenshot ? 'golden-screenshot' : 'diagram'}>
+    <figure className="mb-4 space-y-2" data-hnl-guide-illustration={hasScreenshot ? 'golden-screenshot' : 'diagram'} data-hnl-guide-image-device={hasScreenshot ? imageDevice : undefined}>
       {hasScreenshot ? (
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 p-2 sm:p-3">
           <img
             src={actualImage}
-            alt={`Ảnh chụp kiểm thử giao diện ${device === 'pc' ? 'PC' : 'điện thoại'} liên quan đến ${topic.title}`}
+            alt={`Ảnh chụp kiểm thử giao diện ${imageDeviceLabel} liên quan đến ${topic.title}`}
             loading="lazy"
             onError={() => setImageError(true)}
             className="mx-auto max-h-[420px] w-full rounded-xl object-contain object-top"
@@ -54,7 +59,8 @@ const GuideIllustration: React.FC<{ topic: GuideTopic; entry: string; device: Gu
       )}
       <figcaption className="flex items-start gap-1.5 text-xs leading-4 text-slate-500">
         <ImageIcon className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-        {hasScreenshot ? (topic.imageCaption ?? 'Ảnh chụp giao diện kiểm thử. Tên hoặc vị trí nút có thể khác theo quyền tài khoản và kích thước màn hình.') : 'Sơ đồ minh họa thao tác, không phải ảnh chụp ứng dụng. Mục này còn thiếu ảnh màn hình kiểm thử riêng.'}
+        <span>{hasScreenshot && crossDeviceImage && <strong className="mr-1 font-semibold text-indigo-700">Ảnh chụp trên {imageDeviceLabel}.</strong>}
+        {hasScreenshot ? (topic.imageCaption ?? 'Ảnh chụp giao diện kiểm thử. Tên hoặc vị trí nút có thể khác theo quyền tài khoản và kích thước màn hình.') : 'Sơ đồ minh họa thao tác, không phải ảnh chụp ứng dụng. Mục này còn thiếu ảnh màn hình kiểm thử riêng.'}</span>
       </figcaption>
     </figure>
   );
@@ -68,6 +74,7 @@ export const UserGuideCenter: React.FC = () => {
   const [device, setDevice] = useState<GuideDevice>(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches ? 'mobile' : 'pc');
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState('login');
+  const [photoRequestedFor, setPhotoRequestedFor] = useState<string | null>(null);
   const [allGroupsOpen, setAllGroupsOpen] = useState(false);
   const filteredGroups = useMemo(() => {
     const search = displaySearchTokens(query);
@@ -93,7 +100,7 @@ export const UserGuideCenter: React.FC = () => {
           <BookOpen className="mt-0.5 h-5 w-5 shrink-0 text-indigo-700" aria-hidden="true" />
           <div className="min-w-0 flex-1">
             <h3 className="font-bold text-slate-900 sm:text-sm">Sổ tay sử dụng HNL QLTC</h3>
-            <p className="mt-1 text-xs leading-5 text-slate-600">{guideGroups.length} nhóm · {getGuideTopicCount()} chủ đề · {pictureCount} chủ đề có ảnh chụp kiểm thử. Phần hướng dẫn chỉ đọc. Khi mất mạng, ảnh chưa được tải có thể không hiển thị.</p>
+            <p className="mt-1 text-xs leading-5 text-slate-600">{guideGroups.length} nhóm · {getGuideTopicCount()} chủ đề · {pictureCount} chủ đề có ảnh chụp kiểm thử. Ảnh chỉ tải khi chọn chủ đề hoặc bấm Tải ảnh mục này. Khi mất mạng, ảnh chưa được tải có thể không hiển thị.</p>
           </div>
         </div>
       </div>
@@ -104,7 +111,7 @@ export const UserGuideCenter: React.FC = () => {
           <input
             type="search"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => { setQuery(event.target.value); setPhotoRequestedFor(null); }}
             placeholder="Tìm: Defect, kho, nhập phiếu, sao lưu, phân quyền..."
             aria-label="Tìm trong hướng dẫn sử dụng"
             data-hnl-guide-search="true"
@@ -135,7 +142,7 @@ export const UserGuideCenter: React.FC = () => {
                   <button
                     type="button"
                     key={topic.id}
-                    onClick={() => setSelectedId(topic.id)}
+                    onClick={() => { setSelectedId(topic.id); setPhotoRequestedFor(topic.id); }}
                     aria-current={selectedTopic?.id === topic.id ? 'page' : undefined}
                     data-hnl-guide-topic={topic.id}
                     className={`flex min-h-9 w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs leading-4 ${selectedTopic?.id === topic.id ? 'bg-indigo-50 font-bold text-indigo-700 ring-1 ring-indigo-100' : 'text-slate-600 hover:bg-slate-50'}`}
@@ -157,7 +164,18 @@ export const UserGuideCenter: React.FC = () => {
               <p className="text-xs leading-5 text-slate-600">{selectedTopic.summary}</p>
             </div>
 
-            <GuideIllustration key={`${selectedTopic.id}-${device}`} topic={selectedTopic} entry={entry} device={device} />
+            {(selectedTopic.desktopImage || selectedTopic.mobileImage) && photoRequestedFor !== selectedTopic.id ? (
+              <button
+                type="button"
+                data-hnl-guide-load-image="true"
+                onClick={() => setPhotoRequestedFor(selectedTopic.id)}
+                className="flex min-h-10 items-center gap-2 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+              >
+                <ImageIcon className="h-4 w-4" aria-hidden="true" /> Tải ảnh mục này
+              </button>
+            ) : (
+              <GuideIllustration key={`${selectedTopic.id}-${device}`} topic={selectedTopic} entry={entry} device={device} />
+            )}
 
             <h4 className="font-bold text-slate-900">Các bước thực hiện</h4>
             <ol className="space-y-3" data-hnl-guide-steps={device}>

@@ -48,7 +48,7 @@ export const guideGroups: GuideGroup[] = [
         'Kiểm tra tên, khu vực và thành viên của dự án trước khi chọn.',
         'Chuyển dự án và đợi dữ liệu dự án đích tải đủ.',
         'Xác nhận lại tên dự án trước khi thêm Defect, quân số, phiếu hoặc ảnh.'
-      ],{caution:'Không nhập dữ liệu vào dự án khác chỉ vì dự án cần dùng chưa hiển thị.'}),
+      ],{desktopImage:image("projects-coverage-dev"), imageCaption:"Ảnh chụp danh sách Dự án của tôi với hai công trường mẫu.", caution:'Không nhập dữ liệu vào dự án khác chỉ vì dự án cần dùng chưa hiển thị.'}),
       T('pc-navigation','Điều hướng giao diện PC','Thanh trái, bảng nội dung và cửa sổ chức năng.',[
         'Nhìn thanh điều hướng dọc bên trái, chọn Trang chủ, Mặt bằng, Quân số, Kho hoặc Khối lượng.',
         'Các mục Checklist, Trao đổi, HNL AI (nếu được bật), Cài đặt nằm trong cùng hệ điều hướng.',
@@ -65,7 +65,7 @@ export const guideGroups: GuideGroup[] = [
         "Chọn Máy tính (PC) hoặc Điện thoại để xem đường dẫn cho máy đang dùng.",
         "Gõ tên nút, chẳng hạn «Xuất JSON», «Bảng chỉnh nhanh» hoặc «Chia sẻ báo cáo quân số».",
         "Mở chủ đề khớp ở mục lục. Làm từng bước, đọc phần Kiểm tra sau thao tác trước khi đóng."
-      ],{pcEntry:"Cài đặt → Hướng dẫn sử dụng & Trợ giúp.",
+      ],{desktopImage:image("guide-search-coverage-dev"), imageCaption:"Ảnh chụp ô tìm trong sổ tay và kết quả cho Bảng chỉnh nhanh.", pcEntry:"Cài đặt → Hướng dẫn sử dụng & Trợ giúp.",
         mobileEntry:"Thêm → Cài đặt → Hướng dẫn sử dụng & Trợ giúp.",
         verify:["Ảnh chụp và sơ đồ có nhãn khác nhau; chưa có ảnh không có nghĩa là tính năng không tồn tại."]}),
       T('sync-status','Đọc trạng thái đồng bộ','Phân biệt dữ liệu mới trên máy và dữ liệu đã có trên Cloud.',[
@@ -73,7 +73,7 @@ export const guideGroups: GuideGroup[] = [
         'Nếu đang offline, giữ ứng dụng và dữ liệu cục bộ; không coi dữ liệu là đã xuất hiện ở thiết bị khác.',
         'Khi có mạng, mở Trung tâm đồng bộ trong Cài đặt để đối chiếu trạng thái và hàng đợi.',
         'Đăng nhập thiết bị khác để kiểm tra dữ liệu/ảnh thật sau khi đồng bộ hoàn tất.'
-      ],{caution:'Không đóng ứng dụng hoặc xóa bộ nhớ khi còn tác vụ chờ.'})
+      ],{desktopImage:image("sync-status-coverage-dev"), imageCaption:"Ảnh chụp cảnh báo ngoại tuyến và hai thay đổi mẫu đang chờ Firestore.", caution:'Không đóng ứng dụng hoặc xóa bộ nhớ khi còn tác vụ chờ.'})
     ]
   },
   {
@@ -86,7 +86,7 @@ export const guideGroups: GuideGroup[] = [
         'Đọc các chỉ số tiến độ, Defect, quân số hoặc kho nếu được hiển thị.',
         'Chạm/bấm vào thẻ tổng quan hoặc lối tắt để mở phân hệ gốc.',
         'Đối chiếu số liệu chi tiết tại phân hệ trước khi dùng cho nghiệm thu hoặc báo cáo.'
-      ]),
+      ],{desktopImage:image("dashboard-coverage-dev"), imageCaption:"Tổng quan công trường trên DEV với hai dự án mẫu."}),
       T('notifications','Trung tâm thông báo','Theo dõi cập nhật tiến độ, việc cần làm và Defect.',[
         'Mở Trung tâm thông báo từ biểu tượng hoặc khu vực thông báo.',
         'Chọn nhóm/thẻ thông báo và dùng bộ lọc để tìm nội dung liên quan.',
@@ -98,13 +98,13 @@ export const guideGroups: GuideGroup[] = [
         'Mở bản ghi gốc để kiểm tra tình trạng thực tế và người phụ trách.',
         'Nếu có quyền, cập nhật tiến độ/ghi chú đúng phạm vi cho phép.',
         'Đối chiếu cảnh báo sau đồng bộ; không chỉ dựa vào số tổng quan.'
-      ]),
+      ],{desktopImage:image("deadlines-coverage-dev"), imageCaption:"Thông báo nổi về đến hạn trên hạng mục mẫu. Chưa cập nhật trạng thái công việc."}),
       T('shortcuts','Truy cập nhanh đúng phân hệ','Đi thẳng đến dữ liệu cần thao tác.',[
         'Từ Trang chủ, chọn lối tắt hoặc mở trực tiếp mục tương ứng ở menu.',
         'Kiểm tra bộ lọc dự án/khu/tầng đã áp dụng trước đó.',
         'Chọn bản ghi cần xem, thao tác hoặc xuất báo cáo.',
         'Dùng quay lại để không đánh mất vị trí đang làm việc.'
-      ])
+      ],{desktopImage:image("shortcuts-coverage-dev"), imageCaption:"Ảnh chụp vùng Cảnh báo và thao tác nhanh ở Trang chủ."})
     ]
   },
   {
@@ -124,18 +124,18 @@ export const guideGroups: GuideGroup[] = [
         'Nếu được cấp quyền, chọn chức năng thêm/thay và chọn ảnh/PDF nguồn.',
         'Kiểm tra bản xem trước, hướng xoay và mức độ rõ chữ trước khi lưu.',
         'Sau khi đồng bộ, mở lại trên một thiết bị khác để xác nhận ảnh đã tải thật.'
-      ],{caution:'EDITOR/VIEWER không được tự vượt quyền quản lý mặt bằng; không xóa ảnh cũ trước khi bản mới được xác minh.'}),
+      ],{desktopImage:image("floor-upload-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu.", caution:'EDITOR/VIEWER không được tự vượt quyền quản lý mặt bằng; không xóa ảnh cũ trước khi bản mới được xác minh.'}),
       T('floor-zoom','Thu phóng và di chuyển bản vẽ','Xem đúng vị trí, tránh đánh dấu lệch.',[
         'Chọn mặt bằng rồi phóng lớn khu vực cần kiểm tra.',
         'Dùng chuột/cuộn hoặc thao tác hai ngón trên điện thoại để phóng/thu phù hợp.',
         'Di chuyển đến đúng căn, quan sát góc và tỷ lệ hiện tại.',
         'Trước khi thêm điểm, kiểm tra lại vị trí của nó sau thao tác zoom.'
-      ],{mobileNote:'Trên điện thoại dùng hai ngón để phóng/thu; hạn chế chạm nhầm vào điểm Defect khi đang kéo bản vẽ.'}),
+      ],{desktopImage:image("floor-zoom-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu.", mobileNote:'Trên điện thoại dùng hai ngón để phóng/thu; hạn chế chạm nhầm vào điểm Defect khi đang kéo bản vẽ.'}),
       T("map-layers","Sắp lớp vùng Highlight","Đổi vùng nằm trên khi bản vẽ có nhiều vùng chồng nhau.",[
         "Ở Mặt bằng thi công, mở đúng tầng và dùng nút Lớp trên bản vẽ.",
         "Khi có nhiều vùng trùng vị trí, chọn đúng vùng và hạng mục. Dùng Đưa lên một lớp hoặc Đưa xuống một lớp; có thể đưa lên trên cùng hoặc xuống dưới cùng.",
         "Đối chiếu vùng ưu tiên hiển thị. Việc sắp lớp không thay đổi số lượng, nghiệm thu hay thứ tự căn/phòng trong bảng."
-      ],{"verify":["Quan sát lại vùng chồng lấn sau lưu và mở lại cùng tầng."],"caution":"Không dùng chức năng sắp lớp để sửa tên tầng, đổi hạng mục hoặc thay số liệu."}),
+      ],{desktopImage:image("map-layers-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu.", "verify":["Quan sát lại vùng chồng lấn sau lưu và mở lại cùng tầng."],"caution":"Không dùng chức năng sắp lớp để sửa tên tầng, đổi hạng mục hoặc thay số liệu."}),
       T('room-create','Quản lý căn hoặc khu vực','Danh sách căn, ID và trạng thái theo tầng.',[
         'Mở danh sách căn của mặt bằng đang chọn.',
         'Tìm căn bằng mã/tên; kiểm tra thuộc đúng khu và tầng.',
@@ -147,42 +147,42 @@ export const guideGroups: GuideGroup[] = [
         "Nhập số hoặc công thức vào ô khối lượng có hỗ trợ, ví dụ 12*5+8. Kiểm tra kết quả và đơn vị ở đúng dòng.",
         "Nếu dùng Đo vẽ khối lượng hoặc tự tính theo vùng tổng, kiểm tra vùng nguồn và đơn vị trước khi áp dụng. Không dùng kết quả diện tích cho dòng có đơn vị khác nếu chưa có hệ số phù hợp.",
         "Lưu rồi mở lại chính căn để đối chiếu công thức nếu có, số quy đổi và ĐVT của cả hạng mục chính và công đoạn."
-      ],{"example":"12*5+8 cho kết quả 68. Với hạng mục đo m², 68 m² không đồng nghĩa với 68 bộ.","caution":"Đừng sửa ô công thức thành số nếu còn cần giữ cách tính; các dòng không có quyền hoặc đã chốt có thể không chỉnh trực tiếp."}),
+      ],{desktopImage:image("room-quantity-formulas-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu.", "example":"12*5+8 cho kết quả 68. Với hạng mục đo m², 68 m² không đồng nghĩa với 68 bộ.","caution":"Đừng sửa ô công thức thành số nếu còn cần giữ cách tính; các dòng không có quyền hoặc đã chốt có thể không chỉnh trực tiếp."}),
       T("room-main-category-correction","Đổi hạng mục chính của căn/phòng","Sửa phân loại mà không vô tình tính khối lượng hai lần.",[
         "Kiểm tra căn, hạng mục chính đang ghi khối lượng và hạng mục chính muốn chuyển sang.",
         "Trong Bảng chỉnh nhanh Căn / Phòng, nếu cột Hạng mục chính cho sửa, chọn mục mới. Đối chiếu đơn vị và công thức trước khi xác nhận.",
         "Đọc cảnh báo nếu mục đích đã có số liệu hoặc khác đơn vị. Dừng nếu không xác định được sẽ giữ giá trị nào.",
         "Sau khi lưu và đồng bộ, mở lại căn và kiểm tra tổng ở cả hạng mục cũ lẫn mới."
-      ],{"verify":["Khối lượng đã chuyển chỉ được tính trong hạng mục đích; đối chiếu lại tổng ở mục Khối lượng."],"caution":"Đợt sửa mới không tự dọn các bản ghi lịch sử từng bị cộng trùng."}),
+      ],{desktopImage:image("room-main-category-correction-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu.", "verify":["Khối lượng đã chuyển chỉ được tính trong hạng mục đích; đối chiếu lại tổng ở mục Khối lượng."],"caution":"Đợt sửa mới không tự dọn các bản ghi lịch sử từng bị cộng trùng."}),
       T('defect-create','Tạo Defect tại căn','Ghi lỗi, vị trí, người phụ trách và thời hạn.',[
         'Chọn đúng tầng/căn hoặc vị trí trên mặt bằng và mở chức năng thêm Defect.',
         'Nhập nhóm lỗi, nội dung ngắn gọn, tình trạng và thời hạn khi có.',
         'Đính kèm ảnh hiện trạng rõ vị trí; kiểm tra ảnh trước khi lưu.',
         'Lưu bản ghi, kiểm tra có trong danh sách Defect rồi đối chiếu trên thiết bị khác.'
-      ],{example:'Ví dụ: Trần thạch cao phòng A-101 – thiếu vít, kèm ảnh chụp rõ khu vực.'}),
+      ],{desktopImage:image("defect-create-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu.", example:'Ví dụ: Trần thạch cao phòng A-101 – thiếu vít, kèm ảnh chụp rõ khu vực.'}),
       T('defect-update','Cập nhật và nghiệm thu Defect','Giữ lịch sử, ảnh và đúng tiến độ công việc.',[
         'Mở Defect từ danh sách hoặc dấu trên mặt bằng.',
         'Đọc trạng thái hiện có, lịch sử và các ảnh đính kèm.',
         'Chỉnh đúng trường được phân quyền; bổ sung ảnh hoàn thành nếu cần.',
         'Lưu, kiểm tra trạng thái/ngày hạn và xác nhận trên tài khoản khác.'
-      ],{caution:'Khi nhiều người cùng sửa, cần kiểm tra giá trị mới nhất; không ghi đè trạng thái vừa được người khác cập nhật.'}),
+      ],{desktopImage:image("defect-update-coverage-dev"), imageCaption:"Ảnh chụp các nút trạng thái, nghiệm thu và lưu trong Defect mẫu.", caution:'Khi nhiều người cùng sửa, cần kiểm tra giá trị mới nhất; không ghi đè trạng thái vừa được người khác cập nhật.'}),
       T("defect-date-vs-state","Phân biệt Defect mới và Defect chưa xử lý","Nhìn ngày tạo và tình trạng xử lý riêng.",[
         "Mở Mặt bằng Defect và kiểm tra đúng tầng, căn và ngày tạo.",
         "Dấu mới chỉ phản ánh Defect được tạo trong ngày. Đọc cột trạng thái để biết lỗi còn chưa xử lý hay đã nghiệm thu.",
         "Đổi kiểu hiển thị nếu cần so sánh nhiều lỗi; mở một dòng để xem chi tiết. Kiểu hiển thị Căn / Phòng và Defect có thể được lưu riêng."
-      ],{"verify":["Một lỗi tạo hôm qua có thể không còn dấu mới nhưng vẫn chưa xử lý."]}),
+      ],{desktopImage:image("defect-date-vs-state-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu.", "verify":["Một lỗi tạo hôm qua có thể không còn dấu mới nhưng vẫn chưa xử lý."]}),
       T('defect-photo','Ảnh Defect và đồng bộ Cloud','Ảnh phải tải được ở thiết bị khác, không chỉ thấy thumbnail cục bộ.',[
         'Mở Defect, chọn Thêm ảnh từ máy ảnh/thư viện.',
         'Chờ ảnh hoàn tất quá trình tải và lưu metadata liên kết.',
         'Đóng/mở lại Defect, thử ảnh toàn kích thước.',
         'Đăng nhập tài khoản thứ hai trên thiết bị khác để kiểm tra file ảnh thật.'
-      ],{caution:'Không xóa ảnh Cloud hoặc bản gốc nếu chưa có kiểm tra tham chiếu, size và checksum.'}),
+      ],{desktopImage:image("defect-photo-coverage-dev"), imageCaption:"Ảnh chụp khu vực Ảnh trước và Ảnh sau trong Defect mẫu.", caution:'Không xóa ảnh Cloud hoặc bản gốc nếu chưa có kiểm tra tham chiếu, size và checksum.'}),
       T('floor-export','Xuất bản vẽ, Defect và báo cáo','Kiểm tra phạm vi xuất và ảnh kèm theo.',[
         'Mở chức năng xuất báo cáo/đánh dấu trên mặt bằng tương ứng.',
         'Chọn phạm vi tầng/căn, loại báo cáo và điều kiện lọc.',
         'Xem trước bố cục, chú giải và vị trí marker tránh che số phòng.',
         'Xuất PDF/Excel, mở tệp để kiểm tra tên, số liệu và ảnh đã có.'
-      ])
+      ],{desktopImage:image("floor-export-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu."})
     ]
   },
   {
@@ -202,19 +202,19 @@ export const guideGroups: GuideGroup[] = [
         'Chọn ảnh hiện trường, kiểm tra ngày, góc chụp và nội dung.',
         'Lưu và theo dõi đồng bộ đến khi ảnh không còn trong hàng chờ.',
         'Đăng nhập thiết bị khác để thử xem ảnh gốc.'
-      ]),
+      ],{desktopImage:image("crew-photos-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu."}),
       T('crew-history','Lịch sử nhật ký','Tra lại ngày, tầng và nội dung cũ.',[
         'Mở lịch sử nhật ký thi công và chọn mốc thời gian cần tìm.',
         'Lọc theo tầng/đội, đối chiếu nhật ký với báo cáo thực tế.',
         'Mở bản ghi để xem ảnh và thông tin chi tiết.',
         'Nếu chỉnh sửa bản ghi cũ, kiểm tra quyền và lịch sử thay đổi.'
-      ]),
+      ],{desktopImage:image("crew-history-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu."}),
       T("crew-copy","Sao chép quân số sang ngày khác","Kiểm tra ngày nguồn và ngày đích trước khi xác nhận.",[
         "Đọc ngày đang mở; đó là ngày nguồn. Chọn ngày đích trong cửa sổ sao chép.",
         "Kiểm tra phạm vi bản ghi và cảnh báo nếu ngày đích đã có dữ liệu.",
         "Chỉ xác nhận sau khi đối chiếu ngày, đội và nội dung cần sao chép.",
         "Mở ngày đích để đối chiếu từng đội và ca."
-      ],{pcEntry:"Quân số → Sao chép quân số.",
+      ],{desktopImage:image("crew-copy-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu.", pcEntry:"Quân số → Sao chép quân số.",
         mobileEntry:"Quân số → Sao chép.",
         caution:"Nếu chọn sao chép đè cả ngày, bản ghi ngày đích có thể bị thay. Kiểm tra ngày đích trước."}),
       T("crew-report","Xuất hoặc chia sẻ báo cáo quân số","Lọc đúng phạm vi và xem trước trước khi gửi.",[
@@ -248,14 +248,14 @@ export const guideGroups: GuideGroup[] = [
         "Kiểm tra đơn vị tính, nhập số lượng, ngày, người/nguồn giao và ghi chú theo chứng từ.",
         "Lưu một lần, rồi vào Nhật ký nhập/xuất tìm mã phiếu vừa tạo.",
         "Mở phiếu và so lại mặt hàng, đơn vị và số lượng với chứng từ."
-      ],{verify:["Phiếu thuộc đúng công trình, đúng loại Nhập và đúng số lượng."],
+      ],{desktopImage:image("stock-in-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu.", verify:["Phiếu thuộc đúng công trình, đúng loại Nhập và đúng số lượng."],
         caution:"Nếu ứng dụng còn báo chờ hoặc mất mạng, tìm phiếu vừa lưu trước khi nhập lại."}),
       T("stock-out","Tạo phiếu xuất kho","Ghi mặt hàng xuất cho đúng đội và mục đích.",[
         "Ở Kho, bấm Xuất kho; chọn Vật tư hoặc Thiết bị và đúng dòng hàng.",
         "Nhập số lượng, ngày và người nhận. Chọn mục đích và liên kết khu/tầng/đội nếu biểu mẫu yêu cầu.",
         "So đơn vị với phiếu gốc; kiểm tra số tồn khả dụng trước khi lưu.",
         "Tìm lại mã phiếu trong Nhật ký nhập/xuất và đối chiếu số tồn sau khi lưu."
-      ],{verify:["Đúng đơn vị, người nhận và mục đích.","Tồn thay đổi theo số lượng trên phiếu đã lưu."],
+      ],{desktopImage:image("stock-out-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu.", verify:["Đúng đơn vị, người nhận và mục đích.","Tồn thay đổi theo số lượng trên phiếu đã lưu."],
         caution:"Không nhập lại phiếu nếu đang chờ đồng bộ; tra Nhật ký trước."}),
       T("stock-quick-edit","Sửa nhiều phiếu trong Bảng chỉnh nhanh","Chọn đúng loại phiếu, xem dòng thay đổi và xác nhận trước khi lưu.",[
         "Chọn tab Nhập kho hoặc Xuất kho. Kiểm tra số dòng và bộ lọc.",
@@ -272,13 +272,13 @@ export const guideGroups: GuideGroup[] = [
         "Trong Nhật ký nhập xuất kho, chọn Danh sách hoặc Chi tiết ở phần Hiển thị.",
         "Lọc ngày, Nhập kho/Xuất kho và loại Vật tư/Thiết bị. Dùng mã phiếu để mở đúng chứng từ.",
         "Trên điện thoại, cuộn ngang bảng Chi tiết để xem ĐVT, vị trí và các cột còn lại; xem số trang đang lọc trước khi chọn hàng loạt."
-      ],{"verify":["Cùng mã phiếu và số lượng phải khớp ở hai chế độ."],"caution":"Đổi tên hiển thị trong danh mục không phải tạo mã hàng hoặc mã phiếu mới; không sửa ĐVT trên phiếu để tự quy đổi."}),
+      ],{mobileImage:image("stock-journal-views-coverage-dev"), imageCaption:"Ảnh chụp khung điện thoại mô phỏng trên DEV với dữ liệu mẫu.", "verify":["Cùng mã phiếu và số lượng phải khớp ở hai chế độ."],"caution":"Đổi tên hiển thị trong danh mục không phải tạo mã hàng hoặc mã phiếu mới; không sửa ĐVT trên phiếu để tự quy đổi."}),
       T("stock-balance","Đối chiếu tồn kho và định mức","Phân biệt số tồn thực tế và nhu cầu theo định mức.",[
         "Kho → Tồn kho hoặc Danh mục; kiểm tra cùng mặt hàng và cùng đơn vị.",
         "Đối chiếu tổng nhập, tổng xuất và phiếu điều chỉnh hoặc khôi phục đã xác nhận.",
         "Nếu chứng từ còn đơn vị cũ thì xem riêng từng đơn vị. Chỉ quy đổi khi có hệ số đã được xác nhận.",
         "Nếu vẫn lệch, ghi lại mã phiếu, thời điểm và trạng thái đồng bộ trước khi báo người quản trị."
-      ],{example:"Định mức 100 tấm không phải 100 hộp. Khi chưa xác nhận số tấm mỗi hộp, giữ hai đơn vị riêng.",
+      ],{mobileImage:image("stock-balance-coverage-dev"), imageCaption:"Ảnh chụp khung điện thoại mô phỏng trên DEV với dữ liệu mẫu.", example:"Định mức 100 tấm không phải 100 hộp. Khi chưa xác nhận số tấm mỗi hộp, giữ hai đơn vị riêng.",
         caution:"Không chỉnh trực tiếp số dư để che phiếu thiếu hoặc sai chứng từ."}),
       T("stock-request","Đặt hàng và nhu cầu vật tư","Bản nháp đặt hàng không phải phiếu nhập/xuất kho.",[
         "Ở Kho, mở Đặt hàng nếu nút này được hiển thị và chọn tab vật tư hoặc thiết bị.",
@@ -297,7 +297,7 @@ export const guideGroups: GuideGroup[] = [
         'Lọc/tìm đúng số phiếu; xem ngày và các dòng vật tư.',
         'Chọn khôi phục khi được phân quyền, kiểm tra thông báo.',
         'Đối chiếu số lượng, trạng thái và tồn kho sau khi khôi phục.'
-      ],{caution:'Không xóa vĩnh viễn phiếu để giải quyết số dư chưa khớp; cần bảo toàn chứng từ.'}),
+      ],{mobileImage:image("stock-restore-coverage-dev"), imageCaption:"Ảnh chụp phạm vi Phiếu nhập/xuất kho và nút Khôi phục của phiếu mẫu.", caution:'Không xóa vĩnh viễn phiếu để giải quyết số dư chưa khớp; cần bảo toàn chứng từ.'}),
       T('stock-paper','In mẫu phiếu và chứng từ','Xem trước bố cục chứng từ.',[
         'Mở phiếu cần in và xem trước khổ giấy.',
         'Kiểm tra thông tin đơn vị, bảng vật tư, người giao/nhận.',
@@ -321,19 +321,19 @@ export const guideGroups: GuideGroup[] = [
         "Trong Khối lượng thi công, mục Hiển thị có Thẻ, Danh sách và Chi tiết. Chọn kiểu phù hợp rồi bấm Xem chi tiết ở hạng mục cần kiểm tra.",
         "Trong cửa sổ chi tiết, lọc Khu/Khối, Tầng, Căn / Phòng và Đội. Chọn Tất cả đội nếu muốn xem toàn bộ.",
         "Khi xuất PDF/Excel, xem lại Phạm vi & bộ lọc báo cáo và chọn đúng Đội. Bộ lọc riêng của Defect không thay thế bộ lọc đội của báo cáo."
-      ],{"verify":["Đối chiếu một căn, đội, số lượng và ĐVT trên màn hình với tệp đã xuất."],"caution":"Nếu máy đang dùng bản cũ chưa có bộ lọc theo đội, không dùng tổng toàn dự án làm số riêng cho đội."}),
+      ],{desktopImage:image("volume-team-detail-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu.", "verify":["Đối chiếu một căn, đội, số lượng và ĐVT trên màn hình với tệp đã xuất."],"caution":"Nếu máy đang dùng bản cũ chưa có bộ lọc theo đội, không dùng tổng toàn dự án làm số riêng cho đội."}),
       T('volume-edit','Thêm/sửa khối lượng công việc','Giữ liên kết ID tầng và hạng mục.',[
         'Mở dòng hoặc chức năng thêm khối lượng.',
         'Chọn hạng mục, tầng/khu và nhập thông số hoặc khối lượng.',
         'Kiểm tra đơn vị, công thức và các liên kết liên quan.',
         'Lưu, mở lại dòng để xác nhận ID tầng không đổi khi chỉ sửa ô khác.'
-      ],{caution:'Nếu các khu có tên tầng giống nhau, cần xác nhận đúng Khu/Khối trước khi lưu.'}),
+      ],{desktopImage:image("volume-edit-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu.", caution:'Nếu các khu có tên tầng giống nhau, cần xác nhận đúng Khu/Khối trước khi lưu.'}),
       T("quick-edit","Bảng chỉnh nhanh khối lượng","Sửa nhiều dòng theo đúng tầng, hạng mục và đơn vị.",[
         "Kiểm tra bộ lọc tầng, khu hoặc phạm vi đang dùng.",
         "Nhìn bậc hạng mục chính/con trước khi chỉnh; đọc đơn vị ở đúng hàng.",
         "Chỉ đổi những ô cần thiết. Xem dòng đã sửa trước khi bấm Lưu thay đổi và đọc hộp xác nhận.",
         "Quay lại Khối lượng để đối chiếu lại hàng và đơn vị ở đúng tầng."
-      ],{pcEntry:"Khối lượng → Quản lý dữ liệu → Bảng chỉnh nhanh.",
+      ],{desktopImage:image("quick-edit-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu.", pcEntry:"Khối lượng → Quản lý dữ liệu → Bảng chỉnh nhanh.",
         mobileEntry:"Thêm → Khối lượng → Quản lý dữ liệu → Bảng chỉnh nhanh.",
         mobileNote:"Có thể cuộn ngang bảng; đừng nhập lệch cột ĐVT và khối lượng.",
         verify:["Chỉnh đúng hạng mục chính/con, không đổi phạm vi do bộ lọc."]}),
@@ -342,19 +342,19 @@ export const guideGroups: GuideGroup[] = [
         "Giữ các cột mã nhận diện, tầng và đơn vị khi chỉnh Excel. Không điền số nếu chưa rõ dấu thập phân.",
         "Khi nhập lại, đọc màn xem trước: dòng thêm, dòng sửa và dòng có xung đột.",
         "Xác nhận sau khi đối chiếu phạm vi, rồi mở lại một vài hàng đại diện để kiểm."
-      ],{caution:"Đừng sửa hoặc bỏ cột mã nhận diện để ghép theo tên khi nhiều tầng/hạng mục giống nhau."}),
+      ],{desktopImage:image("excel-io-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu.", caution:"Đừng sửa hoặc bỏ cột mã nhận diện để ghép theo tên khi nhiều tầng/hạng mục giống nhau."}),
       T('norms','Định mức vật tư','Dùng định mức theo hạng mục và phiên bản.',[
-        'Mở danh sách Định mức trong Khối lượng hoặc Cài đặt/Quản lý mẫu.',
+        'Mở Kho → Thiết lập. Cũng có thể mở Kho → Danh mục kho (điện thoại: Danh mục) → Thiết lập vật tư.',
         'Chọn hạng mục và định mức tương ứng, đối chiếu đơn vị.',
         'Thay đổi định mức khi được phân quyền và hiểu ảnh hưởng vật tư dự tính.',
         'Kiểm tra nhu cầu vật tư cập nhật và các dòng vừa thay đổi.'
-      ]),
+      ],{desktopImage:image("norms-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu."}),
       T('material-need','Tính nhu cầu vật tư','Từ khối lượng sang nhu cầu mua/cấp vật tư.',[
-        'Mở phần tính nhu cầu vật tư từ khối lượng hiện có.',
+        'Trong Kho, mở Gợi ý vật tư tổng hợp → Nhu cầu theo phạm vi.',
         'Chọn phạm vi dự án/khu/tầng/hạng mục.',
         'Kiểm tra định mức, hệ số và kết quả tổng hợp.',
         'Xuất hoặc chuyển danh sách nhu cầu sau khi đối chiếu kho và dữ liệu nguồn.'
-      ])
+      ],{desktopImage:image("material-need-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu."})
     ]
   },
   {
@@ -367,25 +367,25 @@ export const guideGroups: GuideGroup[] = [
         'Mở bảng Checklist, xác định hạng mục theo yêu cầu nghiệm thu.',
         'Kiểm tra trạng thái từng dòng và ghi chú hiện trường.',
         'Nếu chưa thấy checklist, kiểm tra quyền và bộ lọc trước khi tạo mới.'
-      ]),
+      ],{desktopImage:image("checklist-list-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu."}),
       T('checklist-update','Cập nhật trạng thái kiểm tra','Đúng hạng mục, đúng quyền người thực hiện.',[
         'Mở dòng checklist, đọc tiêu chí và trạng thái cũ.',
         'Đối chiếu thực tế rồi đánh dấu trạng thái phù hợp.',
         'Bổ sung ghi chú/ảnh nếu form cung cấp và lưu.',
         'Kiểm tra trạng thái khi mở lại hoặc đồng bộ ở thiết bị khác.'
-      ],{caution:'VIEWER không được thay đổi nội dung; không chỉnh dữ liệu hoàn thành thay người không có quyền.'}),
+      ],{desktopImage:image("checklist-update-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu.", caution:'VIEWER không được thay đổi nội dung; không chỉnh dữ liệu hoàn thành thay người không có quyền.'}),
       T('checklist-progress','Tiến độ theo căn và tầng','Đọc tổng hợp theo trạng thái công việc.',[
         'Dùng bộ lọc tầng/căn và nhóm hạng mục.',
         'Đối chiếu số mục hoàn thành, đang làm và chưa làm.',
         'Mở từng mục có vấn đề để xem lý do và thời điểm.',
         'Chỉ dùng số tổng hợp sau khi đồng bộ đủ dữ liệu mới nhất.'
-      ]),
+      ],{desktopImage:image("checklist-progress-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu."}),
       T('checklist-history','Lịch sử và xuất checklist','Truy xuất nguồn ghi nhận.',[
         'Chọn đúng bộ lọc và mở lịch sử/báo cáo nếu giao diện có.',
         'Kiểm tra tên hạng mục, căn, tầng, người cập nhật và ngày.',
         'Chọn loại xuất khi được hỗ trợ.',
         'Đối chiếu bản xuất với danh sách checklist hiện hành.'
-      ])
+      ],{desktopImage:image("checklist-history-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu."})
     ]
   },
   {
@@ -398,30 +398,30 @@ export const guideGroups: GuideGroup[] = [
         'Đọc thời gian, người gửi và các tệp đính kèm.',
         'Dùng danh sách hội thoại hoặc tìm kiếm nếu có.',
         'Đối chiếu dữ liệu khi chuyển tài khoản hoặc thiết bị.'
-      ],{}),
+      ],{desktopImage:image("chat-read-coverage-dev"), imageCaption:"Ảnh chụp phòng trao đổi của một công trường mẫu chưa có tin nhắn.", }),
       T('chat-send','Gửi tin nhắn và ảnh','Theo dõi xác nhận Cloud của tin.',[
         'Chọn đúng cuộc trò chuyện, nhập nội dung.',
         'Gắn ảnh/tệp nếu cần và xem trước trước khi gửi.',
         'Bấm Gửi, đợi trạng thái được lưu hoặc đồng bộ.',
         'Kiểm tra nội dung xuất hiện từ tài khoản nhận trước khi đóng phiên.'
-      ],{caution:'Nếu đang mất mạng, không coi “đã xếp hàng” là đã gửi. Sao chép nội dung quan trọng trước khi tải lại trang.'}),
+      ],{desktopImage:image("chat-send-coverage-dev"), imageCaption:"Ảnh chụp ô soạn tin mẫu và nút gửi. Chưa gửi nội dung.", caution:'Nếu đang mất mạng, không coi “đã xếp hàng” là đã gửi. Sao chép nội dung quan trọng trước khi tải lại trang.'}),
       T('chat-offline','Tin nhắn khi mất mạng','An toàn với mạng yếu, tránh thất lạc.',[
         'Kiểm tra trạng thái mạng trước khi gửi nội dung quan trọng.',
         'Nếu có cảnh báo chờ, giữ nguyên bản nháp hoặc sao chép nội dung quan trọng bên ngoài.',
         'Khi mạng trở lại, mở hội thoại và kiểm tra tin đã có trên thiết bị khác.',
         'Nếu không thấy tin, ghi nhận thời điểm/tài khoản để hỗ trợ kỹ thuật kiểm tra.'
-      ],{caution:'Chức năng này đang được audit an toàn outbox; không hướng dẫn xóa cache, đăng xuất hay reload khi còn tin chưa được xác nhận.'}),
+      ],{desktopImage:image("chat-offline-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu.", caution:'Chức năng này đang được audit an toàn outbox; không hướng dẫn xóa cache, đăng xuất hay reload khi còn tin chưa được xác nhận.'}),
       T("chat-retry-draft","Gửi lại tin nhắn chưa gửi","Giữ nội dung nháp khi ứng dụng báo gửi lỗi.",[
         "Mở Chat trong đúng dự án và kiểm tra tài khoản đang dùng. Đọc cảnh báo nếu ứng dụng vẫn giữ nội dung trên thiết bị.",
         "Khi mạng đã ổn định và quyền dự án đúng, bấm Gửi lại ở tin nhắn lỗi. Không gửi thêm một bản sao khi tin cũ còn đang gửi.",
         "Kiểm tra tin đã xuất hiện trong cuộc trò chuyện và mở ảnh đính kèm nếu có."
-      ],{"caution":"Không xóa bộ nhớ, đăng xuất hoặc đổi dự án khi còn nội dung chưa gửi mà bạn muốn giữ."}),
+      ],{desktopImage:image("chat-retry-draft-coverage-dev"), imageCaption:"Ảnh chụp nút Gửi lại sau lỗi chưa đăng nhập của tài khoản mô phỏng.", "caution":"Không xóa bộ nhớ, đăng xuất hoặc đổi dự án khi còn nội dung chưa gửi mà bạn muốn giữ."}),
       T('member-contact','Liên hệ thành viên','Gọi/nhắn khi có số điện thoại và được cấp quyền.',[
         'Tìm thành viên từ Trung tâm bảo mật & phân quyền hoặc thẻ liên hệ liên quan.',
         'Mở Liên hệ; chọn thao tác được hiển thị tùy nền tảng.',
         'Xác minh đúng tên/số điện thoại trước khi mở ứng dụng bên ngoài.',
         'Nếu không thấy số, kiểm tra quyền truy cập; không suy luận thông tin cá nhân.'
-      ],{caution:'VIEWER không được truy cập thông tin liên hệ riêng tư.'})
+      ],{desktopImage:image("member-contact-coverage-dev"), imageCaption:"Ảnh chụp Liên hệ nhanh của thành viên mẫu chưa có số điện thoại.", caution:'VIEWER không được truy cập thông tin liên hệ riêng tư.'})
     ]
   },
   {
@@ -434,7 +434,7 @@ export const guideGroups: GuideGroup[] = [
         'Xác minh tên dự án, địa điểm, tên nhà thầu và người kiểm tra.',
         'Nếu là ADMIN, chỉnh trường cần thiết và lưu.',
         'Kiểm tra tên hiển thị/báo cáo sau đồng bộ trên thiết bị khác.'
-      ],{caution:'EDITOR và VIEWER chỉ xem thông tin dự án; không tự vượt quyền.'}),
+      ],{desktopImage:image("settings-project-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu.", caution:'EDITOR và VIEWER chỉ xem thông tin dự án; không tự vượt quyền.'}),
       T("settings-sync","Trung tâm đồng bộ và sao lưu","Đọc trạng thái chờ trước khi xuất hoặc khôi phục dữ liệu.",[
         "Mở Trung tâm đồng bộ & sao lưu trong Cài đặt.",
         "Kiểm tra kết nối, hàng đợi và ảnh chưa được xác nhận nếu màn hình có hiển thị.",
@@ -464,48 +464,48 @@ export const guideGroups: GuideGroup[] = [
         'Chạy hoặc xem kết quả kiểm tra theo khả năng giao diện.',
         'Đọc phân loại lỗi/cảnh báo và danh sách bản ghi ảnh hưởng.',
         'Chỉ áp dụng sửa chữa an toàn sau khi xem preview/phạm vi và có bản sao lưu.'
-      ],{caution:'Không dùng thao tác repair hàng loạt trên dữ liệu thật chỉ vì bảng báo bất nhất.'}),
+      ],{desktopImage:image("settings-health-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu.", caution:'Không dùng thao tác repair hàng loạt trên dữ liệu thật chỉ vì bảng báo bất nhất.'}),
       T('settings-diagnostic','Chẩn đoán hệ thống','Lấy thông tin tình trạng phục vụ hỗ trợ kỹ thuật.',[
         'Mở phần nhật ký/chẩn đoán ở Cài đặt nếu có.',
         'Chọn xem kết nối, dữ liệu Cloud và trạng thái đồng bộ.',
         'Chỉ xuất gói log cần thiết, kiểm tra thông tin nhạy cảm trước khi chia sẻ.',
         'Không xóa log/bộ nhớ khi còn việc đang chờ đồng bộ.'
-      ]),
+      ],{desktopImage:image("settings-diagnostic-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu."}),
       T('settings-templates','Quản lý mẫu','Mẫu đội, hạng mục, định mức, vật tư, thiết bị.',[
         'Mở Cài đặt → Quản lý mẫu.',
         'Chọn đúng loại mẫu muốn chỉnh.',
         'Kiểm tra các bản ghi đang dùng mẫu trước khi đổi tên/nội dung.',
         'Lưu mẫu và thử trên một bản ghi phù hợp; tránh xóa mẫu đang có liên kết.'
-      ]),
+      ],{desktopImage:image("settings-templates-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu."}),
       T('settings-format','Định dạng số & ngày tháng','Dấu nghìn, dấu thập phân và lịch.',[
         'Mở Cài đặt → Cài đặt định dạng số & ngày tháng.',
         'Chọn kiểu số Việt Nam (1.234,56) hoặc quốc tế (1,234.56).',
         'Chọn kiểu ngày hiển thị phù hợp hồ sơ.',
         'Xem lại phiếu và Excel trước khi xuất để tránh đọc sai số lượng.'
-      ]),
+      ],{desktopImage:image("settings-format-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu."}),
       T('settings-images','Chất lượng ảnh & dung lượng','Ảnh mặt bằng, Defect và Quân số có nhu cầu khác nhau.',[
         'Mở Cài đặt → Chất lượng ảnh & dung lượng.',
         'Chọn chất lượng phù hợp riêng cho Mặt bằng, Defect hoặc Quân số.',
         'Kiểm tra ảnh mới tải lên rõ chữ và chi tiết hiện trường.',
         'Đối chiếu dung lượng, thời gian đồng bộ và ảnh thật trên thiết bị khác.'
-      ]),
+      ],{desktopImage:image("settings-images-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu."}),
       T("project-photo-library","Thư viện ảnh dự án: xem, lọc và tải gốc","Tra ảnh đã đồng bộ từ Mặt bằng, Quân số, Defect và Kho.",[
         "Mở Cài đặt → Thư viện ảnh dự án trong đúng công trình. Kiểm tra có mạng và tài khoản được cấp quyền vào dự án.",
         "Lọc theo nguồn và các điều kiện cần dùng. Danh sách hoặc Chi tiết chỉ hiện thông tin và không tự tải ảnh gốc khi duyệt; dùng kiểu Biểu tượng khi cần xem nhanh hình.",
         "Bấm Xem ảnh để mở hoặc Tải ảnh để lưu tệp. Nếu chọn nhiều, kiểm tra lại lựa chọn rồi bấm Tải ảnh đã chọn; nhiều ảnh sẽ được đóng ZIP."
-      ],{"pcEntry":"Cài đặt → Thư viện ảnh dự án.","mobileEntry":"Thêm → Cài đặt → Thư viện ảnh dự án.","verify":["Mở tệp hoặc ZIP vừa tải và đối chiếu nguồn ảnh, ngày và dự án."],"caution":"Kiểu Biểu tượng trên DEV hiện tải ảnh gốc ở vùng đang xem rồi thu nhỏ trên máy; chọn Danh sách khi mạng yếu. Mục này có thể chưa có trên PROD."}),
+      ],{desktopImage:image("project-photo-library-coverage-dev"), imageCaption:"Ảnh chụp Thư viện ảnh dự án mẫu, với bộ lọc và các ảnh thử đã đồng bộ.", "pcEntry":"Cài đặt → Thư viện ảnh dự án.","mobileEntry":"Thêm → Cài đặt → Thư viện ảnh dự án.","verify":["Mở tệp hoặc ZIP vừa tải và đối chiếu nguồn ảnh, ngày và dự án."],"caution":"Kiểu Biểu tượng trên DEV hiện tải ảnh gốc ở vùng đang xem rồi thu nhỏ trên máy; chọn Danh sách khi mạng yếu. Mục này có thể chưa có trên PROD."}),
       T("project-photo-recovery","Khôi phục ảnh thư viện từ Thùng rác","Phân biệt gỡ ảnh đính kèm và xóa bản ghi gốc.",[
         "Nếu thao tác xóa ảnh được cấp quyền, đọc hộp xác nhận: ảnh có thể bị gỡ khỏi phần đính kèm của bản ghi gốc nhưng bản ghi đó không bị xóa.",
         "Khi cần phục hồi, tài khoản quản trị mở Cài đặt → Thùng rác → Ảnh đã xóa, đợi xác minh rồi chọn ảnh cần Khôi phục.",
         "Mở lại bản ghi gốc để xác nhận ảnh xuất hiện đúng chỗ. Ảnh mặt bằng gốc quản lý tại Mặt bằng, không dùng thao tác xóa ảnh đính kèm cho ảnh này."
-      ],{"verify":["Kiểm đúng công trình và bản ghi đã nhận lại ảnh."],"caution":"Ảnh chỉ có thể phục hồi nếu còn giữ trong Thùng rác; xóa vĩnh viễn làm mất khả năng khôi phục trong ứng dụng, không đồng nghĩa tệp vật lý trên R2 bị xóa ngay. Chức năng này tùy bản và quyền."}),
+      ],{desktopImage:image("project-photo-recovery-coverage-dev"), imageCaption:"Ảnh chụp Ảnh đã xóa trong Thùng rác dự án mẫu. Chưa thực hiện khôi phục.", "verify":["Kiểm đúng công trình và bản ghi đã nhận lại ảnh."],"caution":"Ảnh chỉ có thể phục hồi nếu còn giữ trong Thùng rác; xóa vĩnh viễn làm mất khả năng khôi phục trong ứng dụng, không đồng nghĩa tệp vật lý trên R2 bị xóa ngay. Chức năng này tùy bản và quyền."}),
       T('settings-trash','Thùng rác & phục hồi','Khôi phục trước khi xóa vĩnh viễn.',[
         'Mở Cài đặt → Thùng rác.',
         'Lọc đúng bản ghi/phiếu cần khôi phục và kiểm tra thông tin liên quan.',
         'ADMIN mở phần Ảnh đã xóa trong Thùng rác để khôi phục ảnh về bản ghi gốc. Ảnh có thời hạn lưu, Khôi phục và Xóa vĩnh viễn; Dọn sạch bao gồm ảnh đã xác nhận. Tệp Cloud chưa được xóa vật lý để tránh ảnh hưởng ảnh dùng chung.',
         'Khôi phục nếu có thể, sau đó xác minh trạng thái nguồn và ảnh.',
         'Chỉ cân nhắc xóa vĩnh viễn sau kiểm toán tham chiếu dữ liệu/ảnh và bản sao lưu.'
-      ],{caution:'Không xóa Cloud “mù”; dữ liệu/ảnh có thể còn được bản ghi khác tham chiếu.'})
+      ],{desktopImage:image("settings-trash-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu.", caution:'Không xóa Cloud “mù”; dữ liệu/ảnh có thể còn được bản ghi khác tham chiếu.'})
     ]
   },
   {
@@ -518,19 +518,19 @@ export const guideGroups: GuideGroup[] = [
         'ADMIN quản trị thành viên và các thiết lập được cấp; EDITOR chỉ sửa các nghiệp vụ cho phép.',
         'VIEWER không được thao tác sửa/xóa và không được thấy một số dữ liệu riêng tư.',
         'Nếu thiếu chức năng, kiểm tra vai trò trước; không dùng tài khoản khác để bỏ qua kiểm soát.'
-      ],{}),
+      ],{desktopImage:image("roles-coverage-dev"), imageCaption:"Ảnh chụp bảng so sánh ADMIN, EDITOR và VIEWER trước khi đăng nhập.", }),
       T('security-members','Quản lý thành viên dự án','Mời và xác nhận đúng tài khoản.',[
         'Vào danh sách thành viên của đúng dự án.',
         'ADMIN kiểm tra email, tên và vai trò trước khi thêm/mời.',
         'Kiểm tra lời mời được chấp nhận và vai trò sau đồng bộ.',
         'Khi thu hồi quyền, kiểm tra lại truy cập từ phiên đang đăng nhập.'
-      ],{caution:'Không nâng quyền tự động khi chưa có xác nhận của ADMIN.'}),
+      ],{desktopImage:image("security-members-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu.", caution:'Không nâng quyền tự động khi chưa có xác nhận của ADMIN.'}),
       T('security-phone','Thêm/sửa số điện thoại thành viên','Cùng hàng Liên hệ – Reset PIN – Xóa trên PC Modern.',[
         'ADMIN mở Trung tâm bảo mật & phân quyền, tìm thành viên theo email.',
         'Trên PC Modern, bấm Thêm/Sửa số điện thoại ở ngay bên trái Liên hệ; trên di động nút nằm dưới thẻ thành viên.',
         'Nhập số điện thoại chính xác, lưu bằng trình chỉnh sửa hiện có.',
         'Mở lại để xác nhận; với tài khoản VIEWER, thông tin liên hệ riêng tư không được hiển thị.'
-      ],{mobileNote:'Nút sửa số điện thoại ở dưới thẻ trên điện thoại và PC Classic, không nằm cùng hàng PC Modern.',caution:'Chỉ ADMIN có quyền quản lý mới được cập nhật liên hệ.'}),
+      ],{desktopImage:image("security-phone-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu.", mobileNote:'Nút sửa số điện thoại ở dưới thẻ trên điện thoại và PC Classic, không nằm cùng hàng PC Modern.',caution:'Chỉ ADMIN có quyền quản lý mới được cập nhật liên hệ.'}),
       T('security-pin','PIN ứng dụng và Reset PIN','Khóa ứng dụng, không thay quyền Cloud.',[
         'Mở phần PIN hoặc thao tác Reset PIN của thành viên theo quyền.',
         'Đọc cảnh báo về hiệu lực của PIN sau khi thiết bị kết nối.',
@@ -542,7 +542,7 @@ export const guideGroups: GuideGroup[] = [
         'Đọc cảnh báo xác nhận, kiểm tra phạm vi quyền bị thu hồi.',
         'Chỉ xác nhận khi đã chắc chắn, sau đó kiểm tra danh sách.',
         'Xác nhận bản ghi lịch sử/ảnh và quyền các thành viên khác không thay đổi.'
-      ],{caution:'Gỡ quyền không đồng nghĩa được phép xóa dữ liệu lịch sử hoặc ảnh của thành viên.'})
+      ],{desktopImage:image("security-delete-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu.", caution:'Gỡ quyền không đồng nghĩa được phép xóa dữ liệu lịch sử hoặc ảnh của thành viên.'})
     ]
   },
   {
@@ -555,7 +555,7 @@ export const guideGroups: GuideGroup[] = [
         'Nhập câu hỏi nêu rõ dự án, phạm vi tầng và loại số liệu.',
         'Đọc kết quả và các nguồn tham chiếu nếu hiển thị.',
         'Đối chiếu số liệu quan trọng với bảng gốc; không dùng trả lời AI để trực tiếp xóa/sửa dữ liệu.'
-      ],{caution:'AI có thể nhầm số liệu hoặc phạm vi; không coi là bằng chứng nghiệm thu độc lập.'}),
+      ],{desktopImage:image("ai-use-coverage-dev"), imageCaption:"Ảnh chụp màn hình Trợ lý HNL AI với dự án mẫu. Không gửi câu hỏi hoặc dữ liệu ra ngoài.", caution:'AI có thể nhầm số liệu hoặc phạm vi; không coi là bằng chứng nghiệm thu độc lập.'}),
       T("reports","Xuất báo cáo PDF & Excel","Giới hạn đúng phạm vi và kiểm tra tệp trước khi gửi.",[
         "Trong Xuất báo cáo PDF & Excel, mở Phạm vi & bộ lọc báo cáo. Chọn Khu/Khối nếu có, rồi chọn Tầng, Căn / Phòng và Đội.",
         "Chỉ lọc trạng thái, hạng mục, người tạo hoặc ngày ở mục Defect trong phạm vi trên nếu cần. Các bộ lọc này không loại bớt hạng mục khối lượng hay dòng quân số.",
@@ -569,13 +569,13 @@ export const guideGroups: GuideGroup[] = [
         'Trong offline, theo dõi trạng thái bản ghi/ảnh chờ, hạn chế thay đổi quan trọng đồng thời trên nhiều máy.',
         'Khi kết nối lại, mở màn hình đồng bộ và đợi có xác nhận thành công.',
         'Dùng tài khoản/thiết bị thứ hai đối chiếu bản ghi và tệp ảnh thực tế.'
-      ],{caution:'Không xóa cache, đăng xuất hoặc gỡ ứng dụng nếu đang còn hàng đợi chưa xác nhận Cloud.'}),
-      T('safe-delete','Xóa vĩnh viễn dữ liệu và ảnh Cloud','Chỉ xóa sau khi chứng minh không còn tham chiếu.',[
+      ],{desktopImage:image("offline-reconnect-coverage-dev"), imageCaption:"Ảnh chụp trạng thái đang gửi thay đổi chờ sau khi mô phỏng có mạng lại.", caution:'Không xóa cache, đăng xuất hoặc gỡ ứng dụng nếu đang còn hàng đợi chưa xác nhận Cloud.'}),
+      T('safe-delete','Xóa vĩnh viễn trong Thùng rác','Phân biệt bỏ khả năng khôi phục trong ứng dụng và xóa tệp Cloud.',[
         'Xác định đúng bản ghi/phiếu/ảnh, dự án và mốc sao lưu.',
         'Kiểm tra thùng rác, lịch sử khôi phục, chứng từ và các liên kết liên quan.',
-        'Với ảnh, cần đối chiếu các tham chiếu đến cùng tệp Cloud, kích thước và checksum khi có.',
-        'Không tiến hành purge khi chưa qua gate an toàn và xác nhận dữ liệu không còn được sử dụng.'
-      ],{caution:'Xóa vĩnh viễn trên Cloud có thể không phục hồi. Kiểm tra bản sao lưu và tham chiếu trước khi thực hiện.'})
+        'Đọc cảnh báo trước khi đồng ý. Với ảnh, xác nhận này bỏ khả năng khôi phục trong ứng dụng; tệp Cloud có thể được giữ lại để tránh mất ảnh dùng chung.',
+        'Nếu chưa chắc dữ liệu không còn cần thiết, bấm Hủy và kiểm tra lại bản ghi gốc hoặc bản sao lưu.'
+      ],{desktopImage:image("safe-delete-coverage-dev"), imageCaption:"Ảnh chụp bước xác nhận bỏ ảnh mẫu khỏi Thùng rác vĩnh viễn trong ứng dụng, chưa bấm xác nhận. Tệp Cloud dùng chung được giữ lại.", caution:'Không dùng thao tác dọn Thùng rác để kết luận tệp vật lý đã bị xóa trên Cloud.'})
     ]
   }
 ];
