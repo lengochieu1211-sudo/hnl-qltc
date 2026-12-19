@@ -1,0 +1,56 @@
+name: HNL QLTC DEV data integrity candidate CI (no deploy)
+on:
+  push:
+    branches: [fix/dev-backup-crew-stock-integrity-20261219]
+    paths: [.github/workflows/hnl-dev-backup-crew-stock-candidate-check-20261219.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Check exact approved source and immutable PROD
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = 'lengochieu1211-sudo/hnl-qltc'
+          test "$GITHUB_REF" = 'refs/heads/fix/dev-backup-crew-stock-integrity-20261219'
+          test "$(git rev-parse HEAD^)" = 'f2f43d363075d8357bc34d6ec15c636a23301ab8'
+          test "$(git rev-parse HEAD^^)" = 'd37be6607bc8ee350de65e174b2c569970c5fd64'
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = '128381a1dcbe3074ef805c8e446792a78a51a0e1'
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/hnl-dev-backup-crew-stock-candidate-check-20261219.yml'
+          diff -u <(printf '%s\n' 'scripts/backup-cloud-authority-golden.ts' 'scripts/crew-daily-identity-golden.ts' 'scripts/crew-task-description-golden.ts' 'scripts/project-manager-json-authority-golden.mjs' 'scripts/warehouse-ledger-reconcile-golden.ts' 'src/App.tsx' 'src/components/CrewTabBase.tsx' 'src/components/ExportPdfModal.tsx' 'src/components/ProjectManagerModal.tsx' 'src/utils/crewTaskDescription.ts' 'src/utils/crewUtils.ts' 'src/utils/excelExport.ts' 'src/utils/inventoryUtils.ts') <(git diff --name-only HEAD^^ HEAD^)
+          git diff --check HEAD^^ HEAD^
+          git diff --exit-code HEAD^^ HEAD -- .firebaserc firebase.json firebase.prod.json firestore.rules storage.rules cloudflare/ .github/dev-release-approval.json package.json package-lock.json
+      - name: Install pinned dependencies
+        run: npm ci
+      - name: JSON authority, warehouse units and crew regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/project-manager-json-authority-golden.mjs
+          npx --no-install tsx scripts/backup-cloud-authority-golden.ts
+          npx --no-install tsx scripts/restore-json-media-golden.ts
+          npx --no-install tsx scripts/warehouse-ledger-reconcile-golden.ts
+          npx --no-install tsx scripts/crew-daily-identity-golden.ts
+          npm run test:crew-task-description
+          npx --no-install tsx scripts/crew-persistence-golden.ts
+          npm run test:crew-report-structure
+          npm run test:floorplan-p0
+      - name: Typecheck, lint and build
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run typecheck
+          npm run lint
+          npm run build
+          test -s dist/index.html
