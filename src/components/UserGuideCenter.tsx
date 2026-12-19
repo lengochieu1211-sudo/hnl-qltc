@@ -21,7 +21,7 @@ const GuideIllustration: React.FC<{ topic: GuideTopic; entry: string; device: Gu
           <img
             src={actualImage}
             alt={`Ảnh chụp kiểm thử giao diện ${imageDeviceLabel} liên quan đến ${topic.title}`}
-            loading="lazy"
+            loading="eager"
             onError={() => setImageError(true)}
             className="mx-auto max-h-[420px] w-full rounded-xl object-contain object-top"
           />

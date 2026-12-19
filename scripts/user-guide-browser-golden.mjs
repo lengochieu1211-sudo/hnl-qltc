@@ -100,10 +100,13 @@ try {
       await page.locator(`[data-hnl-guide-topic="${id}"]`).click();
       const current = page.locator(`[data-hnl-guide-current-topic="${id}"]`);
       const picture = current.getByRole('img');
-      await picture.scrollIntoViewIfNeeded();
-      await picture.evaluate(el=>el.decode());
       const file = await picture.getAttribute('src');
       assert(file?.startsWith('/user-guide/'));
+      await picture.scrollIntoViewIfNeeded();
+      await picture.evaluate(el=>el.decode()).catch(error => {
+        throw new Error(`Cannot decode ${width}px topic ${id} image ${file}; recent requests ${JSON.stringify(imageRequests.slice(from))}`, {cause:error});
+      });
+      assert(await picture.evaluate(el=>el.complete && el.naturalWidth>0), 'Selected screenshot must have pixels');
       assert(imageRequests.slice(from).every(path => path === file), 'An unselected topic requested a screenshot: '+id);
       assert.equal(await current.getByRole('link',{name:'Mở ảnh cỡ đầy đủ'}).getAttribute('href'),file);
       assert.equal(await page.locator('img[src^="/user-guide/"]').count(),1);
