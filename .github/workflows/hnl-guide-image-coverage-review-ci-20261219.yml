@@ -1,0 +1,38 @@
+name: HNL QLTC Guide expanded images visual review candidate (no deploy)
+on:
+  push:
+    branches: [fix/dev-guide-image-coverage-review-20261219]
+    paths: ['.github/workflows/hnl-guide-image-coverage-review-ci-20261219.yml']
+permissions:
+  contents: read
+jobs:
+  guide:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Scope, screenshot integrity and guide regression
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^^)" = '112e99fc3d91216c6e3baa527d15735dc84f66f8'
+          test "$(git diff --name-only '112e99fc3d91216c6e3baa527d15735dc84f66f8' HEAD | LC_ALL=C sort)" = "$(printf '%s\n' 'public/user-guide/crew-daily-guide2-1280x800.webp' 'public/user-guide/crew-daily-guide2-393x852.webp' 'public/user-guide/floor-list-guide3-393x852.webp' 'public/user-guide/room-create-guide3-1280x800.webp' 'public/user-guide/room-create-guide3-393x852.webp' 'public/user-guide/settings-json-export-guide2-1280x800.webp' 'public/user-guide/settings-json-export-guide2-393x852.webp' 'public/user-guide/settings-json-restore-guide2-1280x800.webp' 'public/user-guide/settings-json-restore-guide2-393x852.webp' 'public/user-guide/settings-sync-guide2-1280x800.webp' 'public/user-guide/settings-sync-guide2-393x852.webp' 'public/user-guide/stock-request-guide2-1280x800.webp' 'public/user-guide/stock-request-guide2-393x852.webp' 'public/user-guide/volume-list-guide2-393x852.webp' 'src/components/UserGuideCenter.tsx' 'src/components/UserGuideContent.ts' '.github/workflows/hnl-guide-image-coverage-review-ci-20261219.yml' | LC_ALL=C sort)"
+          printf '%s\n' '37c7b86eed0ee48afd43fd0f7f9bb25221566c65f6a13c5302059ed01b673ac4  public/user-guide/crew-daily-guide2-1280x800.webp' 'aa34e954a79dd88dba1e916840420c8018e94566a6fa61f9f746e183dda71efe  public/user-guide/crew-daily-guide2-393x852.webp' '82a1e1bded5e1c38ff32f2d0f6988b9de6d6844858959eba5ffadf647df95c60  public/user-guide/stock-request-guide2-1280x800.webp' '1421c1ee0104cebe5257546ea8e0cd0b05cb38564380e784c5dc839f0a6bcba4  public/user-guide/stock-request-guide2-393x852.webp' 'e21fad4bc4f90970e250074e5ebcdb6ff7ff5ee767611150f502136cd755a517  public/user-guide/volume-list-guide2-393x852.webp' 'efb8aaec748f965f0960a73e9612b894bf976a803d13910baa5a6da60e4752b4  public/user-guide/settings-sync-guide2-1280x800.webp' 'e44b1f478239469953ad80a8dd45a5b07f924357857becbbe7e058d0067e5840  public/user-guide/settings-sync-guide2-393x852.webp' 'befa161785ef69b5fceef94533380389b88c207e1ccaffb69c653c9a3cc2fd8a  public/user-guide/settings-json-export-guide2-1280x800.webp' '841c967279e26942ca45d1c412496027cffb6fd5008c1cced23f6e30041e188e  public/user-guide/settings-json-export-guide2-393x852.webp' '7543df46016466282f409ae68fdff7844218608fafaab800a86c4f7947890728  public/user-guide/settings-json-restore-guide2-1280x800.webp' '6c564bb5c0bba6231bae3deb6a057ee9d1ea4526dc81732b8d23a248fd1d8524  public/user-guide/settings-json-restore-guide2-393x852.webp' | sha256sum -c
+          printf '%s\n' '8acc998dda6fbfa6a16087da2d20a6a3de18eb0220210c2ebebcaa21e7d9d4d4  public/user-guide/floor-list-guide3-393x852.webp' '89f9355624782b0481e6dea39fc8524fc65b0a2e3b28d8cb2913ddf4b1a8d7f9  public/user-guide/room-create-guide3-1280x800.webp' '97b011acd948317211bf9ca647d31c86a0c96f06e9615434cf4e4276a44d172b  public/user-guide/room-create-guide3-393x852.webp' | sha256sum -c
+          npm ci
+          node scripts/user-guide-golden.mjs
+          npm run lint
+          npm run typecheck
+          npm run build
+      - name: Browser golden PC and simulated mobile
+        run: |
+          npm install --prefix "$RUNNER_TEMP/hnl-playwright" --no-save --package-lock=false playwright@1.55.0
+          if [ ! -e node_modules/playwright ]; then ln -s "$RUNNER_TEMP/hnl-playwright/node_modules/playwright" node_modules/playwright; fi
+          "$RUNNER_TEMP/hnl-playwright/node_modules/.bin/playwright" install --with-deps chromium
+          node scripts/user-guide-browser-golden.mjs
