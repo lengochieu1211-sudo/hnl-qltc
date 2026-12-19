@@ -40,6 +40,12 @@ try {
    await input.scrollIntoViewIfNeeded();
    const inputBox=await input.boundingBox();
    assert(inputBox&&inputBox.width>=140&&inputBox.x>=0&&inputBox.x+inputBox.width<=viewport.width+1,'Name input must have usable width inside the viewport');
+   const group=row.locator('[data-hnl-child-name-field]');
+   assert.equal(await group.getByRole('textbox',{name:'Tên hạng mục con',exact:true}).count(),1);
+   assert.equal(await group.getByRole('combobox',{name:'Chọn tên đã có',exact:true}).count(),1);
+   assert.equal(await input.evaluate(el=>getComputedStyle(el).fontSize),viewport.width>=1024?'11px':'12px','Name font must match the compact editor at all viewports');
+   const pickerBox=await namePicker.boundingBox();
+   assert(pickerBox&&pickerBox.width>=36&&Math.abs(pickerBox.y-inputBox.y)<=1&&Math.abs(pickerBox.x-(inputBox.x+inputBox.width))<=2,'Picker shares the input row with a separate tap target');
    assert.equal(await namePicker.locator('option[value="Bắn tấm"]').count(),1);
    assert.equal(await input.inputValue(),'Lắp khung');
    const unit=row.locator('select[data-hnl-sub-count-unit]');
