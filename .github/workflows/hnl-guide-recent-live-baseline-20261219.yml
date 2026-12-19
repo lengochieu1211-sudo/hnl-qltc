@@ -1,0 +1,25 @@
+name: HNL guide recent guide live DEV baseline (read only)
+on:
+  push:
+    branches: [diagnostic/guide-recent-live-baseline-20261219]
+    paths: ['.github/workflows/hnl-guide-recent-live-baseline-20261219.yml']
+permissions:
+  contents: read
+jobs:
+  readback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify live DEV manifest and HTML checksum without credentials
+        run: |
+          set -euo pipefail
+          curl -fsSL --max-time 20 -H 'Cache-Control: no-cache' "https://hnl-qltc-dev.web.app/hnl-dev-release.json?baseline=$GITHUB_RUN_ID" > live.json
+          curl -fsSL --max-time 20 -H 'Cache-Control: no-cache' "https://hnl-qltc-dev.web.app/?baseline=$GITHUB_RUN_ID" > live.html
+          python3 - <<'PY'
+          import hashlib,json,pathlib
+          m=json.loads(pathlib.Path('live.json').read_text())
+          assert m['firebaseProjectId']=='hnl-qltc-dev' and m['environment']=='DEV'
+          assert m['gitCommit']=='d37d83aef0a0f72ed6b10b1008ed6710f39d3047' and m['buildId']=='50463001028-1'
+          assert m['indexSha256']==hashlib.sha256(pathlib.Path('live.html').read_bytes()).hexdigest()
+          print('LIVE_GUIDE_BASELINE_VERIFIED',m['gitCommit'],m['buildId'])
+          PY
