@@ -12,6 +12,7 @@ import { createWarehouseDisplayNames } from './warehouseDisplayName';
 import { formatDateDDMMYYYY, formatDateTime, toLocalDateInputValue } from './dateFormatter';
 import { saveWorkbookFile } from './fileExport';
 import { getCrewShiftCounts } from './crewUtils';
+import type { WorkVolumeTeamFilter } from './workVolumeTeamScope';
 import { computeWorkVolumeDetailBreakdown } from './workVolumeComputation';
 import { normalizeMathExpression } from './numberUtils';
 import type { EquipmentCatalogRecord } from '../lib/equipmentCatalog';
@@ -288,7 +289,7 @@ function appendWorkVolumeDetailSheet(
     roomProgressList: RoomProgressItem[];
     floorPlans: FloorPlan[];
     structureConfig?: ProjectStructureConfig;
-    teamFilter?: { id?: string; name?: string; leader?: string };
+    teamFilter?: WorkVolumeTeamFilter;
   },
   canFinancials: boolean,
 ) {
@@ -458,7 +459,7 @@ export function exportAllToExcel(params: {
   checklist: ChecklistItem[];
   floorPlans: FloorPlan[];
   structureConfig?: ProjectStructureConfig;
-  workVolumeTeamFilter?: { id?: string; name?: string; leader?: string };
+  workVolumeTeamFilter?: WorkVolumeTeamFilter;
   includeWorkVolumeDetails?: boolean;
   crewRecords?: CrewRecord[];
   canViewFinancials?: boolean;
@@ -511,7 +512,13 @@ export function exportAllToExcel(params: {
 
   // 2. Khoi luong thi cong
   if (mods.workVolumes && params.workVolumes && params.workVolumes.length > 0) {
-    const volumeData = params.workVolumes.map((item, idx) => {
+    const scopedWorkVolumes = params.workVolumeTeamFilter
+      ? params.workVolumes.flatMap(item => {
+        const detail = computeWorkVolumeDetailBreakdown(item, params.workVolumes, params.roomProgressList || [], params.floorPlans || [], params.workVolumeTeamFilter);
+        return detail.rows.length ? [{ ...item, actual: detail.totalActual }] : [];
+      })
+      : params.workVolumes;
+    const volumeData = scopedWorkVolumes.map((item, idx) => {
       const row: Record<string, any> = {
         'STT': idx + 1,
         '__recordId': item.id,
@@ -538,7 +545,7 @@ export function exportAllToExcel(params: {
       return row;
     });
     const wsVolumes = XLSX.utils.json_to_sheet(volumeData);
-    applyWorkVolumeInputFormulas(wsVolumes, params.workVolumes, canFinancials);
+    applyWorkVolumeInputFormulas(wsVolumes, scopedWorkVolumes, canFinancials);
     applyWorkVolumeSummaryFormulas(wsVolumes, volumeData, canFinancials);
     enableWorkbookRecalculation(wb);
     autoFitColumns(wsVolumes);
@@ -677,7 +684,7 @@ export function exportAllToExcelBase64(params: {
   checklist: ChecklistItem[];
   floorPlans: FloorPlan[];
   structureConfig?: ProjectStructureConfig;
-  workVolumeTeamFilter?: { id?: string; name?: string; leader?: string };
+  workVolumeTeamFilter?: WorkVolumeTeamFilter;
   includeWorkVolumeDetails?: boolean;
   crewRecords?: CrewRecord[];
   canViewFinancials?: boolean;
@@ -726,7 +733,13 @@ export function exportAllToExcelBase64(params: {
   }
 
   if (mods.workVolumes && params.workVolumes && params.workVolumes.length > 0) {
-    const volumeData = params.workVolumes.map((item, idx) => {
+    const scopedWorkVolumes = params.workVolumeTeamFilter
+      ? params.workVolumes.flatMap(item => {
+        const detail = computeWorkVolumeDetailBreakdown(item, params.workVolumes, params.roomProgressList || [], params.floorPlans || [], params.workVolumeTeamFilter);
+        return detail.rows.length ? [{ ...item, actual: detail.totalActual }] : [];
+      })
+      : params.workVolumes;
+    const volumeData = scopedWorkVolumes.map((item, idx) => {
       const row: Record<string, any> = {
         'STT': idx + 1,
         '__recordId': item.id,
@@ -750,7 +763,7 @@ export function exportAllToExcelBase64(params: {
       return row;
     });
     const wsVolumes = XLSX.utils.json_to_sheet(volumeData);
-    applyWorkVolumeInputFormulas(wsVolumes, params.workVolumes, canFinancials);
+    applyWorkVolumeInputFormulas(wsVolumes, scopedWorkVolumes, canFinancials);
     applyWorkVolumeSummaryFormulas(wsVolumes, volumeData, canFinancials);
     enableWorkbookRecalculation(wb);
     autoFitColumns(wsVolumes);

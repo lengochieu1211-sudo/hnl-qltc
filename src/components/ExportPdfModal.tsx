@@ -17,6 +17,7 @@ import { calculateStockSummary } from '../utils/inventoryUtils';
 import { createWarehouseDisplayNames } from '../utils/warehouseDisplayName';
 import { useProjectEquipmentLabels } from '../hooks/useProjectEquipmentLabels';
 import { isDisplayableFloorPlanUrl, loadFloorPlanImageFromCloud } from '../lib/floorPlanImageSync';
+import { buildWorkVolumeTeamScope } from '../utils/workVolumeTeamScope';
 import { computeWorkVolumeDetailBreakdown } from '../utils/workVolumeComputation';
 import { buildRoomReportDetails, formatRoomReportQuantity, getRoomReportCategorySubQuantities } from '../utils/roomReportDetails';
 import {
@@ -645,7 +646,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
     return dateDesc || teamCmp || floorCmp;
   });
 
-  const selectedTeamForScope = !allTeamsSelected && selectedTeamIds.length === 1 ? teams.find((team) => team.id === selectedTeamIds[0]) : undefined;
+  const workVolumeTeamScope = allTeamsSelected ? undefined : buildWorkVolumeTeamScope(teams, selectedTeamIds, roomProgressList);
   const hasScopedLocationFilter = !allStructureGroupsSelected || !isAllSelected || !allRoomsSelected || !allTeamsSelected;
   const workVolumeReportItems = sortedWorkVolumes
     .map((item) => {
@@ -654,9 +655,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
         workVolumes,
         filteredRooms,
         scopedFloorPlans,
-        selectedTeamForScope
-          ? { id: selectedTeamForScope.id, name: selectedTeamForScope.name, leader: selectedTeamForScope.leader }
-          : undefined,
+        workVolumeTeamScope,
       );
       return { item, detail };
     })
@@ -694,7 +693,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
         const remaining = Math.max(0, Number(row.assignedVolume || 0) - Number(row.actualVolume || 0));
         const room = roomsById.get(row.roomId);
         const children = room ? getRoomReportCategorySubQuantities(room, workVolumes, item, floor?.floorName || row.floorName,
-          selectedTeamForScope ? { id:selectedTeamForScope.id, name:selectedTeamForScope.name, leader:selectedTeamForScope.leader } : undefined, roomReportDetails(room)) : [];
+          workVolumeTeamScope, roomReportDetails(room)) : [];
         return `
           <tr>
             ${normalizedStructureConfig.enabled ? `<td>${h(groupName)}</td>` : ''}
@@ -1737,9 +1736,7 @@ Báo cáo từ Hệ Thống Quản Lý Thi Công & Nghiệm Thu
       checklist: filteredChecklist,
       floorPlans: scopedFloorPlans,
       structureConfig: normalizedStructureConfig,
-      workVolumeTeamFilter: selectedTeamForScope
-        ? { id: selectedTeamForScope.id, name: selectedTeamForScope.name, leader: selectedTeamForScope.leader }
-        : undefined,
+      workVolumeTeamFilter: workVolumeTeamScope,
       includeWorkVolumeDetails,
       crewRecords: filteredCrew,
       canViewFinancials: hasFinancialAccess,
@@ -1845,9 +1842,7 @@ Báo cáo từ Hệ Thống Quản Lý Thi Công & Nghiệm Thu
         checklist: filteredChecklist,
         floorPlans: scopedFloorPlans,
       structureConfig: normalizedStructureConfig,
-        workVolumeTeamFilter: selectedTeamForScope
-          ? { id: selectedTeamForScope.id, name: selectedTeamForScope.name, leader: selectedTeamForScope.leader }
-          : undefined,
+        workVolumeTeamFilter: workVolumeTeamScope,
         includeWorkVolumeDetails,
         crewRecords: filteredCrew,
         canViewFinancials: hasFinancialAccess,
