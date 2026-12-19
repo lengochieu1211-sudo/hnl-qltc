@@ -14,13 +14,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
       - name: Confirm exact DEV parent and P0-only files
         shell: bash
         run: |
-          test "$(git rev-parse HEAD^)" = 450ace1d78a835d7a156d0ea6a213f3a86c978cf
-          test -z "$(git diff HEAD^ HEAD --name-only | grep -Ev '^(native-p0/|\.github/workflows/hnl-native-offline-p0-test\.yml$)' || true)"
+          git merge-base --is-ancestor '450ace1d78a835d7a156d0ea6a213f3a86c978cf' HEAD
+          test -z "$(git diff '450ace1d78a835d7a156d0ea6a213f3a86c978cf' HEAD --name-only | grep -Ev '^(native-p0/|\.github/workflows/hnl-native-offline-p0-test\.yml$)' || true)"
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.428'
@@ -32,7 +32,7 @@ jobs:
           $env:HNL_NATIVE_TEST_EXPORT = Join-Path $env:RUNNER_TEMP 'hnl-win-p0-export.json'
           & ./native-p0/windows/build.ps1 -Fixture $fixture -Publish
           if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { throw "Windows build failed: $LASTEXITCODE" }
-          python native-p0/shared/verify_export.py "$env:HNL_NATIVE_TEST_EXPORT" --expected native-p0/shared/fixtures/expected-summary.v1.json
+          python -X utf8 native-p0/shared/verify_export.py "$env:HNL_NATIVE_TEST_EXPORT" --expected native-p0/shared/fixtures/expected-summary.v1.json
           if ($LASTEXITCODE -ne 0) { throw 'Windows JSON parity failed' }
           $exe = Resolve-Path 'native-p0/windows/artifacts/win-x64/HNL-QLTC-Native-Windows-P0.exe'
           Get-FileHash $exe -Algorithm SHA256 | Format-List
@@ -58,7 +58,7 @@ jobs:
           if-no-files-found: error
   android-test:
     if: github.ref == 'refs/heads/research/hnl-qltc-native-offline-p0-20261219'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 32
     steps:
       - uses: actions/checkout@v4
@@ -80,7 +80,8 @@ jobs:
           printf '%s  %s\n' "$expected" "$RUNNER_TEMP/hnl-gradle/gradle.zip" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/hnl-gradle/gradle.zip" -d "$RUNNER_TEMP/hnl-gradle"
           echo "$RUNNER_TEMP/hnl-gradle/gradle-8.9/bin" >> "$GITHUB_PATH"
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          : "${ANDROID_HOME:=/usr/local/lib/android/sdk}"
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
       - name: Native JVM tests and TEST APK with no internet permission
         shell: bash
         run: |
@@ -103,7 +104,7 @@ jobs:
   android-emulator:
     if: github.ref == 'refs/heads/research/hnl-qltc-native-offline-p0-20261219'
     needs: android-test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -119,8 +120,9 @@ jobs:
           set -euo pipefail
           test -c /dev/kvm || { echo 'No runner KVM; build tested, emulator not run'; exit 1; }
           sudo chmod a+rw /dev/kvm
-          sdkmanager 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
-          echo no | avdmanager create avd --force --name hnl-native-p0-test --package 'system-images;android-35;google_apis;x86_64'
+          : "${ANDROID_HOME:=/usr/local/lib/android/sdk}"
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
+          echo no | "${ANDROID_HOME}/cmdline-tools/latest/bin/avdmanager" create avd --force --name hnl-native-p0-test --package 'system-images;android-35;google_apis;x86_64'
           "${ANDROID_HOME}/emulator/emulator" -avd hnl-native-p0-test -port 5554 -no-window -no-snapshot -no-audio -gpu swiftshader_indirect -memory 3072 > "${RUNNER_TEMP}/hnl-avd.log" 2>&1 &
           echo ANDROID_SERIAL=emulator-5554 >> "$GITHUB_ENV"
           export ANDROID_SERIAL=emulator-5554

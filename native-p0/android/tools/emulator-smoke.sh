@@ -12,7 +12,7 @@ adb install -r "$test_apk"
 # Intentional clean state for this TEST package and this emulator only.
 adb shell pm clear "$package"
 run_phase() {
-  result="$(adb shell am instrument -w -e phase "$1" "$runner")"
+  result="$(adb shell am instrument -w -r -e phase "$1" "$runner")"
   printf '%s\n' "$result"
   grep -Fq "PASS native Android SQLite/UTF-8 JSON phase=$1" <<<"$result"
   grep -Fq 'INSTRUMENTATION_CODE: -1' <<<"$result"
