@@ -1,0 +1,92 @@
+name: HNL QLTC DEV clear verified old auto-backups (wave-01)
+on:
+  push:
+    branches: [diagnostic/dev-hosting-backup-inventory-20261219]
+    paths: [.github/workflows/hnl-dev-clear-verified-old-autos-wave-01-20261219.yml]
+permissions:
+  contents: read
+concurrency:
+  group: hnl-dev-clear-verified-old-autos-20261219
+  cancel-in-progress: false
+jobs:
+  cleanup:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare client without credentials
+        run: npm install --ignore-scripts --no-audit --no-fund google-auth-library@9.15.1 >/dev/null 2>&1
+      - name: Delete exact old DEV backups only after independently verified Drive copy
+        env:
+          DEV_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_HNL_QLTC_DEV }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = lengochieu1211-sudo/hnl-qltc
+          test "$GITHUB_REF" = refs/heads/diagnostic/dev-hosting-backup-inventory-20261219
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          node - <<'NODE'
+          const {GoogleAuth}=require('google-auth-library');
+          const {createHash}=require('node:crypto');
+          const targets=new Map([["hnl-auto-backup-49454528889-1","e86b2db465ed5cc9517e7d6f66cb93833cd2617344de5e5d08bda23aa93644af"],["hnl-auto-backup-49477404458-1","c245ad0e02f42696a113aeb046927c6ff511457ecbbe253f14311d3bce6642e5"],["hnl-auto-backup-49512890866-1","645fee79616624250bb4b62ae387df8219a594441ad73517bfa94e3d5d2cba2c"],["hnl-auto-backup-49514051777-1","7f548ebd78f1cca33e6e507b5bfcc6ec51fef5ed69b6c0fe1308c7c24796d528"],["hnl-auto-backup-49521793674-1","e7448b914caf2e06378be135d07d7a57e1ef76e2fa65588197978e22562e4993"],["hnl-auto-backup-49571515309-1","da43e4d7728020c6840af27736d9afecc27a092a642275344bbf8c91342a2f23"],["hnl-auto-backup-49676539131-1","2cc2815baf06e9b1aede445d32c2a06bee63f40213251ababade9e9552948941"],["hnl-auto-backup-49710863863-1","af775e85284682bd8aad7b68dacb1f8c4a0992b7c7a3a51e2e3e3ffefa6965e3"],["hnl-auto-backup-49729950616-1","fbb48f72a755c70af6150306c4f4ee8bcf122f856c43afa388eff2b70ce92443"],["hnl-auto-backup-49742771705-1","d20528f4f01dda6c6d0acc09efb7a2694641fa04edf14145368590926e60f2dc"],["hnl-auto-backup-49747324813-1","5864fbae9afc59d567964a1900dcec7e28df397ea5f9295a758a80118ab028ed"],["hnl-auto-backup-49750002778-1","2dcb1dc7bab8716cd930b0db2702e45416dd315fb30368db5ed89b4000da02fc"]]);
+          const site='sites/hnl-qltc-dev';
+          const channel=id=>site+'/channels/'+id;
+          const host='https://firebasehosting.googleapis.com/v1beta1/';
+          const pin=x=>createHash('sha256').update(x.release.version.name+'|'+x.release.name+'\n').digest('hex');
+          const check=x=>{if(!x)throw Error('guard failed');};
+          let phase='initial';
+          (async()=>{
+             const creds=JSON.parse(process.env.DEV_KEY);
+             delete process.env.DEV_KEY;
+             check(creds.type==='service_account'&&creds.project_id==='hnl-qltc-dev');
+             check(targets.size>=1&&targets.size<=25);
+             const auth=await new GoogleAuth({credentials:creds,scopes:['https://www.googleapis.com/auth/firebase.hosting']}).getClient();
+             const req=(method,name)=>auth.request({method,url:host+name,retry:false,timeout:15000});
+             const read=async name=>(await req('GET',name)).data;
+             const list=async()=>{
+               let t;const seen=new Set(), out=new Map();
+               do{
+                 const q=new URLSearchParams({pageSize:'100'});if(t)q.set('pageToken',t);
+                 const v=await read(site+'/channels?'+q);
+                 check(Array.isArray(v.channels));
+                 for(const c of v.channels){check(c.name?.startsWith(site+'/channels/')&&!out.has(c.name));out.set(c.name,c);}
+                 t=v.nextPageToken;if(t){check(!seen.has(t)&&seen.size<10);seen.add(t);}
+               }while(t);
+               return out;
+             };
+             phase='read before';
+             const before=await list();
+             const live=await read(channel('live'));
+             check(live.name===channel('live')&&pin(live)===pin(before.get(channel('live'))));
+             const assertTarget=(id,c)=>{
+               check(/^hnl-auto-backup-[0-9]{8,16}-[0-9]+$/.test(id));
+               check(c?.name===channel(id)&&c.release?.version?.name!==live.release.version.name);
+               check(Date.parse(c.createTime||c.release.releaseTime)<Date.parse('2026-12-19T06:50:31Z'));
+               check(pin(c)===targets.get(id));
+             };
+             phase='preflight all pinned archived versions';
+             for(const id of targets.keys())assertTarget(id,before.get(channel(id)));
+             for(const id of targets.keys()){
+               phase='recheck '+id;
+               assertTarget(id,await read(channel(id)));
+               check(pin(await read(channel('live')))===pin(live));
+               phase='delete '+id;
+               const d=await req('DELETE',channel(id));
+               check(d.status>=200&&d.status<300);
+               let absent=false;
+               phase='confirm departure '+id;
+               try{await read(channel(id));}catch(e){if(e.response?.status===404)absent=true;else throw e;}
+               check(absent);
+               console.log('BULK_DEV_VERIFIED_ABSENT '+id);
+               await new Promise(r=>setTimeout(r,175));
+             }
+             phase='verify all others and live';
+             const after=await list();const expected=[...before.keys()].filter(k=>![...targets.keys()].some(id=>channel(id)===k));
+             check(after.size===expected.length&&expected.every(k=>after.has(k)));
+             check(pin(await read(channel('live')))===pin(live));
+             console.log('BULK_DEV_CLEANUP_RESULT before='+String(before.size-1)+' after='+String(after.size-1)+' removed='+targets.size+' live=unchanged');
+          })().catch(e=>{console.error('Clean step stopped '+phase+'; HTTP '+(e.response?.status||'unavailable')+'. Check exact current channel state before doing anything else.');process.exitCode=1;});
+          NODE
