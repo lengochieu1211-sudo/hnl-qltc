@@ -1,4 +1,7 @@
 import React, { useState, useEffect } from 'react';
+import { FIREBASE_ONLY_RUNTIME } from '../config/runtimeArchitecture';
+import { buildProjectChildSuggestions } from '../utils/floorChildQuantities';
+import { buildOperationalFloorCategoryCatalog, resolveOperationalFloorCategoryIdentity } from '../utils/operationalFloorCategories';
 import { 
   X, 
   CheckCircle2, 
@@ -67,6 +70,7 @@ interface RoomHighlightModalProps {
   inventory?: InventoryItem[];
   workVolumes?: WorkVolume[];
   existingRoomNames?: string[];
+  childSuggestionRooms?: RoomProgressItem[];
   defaultInspectorName?: string;
   onAddInventory?: (item: Omit<InventoryItem, 'id'> & { id?: string }) => void | Promise<void>;
   onSaveRoom: (room: Omit<RoomProgressItem, 'id' | 'updatedAt'> & { id?: string }) => void | Promise<void>;
@@ -128,6 +132,15 @@ const getSubItemsForCategory = (catName: string): string[] => {
   return ['Thi công khung', 'Thi công tấm'];
 };
 
+const ChildStageNameSuggestions: React.FC<{ options: string[]; onChoose: (name: string) => void }> = ({ options, onChoose }) => options.length > 0 ? (
+  <select aria-label="Gợi ý tên hạng mục con" value=""
+    className="max-w-[7.5rem] shrink-0 rounded-lg border border-indigo-200 bg-white px-1.5 py-1.5 text-[10px] font-semibold text-indigo-800"
+    onChange={event => { if (event.target.value) onChoose(event.target.value); }}>
+    <option value="">Gợi ý tên</option>
+    {options.map(name => <option key={name} value={name}>{name}</option>)}
+  </select>
+) : null;
+
 export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
   isOpen,
   onClose,
@@ -144,6 +157,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
   inventory = [],
   workVolumes = [],
   existingRoomNames = [],
+  childSuggestionRooms,
   defaultInspectorName,
   contextReturnLabel,
   onAddInventory,
@@ -231,6 +245,23 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
   const [volumeStrings, setVolumeStrings] = useState<Record<string, string>>({});
 
   useFormatSettings();
+  const childSuggestions = React.useMemo(() =>
+    isOpen && !structureReadOnly && childSuggestionRooms
+      ? buildProjectChildSuggestions(childSuggestionRooms, workVolumes, roomItem?.id, !FIREBASE_ONLY_RUNTIME)
+      : null,
+    [isOpen, structureReadOnly, childSuggestionRooms, workVolumes, roomItem?.id],
+  );
+  const childSuggestionCatalog = React.useMemo(() =>
+    childSuggestions ? buildOperationalFloorCategoryCatalog(workVolumes, floorId, floorName, !FIREBASE_ONLY_RUNTIME) : null,
+    [childSuggestions, workVolumes, floorId, floorName],
+  );
+  const childCategoryId = (name: string, id?: string) =>
+    childSuggestionCatalog ? resolveOperationalFloorCategoryIdentity(childSuggestionCatalog, name, id)?.id : undefined;
+  const childSuggestionGroupId = (name: string, items: RoomSubItem[]) => {
+    const identities = [...new Set(items.filter(item => item.workCategoryId).map(item => childCategoryId(name, item.workCategoryId)).filter(Boolean))];
+    return identities.length === 1 ? identities[0] : childCategoryId(name);
+  };
+
   const [renamingCategory, setRenamingCategory] = useState<string | null>(null);
   const [renamingValue, setRenamingValue] = useState<string>('');
 
@@ -1938,9 +1969,10 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                   acc[catName].push(item);
                   return acc;
                 }, {} as Record<string, typeof subItems>)
-              ) as [string, typeof subItems][]).map(([catName, itemsInCat], catIdx) => (
-                <div key={`${catName}-${catIdx}`} className="space-y-3 bg-slate-50/70 p-3 rounded-2xl border border-slate-100">
-                  {/* Category Header */}
+              ) as [string, typeof subItems][]).map(([catName, itemsInCat], catIdx) => {
+                const nameSuggestions = childSuggestions?.names(childSuggestionGroupId(catName, itemsInCat)) || [];
+                return <div key={`${catName}-${catIdx}`} className="space-y-3 bg-slate-50/70 p-3 rounded-2xl border border-slate-100">
+                    {/* Category Header */}
                   <div className="flex flex-col border-b border-slate-200 pb-2 mb-1 gap-2.5">
                     <div data-hnl-room-category-title-row="true" className="flex flex-col gap-2 w-full min-w-0 xl:flex-row xl:items-center">
                       {/* Select to swap category */}
@@ -2147,6 +2179,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                   value={mapPickerRenameText} onChange={e => setMapPickerRenameText(e.target.value)}
                                   className="mt-1 w-full rounded-lg border border-indigo-200 bg-white px-2 py-1.5 text-xs" />
                               </label>
+                              <ChildStageNameSuggestions options={nameSuggestions} onChoose={setMapPickerRenameText} />
                               <button type="button" className="rounded-lg bg-indigo-700 px-3 py-1.5 text-white font-bold"
                                 onClick={() => {
                                   const selected = itemsInCat.find(s => s.id === mapPickerTarget);
@@ -2174,6 +2207,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                               className="mt-1 w-full rounded-lg border border-indigo-200 bg-white px-2 py-1.5 text-xs"
                               placeholder="VD: Thi công khung" />
                           </label>
+                          <ChildStageNameSuggestions options={nameSuggestions} onChoose={setMapPickerNewName} />
                           <button type="button" onClick={() => {
                             const name = mapPickerNewName.trim();
                             const matched = itemsInCat.find(stage => stage.name.trim().toLocaleLowerCase('vi-VN') === name.toLocaleLowerCase('vi-VN'));
@@ -2221,6 +2255,9 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                   <div className="space-y-3">
                     {itemsInCat.map((item) => {
                       const originalIndex = subItems.findIndex(s => s.id === item.id);
+                      const suggestedUnits = (childSuggestions?.units(item.name, childCategoryId(catName, item.workCategoryId)) || [])
+                        .filter(unit => !['m²','m','md','m³','Cái','Thanh','__main__','__custom__'].includes(unit)
+                          && !areSameUnit(unit, item.volumeUnit));
                       return (
                         <div key={`${item.id}-${originalIndex}`} data-hnl-room-subitem-card={item.id} className="bg-white p-2.5 sm:p-3 rounded-xl border border-slate-200 shadow-2xs space-y-2.5 xl:space-y-0 xl:grid xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,1fr)] xl:gap-3 xl:items-start overflow-x-hidden">
                           <div className="min-w-0 space-y-2 xl:min-h-[104px]">
@@ -2253,11 +2290,14 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                             <input
                               type="text"
                               value={item.name}
+                              aria-label="Tên hạng mục con"
                               disabled={structureReadOnly}
                               onChange={(e) => handleUpdateSubItem(item.id, { name: e.target.value })}
                               placeholder="Tên hạng mục thi công..."
                               className="flex-1 font-extrabold text-slate-900 text-xs border border-slate-200 rounded-lg px-2 py-1 focus:ring-1 focus:ring-indigo-500 outline-none min-w-0"
                             />
+                            {!structureReadOnly && <ChildStageNameSuggestions options={nameSuggestions}
+                              onChoose={name => handleUpdateSubItem(item.id, { name })} />}
                             {!structureReadOnly && (deletingSubItemId === item.id ? (
                               <div className="flex items-center gap-1 bg-rose-50 border border-rose-200 px-1.5 py-1 rounded-lg animate-in fade-in shrink-0">
                                 <span className="text-[10px] font-bold text-rose-800">Xóa?</span>
@@ -2368,6 +2408,9 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                     <option value="__main__">Theo chính ({getCategorySourceUnit(catName)})</option>
                                     {['m²','m','md','m³','Cái','Thanh'].map(unit =>
                                       <option key={unit} value={unit}>{unit}</option>)}
+                                    {suggestedUnits.length > 0 && <optgroup label="ĐVT từ các phòng khác">
+                                      {suggestedUnits.map(unit => <option key={unit} value={unit}>{unit}</option>)}
+                                    </optgroup>}
                                     {item.volumeUnit && !['m²','m','md','m³','Cái','Thanh'].includes(normalizeUnit(item.volumeUnit))
                                       ? <option value="__custom__">{item.volumeUnit} (đã lưu)</option>
                                       : <option value="__custom__">Nhập đơn vị khác…</option>}
@@ -2524,7 +2567,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                     })}
                   </div>
                 </div>
-              ))}
+              })}
             </div>
 
 

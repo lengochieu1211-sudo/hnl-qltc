@@ -1,5 +1,6 @@
 import { TableRowNumberHeader, TableRowNumberCell } from './TableRowNumber';
 import { DesktopWorkspaceMetrics } from './DesktopWorkspaceMetrics';
+import { buildFloorChildQuantitySummaries } from '../utils/floorChildQuantities';
 import { FIREBASE_ONLY_RUNTIME } from '../config/runtimeArchitecture';
 import { isOperationalFloorRecord, buildOperationalFloorCategoryCatalog, resolveOperationalFloorCategory, resolveOperationalRoomCategoryKey, resolveOperationalFloorSubCategory, sortOperationalFloorRoomOrder } from '../utils/operationalFloorCategories';
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
@@ -5319,6 +5320,11 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   const emptyCategoryLinkKeys = React.useMemo(() => new Set(emptyCategoryLinks.map(({room, request}) => JSON.stringify([room.id, request.category]))), [emptyCategoryLinks]);
   const isEmptyCategoryLink = React.useCallback((room: RoomProgressItem, name: string) => emptyCategoryLinkKeys.has(JSON.stringify([room.id, name])), [emptyCategoryLinkKeys]);
 
+  const floorChildQuantitySummaries = React.useMemo(() =>
+    buildFloorChildQuantitySummaries(floorRooms, workVolumes, !FIREBASE_ONLY_RUNTIME, operationalWorkCategoryCatalog),
+    [floorRooms, workVolumes, operationalWorkCategoryCatalog],
+  );
+
   const floorCategorySummary = React.useMemo(() => {
     type CategoryStat = {
       name: string;
@@ -10062,6 +10068,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
               {floorCategorySummary.map((stat) => {
                 const workPercent = stat.roomCount > 0 ? Math.round((stat.workDoneCount / stat.roomCount) * 100) : 0;
                 const inspectionPercent = stat.roomCount > 0 ? Math.round((stat.inspectedCount / stat.roomCount) * 100) : 0;
+                const childQuantities = floorChildQuantitySummaries.get(stat.name);
                 const volumeText = (Object.entries(stat.volumeByUnit) as Array<[string, number]>)
                   .map(([unit, value]) => `${formatDecimal(value)} ${unit}`)
                   .join(' + ');
@@ -10084,6 +10091,20 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                     </div>
                     {stat.totalSteps > 0 && (
                       <div className="text-[9.5px] text-slate-500 font-medium">Công đoạn: {stat.doneSteps}/{stat.totalSteps} xong · {stat.inspectedSteps}/{stat.totalSteps} đạt NT</div>
+                    )}
+                    {childQuantities && (
+                      <details className="mt-1 border-t border-indigo-200/60 pt-1.5 text-xs" data-hnl-child-quantity-summary="true">
+                        <summary className="cursor-pointer font-bold text-indigo-800">Tổng KL hạng mục con{childQuantities.rows.length ? ` (${childQuantities.rows.length})` : ''}</summary>
+                        {childQuantities.ambiguousCategory ? <p className="mt-1 text-amber-800">Trùng tên hạng mục chính khác mã; không gộp KL con.</p> : (
+                          <ul className="mt-1 space-y-1">
+                            {childQuantities.rows.map(row => <li key={row.key} className="flex justify-between gap-2 rounded bg-white/70 px-2 py-1">
+                              <span className="min-w-0 break-words">{row.name}</span>
+                              <strong className="shrink-0 tabular-nums">{formatDecimal(row.quantity)} {row.unit}</strong>
+                            </li>)}
+                          </ul>
+                        )}
+                        {childQuantities.unresolved > 0 && <p className="mt-1 text-amber-800">{childQuantities.unresolved} dòng chưa cộng vì thiếu thông tin hoặc trùng mã có dữ liệu khác nhau.</p>}
+                      </details>
                     )}
                   </div>
                 );
@@ -11258,6 +11279,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         materialNorms={materialNorms}
         inventory={inventory}
         workVolumes={workVolumes}
+        childSuggestionRooms={roomProgressList}
         existingRoomNames={floorRooms.filter((room) => room.id !== selectedRoomForEdit?.id).map((room) => room.roomName)}
         defaultInspectorName={inspectorName}
         onAddInventory={onAddInventory}

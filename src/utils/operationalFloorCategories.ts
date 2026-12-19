@@ -5,7 +5,8 @@ import { canonicalWorkCategoryId, normalizeLinkText, workVolumeAppliesToFloor } 
 export const isOperationalFloorRecord = (record: { deletedAt?: unknown }): boolean =>
   record.deletedAt == null && (record as { deleted?: boolean }).deleted !== true;
 
-type Entry = { id: string; title: string };
+export type OperationalCategoryIdentity = { id: string; title: string };
+type Entry = OperationalCategoryIdentity;
 type Index = Map<string, Entry | null>;
 type Catalog = { byId: Index; byName: Index; knownIds: Set<string>; hasCatalog: boolean };
 const clean = (value?: unknown): string => String(value ?? '').trim();
@@ -38,15 +39,19 @@ export function buildOperationalFloorCategoryCatalog(
   return { byId, byName, knownIds, hasCatalog: !allowLegacyFallback || workVolumes.length > 0 };
 }
 
-export function resolveOperationalFloorCategory(catalog: Catalog, rawName?: string | null, rawId?: string | null): string | null {
+export function resolveOperationalFloorCategoryIdentity(catalog: Catalog, rawName?: string | null, rawId?: string | null): OperationalCategoryIdentity | null {
   const id = clean(rawId);
   const name = clean(rawName);
-  if (!catalog.hasCatalog) return name || null;
+  if (!catalog.hasCatalog) return name ? { id: id ? 'legacy-id:' + id : 'legacy-name:' + normalizeLinkText(name), title: name } : null;
   // An explicit missing/deleted ID must never bind to a different same-name category.
-  if (id) return catalog.byId.get(id)?.title ?? null;
+  if (id) return catalog.byId.get(id) ?? null;
   if (!name) return null;
-  if (catalog.knownIds.has(name)) return catalog.byId.get(name)?.title ?? null;
-  return catalog.byName.get(normalizeLinkText(name))?.title ?? null;
+  if (catalog.knownIds.has(name)) return catalog.byId.get(name) ?? null;
+  return catalog.byName.get(normalizeLinkText(name)) ?? null;
+}
+
+export function resolveOperationalFloorCategory(catalog: Catalog, rawName?: string | null, rawId?: string | null): string | null {
+  return resolveOperationalFloorCategoryIdentity(catalog, rawName, rawId)?.title ?? null;
 }
 
 function subReference(room: RoomProgressItem, sub: RoomSubItem) {
@@ -55,9 +60,13 @@ function subReference(room: RoomProgressItem, sub: RoomSubItem) {
   return { label, id: clean(sub.workCategoryId) || (inherits ? clean(room.workCategoryId) : '') };
 }
 
-export function resolveOperationalFloorSubCategory(catalog: Catalog, room: RoomProgressItem, sub: RoomSubItem): string | null {
+export function resolveOperationalFloorSubCategoryIdentity(catalog: Catalog, room: RoomProgressItem, sub: RoomSubItem): OperationalCategoryIdentity | null {
   const { label, id } = subReference(room, sub);
-  return resolveOperationalFloorCategory(catalog, label, id);
+  return resolveOperationalFloorCategoryIdentity(catalog, label, id);
+}
+
+export function resolveOperationalFloorSubCategory(catalog: Catalog, room: RoomProgressItem, sub: RoomSubItem): string | null {
+  return resolveOperationalFloorSubCategoryIdentity(catalog, room, sub)?.title ?? null;
 }
 
 export function resolveOperationalRoomCategoryKey(catalog: Catalog, room: RoomProgressItem, rawKey: string): string | null {
