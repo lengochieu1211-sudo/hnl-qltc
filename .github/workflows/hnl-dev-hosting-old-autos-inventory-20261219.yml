@@ -1,0 +1,51 @@
+name: HNL QLTC DEV snapshot old auto-backup inventory (read only)
+on:
+  push:
+    branches: [diagnostic/dev-hosting-backup-inventory-20261219]
+    paths: [.github/workflows/hnl-dev-hosting-old-autos-inventory-20261219.yml]
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare client without credentials
+        run: npm install --ignore-scripts --no-audit --no-fund google-auth-library@9.15.1 >/dev/null 2>&1
+      - name: Snapshot old auto-backup IDs only; no PROD access
+        shell: bash
+        env:
+          DEV_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_HNL_QLTC_DEV }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = lengochieu1211-sudo/hnl-qltc
+          test "$GITHUB_REF" = refs/heads/diagnostic/dev-hosting-backup-inventory-20261219
+          node - <<'NODE'
+          const {GoogleAuth}=require('google-auth-library');
+          (async()=>{
+            const cred=JSON.parse(process.env.DEV_KEY);delete process.env.DEV_KEY;
+            if(cred.type!=='service_account'||cred.project_id!=='hnl-qltc-dev')throw Error('wrong project');
+            const a=await new GoogleAuth({credentials:cred,scopes:['https://www.googleapis.com/auth/firebase.hosting.readonly']}).getClient();
+            const list=[],seen=new Set();let t;
+            do {
+              const q=new URLSearchParams({pageSize:'100'});if(t)q.set('pageToken',t);
+              const d=(await a.request({method:'GET',url:'https://firebasehosting.googleapis.com/v1beta1/sites/hnl-qltc-dev/channels?'+q,timeout:15000})).data;
+              if(!Array.isArray(d.channels))throw Error('invalid result');list.push(...d.channels);
+              t=d.nextPageToken;if(t){if(seen.has(t)||seen.size>=10)throw Error('unexpected paging');seen.add(t);}
+            }while(t);
+            const pre='sites/hnl-qltc-dev/channels/';
+            if(!list.every(c=>c.name?.startsWith(pre))||new Set(list.map(c=>c.name)).size!==list.length)throw Error('bad inventory');
+            const live=list.find(c=>c.name===pre+'live');
+            if(!live?.release?.version?.name)throw Error('live version not available');
+            const cutoff=Date.parse('2026-12-19T06:50:31Z');
+            const auto=list.filter(c=>/^hnl-auto-backup-[0-9]{8,16}-[0-9]+$/.test(c.name.slice(pre.length)));
+            const date=c=>Date.parse(c.createTime||c.release?.releaseTime||'');
+            const allowed=auto.filter(c=>date(c)<cutoff&&c.release?.version?.name&&c.release.version.name!==live.release.version.name&&Date.parse(c.expireTime)>Date.now())
+              .sort((x,y)=>date(x)-date(y)||x.name.localeCompare(y.name));
+            console.log('BULK_OLD_INVENTORY preview='+String(list.length-1)+' auto='+auto.length+' eligible='+allowed.length);
+            console.log('BULK_DEV_OLD_CHANNEL_IDS '+allowed.map(c=>c.name.slice(pre.length)).join(','));
+          })().catch(e=>{console.error('Read-only DEV inventory failed. HTTP '+(e.response?.status||'unavailable'));process.exitCode=1;});
+          NODE
