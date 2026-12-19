@@ -45,3 +45,14 @@ export function isWarehouseVoucherRecoverable(row: WarehouseTrashMetadata, now =
     && !(Number(row.trashDiscardedAt || 0) > 0)
     && getWarehouseTrashExpiry(row) > now;
 }
+
+/** Freeze the exact deletion generation shown at confirmation. An ID alone is
+ * not enough: another client may restore and delete the same voucher again. */
+export type WarehouseTrashTarget = { id: string; deletedAt: number; revision?: number; updatedAt?: number };
+export function snapshotWarehouseTrashTargets(rows: readonly WarehouseTrashTarget[]): WarehouseTrashTarget[] {
+  return rows.map(({id, deletedAt, revision, updatedAt}) => ({id, deletedAt, revision, updatedAt}));
+}
+export function matchesWarehouseTrashTarget(current: WarehouseTrashMetadata & {id?: string; revision?: number; updatedAt?: number}, target: WarehouseTrashTarget): boolean {
+  return current.id === target.id && current.deleted === true && current.deletedAt === target.deletedAt &&
+    current.revision === target.revision && current.updatedAt === target.updatedAt;
+}

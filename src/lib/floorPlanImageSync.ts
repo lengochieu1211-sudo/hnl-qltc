@@ -929,7 +929,7 @@ function parseStoragePointer(plan: FloorPlan): { provider: string; path: string 
   return { provider: '', path: '' };
 }
 
-async function downloadFloorPlanBlobFromCloud(projectId: string, plan: FloorPlan): Promise<{ blob: Blob; source: 'cloud' | 'legacy' } | null> {
+export async function downloadFloorPlanBlobFromCloud(projectId: string, plan: FloorPlan): Promise<{ blob: Blob; source: 'cloud' | 'legacy' } | null> {
   let blob: Blob | null = null;
   let source: 'cloud' | 'legacy' = 'cloud';
   const pointer = parseStoragePointer(plan);

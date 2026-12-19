@@ -35,15 +35,23 @@ assert.match(transaction, /deleted: false, deletedAt: null, deletedByUid: null, 
 assert.match(transaction, /if \(current\.deleted !== true\)\s*\{\s*return \{ transactionId, materialKey, onHand: currentOnHand, duplicate: true \}/, 'already restored voucher is idempotent');
 assert.doesNotMatch(warehouse, /data-hnl-warehouse-deleted-recovery/, 'warehouse main tab must not display recovery actions');
 assert.match(config, /userRole === 'ADMIN' && roleResolved && FIREBASE_ONLY_RUNTIME && activeProjectId/, 'only verified ADMIN sees cloud recovery');
-assert.match(config, /<WarehouseDeletedVoucherRecovery key=\{`warehouse-trash:\$\{activeProjectId\}`\} projectId=\{activeProjectId\}/, 'warehouse recovery belongs under global Trash with a unique project-scoped key');
-assert.match(config, /<EquipmentDeletedCatalogRecovery key=\{`equipment-trash:\$\{activeProjectId\}`\} projectId=\{activeProjectId\}/, 'equipment recovery uses a separate project-scoped key');
+assert.match(config, /<WarehouseDeletedVoucherRecovery key=\{`warehouse-trash:\$\{activeProjectId\}`\} projectId=\{activeProjectId\}/, 'recovery belongs under global Trash');
 assert.match(config, /totalTrashCount = trashOperations.length \+ warehouseTrashCount/, 'common trash count includes warehouse');
-assert.match(config, /setWarehousePurgeAllToken/, 'common empty control must include warehouse');
+assert.match(config, /setWarehousePurgeRequest/, 'common empty control must include warehouse');
 assert.match(read('src/App.tsx'), /softDeleteWarehouseTransactionAtomic\(activeProjectIdRef.current, id, trashSettingsRef.current\)/, 'shared settings passed at delete time');
 assert.match(transaction, /createWarehouseTrashMetadata\(trashSettings, now\)/, 'atomic tombstone saves retention policy at deletion');
 assert.match(transaction, /if \(!isWarehouseVoucherRecoverable\(current\)\)/, 'atomic restore rechecks expiry');
 assert.match(transaction, /export async function discardWarehouseVoucherTrashAtomic\(/, 'permanent trash discard is separate from stock');
-assert.match(recovery, /purgeAllToken/, 'common empty token applies to warehouse');
+assert.match(recovery, /purgeRequest/, 'common empty token applies to warehouse');
+assert.match(config, /data-hnl-trash-row="project"/);
+assert.match(config, /data-hnl-trash-actions="true" className="grid min-w-0 grid-cols-2 gap-2"/);
+assert.doesNotMatch(config.slice(config.indexOf('Dữ liệu dự án ({trashReadReady'), config.indexOf('<WarehouseDeletedVoucherRecovery key=')), /\btruncate\b|overflow-y-auto/);
+for (const ui of [recovery, read('src/components/EquipmentDeletedCatalogRecovery.tsx')]) {
+  assert.match(ui, /grid-cols-1.*lg:grid-cols-\[minmax\(0,1fr\)_auto\]/);
+  assert.match(ui, /data-hnl-trash-info="true"/);
+  assert.match(ui, /data-hnl-trash-actions="true"/);
+  assert.doesNotMatch(ui.slice(ui.lastIndexOf('return <section')), /overflow-y-auto/);
+}
 const anchor = 1800000000000;
 const settings = { enabled: true, retentionDays: 7 };
 const deleted = { deleted: true, deletedAt: anchor, ...createWarehouseTrashMetadata(settings, anchor) };
@@ -72,3 +80,10 @@ assert.match(photo, /'crewRecord' \| 'defect' \| 'chat' \| 'inventory'/);
 assert.match(rules, /coreIdentityUpdateIsValid\(recordId\) && lifecycleUpdateIsMonotonic\(\)/);
 assert.doesNotMatch(transaction, /deleteEntityPhotos|purgeBinaryObject|deleteDoc\(/, 'recovery cannot purge media');
 console.log('WAREHOUSE RECOVERY GOLDEN PASS – atomic rollback, insufficient stock, admin, project isolation, media preservation');
+
+// PR582: React sibling keys identify component kind AND project, not just project.
+assert.match(config, /<EquipmentDeletedCatalogRecovery key=\{`equipment-trash:\$\{activeProjectId\}`\} projectId=\{activeProjectId\}/);
+assert.doesNotMatch(config, /<(?:WarehouseDeletedVoucherRecovery|EquipmentDeletedCatalogRecovery) key=\{activeProjectId\}/);
+assert.equal((config.match(/key=\{`warehouse-trash:/g)||[]).length,1);
+assert.equal((config.match(/key=\{`equipment-trash:/g)||[]).length,1);
+console.log('PR582 TRASH SIBLING KEY GUARD PASS');
