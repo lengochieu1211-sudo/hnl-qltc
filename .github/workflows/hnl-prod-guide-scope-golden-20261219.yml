@@ -1,0 +1,57 @@
+name: PROD guide PC and mobile scope golden (NO DEPLOY)
+on:
+  push:
+    branches: [candidate/prod-user-guide-5324c90-20261219-r2]
+    paths: ['.github/workflows/hnl-prod-guide-scope-golden-20261219.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Exact PROD base and only allowed user guide files
+        run: |
+          set -euo pipefail
+          test "$(git merge-base HEAD '5324c9010e13c0e302b458416df635c4ae8bdd4a')" = '5324c9010e13c0e302b458416df635c4ae8bdd4a'
+          test "$(git rev-parse HEAD^)" = 'c535705f6d6597f8e62206ace9da3b4a1327e936'
+          test "$(git diff --name-only '5324c9010e13c0e302b458416df635c4ae8bdd4a' HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/hnl-prod-guide-scope-golden-20261219.yml' 'public/user-guide/ai-use-coverage-dev.webp' 'public/user-guide/chat-offline-coverage-dev.webp' 'public/user-guide/chat-read-coverage-dev.webp' 'public/user-guide/chat-retry-draft-coverage-dev.webp' 'public/user-guide/chat-send-coverage-dev.webp' 'public/user-guide/checklist-history-coverage-dev.webp' 'public/user-guide/checklist-list-coverage-dev.webp' 'public/user-guide/checklist-progress-coverage-dev.webp' 'public/user-guide/checklist-update-coverage-dev.webp' 'public/user-guide/crew-copy-coverage-dev.webp' 'public/user-guide/crew-daily-guide2-1280x800.webp' 'public/user-guide/crew-daily-guide2-393x852.webp' 'public/user-guide/crew-history-coverage-dev.webp' 'public/user-guide/crew-photos-coverage-dev.webp' 'public/user-guide/dashboard-coverage-dev.webp' 'public/user-guide/deadlines-coverage-dev.webp' 'public/user-guide/defect-create-coverage-dev.webp' 'public/user-guide/defect-date-vs-state-coverage-dev.webp' 'public/user-guide/defect-photo-coverage-dev.webp' 'public/user-guide/defect-update-coverage-dev.webp' 'public/user-guide/excel-io-coverage-dev.webp' 'public/user-guide/floor-export-coverage-dev.webp' 'public/user-guide/floor-list-guide3-393x852.webp' 'public/user-guide/floor-upload-coverage-dev.webp' 'public/user-guide/floor-zoom-coverage-dev.webp' 'public/user-guide/guide-search-coverage-dev.webp' 'public/user-guide/map-layers-coverage-dev.webp' 'public/user-guide/material-need-coverage-dev.webp' 'public/user-guide/member-contact-coverage-dev.webp' 'public/user-guide/norms-coverage-dev.webp' 'public/user-guide/offline-reconnect-coverage-dev.webp' 'public/user-guide/project-photo-library-prod-mobile.webp' 'public/user-guide/project-photo-library-prod-pc.webp' 'public/user-guide/project-photo-trash-prod-mobile.webp' 'public/user-guide/project-photo-trash-prod-pc.webp' 'public/user-guide/projects-coverage-dev.webp' 'public/user-guide/quick-edit-coverage-dev.webp' 'public/user-guide/roles-coverage-dev.webp' 'public/user-guide/room-create-guide3-1280x800.webp' 'public/user-guide/room-create-guide3-393x852.webp' 'public/user-guide/room-export-1280x800.webp' 'public/user-guide/room-export-393x852.webp' 'public/user-guide/room-main-category-correction-coverage-dev.webp' 'public/user-guide/room-quantity-formulas-coverage-dev.webp' 'public/user-guide/security-delete-coverage-dev.webp' 'public/user-guide/security-members-coverage-dev.webp' 'public/user-guide/security-phone-coverage-dev.webp' 'public/user-guide/settings-diagnostic-coverage-dev.webp' 'public/user-guide/settings-format-coverage-dev.webp' 'public/user-guide/settings-health-coverage-dev.webp' 'public/user-guide/settings-images-coverage-dev.webp' 'public/user-guide/settings-json-export-guide2-1280x800.webp' 'public/user-guide/settings-json-export-guide2-393x852.webp' 'public/user-guide/settings-json-restore-guide2-1280x800.webp' 'public/user-guide/settings-json-restore-guide2-393x852.webp' 'public/user-guide/settings-project-coverage-dev.webp' 'public/user-guide/settings-sync-guide2-1280x800.webp' 'public/user-guide/settings-sync-guide2-393x852.webp' 'public/user-guide/settings-templates-coverage-dev.webp' 'public/user-guide/shortcuts-coverage-dev.webp' 'public/user-guide/stock-balance-coverage-dev.webp' 'public/user-guide/stock-in-coverage-dev.webp' 'public/user-guide/stock-journal-views-coverage-dev.webp' 'public/user-guide/stock-out-coverage-dev.webp' 'public/user-guide/stock-request-guide2-1280x800.webp' 'public/user-guide/stock-request-guide2-393x852.webp' 'public/user-guide/stock-restore-coverage-dev.webp' 'public/user-guide/sync-status-coverage-dev.webp' 'public/user-guide/volume-edit-coverage-dev.webp' 'public/user-guide/volume-list-guide2-393x852.webp' 'public/user-guide/volume-team-detail-coverage-dev.webp' 'public/user-guide/warehouse-quick-edit-1280x800.webp' 'public/user-guide/warehouse-quick-edit-393x852.webp' 'scripts/fixtures/guide-local/index.html' 'scripts/fixtures/guide-local/main.tsx' 'scripts/user-guide-browser-golden.mjs' 'scripts/user-guide-golden.mjs' 'scripts/user-guide-photo-coverage.mjs' 'src/components/UserGuideCenter.tsx' 'src/components/UserGuideContent.ts' | LC_ALL=C sort)"
+          test -z "$(git diff --diff-filter=D --name-only '5324c9010e13c0e302b458416df635c4ae8bdd4a' HEAD)"
+          curl -fsS --retry 2 'https://hnlqltc.web.app/sw-assets.json?prod-guide-preflight' > /tmp/prod-guide-baseline.json
+          node -e "if(require('/tmp/prod-guide-baseline.json').buildId!=='50486284006-1') throw Error('PROD baseline changed')"
+      - name: All 74 topics, source scope and build
+        env:
+          VITE_APP_ENV: DEV
+          VITE_RUNTIME_BACKEND: firebase-only
+          HNL_REQUIRE_ALL_GUIDE_PHOTOS: '1'
+          HNL_GUIDE_MIN_PHOTO_TOPICS: '74'
+        run: |
+          npm ci
+          node scripts/user-guide-golden.mjs
+          node scripts/user-guide-photo-coverage.mjs
+          node --experimental-strip-types scripts/project-photo-library-golden.mjs
+          npm run typecheck
+          npm run lint
+          npm run build
+          node -e "const fs=require('node:fs');const files=fs.readdirSync('public/user-guide'); if(!files.every(f=>fs.readFileSync('public/user-guide/'+f).equals(fs.readFileSync('dist/user-guide/'+f)))) throw Error('Missing or changed asset');"
+      - name: Chromium actual guide in PC and mobile with local fixture only
+        run: |
+          npm install --prefix "$RUNNER_TEMP/hnl-playwright" --no-save --package-lock=false playwright@1.55.0
+          if [ ! -e node_modules/playwright ]; then ln -s "$RUNNER_TEMP/hnl-playwright/node_modules/playwright" node_modules/playwright; fi
+          "$RUNNER_TEMP/hnl-playwright/node_modules/.bin/playwright" install --with-deps chromium
+          mkdir -p runtime-evidence/guide
+          node scripts/user-guide-browser-golden.mjs runtime-evidence/guide
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prod-guide-local-synthetic-evidence
+          path: runtime-evidence/guide/
+          if-no-files-found: warn
