@@ -1,3 +1,4 @@
+import type { WorkVolumeTeamFilter } from './workVolumeTeamScope';
 import type { RoomProgressItem, RoomSubItem, WorkVolume } from '../types';
 import {
   buildOperationalFloorCategoryCatalog,
@@ -113,13 +114,15 @@ export function formatRoomReportSubSummary(room: RoomProgressItem, workVolumes: 
  * filter used by the existing detail breakdown. Never convert or sum stage units. */
 export function getRoomReportCategorySubQuantities(
   room: RoomProgressItem, catalog: WorkVolume[], work: WorkVolume, floorName?: string,
-  teamFilter?: { id?: string; name?: string; leader?: string },
+  teamFilter?: WorkVolumeTeamFilter,
   details = buildRoomReportDetails(room,catalog,floorName),
 ) {
   const id = canonicalWorkCategoryId(work);
-  const names = [teamFilter?.name, teamFilter?.leader].map(normalizeLinkText).filter(Boolean);
+  const predicate = typeof teamFilter === 'function' ? teamFilter : undefined;
+  const original = typeof teamFilter === 'function' ? undefined : teamFilter;
+  const names = [original?.name, original?.leader].map(normalizeLinkText).filter(Boolean);
   return details.subs.filter(({categoryId,sub}) =>
-    Boolean(id && categoryId === id) && (!teamFilter?.id && names.length === 0 ||
-      Boolean(teamFilter?.id && sub.teamId === teamFilter.id) ||
+    Boolean(id && categoryId === id) && (predicate ? predicate(sub.teamId, sub.assignedTeam) : !original?.id && names.length === 0 ||
+      Boolean(original?.id && sub.teamId === original.id) ||
       Boolean(clean(sub.assignedTeam) && names.includes(normalizeLinkText(sub.assignedTeam)))));
 }
