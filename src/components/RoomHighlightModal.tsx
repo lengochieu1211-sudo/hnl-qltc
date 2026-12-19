@@ -132,9 +132,9 @@ const getSubItemsForCategory = (catName: string): string[] => {
   return ['Thi công khung', 'Thi công tấm'];
 };
 
-const ChildStageNameSuggestions: React.FC<{ options: string[]; currentName: string; fullWidth?: boolean; onChoose: (name: string) => void }> = ({ options, currentName, fullWidth = false, onChoose }) => options.length > 0 ? (
+const ChildStageNameSuggestions: React.FC<{ options: string[]; currentName: string; compact?: boolean; onChoose: (name: string) => void }> = ({ options, currentName, compact = false, onChoose }) => options.length > 0 ? (
   <select aria-label="Chọn tên đã có" value={options.includes(currentName) ? currentName : ''}
-    className={`${fullWidth ? 'w-full' : 'max-w-full'} min-w-0 rounded-lg border border-indigo-200 bg-white px-2 py-2 text-xs font-semibold text-indigo-800`}
+    className={compact ? 'absolute inset-0 h-full w-full cursor-pointer opacity-0' : 'max-w-full min-w-0 rounded-lg border border-indigo-200 bg-white px-2 py-2 text-xs font-semibold text-indigo-800'}
     onChange={event => { if (event.target.value) onChoose(event.target.value); }}>
     <option value="" disabled>Chọn tên đã có</option>
     {options.map(name => <option key={name} value={name}>{name}</option>)}
@@ -240,6 +240,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
   const [highlightDraft, setHighlightDraft] = useState<{ start: Point2D; end: Point2D } | null>(null);
   const highlightPointerStartRef = React.useRef<Point2D | null>(null);
   const highlightSvgClipId = React.useId();
+  const childNameInputPrefix = React.useId();
   const HIGHLIGHT_COLORS = ['#2563eb', '#f59e0b', '#16a34a', '#9333ea', '#dc2626', '#0891b2'];
 
   const [volumeStrings, setVolumeStrings] = useState<Record<string, string>>({});
@@ -2320,20 +2321,28 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                             ))}
                             </div>
 
-                            <div className="min-w-0 space-y-1.5">
-                              <label className="block text-xs font-bold text-slate-700">
+                            <div className="min-w-0">
+                              <label htmlFor={`${childNameInputPrefix}-${item.id}`} className="block text-xs font-bold text-slate-700">
                                 Tên hạng mục con
+                              </label>
+                              <div data-hnl-child-name-field="" className="mt-1 flex min-w-0 items-stretch rounded-lg border border-slate-200 bg-white focus-within:border-indigo-500 focus-within:ring-1 focus-within:ring-indigo-500">
                                 <input
+                                  id={`${childNameInputPrefix}-${item.id}`}
                                   type="text"
                                   value={item.name}
                                   disabled={structureReadOnly}
                                   onChange={(e) => handleUpdateSubItem(item.id, { name: e.target.value })}
                                   placeholder="Nhập tên hạng mục con"
-                                  className="mt-1 block w-full min-w-0 rounded-lg border border-slate-200 px-2 py-2 text-base font-semibold text-slate-900 outline-none focus:ring-1 focus:ring-indigo-500 sm:text-xs"
+                                  className="block min-w-0 flex-1 rounded-lg bg-transparent px-2 py-2 text-xs font-medium text-slate-900 outline-none"
                                 />
-                              </label>
-                              {!structureReadOnly && <ChildStageNameSuggestions options={nameSuggestions} currentName={item.name} fullWidth
-                                onChoose={name => handleUpdateSubItem(item.id, { name })} />}
+                                {!structureReadOnly && nameSuggestions.length > 0 && (
+                                  <span className="relative flex w-10 shrink-0 items-center justify-center rounded-r-lg border-l border-slate-200 text-indigo-700 focus-within:bg-indigo-50">
+                                    <ChevronDown aria-hidden="true" className="pointer-events-none h-4 w-4" />
+                                    <ChildStageNameSuggestions options={nameSuggestions} currentName={item.name} compact
+                                      onChoose={name => handleUpdateSubItem(item.id, { name })} />
+                                  </span>
+                                )}
+                              </div>
                             </div>
 
                             {/* Quantity and team are separate business sections. */}
