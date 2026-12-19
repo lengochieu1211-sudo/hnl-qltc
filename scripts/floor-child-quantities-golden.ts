@@ -46,3 +46,31 @@ assert.equal(suggestions.names('A').filter(name=>name.toLocaleLowerCase('vi-VN')
 assert(!suggestions.names('A').includes('Tên tự nhập không có trong nguồn'));
 assert.deepEqual(suggestions.units('Tên mới','A'),[]);
 console.log('PASS floor child quantities: scope, category IDs, identity dedupe, unit labels, missing/ambiguous data, opt-in suggestion order');
+
+// An inherited unit needs agreement, not simply the current catalog or the newest name.
+const confirmed = room('reliable',[child('one','Lắp khung',12,'m²')]);
+const contradictory = {
+  ...room('conflict',[child('two','Lắp khung',3),child('three','Tên riêng có đơn vị mâu thuẫn',10)]),
+  categoryVolumeUnits:{A:'Bộ'},volumeUnit:'Bộ',
+};
+const byUnit = (input: RoomProgressItem[]) => {
+  const summary = buildFloorChildQuantitySummaries(input,catalog).get('Trần chính')!;
+  return [summary.rows.map(row=>[row.name,row.unit,row.quantity]),summary.unresolved];
+};
+assert.deepEqual(byUnit([confirmed,{...contradictory,subItems:[contradictory.subItems![0]]}]),[[['Lắp khung','m²',12]],1]);
+const retestedSuggestions = buildProjectChildSuggestions([confirmed,contradictory],catalog);
+assert(retestedSuggestions.names('A').includes('Tên riêng có đơn vị mâu thuẫn'));
+assert.deepEqual(retestedSuggestions.units('Tên riêng có đơn vị mâu thuẫn','A'),[]);
+assert.deepEqual(retestedSuggestions.units('Lắp khung','A'),['m²']);
+assert.deepEqual(byUnit([confirmed,{...contradictory,subItems:[child('two','Lắp khung',3,'Bộ')]}]),
+  [[['Lắp khung','Bộ',3],['Lắp khung','m²',12]],0]);
+const matchingChild = {...contradictory,categoryVolumeUnits:{A:'m2'},volumeUnit:'m²',subItems:[child('two','Lắp khung',3)]};
+assert.deepEqual(byUnit([confirmed,matchingChild]),[[['Lắp khung','m²',15]],0]);
+assert.deepEqual(byUnit([confirmed,{...matchingChild,volumeUnit:'Bộ'}]),[[['Lắp khung','m²',12]],1]);
+assert.deepEqual(byUnit([confirmed,{...matchingChild,workCategory:'Trần tên cũ',categoryVolumeUnits:{A:'m2',' TRẦN  TÊN CŨ ':'Bộ'}}]),
+  [[['Lắp khung','m²',12]],1]);
+const nonPrimary={...room('secondary',[child('w','Ghép vách',3,undefined,'B')]),volumeUnit:'Bộ',categoryVolumeUnits:{A:'Bộ'}};
+const secondary=buildFloorChildQuantitySummaries([nonPrimary],catalog).get('Vách chính')!;
+assert.deepEqual(secondary.rows.map(row=>[row.name,row.unit,row.quantity]),[['Ghép vách','m',3]]);
+assert.equal(secondary.unresolved,0);
+console.log('PASS inferred unit ownership: no catalog relabel, no ambiguous suggestions, explicit child and equivalent symbols retained');

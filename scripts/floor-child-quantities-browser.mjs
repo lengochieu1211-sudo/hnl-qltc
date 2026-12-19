@@ -22,7 +22,8 @@ try {
    assert(items.some(x=>x.includes('Lắp khung')&&x.includes('5 m²')));
    assert(items.some(x=>x.includes('Lắp khung')&&x.includes('4 Bộ')));
    assert(items.some(x=>x.includes('Lắp khung')&&x.includes('2 Hộp mẫu')));
-   assert(!items.some(x=>x.includes('999')||x.includes('11 m')));
+   assert(!items.some(x=>x.includes('999')||x.includes('11 m')||x.includes('24 m²')||x.includes('Công đoạn chưa rõ ĐVT')));
+   assert.match(await summary.innerText(),/2 dòng chưa cộng/);
    const wall=p.locator('[data-hnl-active-floor-category-card="Vách chính"]');await wall.locator('summary').click();
    assert.match(await wall.innerText(),/11 m/);
    const room=p.locator('[data-hnl-active-floor-room-card="A"]');await room.getByRole('button',{name:/^Sửa Căn \/ Phòng/}).click();
@@ -50,6 +51,9 @@ try {
    assert.equal(await mainQuantity.inputValue(),originalMainQuantity);
    assert.match(await unit.locator('option[value="__main__"]').textContent(),/m²/,'Main unit must remain unchanged');
    assert.equal(await childQuantity.inputValue(),originalChildQuantity,'Suggested unit must not convert quantity');
+   await namePicker.selectOption('Công đoạn chưa rõ ĐVT');
+   assert.equal(await input.inputValue(),'Công đoạn chưa rõ ĐVT');
+   assert.equal(await unit.locator('optgroup').count(),0,'Keep the name suggestion but not its ambiguous unit');
    await input.fill('Tên mới nhập tay');assert.equal(await input.inputValue(),'Tên mới nhập tay');
    assert.equal(await p.locator('body').getAttribute('data-fixture-unexpected-write'),null);
    assert.deepEqual(errors,[]);

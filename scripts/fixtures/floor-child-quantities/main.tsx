@@ -14,6 +14,7 @@ const rooms=[
  fixtureRoom('A',plan,[stage('S','Lắp khung',2,'m2'),stage('S2','Lắp khung',4,'Bộ'),stage('S3','Lắp khung',11,'m',second.id)]),
  fixtureRoom('B',plan,[stage('S','lắp khung',3,'m²'),stage('S4','Lắp khung',2,'Hộp mẫu'),stage('S5','Bắn tấm',7,'Tấm')]),
  fixtureRoom('C',other,[stage('S','Lắp khung',999,'m²')]),
+ {...fixtureRoom('D',plan,[stage('S','Lắp khung',19),stage('DU','Công đoạn chưa rõ ĐVT',10)]),volumeUnit:'Bộ',categoryVolumeUnits:{C1:'Bộ'}},
 ];
 const forbidden=()=>{document.body.dataset.fixtureUnexpectedWrite='true';throw Error('Business write forbidden')};
 createRoot(document.getElementById('root')!).render(<FloorPlanDefectTab projectId="fixture-child-quantity-no-cloud" isActive roleResolved userRole="ADMIN" floorPlans={[plan,other]} roomProgressList={rooms} defects={[]} workVolumes={[first,second]} onAddFloorPlan={forbidden} onUpdateFloorPlan={forbidden} onAddDefect={forbidden} onUpdateDefectStatus={forbidden} onDeleteDefect={forbidden} onSaveRoomProgress={forbidden} onDeleteRoomProgress={forbidden}/>);

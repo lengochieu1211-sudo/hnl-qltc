@@ -22,14 +22,18 @@ function createCatalogById(workVolumes: WorkVolume[]) {
 }
 
 function effectiveChildUnit(room: RoomProgressItem, stage: RoomSubItem, category: OperationalCategoryIdentity, rows: WorkVolume[], isPrimary: boolean) {
-  if (normalizeUnit(stage.volumeUnit)) return normalizeUnit(stage.volumeUnit);
-  const floorRows = rows.filter(row => workVolumeAppliesToFloor(row, room.floorId, room.floorName));
-  const catalogUnits = uniqueUnits((floorRows.length ? floorRows : rows).map(row => row.unit));
-  if (catalogUnits.length) return catalogUnits.length === 1 ? catalogUnits[0] : '';
-  const aliases = new Set([category.title, category.id, ...rows.map(row => row.id)]);
-  const savedUnits = uniqueUnits(Object.entries(room.categoryVolumeUnits || {}).filter(([key]) => aliases.has(key)).map(([, unit]) => unit));
-  if (savedUnits.length) return savedUnits.length === 1 ? savedUnits[0] : '';
-  return isPrimary ? normalizeUnit(room.volumeUnit) : '';
+  const explicitUnit = normalizeUnit(stage.volumeUnit);
+  if (explicitUnit) return explicitUnit;
+  const catalogUnits = rows.filter(row => workVolumeAppliesToFloor(row, room.floorId, room.floorName)).map(row => row.unit);
+  const ids = new Set([category.id, ...rows.map(row => row.id)]);
+  // An older title can remain as a saved key after renaming the stable primary category.
+  const titles = new Set([category.title, isPrimary ? room.workCategory : ''].map(normalizedName).filter(Boolean));
+  const savedUnits = Object.entries(room.categoryVolumeUnits || {})
+    .filter(([key]) => ids.has(key.trim()) || titles.has(normalizedName(key)))
+    .map(([, unit]) => unit);
+  // A current catalog unit must not relabel a numeric quantity saved under a different unit.
+  const inheritedUnits = uniqueUnits([...catalogUnits, ...savedUnits, isPrimary ? room.volumeUnit : undefined]);
+  return inheritedUnits.length === 1 ? inheritedUnits[0] : '';
 }
 
 type ChildStageFact = { roomId: string; stageId: string; category: OperationalCategoryIdentity; name: string; unit: string; quantity: unknown };
