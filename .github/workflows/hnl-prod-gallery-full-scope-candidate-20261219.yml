@@ -1,0 +1,63 @@
+name: PROD gallery full lifecycle scoped candidate (NO DEPLOY)
+on:
+  push:
+    branches: [candidate/prod-photo-library-full-128381-20261219-r2]
+    paths: ['.github/workflows/hnl-prod-gallery-full-scope-candidate-20261219.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      VITE_APP_ENV: DEV
+      VITE_RUNTIME_BACKEND: firebase-only
+      DEV_AUTO_TEST_ENV: isolated-emulator
+      VITE_USE_FIREBASE_EMULATORS: 'true'
+      VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+      VITE_FIREBASE_EMULATOR_HOST: 127.0.0.1
+      VITE_BINARY_STORAGE_PROVIDER: firebase-storage
+      VITE_HNL_AI_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Exact PROD baseline and only verified photo scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^^)" = '128381a1dcbe3074ef805c8e446792a78a51a0e1'
+          test "$(git diff --name-only '128381a1dcbe3074ef805c8e446792a78a51a0e1' HEAD | LC_ALL=C sort)" = "$(printf '%s\n' 'scripts/fixtures/project-photo-library/index.html' 'scripts/fixtures/project-photo-library/main.tsx' 'scripts/project-photo-library-browser.mjs' 'scripts/project-photo-library-golden.mjs' 'scripts/ui-dark-surface-assert.mjs' 'src/App.tsx' 'src/components/GoogleConfigTab.tsx' 'src/components/ProjectPhotoLibrary.tsx' 'src/components/QuickViewSortToolbar.tsx' 'src/components/SettingsAccordionCard.tsx' 'src/hooks/useViewPreferences.ts' 'src/lib/floorPlanImageSync.ts' 'src/lib/photoCloudSync.ts' 'src/lib/projectPhotoLibraryLifecycle.ts' 'src/utils/photoStorage.ts' 'src/utils/projectPhotoLibrary.ts' '.github/workflows/hnl-prod-gallery-full-scope-candidate-20261219.yml' | LC_ALL=C sort)"
+          git diff --exit-code '128381a1dcbe3074ef805c8e446792a78a51a0e1' HEAD -- .firebaserc firebase.json firebase.prod.json firestore.rules storage.rules cloudflare/ package.json package-lock.json src/components/WarehouseTab.tsx src/components/WarehouseDeletedVoucherRecovery.tsx src/components/EquipmentDeletedCatalogRecovery.tsx src/lib/trash.ts
+          curl -fsS 'https://hnlqltc.web.app/sw-assets.json?gallery-full-preflight' > /tmp/prod-assets.json
+          node -e "if(require('/tmp/prod-assets.json').buildId!=='50419855200-1') throw Error('Live PROD baseline changed')"
+          npm ci
+          node --experimental-strip-types scripts/project-photo-library-golden.mjs
+          node --experimental-strip-types scripts/warehouse-photo-golden.mjs
+          node scripts/r2-gateway-golden.mjs
+          npm run typecheck
+          npm run lint
+          npm run test:rules
+          npm run build
+      - name: Full photo gallery, restore and discard under unchanged PROD rules with synthetic data only
+        shell: bash
+        run: |
+          npm install --prefix "$RUNNER_TEMP/hnl-playwright" --no-save --package-lock=false playwright@1.55.0
+          if [ ! -e node_modules/playwright ]; then ln -s "$RUNNER_TEMP/hnl-playwright/node_modules/playwright" node_modules/playwright; fi
+          "$RUNNER_TEMP/hnl-playwright/node_modules/.bin/playwright" install --with-deps chromium
+          npx --yes firebase-tools@13.35.1 emulators:exec --only auth,firestore,storage --project demo-hnl-qltc-dev "node scripts/project-photo-library-browser.mjs"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scoped-prod-gallery-synthetic-evidence
+          path: runtime-evidence/project-photo-library/
+          if-no-files-found: warn
