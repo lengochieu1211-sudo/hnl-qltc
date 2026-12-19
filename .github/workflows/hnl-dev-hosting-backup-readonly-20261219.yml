@@ -47,5 +47,17 @@ jobs:
           const dates=previews.map(x=>Date.parse(x.expireTime)).filter(Number.isFinite).sort((a,b)=>a-b);
           const now=Date.now();
           const soon=dates.find(x=>x>now);
+          const id=x=>x.name?.split('/').at(-1);
+          const auto=automatic.filter(x=>/^hnl-auto-backup-[0-9]{8,16}-[0-9]+$/.test(id(x))&&Date.parse(x.expireTime)>now)
+            .sort((a,b)=>Date.parse(a.expireTime)-Date.parse(b.expireTime));
+          const summaries=auto.slice(0,4).map(x=>({id:id(x),expires:x.expireTime}));
+          const choices=auto.flatMap(x=>{
+            const version=x.release?.version?.name;
+            if(!version||version===v)return [];
+            const keep=auto.find(y=>y!==x&&y.release?.version?.name===version&&
+              (Date.parse(y.expireTime)>Date.parse(x.expireTime)||(y.expireTime===x.expireTime&&id(y)>id(x))));
+            return keep?[{duplicate:id(x),duplicateExpires:x.expireTime,retained:id(keep),retainedExpires:keep.expireTime}]:[];
+          });
+          console.log(JSON.stringify({oldestAutomatic: summaries, exactDuplicateCandidates: choices.slice(0,4)}));
           console.log(JSON.stringify({previewCount:previews.length,automaticBackupCount:automatic.length,expiredPreviewCount:dates.filter(x=>x<=now).length,earliestFutureExpiration:soon?new Date(soon).toISOString():null,matchingLiveVersionPreviews:sameVersion.length,matchingLiveVersionNotExpired:sameVersion.filter(x=>!x.expireTime||Date.parse(x.expireTime)>now).length}));
           NODE
