@@ -1,0 +1,57 @@
+name: HNL QLTC PROD Hosting channel count (read only)
+on:
+  push:
+    branches: [diagnostic/dev-hosting-backup-inventory-20261219]
+    paths: [.github/workflows/hnl-prod-hosting-channel-count-readonly-20261219.yml]
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    environment:
+      name: production
+      deployment: false
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare client without access to the credential
+        run: npm install --ignore-scripts --no-audit --no-fund google-auth-library@9.15.1 >/dev/null 2>&1
+      - name: Count PROD Hosting preview channels with read-only OAuth scope
+        env:
+          PROD_HOSTING_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_COM_EXAMPLE_QLCT_61329 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = lengochieu1211-sudo/hnl-qltc
+          test "$GITHUB_REF" = refs/heads/diagnostic/dev-hosting-backup-inventory-20261219
+          node - <<'NODE'
+          const {GoogleAuth}=require('google-auth-library');
+          (async()=>{
+            if(!process.env.PROD_HOSTING_SA)throw Error('credential not available in diagnostic job');
+            const creds=JSON.parse(process.env.PROD_HOSTING_SA);
+            delete process.env.PROD_HOSTING_SA;
+            if(creds.type!=='service_account'||creds.project_id!=='com-example-qlct-61329')throw Error('wrong credential project');
+            const client=await new GoogleAuth({credentials:creds,scopes:['https://www.googleapis.com/auth/firebase.hosting.readonly']}).getClient();
+            const names=new Map(), seen=new Set();let next;
+            do {
+              const q=new URLSearchParams({pageSize:'100'});
+              if(next)q.set('pageToken',next);
+              const {data}=await client.request({method:'GET',url:'https://firebasehosting.googleapis.com/v1beta1/sites/hnlqltc/channels?'+q,timeout:15000});
+              if(!Array.isArray(data.channels))throw Error('did not receive a channel array');
+              for(const x of data.channels) {
+                if(!x.name?.startsWith('sites/hnlqltc/channels/')||names.has(x.name))throw Error('duplicate or wrong site');
+                names.set(x.name,x);
+              }
+              next=data.nextPageToken;
+              if(next){if(seen.has(next)||seen.size>=20)throw Error('invalid pagination');seen.add(next);}
+            }while(next);
+            const live=names.get('sites/hnlqltc/channels/live');
+            if(!live?.release?.version?.name)throw Error('live channel not found');
+            const temp=[...names].filter(([name])=>name!=='sites/hnlqltc/channels/live');
+            const backups=temp.filter(([name])=>name.split('/').at(-1).startsWith('hnl-auto-backup-'));
+            const stage=temp.filter(([name])=>name.split('/').at(-1).startsWith('hnl-auto-stage-'));
+            console.log('PROD_HOSTING_COUNTS live=1 temp='+temp.length+' auto_backup='+backups.length+' staging='+stage.length+' others='+(temp.length-backups.length-stage.length)+' expired='+temp.filter(([,x])=>Date.parse(x.expireTime)<=Date.now()).length+' total='+names.size);
+          })().catch(e=>{console.error('Could not read PROD counts; HTTP '+(e.response?.status||'not available')+'. No writes.');process.exitCode=1;});
+          NODE
