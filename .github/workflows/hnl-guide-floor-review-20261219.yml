@@ -1,0 +1,50 @@
+name: HNL guide styled floor image review (no deploy)
+on:
+  push:
+    branches: [diagnostic/guide-floor-review-20261219]
+    paths: ['.github/workflows/hnl-guide-floor-review-20261219.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        topic: [floor-list, room-create, volume-list]
+        size: [1280x800, 393x852]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: lengochieu1211-sudo/hnl-qltc
+          run-id: 50461449318
+          name: hnl-guide-floor-visuals
+          path: /tmp/hnl-visuals
+      - name: Optimize and expose only verified synthetic screenshots for review
+        env:
+          TOPIC: ${{ matrix.topic }}
+          SIZE: ${{ matrix.size }}
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet Pillow==11.3.0
+          python - <<'PY'
+          import base64, hashlib, io, json, pathlib, os
+          d=pathlib.Path('/tmp/hnl-visuals')
+          m=json.loads((d/'manifest.json').read_text())
+          assert m['synthetic'] and m['base']=='112e99fc3d91216c6e3baa527d15735dc84f66f8' and m['commit']=='4d67531d6c0cb340125eac12865d005b65094e3d'
+          topic=os.environ['TOPIC']; size=os.environ['SIZE']; name=f'{topic}-guide3-{size}'
+          matches=[i for i in m['captures'] if i['topic']==topic and i['file']==name+'.png']
+          assert len(matches)==1
+          from PIL import Image
+          im=Image.open(d/(name+'.png'))
+          assert im.size==tuple(map(int,size.split('x')))
+          out=io.BytesIO()
+          im.save(out,format='WEBP',quality=88,method=6)
+          data=out.getvalue()
+          b=base64.b64encode(data).decode()
+          print(f'GUIDE_REVIEW_META {name} {len(data)} {hashlib.sha256(data).hexdigest()} {len(b)}')
+          for i in range(0,len(b),1900): print(f'GUIDE_REVIEW_BYTES {name} {i} {b[i:i+1900]}')
+          PY
