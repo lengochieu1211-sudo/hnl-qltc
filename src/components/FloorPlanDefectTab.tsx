@@ -10418,11 +10418,11 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                           return (
                             <div key={`${catName}-${catIdx}`} className="space-y-2 border border-slate-100 bg-slate-50/50 p-2.5 rounded-xl">
                               {/* Group Header */}
-                              <div className="flex items-center justify-between border-b border-slate-200/60 pb-1.5 mb-1 text-xs gap-2">
+                              <div className="flex flex-wrap items-center justify-between border-b border-slate-200/60 pb-1.5 mb-1 text-xs gap-2">
                                 <button aria-expanded={!collapsedRoomCategoryKeys.has(`${room.id}::${catName}`)}
                                   type="button"
                                   onClick={() => toggleRoomCategoryCollapsed(room.id, catName)}
-                                  className="min-w-0 font-extrabold text-slate-800 flex items-center gap-1 text-left hover:text-indigo-700 transition"
+                                  className="min-w-0 flex-[1_1_11rem] font-extrabold text-slate-800 flex items-center gap-1 text-left hover:text-indigo-700 transition"
                                   title={collapsedRoomCategoryKeys.has(`${room.id}::${catName}`) ? 'Mở hạng mục chính' : 'Thu gọn hạng mục chính'}
                                 >
                                   <ChevronDown data-open={!collapsedRoomCategoryKeys.has(`${room.id}::${catName}`)} className="hnl-disclosure-chevron w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -10430,8 +10430,11 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                                   <span className="text-[9px] font-bold text-slate-400 shrink-0">({subs.length})</span>
                                 </button>
                                 {room.categoryVolumes?.[catName] !== undefined && room.categoryVolumes[catName] !== null && (
-                                  <span className="text-[10px] font-extrabold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.2 rounded shrink-0">
-                                    {formatDecimal(room.categoryVolumes[catName])} {room.categoryVolumeUnits?.[catName] || room.volumeUnit || 'm²'}
+                                  <span data-hnl-room-main-quantity="true" className="inline-flex max-w-full flex-wrap items-baseline gap-x-1.5 rounded-lg bg-indigo-700 px-2.5 py-1 text-white dark:bg-indigo-400 dark:text-slate-950">
+                                    <span className="text-[10px] font-semibold">KL chính</span>
+                                    <strong className="break-words text-[13px] font-extrabold tabular-nums">
+                                      {formatDecimal(room.categoryVolumes[catName])} {room.categoryVolumeUnits?.[catName] || room.volumeUnit || 'm²'}
+                                    </strong>
                                   </span>
                                 )}
                               </div>
