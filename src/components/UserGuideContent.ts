@@ -131,12 +131,29 @@ export const guideGroups: GuideGroup[] = [
         'Di chuyển đến đúng căn, quan sát góc và tỷ lệ hiện tại.',
         'Trước khi thêm điểm, kiểm tra lại vị trí của nó sau thao tác zoom.'
       ],{mobileNote:'Trên điện thoại dùng hai ngón để phóng/thu; hạn chế chạm nhầm vào điểm Defect khi đang kéo bản vẽ.'}),
+      T("map-layers","Sắp lớp vùng Highlight","Đổi vùng nằm trên khi bản vẽ có nhiều vùng chồng nhau.",[
+        "Ở Mặt bằng thi công, mở đúng tầng và dùng nút Lớp trên bản vẽ.",
+        "Khi có nhiều vùng trùng vị trí, chọn đúng vùng và hạng mục. Dùng Đưa lên một lớp hoặc Đưa xuống một lớp; có thể đưa lên trên cùng hoặc xuống dưới cùng.",
+        "Đối chiếu vùng ưu tiên hiển thị. Việc sắp lớp không thay đổi số lượng, nghiệm thu hay thứ tự căn/phòng trong bảng."
+      ],{"verify":["Quan sát lại vùng chồng lấn sau lưu và mở lại cùng tầng."],"caution":"Không dùng chức năng sắp lớp để sửa tên tầng, đổi hạng mục hoặc thay số liệu."}),
       T('room-create','Quản lý căn hoặc khu vực','Danh sách căn, ID và trạng thái theo tầng.',[
         'Mở danh sách căn của mặt bằng đang chọn.',
         'Tìm căn bằng mã/tên; kiểm tra thuộc đúng khu và tầng.',
         'Để đặt căn mới, bấm Tạo căn mới trước, sau đó chọn vị trí trên bản vẽ. Bấm Hủy đặt căn nếu không muốn tiếp tục.',
         'Kiểm tra ID liên kết, hạng mục và dữ liệu Defect/Checklist sau khi lưu.'
       ],{desktopImage:image('room-create-guide3-1280x800'), mobileImage:image('room-create-guide3-393x852'), imageCaption:"Ảnh chụp chế độ đặt căn trên bản vẽ mẫu, chưa chọn vị trí và chưa lưu.", caution:'Không xóa hoặc tạo lại căn để sửa tên; điều đó có thể ảnh hưởng liên kết lịch sử.'}),
+      T("room-quantity-formulas","Công thức và đơn vị khối lượng căn/phòng","Nhập và kiểm tra riêng hạng mục chính, hạng mục con.",[
+        "Mở đúng Căn / Phòng trên Mặt bằng thi công và xác định hạng mục chính, công đoạn cần nhập.",
+        "Nhập số hoặc công thức vào ô khối lượng có hỗ trợ, ví dụ 12*5+8. Kiểm tra kết quả và đơn vị ở đúng dòng.",
+        "Nếu dùng Đo vẽ khối lượng hoặc tự tính theo vùng tổng, kiểm tra vùng nguồn và đơn vị trước khi áp dụng. Không dùng kết quả diện tích cho dòng có đơn vị khác nếu chưa có hệ số phù hợp.",
+        "Lưu rồi mở lại chính căn để đối chiếu công thức nếu có, số quy đổi và ĐVT của cả hạng mục chính và công đoạn."
+      ],{"example":"12*5+8 cho kết quả 68. Với hạng mục đo m², 68 m² không đồng nghĩa với 68 bộ.","caution":"Đừng sửa ô công thức thành số nếu còn cần giữ cách tính; các dòng không có quyền hoặc đã chốt có thể không chỉnh trực tiếp."}),
+      T("room-main-category-correction","Đổi hạng mục chính của căn/phòng","Sửa phân loại mà không vô tình tính khối lượng hai lần.",[
+        "Kiểm tra căn, hạng mục chính đang ghi khối lượng và hạng mục chính muốn chuyển sang.",
+        "Trong Bảng chỉnh nhanh Căn / Phòng, nếu cột Hạng mục chính cho sửa, chọn mục mới. Đối chiếu đơn vị và công thức trước khi xác nhận.",
+        "Đọc cảnh báo nếu mục đích đã có số liệu hoặc khác đơn vị. Dừng nếu không xác định được sẽ giữ giá trị nào.",
+        "Sau khi lưu và đồng bộ, mở lại căn và kiểm tra tổng ở cả hạng mục cũ lẫn mới."
+      ],{"verify":["Khối lượng đã chuyển chỉ được tính trong hạng mục đích; đối chiếu lại tổng ở mục Khối lượng."],"caution":"Đợt sửa mới không tự dọn các bản ghi lịch sử từng bị cộng trùng."}),
       T('defect-create','Tạo Defect tại căn','Ghi lỗi, vị trí, người phụ trách và thời hạn.',[
         'Chọn đúng tầng/căn hoặc vị trí trên mặt bằng và mở chức năng thêm Defect.',
         'Nhập nhóm lỗi, nội dung ngắn gọn, tình trạng và thời hạn khi có.',
@@ -149,6 +166,11 @@ export const guideGroups: GuideGroup[] = [
         'Chỉnh đúng trường được phân quyền; bổ sung ảnh hoàn thành nếu cần.',
         'Lưu, kiểm tra trạng thái/ngày hạn và xác nhận trên tài khoản khác.'
       ],{caution:'Khi nhiều người cùng sửa, cần kiểm tra giá trị mới nhất; không ghi đè trạng thái vừa được người khác cập nhật.'}),
+      T("defect-date-vs-state","Phân biệt Defect mới và Defect chưa xử lý","Nhìn ngày tạo và tình trạng xử lý riêng.",[
+        "Mở Mặt bằng Defect và kiểm tra đúng tầng, căn và ngày tạo.",
+        "Dấu mới chỉ phản ánh Defect được tạo trong ngày. Đọc cột trạng thái để biết lỗi còn chưa xử lý hay đã nghiệm thu.",
+        "Đổi kiểu hiển thị nếu cần so sánh nhiều lỗi; mở một dòng để xem chi tiết. Kiểu hiển thị Căn / Phòng và Defect có thể được lưu riêng."
+      ],{"verify":["Một lỗi tạo hôm qua có thể không còn dấu mới nhưng vẫn chưa xử lý."]}),
       T('defect-photo','Ảnh Defect và đồng bộ Cloud','Ảnh phải tải được ở thiết bị khác, không chỉ thấy thumbnail cục bộ.',[
         'Mở Defect, chọn Thêm ảnh từ máy ảnh/thư viện.',
         'Chờ ảnh hoàn tất quá trình tải và lưu metadata liên kết.',
@@ -244,6 +266,11 @@ export const guideGroups: GuideGroup[] = [
         mobileEntry:"Kho → Quản lý dữ liệu → Bảng chỉnh nhanh. Vuốt ngang trong bảng để xem Tên hiện tại, ĐVT và Số lượng.",
         verify:["Mã phiếu, loại phiếu và đơn vị sau lưu đúng với phần đã duyệt."],
         desktopImage:image('warehouse-quick-edit-1280x800'), mobileImage:image('warehouse-quick-edit-393x852'),
+      T("stock-journal-views","Đổi cách xem Nhật ký nhập xuất kho","So sánh nhanh phiếu bằng Danh sách hoặc Chi tiết.",[
+        "Trong Nhật ký nhập xuất kho, chọn Danh sách hoặc Chi tiết ở phần Hiển thị.",
+        "Lọc ngày, Nhập kho/Xuất kho và loại Vật tư/Thiết bị. Dùng mã phiếu để mở đúng chứng từ.",
+        "Trên điện thoại, cuộn ngang bảng Chi tiết để xem ĐVT, vị trí và các cột còn lại; xem số trang đang lọc trước khi chọn hàng loạt."
+      ],{"verify":["Cùng mã phiếu và số lượng phải khớp ở hai chế độ."],"caution":"Đổi tên hiển thị trong danh mục không phải tạo mã hàng hoặc mã phiếu mới; không sửa ĐVT trên phiếu để tự quy đổi."}),
         imageCaption:"Ảnh chụp Bảng chỉnh nhanh trên bản DEV với dữ liệu mẫu. Ảnh điện thoại dùng khung màn hình mô phỏng.",
         caution:"Không xóa hàng loạt khi bộ lọc đang ẩn các dòng đã chọn."}),
       T("stock-balance","Đối chiếu tồn kho và định mức","Phân biệt số tồn thực tế và nhu cầu theo định mức.",[
@@ -290,6 +317,11 @@ export const guideGroups: GuideGroup[] = [
         'Dùng bộ lọc/sắp xếp để so sánh các dòng liên quan.',
         'Đối chiếu báo cáo với dòng nguồn trước khi quyết định khối lượng nghiệm thu.'
       ],{mobileImage:image('volume-list-guide2-393x852'), imageCaption:"Ảnh chụp dạng Thẻ ở Khối lượng thi công trên màn hình điện thoại mô phỏng."}),
+      T("volume-team-detail","Xem và xuất khối lượng theo đội","Đồng nhất đội đang xem và phạm vi trên PDF/Excel.",[
+        "Trong Khối lượng thi công, mục Hiển thị có Thẻ, Danh sách và Chi tiết. Chọn kiểu phù hợp rồi bấm Xem chi tiết ở hạng mục cần kiểm tra.",
+        "Trong cửa sổ chi tiết, lọc Khu/Khối, Tầng, Căn / Phòng và Đội. Chọn Tất cả đội nếu muốn xem toàn bộ.",
+        "Khi xuất PDF/Excel, xem lại Phạm vi & bộ lọc báo cáo và chọn đúng Đội. Bộ lọc riêng của Defect không thay thế bộ lọc đội của báo cáo."
+      ],{"verify":["Đối chiếu một căn, đội, số lượng và ĐVT trên màn hình với tệp đã xuất."],"caution":"Nếu máy đang dùng bản cũ chưa có bộ lọc theo đội, không dùng tổng toàn dự án làm số riêng cho đội."}),
       T('volume-edit','Thêm/sửa khối lượng công việc','Giữ liên kết ID tầng và hạng mục.',[
         'Mở dòng hoặc chức năng thêm khối lượng.',
         'Chọn hạng mục, tầng/khu và nhập thông số hoặc khối lượng.',
@@ -379,6 +411,11 @@ export const guideGroups: GuideGroup[] = [
         'Khi mạng trở lại, mở hội thoại và kiểm tra tin đã có trên thiết bị khác.',
         'Nếu không thấy tin, ghi nhận thời điểm/tài khoản để hỗ trợ kỹ thuật kiểm tra.'
       ],{caution:'Chức năng này đang được audit an toàn outbox; không hướng dẫn xóa cache, đăng xuất hay reload khi còn tin chưa được xác nhận.'}),
+      T("chat-retry-draft","Gửi lại tin nhắn chưa gửi","Giữ nội dung nháp khi ứng dụng báo gửi lỗi.",[
+        "Mở Chat trong đúng dự án và kiểm tra tài khoản đang dùng. Đọc cảnh báo nếu ứng dụng vẫn giữ nội dung trên thiết bị.",
+        "Khi mạng đã ổn định và quyền dự án đúng, bấm Gửi lại ở tin nhắn lỗi. Không gửi thêm một bản sao khi tin cũ còn đang gửi.",
+        "Kiểm tra tin đã xuất hiện trong cuộc trò chuyện và mở ảnh đính kèm nếu có."
+      ],{"caution":"Không xóa bộ nhớ, đăng xuất hoặc đổi dự án khi còn nội dung chưa gửi mà bạn muốn giữ."}),
       T('member-contact','Liên hệ thành viên','Gọi/nhắn khi có số điện thoại và được cấp quyền.',[
         'Tìm thành viên từ Trung tâm bảo mật & phân quyền hoặc thẻ liên hệ liên quan.',
         'Mở Liên hệ; chọn thao tác được hiển thị tùy nền tảng.',
@@ -452,6 +489,16 @@ export const guideGroups: GuideGroup[] = [
         'Kiểm tra ảnh mới tải lên rõ chữ và chi tiết hiện trường.',
         'Đối chiếu dung lượng, thời gian đồng bộ và ảnh thật trên thiết bị khác.'
       ]),
+      T("project-photo-library","Thư viện ảnh dự án: xem, lọc và tải gốc","Tra ảnh đã đồng bộ từ Mặt bằng, Quân số, Defect và Kho.",[
+        "Mở Cài đặt → Thư viện ảnh dự án trong đúng công trình. Kiểm tra có mạng và tài khoản được cấp quyền vào dự án.",
+        "Lọc theo nguồn và các điều kiện cần dùng. Danh sách hoặc Chi tiết chỉ hiện thông tin và không tự tải ảnh gốc khi duyệt; dùng kiểu Biểu tượng khi cần xem nhanh hình.",
+        "Bấm Xem ảnh để mở hoặc Tải ảnh để lưu tệp. Nếu chọn nhiều, kiểm tra lại lựa chọn rồi bấm Tải ảnh đã chọn; nhiều ảnh sẽ được đóng ZIP."
+      ],{"pcEntry":"Cài đặt → Thư viện ảnh dự án.","mobileEntry":"Thêm → Cài đặt → Thư viện ảnh dự án.","verify":["Mở tệp hoặc ZIP vừa tải và đối chiếu nguồn ảnh, ngày và dự án."],"caution":"Kiểu Biểu tượng trên DEV hiện tải ảnh gốc ở vùng đang xem rồi thu nhỏ trên máy; chọn Danh sách khi mạng yếu. Mục này có thể chưa có trên PROD."}),
+      T("project-photo-recovery","Khôi phục ảnh thư viện từ Thùng rác","Phân biệt gỡ ảnh đính kèm và xóa bản ghi gốc.",[
+        "Nếu thao tác xóa ảnh được cấp quyền, đọc hộp xác nhận: ảnh có thể bị gỡ khỏi phần đính kèm của bản ghi gốc nhưng bản ghi đó không bị xóa.",
+        "Khi cần phục hồi, tài khoản quản trị mở Cài đặt → Thùng rác → Ảnh đã xóa, đợi xác minh rồi chọn ảnh cần Khôi phục.",
+        "Mở lại bản ghi gốc để xác nhận ảnh xuất hiện đúng chỗ. Ảnh mặt bằng gốc quản lý tại Mặt bằng, không dùng thao tác xóa ảnh đính kèm cho ảnh này."
+      ],{"verify":["Kiểm đúng công trình và bản ghi đã nhận lại ảnh."],"caution":"Ảnh chỉ có thể phục hồi nếu còn giữ trong Thùng rác; xóa vĩnh viễn làm mất khả năng khôi phục trong ứng dụng, không đồng nghĩa tệp vật lý trên R2 bị xóa ngay. Chức năng này tùy bản và quyền."}),
       T('settings-trash','Thùng rác & phục hồi','Khôi phục trước khi xóa vĩnh viễn.',[
         'Mở Cài đặt → Thùng rác.',
         'Lọc đúng bản ghi/phiếu cần khôi phục và kiểm tra thông tin liên quan.',
