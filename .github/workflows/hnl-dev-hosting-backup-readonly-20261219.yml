@@ -1,0 +1,51 @@
+name: HNL QLTC DEV Hosting backup inventory (read only)
+on:
+  push:
+    branches: [diagnostic/dev-hosting-backup-inventory-20261219]
+    paths: [.github/workflows/hnl-dev-hosting-backup-readonly-20261219.yml]
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read DEV Hosting channel inventory; display aggregate facts only
+        shell: bash
+        env:
+          FIREBASE_DEV_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_HNL_QLTC_DEV }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = lengochieu1211-sudo/hnl-qltc
+          test "$GITHUB_REF" = refs/heads/diagnostic/dev-hosting-backup-inventory-20261219
+          umask 077
+          d=$(mktemp -d)
+          trap 'rm -rf "$d"' EXIT
+          cd "$d"
+          printf '%s' "$FIREBASE_DEV_SA" > sa.json
+          unset FIREBASE_DEV_SA
+          export GOOGLE_APPLICATION_CREDENTIALS="$d/sa.json"
+          node -e 'const j=require("./sa.json");if(j.type!=="service_account"||j.project_id!=="hnl-qltc-dev")process.exit(1)'
+          printf '%s\n' '{"hosting":{"site":"hnl-qltc-dev","public":"."}}' > firebase.json
+          if ! npx --yes firebase-tools@13.35.1 hosting:channel:list --site hnl-qltc-dev --project hnl-qltc-dev --non-interactive --json > inventory.json 2>cli-error.log; then
+            echo 'DEV Hosting inventory read failed; no writes attempted.'
+            exit 1
+          fi
+          node - <<'NODE'
+          const j=require('./inventory.json');
+          const c=j?.result?.channels;
+          if(j.status!=='success'||!Array.isArray(c))process.exit(1);
+          const live=c.find(x=>x.name?.endsWith('/channels/live'));
+          const v=live?.release?.version?.name;
+          if(!v)process.exit(1);
+          const previews=c.filter(x=>x!==live);
+          const automatic=previews.filter(x=>x.name?.split('/').at(-1)?.startsWith('hnl-auto-backup-'));
+          const sameVersion=previews.filter(x=>x.release?.version?.name===v);
+          const dates=previews.map(x=>Date.parse(x.expireTime)).filter(Number.isFinite).sort((a,b)=>a-b);
+          const now=Date.now();
+          const soon=dates.find(x=>x>now);
+          console.log(JSON.stringify({previewCount:previews.length,automaticBackupCount:automatic.length,expiredPreviewCount:dates.filter(x=>x<=now).length,earliestFutureExpiration:soon?new Date(soon).toISOString():null,matchingLiveVersionPreviews:sameVersion.length,matchingLiveVersionNotExpired:sameVersion.filter(x=>!x.expireTime||Date.parse(x.expireTime)>now).length}));
+          NODE
