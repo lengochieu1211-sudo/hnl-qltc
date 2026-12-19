@@ -1,0 +1,98 @@
+name: HNL QLTC DEV clean two verified archived previews
+on:
+  push:
+    branches: [diagnostic/dev-hosting-backup-inventory-20261219]
+    paths: [.github/workflows/hnl-dev-hosting-two-archived-previews-cleanup-20261219.yml]
+permissions:
+  contents: read
+concurrency:
+  group: hnl-dev-two-archived-previews-20261219
+  cancel-in-progress: false
+jobs:
+  cleanup:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Confirm exact archived release pins, remove only their two preview channels, and verify
+        shell: bash
+        env:
+          FIREBASE_DEV_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_HNL_QLTC_DEV }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = lengochieu1211-sudo/hnl-qltc
+          test "$GITHUB_REF" = refs/heads/diagnostic/dev-hosting-backup-inventory-20261219
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          umask 077
+          d=$(mktemp -d)
+          trap 'rm -rf "$d"' EXIT
+          cd "$d"
+          printf '%s' "$FIREBASE_DEV_SA" > sa.json
+          unset FIREBASE_DEV_SA
+          export GOOGLE_APPLICATION_CREDENTIALS="$d/sa.json"
+          npm install --ignore-scripts --no-audit --no-fund google-auth-library@9.15.1 >/dev/null 2>&1
+          node - <<'NODE'
+          const {GoogleAuth}=require('google-auth-library');
+          const {createHash}=require('node:crypto');
+          const targets=new Map([["hnl-auto-backup-49443903962-1","b43839f83fdf042fde5a9b5c0fba4fbd3f0a55c92a3fd46d3955d81895caff63"],["hnl-auto-backup-49448395874-1","75faf8c6e3fa148c49b9aa74682479c730414f84f018eca95f9ada260968083e"]]);
+          const site='sites/hnl-qltc-dev';
+          const base='https://firebasehosting.googleapis.com/v1beta1/';
+          const pin=x=>createHash('sha256').update(x.release.version.name+'|'+x.release.name+'\n').digest('hex');
+          const check=(condition)=>{if(!condition)throw Error('guard failed')};
+          let phase='initialize';
+          (async()=>{
+            const creds=require(process.env.GOOGLE_APPLICATION_CREDENTIALS);
+            check(creds.project_id==='hnl-qltc-dev'&&creds.type==='service_account');
+            const auth=await new GoogleAuth({scopes:['https://www.googleapis.com/auth/firebase.hosting']}).getClient();
+            const req=(method,resource)=>auth.request({method,url:base+resource,timeout:15000,retry:false});
+            const get=async resource=>(await req('GET',resource)).data;
+            const inventory=async()=>{
+              let token='';const seen=new Set(), c=new Map();
+              do{
+                const q=new URLSearchParams({pageSize:'100'});
+                if(token)q.set('pageToken',token);
+                const page=await get(site+'/channels?'+q);
+                check(Array.isArray(page.channels));
+                for(const x of page.channels){check(!c.has(x.name));c.set(x.name,x);}
+                token=page.nextPageToken||'';
+                if(token){check(!seen.has(token)&&seen.size<10);seen.add(token);}
+              }while(token);
+              return c;
+            };
+            const liveName=site+'/channels/live';
+            phase='read before';
+            const before=await inventory();
+            const live=await get(liveName);
+            check(before.has(liveName)&&live.name===liveName&&pin(live)===pin(before.get(liveName)));
+            const verify=(id,x)=>{
+              check(id.startsWith('hnl-auto-backup-')&&targets.has(id));
+              check(x?.name===site+'/channels/'+id&&x.release.version.name!==live.release.version.name);
+              check(pin(x)===targets.get(id));
+            };
+            phase='verify both Drive archive reference pins before deleting';
+            for(const id of targets.keys())verify(id,before.get(site+'/channels/'+id));
+            for(const id of targets.keys()){
+              phase='verify exact target '+id;
+              const resource=site+'/channels/'+id;
+              verify(id,await get(resource));
+              check(pin(await get(liveName))===pin(live));
+              phase='delete exact target '+id;
+              const deleted=await req('DELETE',resource);
+              check(deleted.status>=200&&deleted.status<300);
+              phase='verify 404 '+id;
+              let missing=false;
+              try{await get(resource);}catch(e){if(e.response?.status===404)missing=true;else throw e;}
+              check(missing);
+              console.log('Verified absent: '+id);
+            }
+            phase='verify no other changes';
+            const after=await inventory();
+            const expected=[...before.keys()].filter(name=>![...targets.keys()].some(id=>name===site+'/channels/'+id));
+            check(expected.length===after.size&&expected.every(name=>after.has(name)));
+            check(pin(await get(liveName))===pin(live));
+            console.log('DEV preview channels before='+String(before.size-1)+' after='+String(after.size-1)+'; live release unchanged');
+          })().catch(e=>{console.error('Cleanup stopped at '+phase+'; HTTP '+(e.response?.status||'not available')+'. Verify inventory before taking further action.');process.exitCode=1;});
+          NODE
