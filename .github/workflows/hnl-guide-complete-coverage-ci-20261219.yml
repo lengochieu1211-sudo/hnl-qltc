@@ -1,0 +1,100 @@
+name: HNL Guide 74 of 74 and on-click network tests (no deploy)
+on:
+  push:
+    branches: [fix/dev-guide-complete-photo-coverage-20261219]
+    paths: ['.github/workflows/hnl-guide-complete-coverage-ci-20261219.yml']
+permissions:
+  contents: read
+jobs:
+  guide:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Exact guide-only scope and verified screenshot bytes
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^^)" = '4560cc6f578665cc1b4f174d54b1db6a3ec333fe'
+          test "$(git diff --name-only '4560cc6f578665cc1b4f174d54b1db6a3ec333fe' HEAD | LC_ALL=C sort)" = "$(printf '%s\n' 'public/user-guide/ai-use-coverage-dev.webp' 'public/user-guide/chat-offline-coverage-dev.webp' 'public/user-guide/chat-read-coverage-dev.webp' 'public/user-guide/chat-retry-draft-coverage-dev.webp' 'public/user-guide/chat-send-coverage-dev.webp' 'public/user-guide/checklist-history-coverage-dev.webp' 'public/user-guide/checklist-list-coverage-dev.webp' 'public/user-guide/checklist-progress-coverage-dev.webp' 'public/user-guide/checklist-update-coverage-dev.webp' 'public/user-guide/crew-copy-coverage-dev.webp' 'public/user-guide/crew-history-coverage-dev.webp' 'public/user-guide/crew-photos-coverage-dev.webp' 'public/user-guide/dashboard-coverage-dev.webp' 'public/user-guide/deadlines-coverage-dev.webp' 'public/user-guide/defect-create-coverage-dev.webp' 'public/user-guide/defect-date-vs-state-coverage-dev.webp' 'public/user-guide/defect-photo-coverage-dev.webp' 'public/user-guide/defect-update-coverage-dev.webp' 'public/user-guide/excel-io-coverage-dev.webp' 'public/user-guide/floor-export-coverage-dev.webp' 'public/user-guide/floor-upload-coverage-dev.webp' 'public/user-guide/floor-zoom-coverage-dev.webp' 'public/user-guide/guide-search-coverage-dev.webp' 'public/user-guide/map-layers-coverage-dev.webp' 'public/user-guide/material-need-coverage-dev.webp' 'public/user-guide/member-contact-coverage-dev.webp' 'public/user-guide/norms-coverage-dev.webp' 'public/user-guide/offline-reconnect-coverage-dev.webp' 'public/user-guide/project-photo-library-coverage-dev.webp' 'public/user-guide/project-photo-recovery-coverage-dev.webp' 'public/user-guide/projects-coverage-dev.webp' 'public/user-guide/quick-edit-coverage-dev.webp' 'public/user-guide/roles-coverage-dev.webp' 'public/user-guide/room-main-category-correction-coverage-dev.webp' 'public/user-guide/room-quantity-formulas-coverage-dev.webp' 'public/user-guide/safe-delete-coverage-dev.webp' 'public/user-guide/security-delete-coverage-dev.webp' 'public/user-guide/security-members-coverage-dev.webp' 'public/user-guide/security-phone-coverage-dev.webp' 'public/user-guide/settings-diagnostic-coverage-dev.webp' 'public/user-guide/settings-format-coverage-dev.webp' 'public/user-guide/settings-health-coverage-dev.webp' 'public/user-guide/settings-images-coverage-dev.webp' 'public/user-guide/settings-project-coverage-dev.webp' 'public/user-guide/settings-templates-coverage-dev.webp' 'public/user-guide/settings-trash-coverage-dev.webp' 'public/user-guide/shortcuts-coverage-dev.webp' 'public/user-guide/stock-balance-coverage-dev.webp' 'public/user-guide/stock-in-coverage-dev.webp' 'public/user-guide/stock-journal-views-coverage-dev.webp' 'public/user-guide/stock-out-coverage-dev.webp' 'public/user-guide/stock-restore-coverage-dev.webp' 'public/user-guide/sync-status-coverage-dev.webp' 'public/user-guide/volume-edit-coverage-dev.webp' 'public/user-guide/volume-team-detail-coverage-dev.webp' 'scripts/user-guide-browser-golden.mjs' 'scripts/user-guide-photo-coverage.mjs' 'src/components/UserGuideCenter.tsx' 'src/components/UserGuideContent.ts' '.github/workflows/hnl-guide-complete-coverage-ci-20261219.yml' | LC_ALL=C sort)"
+          cat > "$RUNNER_TEMP/guide-files-sha.txt" <<'SUMS'
+          044a15c1a8444ce87230622ed526ad674bd43a51ce8d23ff6cc924b4c040bc63  public/user-guide/ai-use-coverage-dev.webp
+          81b99c9722fe6df7b7cdb4a9d1a18c5e5336b2d6251d8c06a3272d1f6e407fe1  public/user-guide/chat-offline-coverage-dev.webp
+          ef811702d679095f2d2e285824f804afc75f0aff5d51eafab7ae00869ae0bfd6  public/user-guide/chat-read-coverage-dev.webp
+          7f9ab304b45c282558dde5a6b583825d400836a63674071f69460d6dd99262a4  public/user-guide/chat-retry-draft-coverage-dev.webp
+          1ef7fe488d2fc1ee7d8a3d35a4174e02d4809b8584732368a99e00a606b2fcbc  public/user-guide/chat-send-coverage-dev.webp
+          dbe0a17ffd43e5e0d2b8217e5c1fb106475a1f47f19bc8c53c9d1a5d15579d5b  public/user-guide/checklist-history-coverage-dev.webp
+          f0eb6f2fc2874623318a555870482de829505a02596d380186fc547f6f89bc47  public/user-guide/checklist-list-coverage-dev.webp
+          8c7f37011cc0e67facc72059806e85a2055ef244120d3e043af0d98f2ae83b7a  public/user-guide/checklist-progress-coverage-dev.webp
+          d03819d16f1493a8feb8ce5d288ecda780e4ca14ff6583ac458f547a25a2abfb  public/user-guide/checklist-update-coverage-dev.webp
+          6d5d27c6d8aa8537995422ace0f672549db5b4651ec7eb6f3868246a6486ec74  public/user-guide/crew-copy-coverage-dev.webp
+          7615116c6e2ec650879d73716b1afa42043db7ba9b05b254bc6af84dc282000a  public/user-guide/crew-history-coverage-dev.webp
+          63899d02b7f0aca658f96f986db030d96c1640761a9c556267db9124fbae4808  public/user-guide/crew-photos-coverage-dev.webp
+          a01e3d2983c3a3e4d948fcc1c8569e6f07ed5750a960ff8150d48dfdbfc4b0a5  public/user-guide/dashboard-coverage-dev.webp
+          eebf711480534b60b92740699d70878d693ff56161683de0edeea6d710c5ded3  public/user-guide/deadlines-coverage-dev.webp
+          c33ed7925412cb5b929d054493f13a1d57e0d8078683a57d0579fdc03cf6fe6e  public/user-guide/defect-create-coverage-dev.webp
+          0f4f78decebde7ec5fc1608744bc835338c147602773c6c0f9654be3ce9ca290  public/user-guide/defect-date-vs-state-coverage-dev.webp
+          734f1a922c3d1cc43138dd4a9c785868fe5ae21af60f616d698e19663cd12f68  public/user-guide/defect-photo-coverage-dev.webp
+          e5908acaa7701c2a5259eacf003c9a6208a7c3b15dde21b7db10ebcd47df0280  public/user-guide/defect-update-coverage-dev.webp
+          015b4b43ffff18b9b8c7cdb75a96cec29d200343752ad4ab26933322eb9f5585  public/user-guide/excel-io-coverage-dev.webp
+          98fd7d7336b558a35e73784b4eb849d449e8e02f6b3798b45349bb1e88f1ca78  public/user-guide/floor-export-coverage-dev.webp
+          2ee5d12a0a5473776bd5883cfcd0dcc0bf02ac9a327963e21cbcd05a11540b79  public/user-guide/floor-upload-coverage-dev.webp
+          03d067fffa2e79ab6f2fea2a06d75f6675f95b3afefb7a083e782ea9365a4d6f  public/user-guide/floor-zoom-coverage-dev.webp
+          bcb94527757b0352c274c4ecf6d375232a958c21e3545dc9d1d763da16610340  public/user-guide/guide-search-coverage-dev.webp
+          ecc40df34fb7ca5b6fa3e4e19aea21e33a6e56b41cab44f9ff1d83c429b14877  public/user-guide/map-layers-coverage-dev.webp
+          811c99daf2ff1a459cc5fa97606258500a6195cb8aaae886a4e15694dc42927a  public/user-guide/material-need-coverage-dev.webp
+          11e54a7fda9bf17bc04212dffc9492983b89c9761a249132ef2c9834533e4df2  public/user-guide/member-contact-coverage-dev.webp
+          9330a7a9292f84a3ccf96f93cf711d1bf15ac447072d10ee396f7ff0b828530d  public/user-guide/norms-coverage-dev.webp
+          18ebf55489c88bd2d63536c6357671c43037d54caa28cb3006b064b55aaed1df  public/user-guide/offline-reconnect-coverage-dev.webp
+          b84eecbfb6dcdab169d664875a964a3718db5dc4b87581bc6fcd468e966c05a1  public/user-guide/project-photo-library-coverage-dev.webp
+          515078b8832bbf2adca7889300ba005ed6799b203ae39f3ca8fcbd0ffa01bfad  public/user-guide/project-photo-recovery-coverage-dev.webp
+          ff91bacb9de12f1606227e589b2f043ae2dc1fe7cb01e9556d340304a6ac0e54  public/user-guide/projects-coverage-dev.webp
+          0def616baf12b26f59d185d0860cb043b89b6f83035d535a3af9a98eee4e5bc4  public/user-guide/quick-edit-coverage-dev.webp
+          a52d1e33a5bd2f94846ff88c2c1a86e72f6d35c2ec4a7947161dd17342414990  public/user-guide/roles-coverage-dev.webp
+          6ef1b9f30a61fc751ab8de3b73a9dfed5ae064fdc2d2faddad51d165d5c66d2c  public/user-guide/room-main-category-correction-coverage-dev.webp
+          89ae6b793ff823abc16a9327b394f0a92e1ea790605cf983862da6db954b46db  public/user-guide/room-quantity-formulas-coverage-dev.webp
+          1c0bb41793a1e12f560f01d4a8978bb8542f18ce3c7c24ea8b18ed3fa247076a  public/user-guide/safe-delete-coverage-dev.webp
+          c936a9fba5a26a97c732dec3f91ca1f447cf93af67a84162ae72f56dbc9a5b56  public/user-guide/security-delete-coverage-dev.webp
+          c79fba2dc93b8e18303bda0b6a619fca84196710c9f1466ad093d683fe864e2e  public/user-guide/security-members-coverage-dev.webp
+          e1cd3904c0f4a89bbaaccce6f1bd7ef31d2cc8628b04b9a73aa164234eeb8e5b  public/user-guide/security-phone-coverage-dev.webp
+          a239461686ee15105bd9a343f055c66d482bada5c39ec5dd667467fa4eab792a  public/user-guide/settings-diagnostic-coverage-dev.webp
+          161c87bc9a4e2e76c929a1b724c24fc7deae37618cef6932e728e853c1e1c4f5  public/user-guide/settings-format-coverage-dev.webp
+          d54c38dd8d6d93c18865d6cbd0840b60fd3df5feab88a062cca2f0052e345cad  public/user-guide/settings-health-coverage-dev.webp
+          3a6e3eef0e9b1341bab1eaf8e4906155dd314baf60dbbdd04725007aa50e8740  public/user-guide/settings-images-coverage-dev.webp
+          3bb4be43021aa0fda251a6d02aa72685ced3e41b236de98abdf92d5c2f53c924  public/user-guide/settings-project-coverage-dev.webp
+          7efe120e560ed7e2e04f46071ebf922f06a90a3ba5d1ec6fdbc080d0fa66a3f5  public/user-guide/settings-templates-coverage-dev.webp
+          770c0c361eb33bee07dc13843d767ef2e5d3d9f0f228c022f5d9ae83a0d54872  public/user-guide/settings-trash-coverage-dev.webp
+          42eaeb6bf620a0cff7c0c78849232e3f753f84d6c6b03ed6635abdc1860e5c18  public/user-guide/shortcuts-coverage-dev.webp
+          bc5c2c246e7cf88b4ded3d3f5c760a1d6508d72624d6dae60db5743e5fe754d3  public/user-guide/stock-balance-coverage-dev.webp
+          8313fee86060f46b521759275b85680ac90ff03561a99d4befd34eebf2e83bff  public/user-guide/stock-in-coverage-dev.webp
+          53c3f65b1c49f6e0c09916ffd580816a2d87ae149e6e24910f09467141c442a3  public/user-guide/stock-journal-views-coverage-dev.webp
+          15e752cb4f4810cf485c358eec9f61635b04b7a3519d33e57b38d71087913a37  public/user-guide/stock-out-coverage-dev.webp
+          e23470d16d3a6c527070ad75ce2cc81471e610556520bf0b12739b0d291401eb  public/user-guide/stock-restore-coverage-dev.webp
+          2ef15db9ea320c88086be75007b1165078cd3f590130aaddaa090ecebe574663  public/user-guide/sync-status-coverage-dev.webp
+          185e2fc28c6c55d0708271757b21a67bbb058fe0755f366437584067a0aaa108  public/user-guide/volume-edit-coverage-dev.webp
+          61f3721c826c7f6e629720415b644b93ce52e7ca43c8d214589a03770205f8c3  public/user-guide/volume-team-detail-coverage-dev.webp
+          7856b32537492ae92dc71db9542d4d889e31163993875261598e9f91e4ebfa3b  scripts/user-guide-browser-golden.mjs
+          07d9f3e2d9a63c6afa5391c340464a52859317c12db6c95c8a2598640706928b  scripts/user-guide-photo-coverage.mjs
+          7163c6f508847debfa0dd2ad3aff75db5c74ff8f385d31ff051304371944fc86  src/components/UserGuideCenter.tsx
+          522383c7671ba449c50e59621594c4bd1401d788dd3c4cc20230b1bfbc69137d  src/components/UserGuideContent.ts
+          SUMS
+          sha256sum -c "$RUNNER_TEMP/guide-files-sha.txt"
+          npm ci
+          HNL_REQUIRE_ALL_GUIDE_PHOTOS=1 node scripts/user-guide-photo-coverage.mjs
+          node scripts/user-guide-golden.mjs
+          npm run lint
+          npm run typecheck
+          npm run build
+          node -e "const x=require('./dist/sw-assets.json'); if(x.assets.some(y=>y.includes('/user-guide/')))process.exit(1)"
+      - name: Do not download on open or search; only the selected screenshot on PC and phone
+        run: |
+          npm install --prefix "$RUNNER_TEMP/hnl-playwright" --no-save --package-lock=false playwright@1.55.0
+          if [ ! -e node_modules/playwright ]; then ln -s "$RUNNER_TEMP/hnl-playwright/node_modules/playwright" node_modules/playwright; fi
+          "$RUNNER_TEMP/hnl-playwright/node_modules/.bin/playwright" install --with-deps chromium
+          node scripts/user-guide-browser-golden.mjs
