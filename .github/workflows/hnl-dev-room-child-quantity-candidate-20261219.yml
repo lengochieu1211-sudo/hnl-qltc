@@ -1,0 +1,38 @@
+name: DEV room child quantity mounted golden (NO DEPLOY)
+on:
+  push:
+    branches: [candidate/dev-room-child-quantity-20261219]
+    paths: ['.github/workflows/hnl-dev-room-child-quantity-candidate-20261219.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Check exact DEV base and isolated scope
+        run: |
+          test "$(git rev-parse HEAD^)" = 'edc2e8f6a569c9bfa965a22a0544aa72c360521d'
+          test "$(git rev-parse HEAD^^)" = '450ace1d78a835d7a156d0ea6a213f3a86c978cf'
+          test "$(git diff --name-only '450ace1d78a835d7a156d0ea6a213f3a86c978cf' HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/hnl-dev-room-child-quantity-candidate-20261219.yml' 'scripts/fixtures/floor-child-quantities/index.html' 'scripts/fixtures/floor-child-quantities/main.tsx' 'scripts/floor-child-quantities-browser.mjs' 'scripts/floor-child-quantities-golden.ts' 'src/components/FloorPlanDefectTab.tsx' 'src/components/RoomHighlightModal.tsx' 'src/utils/floorChildQuantities.ts' 'src/utils/operationalFloorCategories.ts' | LC_ALL=C sort)"
+      - name: Rollup, category, units, room formula and lint/typecheck
+        run: |
+          npm ci
+          npx --no-install tsx scripts/floor-child-quantities-golden.ts
+          npm run test:room-highlight-transform
+          npm run typecheck
+          npm run lint
+      - name: Actual React PC and mobile from isolated fixtures
+        run: |
+          npm install --prefix "$RUNNER_TEMP/hnl-playwright" --no-save --package-lock=false playwright@1.55.0
+          if [ ! -e node_modules/playwright ]; then ln -s "$RUNNER_TEMP/hnl-playwright/node_modules/playwright" node_modules/playwright; fi
+          "$RUNNER_TEMP/hnl-playwright/node_modules/.bin/playwright" install --with-deps chromium
+          node scripts/floor-child-quantities-browser.mjs
