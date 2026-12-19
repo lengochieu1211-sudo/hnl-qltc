@@ -1,0 +1,216 @@
+name: HNL QLTC DEV old auto-backup archives (read only)
+on:
+  push:
+    branches: [diagnostic/dev-hosting-backup-inventory-20261219]
+    paths: [.github/workflows/hnl-dev-hosting-old-autos-archive-20261219.yml]
+permissions:
+  contents: read
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      max-parallel: 5
+      fail-fast: false
+      matrix:
+        include:
+          - group: g01
+            ids: 'hnl-auto-backup-49454528889-1,hnl-auto-backup-49477404458-1,hnl-auto-backup-49512890866-1,hnl-auto-backup-49514051777-1'
+          - group: g02
+            ids: 'hnl-auto-backup-49521793674-1,hnl-auto-backup-49571515309-1,hnl-auto-backup-49676539131-1,hnl-auto-backup-49710863863-1'
+          - group: g03
+            ids: 'hnl-auto-backup-49729950616-1,hnl-auto-backup-49742771705-1,hnl-auto-backup-49747324813-1,hnl-auto-backup-49750002778-1'
+          - group: g04
+            ids: 'hnl-auto-backup-49753770595-1,hnl-auto-backup-49756614394-1,hnl-auto-backup-49761162728-1,hnl-auto-backup-49764291190-1'
+          - group: g05
+            ids: 'hnl-auto-backup-49770674747-1,hnl-auto-backup-49775804814-1,hnl-auto-backup-49797687562-1,hnl-auto-backup-49804363158-1'
+          - group: g06
+            ids: 'hnl-auto-backup-49806118825-1,hnl-auto-backup-49811046658-1,hnl-auto-backup-49816114918-1,hnl-auto-backup-49826248057-1'
+          - group: g07
+            ids: 'hnl-auto-backup-49842184635-1,hnl-auto-backup-49846364356-1,hnl-auto-backup-49931548478-1,hnl-auto-backup-49975280103-1'
+          - group: g08
+            ids: 'hnl-auto-backup-49978494825-2,hnl-auto-backup-49991634029-1,hnl-auto-backup-50022450927-1,hnl-auto-backup-50053347244-1'
+          - group: g09
+            ids: 'hnl-auto-backup-50087137567-1,hnl-auto-backup-50107986853-1,hnl-auto-backup-50182215014-1,hnl-auto-backup-50189934331-1'
+          - group: g10
+            ids: 'hnl-auto-backup-50274857853-1,hnl-auto-backup-50320858749-1,hnl-auto-backup-50323261819-1,hnl-auto-backup-50334773844-1'
+          - group: g11
+            ids: 'hnl-auto-backup-50346241478-1,hnl-auto-backup-50357382363-1,hnl-auto-backup-50373774204-1,hnl-auto-backup-50413364155-1'
+          - group: g12
+            ids: 'hnl-auto-backup-50417201548-1,hnl-auto-backup-50421719589-2,hnl-auto-backup-50424115755-1,hnl-auto-backup-50434057633-2'
+          - group: g13
+            ids: 'hnl-auto-backup-50439297285-1'
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read explicit old DEV channels and encrypt byte-verified archives
+        shell: bash
+        env:
+          ARCHIVE_TARGET_IDS: ${{ matrix.ids }}
+          FIREBASE_DEV_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_HNL_QLTC_DEV }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = lengochieu1211-sudo/hnl-qltc
+          test "$GITHUB_REF" = refs/heads/diagnostic/dev-hosting-backup-inventory-20261219
+          umask 077
+          d=$(mktemp -d)
+          trap 'rm -rf "$d"' EXIT
+          cd "$d"
+          export WORK_DIR="$d"
+          printf '%s' "$FIREBASE_DEV_SA" > sa.json
+          unset FIREBASE_DEV_SA
+          export GOOGLE_APPLICATION_CREDENTIALS="$d/sa.json"
+          npm install --ignore-scripts --no-audit --no-fund google-auth-library@9.15.1 >/dev/null 2>&1
+          cat > receiver.pem <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIEQzCCAqugAwIBAgIUY0g2cC2TG3uU5XL7ujXVnU18RvgwDQYJKoZIhvcNAQEL
+          BQAwMTEvMC0GA1UEAwwmSE5MIFFMVEMgREVWIGFyY2hpdmUgdHJhbnNmZXIgMjAy
+          NjEyMTkwHhcNMjYxMjE5MDY1MjA0WhcNMjYxMjI2MDY1MjA0WjAxMS8wLQYDVQQD
+          DCZITkwgUUxUQyBERVYgYXJjaGl2ZSB0cmFuc2ZlciAyMDI2MTIxOTCCAaIwDQYJ
+          KoZIhvcNAQEBBQADggGPADCCAYoCggGBANQ9kzZxlf/DhaMb8GVMJ1R7nC3HCWZU
+          cFPoOe0bmu6bEBwiHyu0fnbnOsXYk/NpRbWrFTSMO0FriIrbTTl4kxEeOoBaVh88
+          Es6NM1rc2Te8R44u+fbQDtqfA8Y4aBUEJxguTA6swrHSb3BylJ0VglCWUEoWdwMW
+          /xcgf9G/YPtg2dZe6BqILg+uSyeA9te9EbOMWlWtKwr+P1Z5sEOLBsKnLrWIzo9A
+          Mob0OKv0jWsh0b/TLr1/BHLlobNSSEc1RKXfZV+VTSHuNoMUaC3LMSwQypp3zAIa
+          GxSg4e5zPTtNvd2anMlDz1Blc+ovqY09MwefWFBTQFCfIJ1ROKe4SLwdrM4ggkc4
+          fjEbI6hh0kTMxyLWmEkk1jzMFScAUf1NuV6dna9nT27mvtw4C1rqayUYXHk2oaOS
+          rTC4bzeWuCX1ffh2LI83mR9tKGO+DM5P/rdb4o+SGoiBdIunAyDelYB/EMkrWALY
+          24xj/JsglpRaO7RanJ3ej49byLn4VVY6sQIDAQABo1MwUTAdBgNVHQ4EFgQU0PaU
+          N9u0huT9lemvw6hKxOhA5hYwHwYDVR0jBBgwFoAU0PaUN9u0huT9lemvw6hKxOhA
+          5hYwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAYEAU3xK0wo8qNiJ
+          i7zVOrPt5xNYik8a9Xr6PHxEUYrSK2gCwlNx87YCcDnkPK9vdxz4Qo5tLyMmv2Tc
+          aY3vWqj6j59cUBMhoOyk7vhbKAixRSyaoHQtRM1brq7Ol6DSNTojNTT/MduTs/SN
+          elBfFtg4N8zPCpHhMbOq4lhec5xSmoDfSqE83/Z01FNqIYcrlqMrzfRdkJlUORGw
+          vvrkV4fmCPD8mJYmQFsx0BXAhYw/yS2CYf6Rk1oXExCS9NOlE2a235aqyXFyj6jV
+          zj6xewDF8dxrXC4nI2nho29Wdi9c9mhFyjgdGT1lkW5lCp7BvJHb/Xow1riK+698
+          kha/yBldkyU6Cn1lpKLbs01KBj7285gpjO8PSODx4MepKKpql0tfEUzIUc7xvWIF
+          W5BvqnD6m4ZP5WSJ3U0iCi7sT8InzxNqlZBE0jE42io4k+OUfQQlE3pfe7HFUgAB
+          aGzHCNdB7L4lbJGbfcnfjUssueiw7pHcqk1K7V0Q/YOXdgLHNOF0
+          -----END CERTIFICATE-----
+          CERT
+          cat > archive.cjs <<'NODE'
+          const fs=require('node:fs/promises');
+          const {gzipSync,gunzipSync,brotliDecompressSync}=require('node:zlib');
+          const {createHash}=require('node:crypto');
+          const https=require('node:https');
+          const path=require('node:path');
+          const {GoogleAuth}=require('google-auth-library');
+          const site='sites/hnl-qltc-dev';
+          const targets=String(process.env.ARCHIVE_TARGET_IDS||'').split(',');
+          if(!targets.length||targets.length>4||new Set(targets).size!==targets.length||targets.some(id=>!/^hnl-auto-backup-[0-9]{8,16}-[0-9]+$/.test(id)))throw Error('invalid target scope');
+          const sha=b=>createHash('sha256').update(b).digest('hex');
+          const ok=(condition,stage)=>{ if(!condition) throw new Error(stage); };
+          let stage='starting';
+          const retry=async(fn)=>{
+            for(let i=0;i<3;i++) {
+              try{return await fn();}catch(e){if(i===2)throw e; await new Promise(r=>setTimeout(r,(i+1)*400));}
+            }
+          };
+          const getRaw=(url,encoding)=>new Promise((resolve,reject)=>{
+            const req=https.get(url,{headers:{'Accept-Encoding':encoding,'Cache-Control':'no-cache, no-store'},timeout:20000},res=>{
+              if(res.statusCode!==200){res.resume();return reject(new Error('public HTTP status '+res.statusCode));}
+              const parts=[];let n=0;
+              res.on('data',b=>{n+=b.length;if(n>40*1024*1024){req.destroy(new Error('file size cap'));return;}parts.push(b);});
+              res.on('end',()=>resolve({body:Buffer.concat(parts),encoding:res.headers['content-encoding']||'identity'}));
+              res.on('error',reject);
+            });
+            req.on('timeout',()=>req.destroy(new Error('download timeout')));
+            req.on('error',reject);
+          });
+          const decode=({body,encoding})=>encoding==='gzip'?gunzipSync(body):encoding==='br'?brotliDecompressSync(body):encoding==='identity'?body:(()=>{throw new Error('unexpected encoding')})();
+          async function main(){
+           const creds=JSON.parse(await fs.readFile(process.env.GOOGLE_APPLICATION_CREDENTIALS,'utf8'));
+           ok(creds.project_id==='hnl-qltc-dev'&&creds.type==='service_account','unexpected credential project');
+           const client=await new GoogleAuth({scopes:['https://www.googleapis.com/auth/firebase.hosting.readonly']}).getClient();
+           const get=async name=>(await client.request({method:'GET',url:'https://firebasehosting.googleapis.com/v1beta1/'+name,timeout:20000})).data;
+           const paginate=async(name,values,query={})=>{
+             const all=[];let next;const used=new Set();
+             do {
+               const q=new URLSearchParams(query);if(next)q.set('pageToken',next);
+               const res=await get(name+'?'+q);
+               ok(!res[values]||Array.isArray(res[values]),'unexpected inventory shape');
+               all.push(...(res[values]||[]));next=res.nextPageToken;
+               if(next){ok(!used.has(next)&&used.size<20,'unexpected paging');used.add(next);}
+             }while(next);
+             return all;
+           };
+           stage='channel inventory'; 
+           const live=await get(site+'/channels/live');
+           ok(live.release?.version?.name?.startsWith(site+'/versions/'),'missing live inventory');
+           const pre=await Promise.all(targets.map(id=>get(site+'/channels/'+id)));
+
+           for(let i=0;i<targets.length;i++){
+            const id=targets[i], ch=pre[i], versionName=ch.release?.version?.name;
+            stage='verify target '+id;
+            ok(ch.name===site+'/channels/'+id&&Date.parse(ch.expireTime)>Date.now()&&Date.parse(ch.createTime||ch.release?.releaseTime||'')<Date.parse('2026-12-19T06:50:31Z'),'unexpected target');
+            ok(versionName?.startsWith(site+'/versions/')&&versionName!==live.release.version.name,'unexpected backup version');
+            const u=new URL(ch.url);
+            ok(u.protocol==='https:'&&u.hostname.startsWith('hnl-qltc-dev--'+id+'-')&&u.hostname.endsWith('.web.app')&&u.pathname==='/'&&!u.username&&!u.password&&!u.port&&!u.search&&!u.hash,'unexpected preview origin');
+            const releases=(await paginate(ch.name+'/releases','releases',{pageSize:'100'})).filter(x=>x.version?.name);
+            ok(releases.length>0&&releases.every(x=>x.version.name===versionName),'channel contains other unarchived releases');
+            const v=await get(versionName);
+            ok(v.name===versionName&&v.status==='FINALIZED'&&v.config&&typeof v.config==='object','missing finalized hosting config');
+            const list=await paginate(versionName+'/files','files',{pageSize:'1000',status:'ACTIVE'});
+            ok(list.length>0&&list.length===Number(v.fileCount)&&list.length<=1000,'file inventory count mismatch');
+            const dir=path.resolve(process.env.WORK_DIR,'bundle',id);
+            const assets=path.join(dir,'public');
+            await fs.mkdir(assets,{recursive:true});
+            const seen=new Set();
+            for(const f of list){
+              ok(f.path?.startsWith('/')&&f.path.length>1&&f.path.length<=512&&!f.path.includes('\\')&&!f.path.split('/').slice(1).some(x=>!x||x==='.'||x==='..'||/[\x00-\x1f\x7f]/.test(x))&&/^[0-9a-f]{64}$/.test(f.hash)&&!seen.has(f.path),'unsafe file inventory');
+              seen.add(f.path);
+            }
+            list.sort((a,b)=>a.path.localeCompare(b.path,'en'));
+            let pos=0, misses=0;const inventory=[];
+            stage='download and verify all static assets '+id;
+            await Promise.all(Array.from({length:8},async()=>{
+              for(let j;(j=pos++)<list.length;){
+                const f=list[j];
+                const uri=new URL(u.origin);
+                uri.pathname=f.path.split('/').map(s=>encodeURIComponent(s)).join('/');
+                uri.searchParams.set('_archive',String(process.env.GITHUB_RUN_ID));
+                try{
+                  let src=await retry(()=>getRaw(uri,'identity'));
+                  let content=decode(src);
+                  let mode=(src.encoding==='gzip'&&sha(src.body)===f.hash)?'served-gzip':null;
+                  if(!mode)for(const level of [9,6,1,2,3,4,5,7,8,0]){if(sha(gzipSync(content,{level}))===f.hash){mode='gzip-level-'+level;break;}}
+                  if(!mode){src=await retry(()=>getRaw(uri,'gzip')); if(src.encoding==='gzip'&&sha(src.body)===f.hash){mode='served-gzip';content=decode(src);}}
+                  ok(mode,'content hash mismatch');
+                  const file=path.join(assets,f.path.slice(1));
+                  await fs.mkdir(path.dirname(file),{recursive:true});
+                  await fs.writeFile(file,content,{flag:'wx'});
+                  inventory[j]={path:f.path,hostingGzipSha256:f.hash,verifiedUsing:mode,rawSha256:sha(content),bytes:content.length};
+                }catch(e){misses++; }
+              }
+            }));
+            if(misses){console.log(id+': '+(list.length-misses)+'/'+list.length+' Hosting hashes match');throw new Error('not all Hosting files verified');}
+            stage='verify unchanged target '+id;
+            const after=await get(ch.name);
+            ok(after.release?.name===ch.release?.name&&after.release?.version?.name===versionName&&after.url===ch.url,'channel changed while reading');
+            const write=(name,value)=>fs.writeFile(path.join(dir,name),JSON.stringify(value,null,2)+'\n');
+            await write('hosting-serving-config.json',v.config);
+            await write('hosting-version.json',{channel:id,version:versionName,status:v.status,release:ch.release.name,releaseTime:ch.release.releaseTime,expiresAt:ch.expireTime,fileCount:Number(v.fileCount)});
+            await write('hosting-file-inventory.json',inventory);
+            await fs.writeFile(path.join(dir,'README.txt'),'Firebase Hosting static release archive (DEV only). public/ contains every verified static file; hosting-serving-config.json stores the exact Firebase Hosting ServingConfig in REST API format. SHA-256 of each raw file and the original Hosting gzip-content hash are in hosting-file-inventory.json. Firestore, Cloud Storage, R2 and authentication data are not included. This archive has not been deployed or restored to Firebase. Preserve the whole ZIP when recovering it.\n');
+            console.log(id+': '+inventory.length+'/'+Number(v.fileCount)+' Hosting hashes match; serving config captured');
+           }
+           stage='verify live unchanged';
+           const liveAfter=await get(site+'/channels/live');
+           ok(liveAfter.release?.name===live.release?.name&&liveAfter.release?.version?.name===live.release?.version?.name,'live changed while reading');
+          }
+          main().catch(()=>{console.error('Archive stopped at '+stage+'; no Firebase writes attempted.');process.exitCode=1;});
+          NODE
+          node archive.cjs
+          mkdir -p "$RUNNER_TEMP/hnl-encrypted-preview-archives"
+          IFS=',' read -r -a ids <<< "$ARCHIVE_TARGET_IDS"
+          for id in "${ids[@]}"; do
+            (cd "$d/bundle" && zip -q -r "$d/$id.zip" "$id")
+            openssl cms -encrypt -binary -outform DER -aes-256-gcm -in "$d/$id.zip" -out "$RUNNER_TEMP/hnl-encrypted-preview-archives/$id.zip.cms" receiver.pem
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hnl-dev-old-autos-encrypted-${{ matrix.group }}
+          path: ${{ runner.temp }}/hnl-encrypted-preview-archives/*.cms
+          retention-days: 1
+          if-no-files-found: error
