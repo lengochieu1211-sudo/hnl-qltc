@@ -9757,12 +9757,15 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                                 {subs.map((sub, idx) => (
                                   <div key={`${sub.id || 'sub'}-${idx}`} className="bg-white p-2 rounded-xl border border-slate-200/80 space-y-1.5">
                                     <div className="flex flex-col gap-1">
-                                      <div className="flex items-center justify-between font-bold text-[11px] text-slate-800 gap-1">
-                                        <span className="truncate">#{idx + 1}. {sub.name}</span>
-                                        {(sub.assignedTeam || sub.workVolume !== undefined) && (
-                                          <span className="text-[10px] text-indigo-800 bg-indigo-50 border border-indigo-100 px-1.5 py-0.2 rounded shrink-0 font-semibold truncate max-w-[120px]">
-                                            {sub.assignedTeam && `👷 ${sub.assignedTeam}`} {sub.workVolume !== undefined && `(${formatDecimal(sub.workVolume)} ${sub.volumeUnit || 'm²'})`}
+                                      <div className="min-w-0 break-words font-bold text-[11px] text-slate-800">#{idx + 1}. {sub.name}</div>
+                                      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                                        {sub.workVolume !== undefined && sub.workVolume !== null && (
+                                          <span data-hnl-room-subitem-quantity="true" className="max-w-full rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[11px] font-extrabold text-indigo-800 break-words">
+                                            KL: {formatDecimal(sub.workVolume)} {sub.volumeUnit || 'm²'}
                                           </span>
+                                        )}
+                                        {sub.assignedTeam && (
+                                          <span data-hnl-room-subitem-team="true" title={sub.assignedTeam} className="min-w-0 max-w-full break-words text-[10px] font-semibold text-slate-600">👷 {sub.assignedTeam}</span>
                                         )}
                                       </div>
                                     </div>
