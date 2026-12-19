@@ -74,7 +74,7 @@ export const UserGuideCenter: React.FC = () => {
     if (!search.length) return guideGroups;
     return guideGroups.map((group) => ({
       ...group,
-      topics: group.topics.filter((topic) => matchesDisplaySearch(search, group.title, group.summary, topic.title, topic.summary, topic.pcEntry ?? group.desktopEntry, topic.mobileEntry ?? group.mobileEntry, ...topic.steps, ...(topic.pcSteps ?? []), ...(topic.mobileSteps ?? []), ...(topic.verify ?? []))),
+      topics: group.topics.filter((topic) => matchesDisplaySearch(search, group.title, group.summary, topic.title, topic.summary, topic.pcEntry ?? group.desktopEntry, topic.mobileEntry ?? group.mobileEntry, ...topic.steps, ...(topic.pcSteps ?? []), ...(topic.mobileSteps ?? []), ...(topic.verify ?? []), topic.caution ?? '')),
     })).filter((group) => group.topics.length > 0);
   }, [query]);
   const displayedTopics = filteredGroups.flatMap((group) => group.topics);

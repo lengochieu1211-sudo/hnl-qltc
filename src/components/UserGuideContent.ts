@@ -117,7 +117,7 @@ export const guideGroups: GuideGroup[] = [
         "Mở bộ lọc khu/khối. Tên bộ lọc có thể là Xưởng theo cấu hình dự án; bỏ chọn «Tất cả» nếu chỉ cần một khu.",
         "Chọn tầng trong khu vừa lọc, chờ bản vẽ hiển thị. Nếu cần, mở danh sách căn và chọn đúng mã căn.",
         "Khi đổi khu, kiểm tra lại tầng và căn đang chọn trước khi ghi dữ liệu."
-      ],{verify:["Tên khu và tên tầng đúng với bản vẽ.","Bản vẽ đã tải; vị trí căn khớp hồ sơ trước khi thêm Defect."],
+      ],{mobileImage:image('floor-list-guide3-393x852'), imageCaption:"Ảnh chụp Mặt bằng trên khung điện thoại mô phỏng, với bản vẽ và tầng mẫu.", verify:["Tên khu và tên tầng đúng với bản vẽ.","Bản vẽ đã tải; vị trí căn khớp hồ sơ trước khi thêm Defect."],
         caution:"Hai khu có thể cùng tên Tầng 1. Đừng chỉ dựa vào tên tầng."}),
       T('floor-upload','Thêm hoặc thay mặt bằng','Quản lý bản vẽ đúng quyền và không mất liên kết.',[
         'Mở phần quản lý mặt bằng của tầng.',
@@ -134,9 +134,9 @@ export const guideGroups: GuideGroup[] = [
       T('room-create','Quản lý căn hoặc khu vực','Danh sách căn, ID và trạng thái theo tầng.',[
         'Mở danh sách căn của mặt bằng đang chọn.',
         'Tìm căn bằng mã/tên; kiểm tra thuộc đúng khu và tầng.',
-        'Nếu được phép, tạo hoặc điều chỉnh căn theo công cụ của giao diện.',
+        'Để đặt căn mới, bấm Tạo căn mới trước, sau đó chọn vị trí trên bản vẽ. Bấm Hủy đặt căn nếu không muốn tiếp tục.',
         'Kiểm tra ID liên kết, hạng mục và dữ liệu Defect/Checklist sau khi lưu.'
-      ],{caution:'Không xóa hoặc tạo lại căn để sửa tên; điều đó có thể ảnh hưởng liên kết lịch sử.'}),
+      ],{desktopImage:image('room-create-guide3-1280x800'), mobileImage:image('room-create-guide3-393x852'), imageCaption:"Ảnh chụp chế độ đặt căn trên bản vẽ mẫu, chưa chọn vị trí và chưa lưu.", caution:'Không xóa hoặc tạo lại căn để sửa tên; điều đó có thể ảnh hưởng liên kết lịch sử.'}),
       T('defect-create','Tạo Defect tại căn','Ghi lỗi, vị trí, người phụ trách và thời hạn.',[
         'Chọn đúng tầng/căn hoặc vị trí trên mặt bằng và mở chức năng thêm Defect.',
         'Nhập nhóm lỗi, nội dung ngắn gọn, tình trạng và thời hạn khi có.',
@@ -173,7 +173,7 @@ export const guideGroups: GuideGroup[] = [
         "Chọn đội, khu/tầng và hạng mục. Điền nhiệm vụ hoặc công đoạn thực hiện theo đúng vị trí.",
         "Nhập số người vào các ca Sáng, Chiều, Tối theo thực tế; chỉ điền ghi chú và ảnh khi cần.",
         "Lưu, rồi mở lại đúng dòng của ngày và đội để kiểm tra."
-      ],{verify:["Đúng ngày, đội và vị trí.","Các ô ca khớp với nhật ký hiện trường; tổng ca không phải số người duy nhất."],
+      ],{desktopImage:image('crew-daily-guide2-1280x800'), mobileImage:image('crew-daily-guide2-393x852'), imageCaption:"Ảnh chụp màn Ghi Nhận Quân Số Mới với đội và số liệu mẫu.", verify:["Đúng ngày, đội và vị trí.","Các ô ca khớp với nhật ký hiện trường; tổng ca không phải số người duy nhất."],
         example:"Đội A: 5 người ca sáng và 5 người ca chiều có thể là cùng 5 người."}),
       T('crew-photos','Gắn ảnh nhật ký hiện trường','Minh chứng thực tế theo đúng bản ghi.',[
         'Mở mục quân số/nhật ký phù hợp.',
@@ -258,7 +258,7 @@ export const guideGroups: GuideGroup[] = [
         "Kiểm tên, đơn vị và lượng dự kiến; nếu nhập khối lượng theo đơn vị, kiểm riêng cột kg.",
         "Xem trạng thái bản nháp và kết quả đồng bộ trước khi chia sẻ hoặc xuất.",
         "Khi hàng thực tế về, lập phiếu Nhập kho riêng theo chứng từ."
-      ],{verify:["Đổi bản nháp đặt hàng không tự làm tăng hoặc giảm số tồn."]}),
+      ],{desktopImage:image('stock-request-guide2-1280x800'), mobileImage:image('stock-request-guide2-393x852'), imageCaption:"Ảnh chụp Đặt hàng vật tư / thiết bị. Đây là bản lập đơn, không phải phiếu nhập kho.", verify:["Đổi bản nháp đặt hàng không tự làm tăng hoặc giảm số tồn."]}),
       T('stock-export','Xuất/chia sẻ phiếu kho','Tải Excel/PDF đúng biểu mẫu.',[
         'Mở phiếu hoặc danh sách phiếu và chọn thao tác Xuất/Chia sẻ.',
         'Chọn định dạng PDF, Excel hoặc ảnh nếu màn hình cung cấp.',
@@ -289,7 +289,7 @@ export const guideGroups: GuideGroup[] = [
         'Kiểm tra tên hạng mục, nhóm việc, đơn vị đo và số lượng.',
         'Dùng bộ lọc/sắp xếp để so sánh các dòng liên quan.',
         'Đối chiếu báo cáo với dòng nguồn trước khi quyết định khối lượng nghiệm thu.'
-      ]),
+      ],{mobileImage:image('volume-list-guide2-393x852'), imageCaption:"Ảnh chụp dạng Thẻ ở Khối lượng thi công trên màn hình điện thoại mô phỏng."}),
       T('volume-edit','Thêm/sửa khối lượng công việc','Giữ liên kết ID tầng và hạng mục.',[
         'Mở dòng hoặc chức năng thêm khối lượng.',
         'Chọn hạng mục, tầng/khu và nhập thông số hoặc khối lượng.',
@@ -403,25 +403,25 @@ export const guideGroups: GuideGroup[] = [
         "Kiểm tra kết nối, hàng đợi và ảnh chưa được xác nhận nếu màn hình có hiển thị.",
         "Nếu còn tác vụ chờ, đợi mạng ổn định trước khi lấy tệp làm bản lưu chính.",
         "Khi cần lưu bản JSON để dùng lại, mở chức năng Xuất bản sao JSON theo hướng dẫn dưới đây."
-      ],{verify:["Không coi bản ghi nhìn thấy trên một máy là đã đến máy khác khi ứng dụng còn báo chờ."]}),
+      ],{desktopImage:image('settings-sync-guide2-1280x800'), mobileImage:image('settings-sync-guide2-393x852'), imageCaption:"Ảnh chụp Trung tâm đồng bộ & sao lưu trên môi trường mẫu chưa xác thực.", verify:["Không coi bản ghi nhìn thấy trên một máy là đã đến máy khác khi ứng dụng còn báo chờ."]}),
       T("settings-json-export","Xuất bản sao JSON","Lưu riêng một công trình hoặc nhiều công trình để khôi phục sau.",[
         "Kiểm tra đang chọn đúng công trình. Bấm Xuất bản sao JSON.",
         "Chọn Dự án hiện tại, Chọn nhiều dự án hoặc Tất cả dự án và kiểm lại danh sách.",
         "Bấm Xuất JSON. Đợi ứng dụng đọc dữ liệu, đóng gói và báo lưu tệp.",
         "Mở tệp đã tải hoặc kiểm tra tên, mốc ngày và dung lượng trước khi cất."
-      ],{pcEntry:"Mở cửa sổ quản lý công trình → Nhập / Xuất dữ liệu.",
+      ],{desktopImage:image('settings-json-export-guide2-1280x800'), mobileImage:image('settings-json-export-guide2-393x852'), imageCaption:"Ảnh chụp bước chọn phạm vi bản sao, trước khi bấm Xuất JSON.", pcEntry:"Mở cửa sổ quản lý công trình → Nhập / Xuất dữ liệu.",
         mobileEntry:"Mở quản lý công trình → Nhập / Xuất dữ liệu; cuộn đến khu vực nút JSON.",
         verify:["Đúng công trình/phạm vi, tệp JSON đã xuất xong và mở được."],
         caution:"Trong chế độ Firebase-only, cần có mạng và quyền ADMIN để kiểm tra dữ liệu máy chủ. Nếu ứng dụng báo không xác minh được dữ liệu hoặc ảnh, không dùng một tệp cũ để ghi đè."}),
       T("settings-json-restore","Khôi phục từ JSON","Kiểm tra nội dung tệp và dự án đích trước khi ghi.",[
         "Bấm Khôi phục từ JSON và chọn đúng tệp trên máy.",
         "Ở bước xem trước, kiểm tên/mã công trình, thời điểm và số bản ghi theo nhóm.",
-        "Nếu cần thử trước, chọn Tạo dự án mới độc lập. Chỉ dùng Ghi đè hoàn toàn bằng dữ liệu tệp sau khi đã sao lưu và xác nhận đúng dự án đích.",
+        "Nếu tệp trùng mã dự án đã có, đọc các lựa chọn ở từng dòng; chọn Tạo dự án mới độc lập để thử nếu thấy tùy chọn đó. Nếu dự án chưa có, kiểm tra kỹ mặc định giữ mã gốc trước khi xác nhận.",
         "Sau khôi phục, đối chiếu thử Quân số, Kho, Khối lượng và một ảnh mặt bằng."
-      ],{pcEntry:"Mở cửa sổ quản lý công trình → Nhập / Xuất dữ liệu.",
+      ],{desktopImage:image('settings-json-restore-guide2-1280x800'), mobileImage:image('settings-json-restore-guide2-393x852'), imageCaption:"Ảnh chụp bước xem trước tệp mẫu có dự án chưa có trên máy; chưa thực hiện khôi phục.", pcEntry:"Mở cửa sổ quản lý công trình → Nhập / Xuất dữ liệu.",
         mobileEntry:"Mở quản lý công trình → Nhập / Xuất dữ liệu; cuộn đến khu vực nút JSON.",
         verify:["Kiểm đúng dự án đích và một số dữ liệu, ảnh đại diện."],
-        caution:"Nếu báo lỗi giữa chừng, dừng và đối chiếu phần đã ghi; không mặc định mọi thay đổi đã tự hoàn tác."}),
+        caution:"Không chọn Thay Thế Toàn Bộ (Full Replace) hoặc Ghi đè hoàn toàn bằng dữ liệu tệp nếu chưa sao lưu và xác nhận phạm vi. Nếu lỗi giữa chừng, đối chiếu phần đã ghi; đừng mặc định ứng dụng tự hoàn tác."}),
       T('settings-health','Health Center – kiểm tra dữ liệu','Phát hiện bất nhất trước khi sửa.',[
         'Mở Cài đặt → Trung tâm kiểm tra dữ liệu (Health Center).',
         'Chạy hoặc xem kết quả kiểm tra theo khả năng giao diện.',
