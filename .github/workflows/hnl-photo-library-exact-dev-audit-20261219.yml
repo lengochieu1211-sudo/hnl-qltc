@@ -1,0 +1,60 @@
+name: HNL photo library exact DEV audit (isolated emulator, no deployment)
+on:
+  push:
+    branches: [diagnostic/photo-library-exact-dev-audit-20261219]
+    paths: ['.github/workflows/hnl-photo-library-exact-dev-audit-20261219.yml']
+permissions:
+  contents: read
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VITE_APP_ENV: DEV
+      VITE_RUNTIME_BACKEND: firebase-only
+      DEV_AUTO_TEST_ENV: isolated-emulator
+      VITE_USE_FIREBASE_EMULATORS: 'true'
+      VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+      VITE_FIREBASE_EMULATOR_HOST: 127.0.0.1
+      VITE_BINARY_STORAGE_PROVIDER: firebase-storage
+      VITE_HNL_AI_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Assert exact audited baseline; no app diff
+        run: |
+          test "$(git rev-parse HEAD^)" = '112e99fc3d91216c6e3baa527d15735dc84f66f8'
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/hnl-photo-library-exact-dev-audit-20261219.yml'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: node --experimental-strip-types scripts/project-photo-library-golden.mjs
+      - run: node --experimental-strip-types scripts/warehouse-photo-golden.mjs
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run test:rules
+      - run: npm run build
+      - run: git diff --exit-code -- package.json package-lock.json .firebaserc firebase.json firestore.rules storage.rules
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/hnl-playwright" --no-save --package-lock=false playwright@1.55.0
+          if [ ! -e node_modules/playwright ]; then ln -s "$RUNNER_TEMP/hnl-playwright/node_modules/playwright" node_modules/playwright; fi
+          "$RUNNER_TEMP/hnl-playwright/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Actual library component with Auth and Firestore emulator (read and lifecycle)
+        run: >-
+          npx --yes firebase-tools@13.35.1 emulators:exec
+          --only auth,firestore,storage --project demo-hnl-qltc-dev
+          "node scripts/project-photo-library-browser.mjs"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: project-photo-library-browser-evidence
+          path: runtime-evidence/project-photo-library/
+          if-no-files-found: warn
