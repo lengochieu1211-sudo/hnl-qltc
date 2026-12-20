@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; worker-src 'none'">
+  <title>Thử kho mẫu | HNL QLTC DEV</title>
+  <link rel="stylesheet" href="./trial.css">
+  <script type="module" src="./trial.mjs"></script>
+</head>
+<body>
+  <main>
+    <header><p class="tag">HNL QLTC · DEV · DỮ LIỆU MẪU</p><a href="/" id="exit">Thoát chế độ thử</a></header>
+    <h1>Thử kho không cần Google</h1>
+    <p>Phiếu chỉ tồn tại trong tab này. Tải lại hoặc thoát sẽ xóa phiên thử. Không đọc, ghi hay đồng bộ kho thật.</p>
+    <p id="unavailable" role="status">Đang mở kho mẫu…</p>
+    <section id="trial" hidden>
+      <div class="panel">
+        <label for="scenario">Tình huống kiểm thử</label>
+        <div class="row"><select id="scenario"><option value="normal">Xuất kho bình thường</option><option value="balance-zero">Bảng có tồn nhưng khi lưu báo 0</option></select><button type="button" class="secondary" id="reset">Đặt lại mẫu</button></div>
+        <p id="scenario-note"></p>
+        <h2>Sắt hộp mẫu · Thanh</h2>
+        <dl><div><dt>Tồn hiển thị</dt><dd id="display-stock">–</dd></div><div><dt>Tồn dùng để lưu phiếu</dt><dd id="available-stock">–</dd></div></dl>
+      </div>
+      <div class="panel">
+        <h2 id="form-title">Tạo phiếu mẫu</h2>
+        <form id="entry">
+          <div class="row">
+            <div><label for="kind">Loại phiếu</label><select id="kind"><option value="out">Xuất kho</option><option value="in">Nhập kho</option></select></div>
+            <div><label for="qty">Số lượng (Thanh)</label><input id="qty" type="number" inputmode="numeric" min="1" max="1000000" step="1" value="1000" required></div>
+          </div>
+          <div class="row"><button id="save">Lưu phiếu mẫu</button><button type="button" class="secondary" id="cancel" hidden>Hủy sửa</button></div>
+        </form>
+        <p id="feedback" role="status" aria-live="polite"></p>
+      </div>
+      <div class="panel">
+        <h2>Nhật ký phiên thử</h2>
+        <p id="empty">Chưa tạo phiếu mẫu.</p>
+        <ul id="history"></ul>
+      </div>
+    </section>
+    <noscript>Bật JavaScript để mở kho mẫu. Dữ liệu thực không được sử dụng.</noscript>
+  </main>
+</body>
+</html>

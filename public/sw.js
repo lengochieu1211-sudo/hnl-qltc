@@ -128,6 +128,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Never cache the isolated warehouse trial as the application shell.
+  if (url.origin === self.location.origin && url.pathname.startsWith('/warehouse-trial/')) {
+    return;
+  }
+
   // API Calls: Network First -> Fallback to Offline JSON Response
   if (url.pathname.startsWith('/api/')) {
     event.respondWith(

@@ -204,6 +204,18 @@ export const AppAuthGate: React.FC<AppAuthGateProps> = ({ children }) => {
               <ArrowRight className="h-5 w-5 shrink-0" />
             </button>
 
+            {BUILD_METADATA.environment === 'DEV' && typeof window !== 'undefined' &&
+              ['hnl-qltc-dev.web.app', 'hnl-qltc-dev.firebaseapp.com', 'localhost', '127.0.0.1'].includes(window.location.hostname) && (
+              <a
+                href={window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+                  ? '/warehouse-trial/index.html' : 'https://hnl-qltc-dev.firebaseapp.com/warehouse-trial/index.html'}
+                className={`mt-3 flex min-h-11 w-full items-center justify-center rounded-2xl border px-4 text-center text-sm font-bold ${dark ? 'border-slate-600 text-slate-100 hover:bg-slate-800' : 'border-blue-200 text-blue-800 hover:bg-blue-50'}`}
+                data-hnl-dev-warehouse-trial
+              >
+                Vào thử kho mẫu · không cần Google
+              </a>
+            )}
+
             {FIREBASE_EMULATOR_ENABLED && (
               <section data-hnl-dev-emulator-auth="true" aria-label="Tài khoản kiểm thử DEV Emulator"
                 className={dark ? 'mt-4 rounded-2xl border border-amber-800 bg-amber-950/40 p-3' : 'mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-3'}>
