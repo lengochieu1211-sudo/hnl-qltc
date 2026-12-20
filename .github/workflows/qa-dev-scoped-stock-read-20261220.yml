@@ -1,0 +1,26 @@
+name: DEV scoped warehouse read (sealed audit only)
+on:
+  push:
+    branches: [qa/dev-scoped-stock-read-20261220]
+    paths:
+      - '.github/workflows/qa-dev-scoped-stock-read-20261220.yml'
+      - 'scripts/qa-dev-scoped-stock-read-20261220.mjs'
+      - 'scripts/qa-dev-scoped-stock-request-20261220.json'
+permissions:
+  contents: read
+jobs:
+  scoped-read:
+    if: github.repository == 'lengochieu1211-sudo/hnl-qltc' && github.ref == 'refs/heads/qa/dev-scoped-stock-read-20261220'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Strict DEV-only sealed output
+        env:
+          FIREBASE_DEV_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_HNL_QLTC_DEV }}
+        run: node scripts/qa-dev-scoped-stock-read-20261220.mjs
