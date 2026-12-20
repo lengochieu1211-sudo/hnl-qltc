@@ -1,3 +1,5 @@
+import { orderRoomCategories, orderRoomChildren, roomCategoryOrderKeys } from '../utils/roomCategoryOrder';
+import { roomFormulaCategoryKey } from '../utils/roomQuantityAutoUpdate';
 import { RoomQuantityCalculator } from './RoomQuantityCalculator';
 import { basicFormulaIdentity, readBasicFormula, writeBasicFormula } from '../utils/basicRoomFormulaPersistence';
 import { planRoomFormulaCategorySwap } from '../utils/roomFormulaTransfer';
@@ -157,6 +159,10 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
   // metadata but must not be silently resurrected into a new Căn / Phòng.
   const [workCategory, setWorkCategory] = useState('');
   const [presetSelection, setPresetSelection] = useState('');
+  const [categoryOrder, setCategoryOrder] = useState<string[] | undefined>();
+  const categoryOrderDirty = React.useRef(false);
+  const [childItemOrder, setChildItemOrder] = useState<string[] | undefined>();
+  const childItemOrderDirty = React.useRef(false);
   const [subItems, setSubItems] = useState<RoomSubItem[]>([]);
   const [categoryVolumes, setCategoryVolumes] = useState<Record<string, number>>({});
   const [volumeStrings, setVolumeStrings] = useState<Record<string, string>>({});
@@ -376,6 +382,10 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
       setWorkVolume('');
       setVolumeUnit('m²');
     }
+    categoryOrderDirty.current = false;
+    childItemOrderDirty.current = false;
+    setCategoryOrder(roomItem?.categoryOrder);
+    setChildItemOrder(roomItem?.childItemOrder);
   }, [roomItem, initialPos, initialRect, initialPoints, isOpen]);
 
   // Append only. Existing IDs, quantities and completed stages are never replaced.
@@ -589,19 +599,44 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
   // Calculate active work categories from every supported room representation.
   // Legacy/imported rooms may have categoryVolumes without subItems, or may store
   // the WorkVolume ID as the categoryVolumes key. Resolve those IDs back to titles.
+  const resolveCategoryOrderKey = React.useCallback(
+    (title: string) => roomFormulaCategoryKey(title, workVolumes, floorId, title),
+    [workVolumes, floorId],
+  );
+  const displayedSubItems = React.useMemo(() => orderRoomChildren(subItems, childItemOrder), [subItems, childItemOrder]);
+  const itemsByCategory = React.useMemo(() => {
+    const groups = new Map<string, RoomSubItem[]>();
+    for (const item of displayedSubItems) {
+      const title = (item.category || workCategory || 'Chưa phân nhóm').trim() || 'Chưa phân nhóm';
+      const group = groups.get(title);
+      if (group) group.push(item);
+      else groups.set(title, [item]);
+    }
+    return groups;
+  }, [displayedSubItems, workCategory]);
   const activeCategories = React.useMemo(() => {
-    const list = new Set<string>();
+    const list = new Set<string>(itemsByCategory.keys());
     Object.keys(categoryVolumes || {}).forEach((rawKey) => {
       const matched = workVolumes.find((v) => v.id === rawKey);
-      list.add(matched?.title || rawKey);
+      const title = (matched?.title || rawKey).trim();
+      if (title) list.add(title);
     });
     if (workCategory?.trim()) list.add(workCategory.trim());
-    subItems.forEach((item) => {
-      const cat = item.category || workCategory || 'Chưa phân nhóm';
-      if (cat?.trim()) list.add(cat.trim());
-    });
-    return Array.from(list).filter(Boolean);
-  }, [workCategory, subItems, categoryVolumes, workVolumes]);
+    return [...list];
+  }, [workCategory, itemsByCategory, categoryVolumes, workVolumes]);
+  const rankedCategories = React.useMemo(
+    () => orderRoomCategories(activeCategories, categoryOrder, resolveCategoryOrderKey),
+    [activeCategories, categoryOrder, resolveCategoryOrderKey],
+  );
+  const transferCategoryRank = (from: string, to: string) => {
+    if (!categoryOrder || activeCategories.includes(to)) return;
+    const oldKey = roomCategoryOrderKeys(activeCategories, resolveCategoryOrderKey)[activeCategories.indexOf(from)];
+    const newKey = resolveCategoryOrderKey(to);
+    const matches = (key: string) => key === oldKey || key === 'legacy:' + from;
+    if (!categoryOrder.some(matches)) return;
+    categoryOrderDirty.current = true;
+    setCategoryOrder(categoryOrder.map(key => matches(key) ? newKey : key));
+  };
 
   const getCategoryVolume = React.useCallback((cat: string) => {
     if (categoryVolumes[cat] !== undefined) return Number(categoryVolumes[cat]) || 0;
@@ -1032,53 +1067,33 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
   // Move category up or down
   const handleMoveCategory = (catName: string, direction: 'up' | 'down') => {
     if (structureReadOnly) return;
-    const currentCats = [...activeCategories];
+    const currentCats = [...rankedCategories];
     const index = currentCats.indexOf(catName);
     if (index === -1) return;
     const targetIndex = direction === 'up' ? index - 1 : index + 1;
     if (targetIndex < 0 || targetIndex >= currentCats.length) return;
     
-    const neighborCat = currentCats[targetIndex];
-    
-    const newCatOrder = [...currentCats];
-    newCatOrder[index] = neighborCat;
-    newCatOrder[targetIndex] = catName;
-    
-    const sortedSubItems = [...subItems].sort((a, b) => {
-      const catA = a.category || workCategory || 'Chưa phân nhóm';
-      const catB = b.category || workCategory || 'Chưa phân nhóm';
-      return newCatOrder.indexOf(catA) - newCatOrder.indexOf(catB);
-    });
-    
-    setSubItems(sortedSubItems);
+    [currentCats[index], currentCats[targetIndex]] = [currentCats[targetIndex], currentCats[index]];
+    categoryOrderDirty.current = true;
+    roomDraftDirtyRef.current = true;
+    setCategoryOrder(roomCategoryOrderKeys(currentCats, resolveCategoryOrderKey));
   };
 
-  // Move sub item up or down within its category
   const handleMoveSubItem = (itemId: string, direction: 'up' | 'down') => {
     if (structureReadOnly) return;
-    const index = subItems.findIndex(item => item.id === itemId);
-    if (index === -1) return;
-    const item = subItems[index];
-    const itemCat = item.category || workCategory || 'Chưa phân nhóm';
-    
-    const sameCatIndices = subItems
-      .map((it, idx) => ({ id: it.id, cat: it.category || workCategory || 'Chưa phân nhóm', idx }))
-      .filter(it => it.cat === itemCat);
-      
-    const sameCatPos = sameCatIndices.findIndex(it => it.id === itemId);
-    if (sameCatPos === -1) return;
-    
-    const targetSameCatPos = direction === 'up' ? sameCatPos - 1 : sameCatPos + 1;
-    if (targetSameCatPos < 0 || targetSameCatPos >= sameCatIndices.length) return;
-    
-    const targetIndex = sameCatIndices[targetSameCatPos].idx;
-    
-    const newSubItems = [...subItems];
-    const temp = newSubItems[index];
-    newSubItems[index] = newSubItems[targetIndex];
-    newSubItems[targetIndex] = temp;
-    
-    setSubItems(newSubItems);
+    const index = displayedSubItems.findIndex(item => item.id === itemId);
+    if (index < 0 || displayedSubItems.filter(item => item.id === itemId).length !== 1) return;
+    const category = displayedSubItems[index].category || workCategory || 'Chưa phân nhóm';
+    const positions = displayedSubItems.flatMap((item, i) =>
+      (item.category || workCategory || 'Chưa phân nhóm') === category ? [i] : []);
+    const target = positions[positions.indexOf(index) + (direction === 'up' ? -1 : 1)];
+    if (target === undefined) return;
+    const ids = displayedSubItems.map(item => item.id);
+    if (ids.filter(id => id === ids[target]).length !== 1) return;
+    [ids[index], ids[target]] = [ids[target], ids[index]];
+    childItemOrderDirty.current = true;
+    roomDraftDirtyRef.current = true;
+    setChildItemOrder(ids);
   };
 
   const savingRoomRef = React.useRef(false);
@@ -1214,6 +1229,8 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
       categoryVolumes,
       categoryVolumeUnits,
       ...(Object.keys(quantityFormulaSettings).length||roomItem?.quantityFormulaSettings?{quantityFormulaSettings}:{}),
+      ...(categoryOrderDirty.current && categoryOrder ? {categoryOrder: roomCategoryOrderKeys(rankedCategories, resolveCategoryOrderKey)} : {}),
+      ...(childItemOrderDirty.current && childItemOrder ? {childItemOrder: orderRoomChildren(finalSubItems, childItemOrder).map(item => item.id)} : {}),
       subItems: finalSubItems,
       workVolume: parsedVol !== undefined && !isNaN(parsedVol) ? parsedVol : undefined,
       volumeUnit: normalizeUnit(volumeUnit) || 'm²',
@@ -1240,8 +1257,9 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     savingRoomRef.current = true;
     try {
     if (structureReadOnly && roomItem) {
+      const {categoryOrder: _categoryOrder, childItemOrder: _childItemOrder, ...operationalRoom} = roomItem;
       await onSaveRoom({
-        ...roomItem,
+        ...operationalRoom,
         frameStatus: roomData.frameStatus,
         boardStatus: roomData.boardStatus,
         frameInspectionStatus: roomData.frameInspectionStatus,
@@ -1648,17 +1666,10 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
 
             {/* List of sub items grouped by category */}
             <div className="space-y-4">
-              {(Object.entries(
-                subItems.reduce((acc: Record<string, typeof subItems>, item) => {
-                  const catName = item.category || workCategory || 'Chưa phân nhóm';
-                  if (!acc[catName]) {
-                    acc[catName] = [];
-                  }
-                  acc[catName].push(item);
-                  return acc;
-                }, {} as Record<string, typeof subItems>)
-              ) as [string, typeof subItems][]).map(([catName, itemsInCat], catIdx) => (
-                <div key={`${catName}-${catIdx}`} className="space-y-3 bg-slate-50/70 p-3 rounded-2xl border border-slate-100">
+              {rankedCategories.map((catName) => {
+                const itemsInCat = itemsByCategory.get(catName) || [];
+                return (
+                <div key={catName} data-hnl-room-category-group={catName} className="space-y-3 bg-slate-50/70 p-3 rounded-2xl border border-slate-100">
                   {/* Category Header */}
                   <div className="flex flex-col border-b border-slate-200 pb-2 mb-1 gap-2.5">
                     <div data-hnl-room-category-title-row="true" className="flex flex-col gap-2 w-full min-w-0 xl:flex-row xl:items-center">
@@ -1669,10 +1680,19 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                         onChange={(e) => {
                           const newCat = e.target.value;
                           if (newCat && newCat !== catName) {
+                            // The displayed group trims legacy names, but existing write
+                            // paths match exact labels. Never move only one part of a group.
+                            const mismatched = (label: string) => label !== catName && label.trim() === catName;
+                            if (itemsInCat.some(item => (item.category || workCategory || 'Chưa phân nhóm') !== catName) ||
+                              mismatched(workCategory || '') || Object.keys(categoryVolumes).some(mismatched)) {
+                              alert('Nhóm này có tên hạng mục cũ không đồng nhất. Chưa chuyển hạng mục hay khối lượng.');
+                              return;
+                            }
                             const settings=reboundFormulas ?? roomItem?.quantityFormulaSettings ?? {};
                             if (Object.keys(settings).length || Object.keys(mainMetricDrafts).length || Object.keys(subQuantityDrafts).length) {
                               try {
                                 const change=planRoomFormulaCategorySwap({opened:roomItem,floorId,primary:workCategory,source:catName,target:newCat,catalog:workVolumes,stages:subItems,volumes:categoryVolumes,units:savedCategoryUnits||{},settings,activeCategories});
+                                transferCategoryRank(catName, newCat);
                                 setReboundFormulas(change.settings); setReboundUnits(change.units);
                                 setSubItems(change.stages); setCategoryVolumes(change.volumes);
                                 setMainMetricDrafts(prev=>{const next={...prev};if(Object.prototype.hasOwnProperty.call(next,catName)){next[newCat]=next[catName];delete next[catName];}return next;});
@@ -1682,6 +1702,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                               } catch (error) {alert(error instanceof Error?error.message:'Không thể chuyển công thức.');}
                               return;
                             }
+                            transferCategoryRank(catName, newCat);
                             // Update sub-items categories
                             setSubItems(prev => prev.map(item => {
                               const itemCat = item.category || workCategory || 'Chưa phân nhóm';
@@ -1991,7 +2012,8 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                     })}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
 
 

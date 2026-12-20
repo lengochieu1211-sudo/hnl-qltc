@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {mergeOperationalFloorRoomOrder,sortOperationalFloorRoomOrder} from '../src/utils/operationalFloorCategories';
+import {roomCategoryOrderKeys,orderRoomCategories,orderRoomChildren} from '../src/utils/roomCategoryOrder';
+const a={id:'a',floorId:'F',notes:'latest'}, b={id:'b',floorId:'F'}, c={id:'c',floorId:'G'}, d={id:'d',floorId:'F',deleted:true};
+const rows=[a,b,c,d] as any[];
+const changed=mergeOperationalFloorRoomOrder(rows,[{...b,notes:'stale'},{...a,notes:'stale'}] as any[]);
+assert.deepEqual(changed.map(r=>[r.id,r.order,r.notes]),[['b',1,undefined],['a',2,'latest'],['c',undefined,undefined],['d',undefined,undefined]]);
+const reload=JSON.parse(JSON.stringify(changed)).sort((a:any,b:any)=>a.id.localeCompare(b.id));
+assert.deepEqual(sortOperationalFloorRoomOrder(reload.filter((r:any)=>!r.deleted&&r.floorId==='F')).map(r=>r.id),['b','a']);
+assert.equal(mergeOperationalFloorRoomOrder(rows,[b,d] as any[]),rows);
+const resolve=(s:string)=>({Mới:'id:a',Old:'id:a',B:'id:b'} as any)[s]||'legacy:'+s;
+const order=roomCategoryOrderKeys(['B','Old'],resolve);
+assert.deepEqual(orderRoomCategories(['Mới','B'],order,resolve),['B','Mới']);
+assert.deepEqual(roomCategoryOrderKeys(['Mới','Old'],resolve),['legacy:Mới','legacy:Old']);
+const stages=[{id:'s1',quantity:12,status:'Done'},{id:'s2',quantity:3,status:'Todo'}];
+assert.deepEqual(orderRoomChildren(stages,['s2','s1']),[stages[1],stages[0]]);
+assert.equal(stages[0].quantity,12);
+console.log('PASS manual room rank persistence after document-ID reload, scope guards, stable category and child presentation ranks; no operational-field changes');

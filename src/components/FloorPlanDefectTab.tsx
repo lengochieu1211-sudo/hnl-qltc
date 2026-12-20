@@ -1,3 +1,6 @@
+import { orderRoomCategories, orderRoomChildren } from '../utils/roomCategoryOrder';
+import { roomFormulaCategoryKey } from '../utils/roomQuantityAutoUpdate';
+import { buildFloorChildQuantitySummaries } from '../utils/floorChildQuantities';
 import { createPortal } from 'react-dom';
 import { resolveHighlightLayerOrder, moveHighlightLayers, highlightLayerToken, hitHighlightLayer, type HighlightLayerMove } from '../utils/highlightLayerOrder';
 import { measureBasicRoomQuantity } from '../utils/basicRoomMetric';
@@ -11,7 +14,7 @@ import { TableRowNumberHeader, TableRowNumberCell } from './TableRowNumber';
 import { DesktopWorkspaceMetrics } from './DesktopWorkspaceMetrics';
 import { FIREBASE_ONLY_RUNTIME } from '../config/runtimeArchitecture';
 import { planEmptyRoomCategoryDetach, type EmptyRoomCategoryDetachRequest } from '../utils/emptyRoomCategoryDetach';
-import { isOperationalFloorRecord, buildOperationalFloorCategoryCatalog, resolveOperationalFloorCategory, resolveOperationalRoomCategoryKey, resolveOperationalFloorSubCategory } from '../utils/operationalFloorCategories';
+import { isOperationalFloorRecord, buildOperationalFloorCategoryCatalog, resolveOperationalFloorCategory, resolveOperationalRoomCategoryKey, resolveOperationalFloorSubCategory, sortOperationalFloorRoomOrder } from '../utils/operationalFloorCategories';
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { assertSafeExcelImportFile } from '../utils/excelImportUtils';
@@ -3992,7 +3995,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   };
 
   const sortedFloorRooms = React.useMemo(() => {
-    if (roomSortBy === 'manual') return displayedFloorRooms;
+    if (roomSortBy === 'manual') return sortOperationalFloorRoomOrder(displayedFloorRooms);
 
     const getCreatedAt = (room: RoomProgressItem) => {
       if (room.createdAt && Number.isFinite(room.createdAt)) return room.createdAt;
@@ -4923,6 +4926,11 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   }, [floorRooms, workVolumes, resolveOperationalCategoryKey]);
   const emptyCategoryLinkKeys = React.useMemo(() => new Set(emptyCategoryLinks.map(({room, request}) => JSON.stringify([room.id, request.category]))), [emptyCategoryLinks]);
   const isEmptyCategoryLink = React.useCallback((room: RoomProgressItem, name: string) => emptyCategoryLinkKeys.has(JSON.stringify([room.id, name])), [emptyCategoryLinkKeys]);
+
+  const floorChildQuantitySummaries = React.useMemo(() =>
+    buildFloorChildQuantitySummaries(floorRooms, workVolumes, !FIREBASE_ONLY_RUNTIME, operationalWorkCategoryCatalog),
+    [floorRooms, workVolumes, operationalWorkCategoryCatalog],
+  );
 
   const floorCategorySummary = React.useMemo(() => {
     type CategoryStat = {
@@ -9380,6 +9388,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
               {floorCategorySummary.map((stat) => {
                 const workPercent = stat.roomCount > 0 ? Math.round((stat.workDoneCount / stat.roomCount) * 100) : 0;
                 const inspectionPercent = stat.roomCount > 0 ? Math.round((stat.inspectedCount / stat.roomCount) * 100) : 0;
+                const childQuantities = floorChildQuantitySummaries.get(stat.name);
                 const volumeText = (Object.entries(stat.volumeByUnit) as Array<[string, number]>)
                   .map(([unit, value]) => `${formatDecimal(value)} ${unit}`)
                   .join(' + ');
@@ -9402,6 +9411,23 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                     </div>
                     {stat.totalSteps > 0 && (
                       <div className="text-[9.5px] text-slate-500 font-medium">Công đoạn: {stat.doneSteps}/{stat.totalSteps} xong · {stat.inspectedSteps}/{stat.totalSteps} đạt NT</div>
+                    )}
+                    {childQuantities && (
+                      <details className="group/child-summary mt-1 border-t border-indigo-200/60 pt-1.5 text-[11px] leading-4" data-hnl-child-quantity-summary="true">
+                        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-semibold text-indigo-800 [&::-webkit-details-marker]:hidden">
+                          <span className="min-w-0">Tổng KL hạng mục con{childQuantities.rows.length ? ` (${childQuantities.rows.length})` : ''}</span>
+                          <ChevronDown className="hnl-disclosure-chevron h-3.5 w-3.5 shrink-0 group-open/child-summary:rotate-180" aria-hidden="true" />
+                        </summary>
+                        {childQuantities.ambiguousCategory ? <p className="mt-1 text-amber-800">Trùng tên hạng mục chính khác mã; không gộp KL con.</p> : (
+                          <ul className="mt-1 space-y-1">
+                            {childQuantities.rows.map(row => <li key={row.key} className="flex justify-between gap-2 rounded bg-white/70 px-2 py-1">
+                              <span className="min-w-0 break-words">{row.name}</span>
+                              <strong className="shrink-0 tabular-nums">{formatDecimal(row.quantity)} {row.unit}</strong>
+                            </li>)}
+                          </ul>
+                        )}
+                        {childQuantities.unresolved > 0 && <p className="mt-1 text-amber-800">{childQuantities.unresolved} dòng chưa cộng vì thiếu thông tin hoặc trùng mã có dữ liệu khác nhau.</p>}
+                      </details>
                     )}
                   </div>
                 );
@@ -9557,6 +9583,18 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                   const primaryResolvedCategory = resolveOperationalCategoryName(room.workCategory, room.workCategoryId);
                   if (primaryResolvedCategory) roomCategoryNames.add(primaryResolvedCategory);
                   const roomCategoryCount = roomCategoryNames.size;
+                  const roomSubItemsByCategory = new Map<string, RoomSubItem[]>();
+                  if (roomExpanded) for (const sub of operationalSubItems) {
+                    const name = resolveOperationalSubCategory(room, sub);
+                    if (!name) continue;
+                    const group = roomSubItemsByCategory.get(name);
+                    if (group) group.push(sub);
+                    else roomSubItemsByCategory.set(name, [sub]);
+                  }
+                  const displayedRoomCategories = orderRoomCategories(
+                    [...roomSubItemsByCategory.keys()], room.categoryOrder,
+                    name => roomFormulaCategoryKey(name, workVolumes, room.floorId, name),
+                  );
                   const roomVolumeByUnit: Record<string, number> = {};
                   const categoryUnitMax = new Map<string, { value: number; unit: string }>();
                   Object.entries(room.categoryVolumes || {}).forEach(([rawCategoryName, value]) => {
@@ -9601,10 +9639,10 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                       e.preventDefault();
                       const draggedId = e.dataTransfer.getData('text/plain');
                       if (draggedId && draggedId !== room.id) {
-                        const draggedIndex = floorRooms.findIndex(r => r.id === draggedId);
-                        const targetIndex = floorRooms.findIndex(r => r.id === room.id);
+                        const updated = sortOperationalFloorRoomOrder(floorRooms);
+                        const draggedIndex = updated.findIndex(r => r.id === draggedId);
+                        const targetIndex = updated.findIndex(r => r.id === room.id);
                         if (draggedIndex !== -1 && targetIndex !== -1) {
-                          const updated = [...floorRooms];
                           const [removed] = updated.splice(draggedIndex, 1);
                           updated.splice(targetIndex, 0, removed);
                           if (onReorderRoomProgressList) {
@@ -9661,7 +9699,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                             disableUp={index === 0}
                             disableDown={index === sortedFloorRooms.length - 1}
                             onMoveUp={() => {
-                              const updated = [...floorRooms];
+                              const updated = sortOperationalFloorRoomOrder(floorRooms);
                               const idx = updated.findIndex(r => r.id === room.id);
                               if (idx > 0) {
                                 [updated[idx - 1], updated[idx]] = [updated[idx], updated[idx - 1]];
@@ -9669,7 +9707,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                               }
                             }}
                             onMoveDown={() => {
-                              const updated = [...floorRooms];
+                              const updated = sortOperationalFloorRoomOrder(floorRooms);
                               const idx = updated.findIndex(r => r.id === room.id);
                               if (idx !== -1 && idx < updated.length - 1) {
                                 [updated[idx], updated[idx + 1]] = [updated[idx + 1], updated[idx]];
@@ -9718,16 +9756,8 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                     {/* Sub-Items or Dual Grid */}
                     {operationalSubItems.length > 0 ? (
                       <div className="space-y-3">
-                        {Object.entries(
-                          operationalSubItems.reduce((acc: Record<string, RoomSubItem[]>, sub) => {
-                            const catName = resolveOperationalSubCategory(room, sub);
-                            if (!catName) return acc;
-                            if (!acc[catName]) acc[catName] = [];
-                            acc[catName].push(sub);
-                            return acc;
-                          }, {} as Record<string, RoomSubItem[]>)
-                        ).map(([catName, subsVal], catIdx) => {
-                          const subs = subsVal as RoomSubItem[];
+                        {displayedRoomCategories.map((catName, catIdx) => {
+                          const subs = orderRoomChildren<RoomSubItem>(roomSubItemsByCategory.get(catName) || [], room.childItemOrder);
                           return (
                             <div key={`${catName}-${catIdx}`} className="space-y-2 border border-slate-100 bg-slate-50/50 p-2.5 rounded-xl">
                               {/* Group Header */}
@@ -9745,7 +9775,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                                   <span className="text-[9px] font-bold text-slate-400 shrink-0">({subs.length})</span>
                                 </button>
                                 {room.categoryVolumes?.[catName] !== undefined && room.categoryVolumes[catName] !== null && (
-                                  <span className="text-[10px] font-extrabold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.2 rounded shrink-0">
+                                  <span className="text-[11px] font-extrabold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.2 rounded shrink-0">
                                     {formatDecimal(room.categoryVolumes[catName])} {room.categoryVolumeUnits?.[catName] || room.volumeUnit || 'm²'}
                                   </span>
                                 )}
@@ -9760,7 +9790,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                                       <div className="min-w-0 break-words font-bold text-[11px] text-slate-800">#{idx + 1}. {sub.name}</div>
                                       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                                         {sub.workVolume !== undefined && sub.workVolume !== null && (
-                                          <span data-hnl-room-subitem-quantity="true" className="max-w-full rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[11px] font-extrabold text-indigo-800 break-words">
+                                          <span data-hnl-room-subitem-quantity="true" className="max-w-full rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-800 break-words">
                                             KL: {formatDecimal(sub.workVolume)} {sub.volumeUnit || 'm²'}
                                           </span>
                                         )}
@@ -10356,6 +10386,14 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
           const opened = selectedRoomForEdit;
           const latest = opened?.id ? roomProgressList.find(item => item.id === opened.id) : undefined;
           assertBasicQuantityDraftCurrent(opened, latest, room);
+          const hasNewRank = Object.prototype.hasOwnProperty.call(room, 'categoryOrder') ||
+            Object.prototype.hasOwnProperty.call(room, 'childItemOrder');
+          if (opened?.id && hasNewRank && (!latest || latest.deletedAt || latest.floorId !== opened.floorId ||
+            latest.updatedAt !== opened.updatedAt || latest.revision !== opened.revision ||
+            JSON.stringify(latest.categoryOrder ?? []) !== JSON.stringify(opened.categoryOrder ?? []) ||
+            JSON.stringify(latest.childItemOrder ?? []) !== JSON.stringify(opened.childItemOrder ?? []))) {
+            throw new Error('Căn / Phòng đã thay đổi. Mở lại phòng trước khi lưu thứ tự.');
+          }
           return onSaveRoomProgress(room);
         }}
         onMeasureBasicRoom={(room, source) => {
