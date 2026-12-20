@@ -738,14 +738,15 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     [workVolumes, floorId],
   );
   const activeCategories = React.useMemo(() => {
-    const list = new Set<string>();
+    // Child groups keep their original order when a category volume key is renamed.
+    // Volume-only assignments follow those groups unless a manual rank exists.
+    const list = new Set<string>(itemsByCategory.keys());
     Object.keys(categoryVolumes || {}).forEach((rawKey) => {
       const matched = workVolumes.find((v) => v.id === rawKey);
       const title = (matched?.title || rawKey).trim();
       if (title) list.add(title);
     });
     if (workCategory?.trim()) list.add(workCategory.trim());
-    itemsByCategory.forEach((_items, title) => list.add(title));
     return orderRoomCategories([...list], categoryOrder, resolveCategoryOrderKey);
   }, [workCategory, itemsByCategory, categoryVolumes, workVolumes, categoryOrder, resolveCategoryOrderKey]);
 
