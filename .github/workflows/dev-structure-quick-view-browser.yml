@@ -4,6 +4,10 @@ on:
     branches: [dev]
     paths:
       - 'src/components/FloorPlanDefectTab.tsx'
+      - 'src/components/RoomHighlightModal.tsx'
+      - 'src/utils/roomCategoryOrder.ts'
+      - 'scripts/fixtures/room-rank-isolated/**'
+      - 'scripts/room-category-order-*.mjs'
       - 'src/components/QuickViewSortToolbar.tsx'
       - 'src/hooks/useViewPreferences.ts'
       - 'scripts/structure-quick-view-browser.mjs'

@@ -1991,6 +1991,15 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                             const newCategoryKey=roomFormulaCategoryKey(newCat,workVolumes,floorId,newCat);
                             const oldId='main:'+oldCategoryKey, newId='main:'+newCategoryKey;
                             const affected=subItems.filter(item=>(item.category||workCategory||'Chưa phân nhóm')===catName);
+                            // The visible group normalizes whitespace, but transfer still uses
+                            // exact labels in persisted quantities, formulas and highlights.
+                            // Never transfer only the exact-label subset of a visible group.
+                            const hasLegacyLabel = (label: string) => label !== catName && label.trim() === catName;
+                            if (affected.length !== itemsInCat.length || hasLegacyLabel(workCategory || '') ||
+                              Object.keys(categoryVolumes).some(hasLegacyLabel)) {
+                              alert('Nhóm này có tên hạng mục cũ không đồng nhất. Chưa chuyển hạng mục hay khối lượng.');
+                              return;
+                            }
                             const settings=remappedFormulaSettings ?? roomItem?.quantityFormulaSettings ?? {};
                             const hasBindings=[oldId,...affected.map(item=>'sub:'+item.id)].some(id=>settings[id] || quantityDrafts[id]);
                             if(quantityLocked){alert('Phòng đã khóa hoặc đã nghiệm thu. Không đổi liên kết khối lượng.');return;}
