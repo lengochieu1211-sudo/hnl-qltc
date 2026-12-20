@@ -42,6 +42,7 @@ import { getDeviceId, getDeviceName } from '../utils/deviceIdentity';
 import { cleanupTransientLocalStorage, estimateLocalStorageBytes } from '../utils/storage';
 import { isSuperAdminEmail } from '../config/superAdmin';
 import { REALTIME_COLLECTIONS } from '../config/realtimeCollections';
+import { restoreWarehouseJsonAtomic } from './warehouseJsonRestore';
 import { compareWorkVolumeManualOrder } from '../utils/catalogDisplayOrder';
 import { formatDateTime } from '../utils/dateFormatter';
 import { CURRENT_DATA_SCHEMA_VERSION, getPendingDataSchemaMigrations, readDataSchemaVersion } from '../config/dataSchema';
@@ -2670,7 +2671,26 @@ export async function saveProjectToCloud(project: { id: string; name: string; sy
       }
     }
 
+    // Validate and atomically restore the warehouse before any other business collection
+    // is written. JSON contains the ledger, not a trusted derived balance.
+    if (authoritativeBackupRestore && !Array.isArray(payloadData.inventory)) {
+      throw new Error('WAREHOUSE_JSON_RESTORE_BLOCKED: Bản sao lưu thiếu danh sách phiếu kho.');
+    }
+    if (Array.isArray(payloadData.inventory)) {
+      const actor = authoritativeRestoreActor || financialActor;
+      if (!actor && (payloadData.inventory.length > 0 || authoritativeBackupRestore)) {
+        throw new Error('WAREHOUSE_JSON_RESTORE_BLOCKED: Cần phiên Firebase xác thực.');
+      }
+      if (actor) await restoreWarehouseJsonAtomic({
+        db, projectId: project.id, actorUid: actor.uid, actorEmail: normalizeEmail(actor.email),
+        authoritative: authoritativeBackupRestore, incoming: payloadData.inventory,
+        incomingNorms: Array.isArray(payloadData.materialNorms) ? payloadData.materialNorms : undefined,
+        sanitize: (item) => sanitizeSubcollectionItemForCloud('inventory', item),
+      });
+    }
+
     for (const { cloudName, stateKey } of subNames) {
+      if (cloudName === 'inventory') continue; // already committed with derived balances
       const list = payloadData[stateKey];
       const cloudById = existingCloudByCollection.get(cloudName) || new Map<string, any>();
       const expectedActiveIds = new Set<string>(
@@ -2729,31 +2749,6 @@ export async function saveProjectToCloud(project: { id: string; name: string; sy
             }
           }
           const nextRevision = Math.max(Number(item.revision || 0), Number(currentCloud?.revision || 0) + 1, 1);
-
-          if (cloudName === 'inventory' && sanitized.sourceType === 'room-auto') {
-            // Deterministic room-auto records are monotonic. Two devices may calculate
-            // the same missing quantity at the same time; a transaction keeps only one
-            // cumulative record and never lets a stale device lower it.
-            if (operationCount > 0) {
-              await commitBatch(`${cloudName} before room-auto transaction`);
-            }
-            await runTransaction(db, async (transaction) => {
-              const snap = await transaction.get(docRef);
-              const current = snap.exists() ? snap.data() : {};
-              const quantity = Math.max(Number(current?.quantity || 0), Number(sanitized.quantity || 0));
-              transaction.set(docRef, {
-                ...sanitized,
-                quantity,
-                deleted: false,
-                deletedAt: null,
-                deletedByUid: null,
-          deletedBy: null,
-                revision: Math.max(nextRevision, Number(current?.revision || 0) + 1),
-                updatedAt: Math.max(Number(current?.updatedAt || 0) + 1, Number(item.updatedAt || now)),
-              }, { merge: true });
-            });
-            continue;
-          }
 
           // Rules intentionally reject unitPrice inside work_volumes. With merge:true,
           // merely omitting unitPrice does not remove a legacy PROD field, so request.resource
