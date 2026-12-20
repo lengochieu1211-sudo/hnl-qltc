@@ -25,6 +25,21 @@ const hnlServiceWorkerAssetManifest = (buildId: string): Plugin => ({
   },
 });
 
+// The trial has no application or Firebase imports and is never emitted into PROD.
+const hnlWarehouseTrial = (): Plugin => ({
+  name: 'hnl-warehouse-trial-isolated-static',
+  apply: 'build' as const,
+  generateBundle() {
+    for (const name of ['index.html', 'model.mjs', 'trial.mjs', 'trial.css']) {
+      this.emitFile({
+        type: 'asset',
+        fileName: `warehouse-trial/${name}`,
+        source: fs.readFileSync(path.resolve(__dirname, 'warehouse-trial', name)),
+      });
+    }
+  },
+});
+
 const firebaseWebConfig = (() => {
   try {
     return process.env.FIREBASE_WEBAPP_CONFIG
@@ -78,7 +93,7 @@ export default defineConfig(() => {
   const appEnv = String(process.env.VITE_APP_ENV || (process.env.NODE_ENV === 'production' ? 'PROD' : 'DEV')).toUpperCase() === 'PROD' ? 'PROD' : 'DEV';
 
   return {
-    plugins: [react(), tailwindcss(), hnlServiceWorkerAssetManifest(buildId)],
+    plugins: [react(), tailwindcss(), hnlServiceWorkerAssetManifest(buildId), ...(appEnv === 'DEV' ? [hnlWarehouseTrial()] : [])],
     define: {
       ...firebaseEnvDefine,
       __APP_VERSION__: JSON.stringify(canonicalAppVersion),
