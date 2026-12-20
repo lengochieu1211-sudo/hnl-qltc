@@ -78,6 +78,7 @@ try{
  res=await restore([voucher('NK-QA-D',items.d[1],items.d[2],10,uid,true)],[...normRows,norm(...items.d),norm(...items.e)]);
  assert(!res.ok);assert.match(res.error,/nhiều materialId|WAREHOUSE_JSON_RESTORE_BLOCKED/);
  pass('Ambiguous import does not create ledger',(await ledger()).length,4);
+ pass('Ambiguous import does not create catalog',await get(docPath('material_norms',items.d[0])),null);
  res=await restore([{...voucher('XK-QA-OVER',items.b[1],items.b[2],1000,uid),type:'out'}]);
  assert(!res.ok);assert.match(res.error,/Tồn kho âm/);
  pass('JSON overstock rejects atomically',[(await ledger()).length,(await get(docPath('inventory_balances','id-mat-qa-b'))).onHand],[4,999]);

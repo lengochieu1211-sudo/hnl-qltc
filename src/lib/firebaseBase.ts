@@ -2676,21 +2676,27 @@ export async function saveProjectToCloud(project: { id: string; name: string; sy
     if (authoritativeBackupRestore && !Array.isArray(payloadData.inventory)) {
       throw new Error('WAREHOUSE_JSON_RESTORE_BLOCKED: Bản sao lưu thiếu danh sách phiếu kho.');
     }
+    let restoredCatalogWithWarehouse = false;
     if (Array.isArray(payloadData.inventory)) {
       const actor = authoritativeRestoreActor || financialActor;
       if (!actor && (payloadData.inventory.length > 0 || authoritativeBackupRestore)) {
         throw new Error('WAREHOUSE_JSON_RESTORE_BLOCKED: Cần phiên Firebase xác thực.');
       }
-      if (actor) await restoreWarehouseJsonAtomic({
+      if (actor) {
+        await restoreWarehouseJsonAtomic({
         db, projectId: project.id, actorUid: actor.uid, actorEmail: normalizeEmail(actor.email),
         authoritative: authoritativeBackupRestore, incoming: payloadData.inventory,
         incomingNorms: Array.isArray(payloadData.materialNorms) ? payloadData.materialNorms : undefined,
         sanitize: (item) => sanitizeSubcollectionItemForCloud('inventory', item),
-      });
+        sanitizeNorm: (item) => sanitizeSubcollectionItemForCloud('material_norms', item),
+        deviceId: getDeviceId(), deviceName: getDeviceName(),
+        });
+        restoredCatalogWithWarehouse = Array.isArray(payloadData.materialNorms);
+      }
     }
 
     for (const { cloudName, stateKey } of subNames) {
-      if (cloudName === 'inventory') continue; // already committed with derived balances
+      if (cloudName === 'inventory' || (cloudName === 'material_norms' && restoredCatalogWithWarehouse)) continue; // already committed with derived balances
       const list = payloadData[stateKey];
       const cloudById = existingCloudByCollection.get(cloudName) || new Map<string, any>();
       const expectedActiveIds = new Set<string>(

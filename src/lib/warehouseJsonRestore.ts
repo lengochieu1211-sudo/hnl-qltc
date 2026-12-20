@@ -1,4 +1,4 @@
-import { collection, doc, getDocsFromServer, runTransaction, type Firestore } from 'firebase/firestore';
+import { collection, doc, FieldPath, getDocsFromServer, runTransaction, type Firestore } from 'firebase/firestore';
 import { getWarehouseMaterialKey, getWarehouseSignedDelta, isActiveWarehouseLedgerItem, type WarehouseLedgerItem } from '../utils/warehouseLedgerMath';
 import { normalizeUnit, areSameUnit } from '../utils/unitUtils';
 import { resolveNormMaterialId, normalizeMaterialNameKey } from '../utils/inventoryUtils';
@@ -9,7 +9,7 @@ type Row = Record<string, any>;
 type Rows = Map<string, Row>;
 type RestoreInput = {
   projectId: string; actorUid: string; actorEmail: string; now: number; authoritative: boolean;
-  incoming: Row[]; incomingNorms?: Row[]; ledger: Rows; balances: Rows; norms: Rows;
+  incoming: Row[]; incomingNorms?: Row[]; ledger: Rows; balances: Rows; norms: Rows; deviceId?: string; deviceName?: string;
 };
 const EPS = 1e-9;
 const MAX_WRITES = 400;
@@ -60,18 +60,29 @@ function totals(rows: Rows) {
   for (const g of result.values()) g.total = cleanTotal(g.total);
   return result;
 }
-function copyCatalog(input: RestoreInput): Rows {
-  if (!input.incomingNorms) return new Map(input.norms);
-  const final = input.authoritative ? new Map<string,Row>() : new Map(input.norms);
+function planCatalog(input: RestoreInput) {
+  const final=new Map(input.norms), writes=new Map<string,Row>();
+  if (!input.incomingNorms) return {final,writes};
   const seen = new Set<string>();
   for (const n of input.incomingNorms) {
     const id=checkId(n?.id);
     if (seen.has(id)) fail('Trùng ID định mức',id); seen.add(id);
     const current=input.norms.get(id);
     if (!input.authoritative && current && clock(current)>0 && clock(n)<=clock(current)) continue;
-    final.set(id,{...current,...n,deleted:false,deletedAt:null});
+    const write={...n,id,deleted:false,deletedAt:null,deletedByUid:null,deletedBy:null,
+      revision:Math.max(revision(n),revision(current)+1,1),
+      updatedAt:input.authoritative?Math.max(input.now,clock(current)+1,clock(n)):clock(n)||input.now};
+    writes.set(id,write);final.set(id,{...current,...write});
   }
-  return final;
+  if(input.authoritative) for(const [id,current] of input.norms){
+    if(seen.has(id)||current.deleted===true)continue;
+    const ts=Math.max(input.now,clock(current)+1);
+    const write={id,deleted:true,deletedAt:ts,deletedByUid:input.actorUid,deletedBy:input.actorUid,
+      revision:Math.max(revision(current)+1,1),updatedAt:ts,updatedByUid:input.actorUid,
+      updatedByEmail:input.actorEmail,updatedByDeviceId:input.deviceId||'',updatedByDeviceName:input.deviceName||''};
+    writes.set(id,write);final.set(id,{...current,...write});
+  }
+  return {final,writes};
 }
 function identity(catalog: Rows) {
   const norms=[...catalog.values()].filter(active);
@@ -115,7 +126,8 @@ function transferLinked(r?: Row) { return !!r && (!!r.warehouseTransferId || Str
 
 export function planWarehouseJsonRestore(input: RestoreInput) {
   const {ledger,balances,now,projectId,actorUid,actorEmail,authoritative}=input;
-  const canonicalize=identity(copyCatalog(input));
+  const {final: catalog,writes: normWrites}=planCatalog(input);
+  const canonicalize=identity(catalog);
   const next=new Map(ledger), voucherWrites=new Map<string,Row>(), touched=new Set<string>();
   const seen=new Set<string>();
   for(const incoming of input.incoming){
@@ -203,13 +215,14 @@ export function planWarehouseJsonRestore(input: RestoreInput) {
       balanceWrites.set(key,{id:key,projectId,itemKind:stockKind(sample),materialId:stockKind(sample)==='equipment'?null:sample.materialId||null,materialName:balance?.materialName||sample.materialName,unit:balance?.unit||sample.unit,onHand:cleanTotal(target),revision:Math.max(revision(balance)+1,1),updatedAt:Math.max(now,clock(balance)+1),updatedByUid:actorUid});
     }
   }
-  if(voucherWrites.size+balanceWrites.size>MAX_WRITES)fail('Vượt giới hạn khôi phục kho nguyên tử (400 ghi); cần công cụ khôi phục có kiểm soát');
-  return {voucherWrites,balanceWrites,checked};
+  if(voucherWrites.size+balanceWrites.size+normWrites.size>MAX_WRITES)fail('Vượt giới hạn khôi phục kho nguyên tử (400 ghi); cần công cụ khôi phục có kiểm soát');
+  return {voucherWrites,balanceWrites,normWrites,checked};
 }
 
 export async function restoreWarehouseJsonAtomic(opts: {
   db: Firestore; projectId: string; actorUid: string; actorEmail: string;
   authoritative: boolean; incoming: Row[]; incomingNorms?: Row[]; sanitize: (row: Row)=>Row;
+  sanitizeNorm: (row: Row)=>Row; deviceId: string; deviceName: string;
 }): Promise<void> {
   const {db,projectId,actorUid,actorEmail,authoritative,sanitize}=opts;
   if(!actorUid)fail('Thiếu phiên đăng nhập đã xác minh');
@@ -217,7 +230,7 @@ export async function restoreWarehouseJsonAtomic(opts: {
   const snapshots=await Promise.all(collectionNames.map(c=>getDocsFromServer(collection(db,'projects',projectId,c))));
   const maps=snapshots.map(s=>new Map(s.docs.map(d=>[d.id,d.data() as Row])));
   const [ledger,balances,norms]=maps;
-  const input={projectId,actorUid,actorEmail,now:Date.now(),authoritative,incoming:opts.incoming.map(sanitize),incomingNorms:opts.incomingNorms,ledger,balances,norms};
+  const input={projectId,actorUid,actorEmail,now:Date.now(),authoritative,incoming:opts.incoming.map(sanitize),incomingNorms:opts.incomingNorms?.map(opts.sanitizeNorm),ledger,balances,norms,deviceId:opts.deviceId,deviceName:opts.deviceName};
   const plan=planWarehouseJsonRestore(input);
   // Each old voucher and catalog row, all old balances, and every potentially new
   // write target are read again inside the transaction. A concurrent normal voucher
@@ -239,5 +252,6 @@ export async function restoreWarehouseJsonAtomic(opts: {
     }
     for(const [id,w] of plan.voucherWrites)tx.set(doc(db,'projects',projectId,'inventory',id),sanitize(w),{merge:true});
     for(const [id,w] of plan.balanceWrites)tx.set(doc(db,'projects',projectId,'inventory_balances',id),sanitize(w),{merge:true});
+    for(const [id,w] of plan.normWrites)tx.set(doc(db,'projects',projectId,'material_norms',id),w,{mergeFields:Object.keys(w).map(key=>new FieldPath(key))});
   },{maxAttempts:1});
 }

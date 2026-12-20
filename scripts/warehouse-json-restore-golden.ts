@@ -30,4 +30,6 @@ assert.equal(p.balanceWrites.get('id-mat-a')?.onHand,10);
 p=plan([], [inrow('I1',10)], [bal(10)],{authoritative:true});
 assert.equal(p.balanceWrites.get('id-mat-a')?.onHand,0);assert.equal(p.voucherWrites.get('I1')?.deleted,true);
 assert.throws(()=>plan([],[],[bal(100)],{authoritative:true}),/không có phiếu nguồn/);
-console.log('17/17 warehouse JSON restore planner PASS');
+p=plan([inrow('I1',2137)],[],[],{norms:by([]),incomingNorms:[norm]});
+assert.equal(p.normWrites.get('NORM-A')?.materialId,'MAT-A');assert.equal(p.balanceWrites.get('id-mat-a')?.onHand,2137);
+console.log('18/18 warehouse JSON restore planner PASS');

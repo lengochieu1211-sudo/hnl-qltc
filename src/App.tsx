@@ -4657,30 +4657,39 @@ function AuthenticatedApp() {
         }
       }
     }
+    if (FIREBASE_ONLY_RUNTIME && isCurrentActive &&
+        (Object.values(localDirtyRevisionRef.current).some((revision) => Number(revision || 0) > 0)
+          || localMetadataDirtyRevisionRef.current > 0 || firestorePendingWriteCountRef.current > 0)) {
+      setIsRestoring(false);
+      throw new Error('Còn thay đổi cục bộ đang chờ đồng bộ. Hãy đồng bộ xong trước khi nhập JSON.');
+    }
     syncLockRef.current = true;
     let authoritativeVerifiedUpdatedAt = 0;
     try {
       const pid = operationProjectId;
-      if (data.projectName) {
-        if (isCurrentActive) setProjectName(data.projectName);
-        if (!FIREBASE_ONLY_RUNTIME || LEGACY_LOCAL_BUSINESS_CACHE_WRITE_ENABLED) await setAsyncItem(getKey('construction_project_name', pid), data.projectName);
-        safeSetLocalStorageItem(getKey('construction_project_name', pid), data.projectName);
-      }
-      if (data.contractorName !== undefined) {
-        if (isCurrentActive) setContractorName(data.contractorName || '');
-        if (!FIREBASE_ONLY_RUNTIME || LEGACY_LOCAL_BUSINESS_CACHE_WRITE_ENABLED) await setAsyncItem(getKey('construction_contractor', pid), data.contractorName || '');
-        safeSetLocalStorageItem(getKey('construction_contractor', pid), data.contractorName || '');
-      }
-      if (data.inspectorName !== undefined) {
-        if (isCurrentActive) setInspectorName(data.inspectorName || '');
-        if (!FIREBASE_ONLY_RUNTIME || LEGACY_LOCAL_BUSINESS_CACHE_WRITE_ENABLED) await setAsyncItem(getKey('construction_inspector', pid), data.inspectorName || '');
-        safeSetLocalStorageItem(getKey('construction_inspector', pid), data.inspectorName || '');
-      }
-      if (data.projectLocation !== undefined) {
-        if (isCurrentActive) setProjectLocation(data.projectLocation || '');
-        if (!FIREBASE_ONLY_RUNTIME || LEGACY_LOCAL_BUSINESS_CACHE_WRITE_ENABLED) await setAsyncItem(getKey('construction_project_location', pid), data.projectLocation || '');
-        safeSetLocalStorageItem(getKey('construction_project_location', pid), data.projectLocation || '');
-      }
+      const applyRestoreMetadata = async () => {
+        if (data.projectName) {
+          if (isCurrentActive) setProjectName(data.projectName);
+          if (!FIREBASE_ONLY_RUNTIME || LEGACY_LOCAL_BUSINESS_CACHE_WRITE_ENABLED) await setAsyncItem(getKey('construction_project_name', pid), data.projectName);
+          safeSetLocalStorageItem(getKey('construction_project_name', pid), data.projectName);
+        }
+        if (data.contractorName !== undefined) {
+          if (isCurrentActive) setContractorName(data.contractorName || '');
+          if (!FIREBASE_ONLY_RUNTIME || LEGACY_LOCAL_BUSINESS_CACHE_WRITE_ENABLED) await setAsyncItem(getKey('construction_contractor', pid), data.contractorName || '');
+          safeSetLocalStorageItem(getKey('construction_contractor', pid), data.contractorName || '');
+        }
+        if (data.inspectorName !== undefined) {
+          if (isCurrentActive) setInspectorName(data.inspectorName || '');
+          if (!FIREBASE_ONLY_RUNTIME || LEGACY_LOCAL_BUSINESS_CACHE_WRITE_ENABLED) await setAsyncItem(getKey('construction_inspector', pid), data.inspectorName || '');
+          safeSetLocalStorageItem(getKey('construction_inspector', pid), data.inspectorName || '');
+        }
+        if (data.projectLocation !== undefined) {
+          if (isCurrentActive) setProjectLocation(data.projectLocation || '');
+          if (!FIREBASE_ONLY_RUNTIME || LEGACY_LOCAL_BUSINESS_CACHE_WRITE_ENABLED) await setAsyncItem(getKey('construction_project_location', pid), data.projectLocation || '');
+          safeSetLocalStorageItem(getKey('construction_project_location', pid), data.projectLocation || '');
+        }
+      };
+      if (!FIREBASE_ONLY_RUNTIME) await applyRestoreMetadata();
       const importedSharedSettings = data.sharedSettings && typeof data.sharedSettings === 'object' && !Array.isArray(data.sharedSettings)
         ? data.sharedSettings
         : null;
@@ -4697,11 +4706,11 @@ function AuthenticatedApp() {
         crewRecords: Array.isArray(data.crewRecords) ? data.crewRecords : (isCurrentActive ? present.crewRecords : []),
         teams: Array.isArray(data.teams) ? data.teams : (isCurrentActive ? present.teams : []),
       };
-      if (isCurrentActive) {
+      if (isCurrentActive && !FIREBASE_ONLY_RUNTIME) {
         setPresent(nextState);
       }
 
-      if (!FIREBASE_ONLY_RUNTIME || LEGACY_LOCAL_BUSINESS_CACHE_WRITE_ENABLED) {
+      if (!FIREBASE_ONLY_RUNTIME) {
         await Promise.all([
           setAsyncItem(getKey('construction_material_norms', pid), nextState.materialNorms),
           setAsyncItem(getKey('construction_inventory', pid), nextState.inventory),
@@ -4729,63 +4738,64 @@ function AuthenticatedApp() {
           payload: nextState,
         }, { authoritativeBackupRestore: options?.authoritativeBackupRestore === true });
 
-        if (options?.authoritativeBackupRestore === true) {
-          // Full Replace is only successful after the SERVER confirms exact active IDs.
-          // This closes two restore holes at once:
-          // 1) stale local/offline tombstones can no longer hide rows that the ADMIN just restored;
-          // 2) Cloud-only historical rows cannot survive a UI action labelled "Ghi đè hoàn toàn".
+        {
+          // Do not publish imported local data until the server confirms the save.
           const verifiedCloud = await fetchProjectFromCloud(pid, { serverOnly: true });
           const verifiedPayload = verifiedCloud ? (getCloudPayload(verifiedCloud) || {}) : null;
           if (!verifiedPayload) {
             throw new Error('Khôi phục chưa được Server xác nhận. Không thể đọc lại dữ liệu Firestore sau khi ghi.');
           }
 
-          const restoreKeys = REALTIME_STATE_KEYS as (keyof AppData)[];
-          const restoreMismatches: string[] = [];
-          for (const key of restoreKeys) {
-            const expectedList = Array.isArray(nextState[key]) ? nextState[key] : [];
-            const actualList = Array.isArray((verifiedPayload as any)[key]) ? (verifiedPayload as any)[key] : [];
-            const expectedIds = new Set<string>(expectedList.map((item: any) => String(item?.id || '')).filter(Boolean));
-            const actualIds = new Set<string>(actualList.map((item: any) => String(item?.id || '')).filter(Boolean));
-            const missing = Array.from(expectedIds).filter((id) => !actualIds.has(id));
-            const extra = Array.from(actualIds).filter((id) => !expectedIds.has(id));
-            if (missing.length || extra.length) {
-              restoreMismatches.push(
-                `${String(key)} JSON=${expectedIds.size} Cloud=${actualIds.size}`
-                + (missing.length ? ` thiếu [${missing.slice(0, 3).join(', ')}]` : '')
-                + (extra.length ? ` dư [${extra.slice(0, 3).join(', ')}]` : '')
-              );
-            }
-
-            if (key === 'defects') {
-              const actualById = new Map<string, any>(
-                actualList
-                  .filter((item: any) => item?.id)
-                  .map((item: any) => [String(item.id), item] as const)
-              );
-              const wronglyArchived = expectedList
-                .filter((item: any) => item?.id && !item?.archivedAt)
-                .filter((item: any) => Boolean(actualById.get(String(item.id))?.archivedAt))
-                .map((item: any) => String(item.id));
-              if (wronglyArchived.length > 0) {
+          if (options?.authoritativeBackupRestore === true) {
+            const restoreKeys = REALTIME_STATE_KEYS as (keyof AppData)[];
+            const restoreMismatches: string[] = [];
+            for (const key of restoreKeys) {
+              const expectedList = Array.isArray(nextState[key]) ? nextState[key] : [];
+              const actualList = Array.isArray((verifiedPayload as any)[key]) ? (verifiedPayload as any)[key] : [];
+              const expectedIds = new Set<string>(expectedList.map((item: any) => String(item?.id || '')).filter(Boolean));
+              const actualIds = new Set<string>(actualList.map((item: any) => String(item?.id || '')).filter(Boolean));
+              const missing = Array.from(expectedIds).filter((id) => !actualIds.has(id));
+              const extra = Array.from(actualIds).filter((id) => !expectedIds.has(id));
+              if (missing.length || extra.length) {
                 restoreMismatches.push(
-                  `defects còn archive marker [${wronglyArchived.slice(0, 3).join(', ')}]`
+                  `${String(key)} JSON=${expectedIds.size} Cloud=${actualIds.size}`
+                  + (missing.length ? ` thiếu [${missing.slice(0, 3).join(', ')}]` : '')
+                  + (extra.length ? ` dư [${extra.slice(0, 3).join(', ')}]` : '')
                 );
               }
-            }
-          }
-          if (restoreMismatches.length > 0) {
-            throw new Error(`Khôi phục Full Replace chưa đạt đối chiếu Server: ${restoreMismatches.join(' | ')}`);
-          }
 
-          // The explicit ADMIN restore supersedes any pre-restore local delete overlay.
-          // Clear it only AFTER Firestore has passed the exact-ID verification above.
-          localTombstonesRef.current = {};
-          persistLocalTombstones(pid);
-          const restoreActor = getCurrentRealFirebaseUser();
-          if (restoreActor?.uid && restoreActor.email) {
-            await clearVerifiedOfflineWorkingDelta(pid, restoreActor);
+              if (key === 'defects') {
+                const actualById = new Map<string, any>(
+                  actualList
+                    .filter((item: any) => item?.id)
+                    .map((item: any) => [String(item.id), item] as const)
+                );
+                const wronglyArchived = expectedList
+                  .filter((item: any) => item?.id && !item?.archivedAt)
+                  .filter((item: any) => Boolean(actualById.get(String(item.id))?.archivedAt))
+                  .map((item: any) => String(item.id));
+                if (wronglyArchived.length > 0) {
+                  restoreMismatches.push(
+                    `defects còn archive marker [${wronglyArchived.slice(0, 3).join(', ')}]`
+                  );
+                }
+              }
+            }
+            if (restoreMismatches.length > 0) {
+              throw new Error(`Khôi phục Full Replace chưa đạt đối chiếu Server: ${restoreMismatches.join(' | ')}`);
+            }
+
+            // The explicit ADMIN restore supersedes any pre-restore local delete overlay.
+            // Clear it only AFTER Firestore has passed the exact-ID verification above.
+            localTombstonesRef.current = {};
+            persistLocalTombstones(pid);
+            const restoreActor = getCurrentRealFirebaseUser();
+            if (restoreActor?.uid && restoreActor.email) {
+              await clearVerifiedOfflineWorkingDelta(pid, restoreActor);
+            }
+
           }
+          await applyRestoreMetadata();
 
           const backupFloorById = new Map(
             (nextState.floorPlans || []).filter((item: any) => item?.id).map((item: any) => [String(item.id), item] as const)
@@ -4793,7 +4803,7 @@ function AuthenticatedApp() {
           const verifiedFloorPlans = (Array.isArray((verifiedPayload as any).floorPlans) ? (verifiedPayload as any).floorPlans : [])
             .map((cloudItem: any) => {
               const localItem = backupFloorById.get(String(cloudItem?.id || ''));
-              if (!localItem) return cloudItem;
+              if (!localItem || (options?.authoritativeBackupRestore !== true && Number(localItem.updatedAt || 0) < Number(cloudItem.updatedAt || 0))) return cloudItem;
               return restoreLocalOmittedImages(restoreLocalFloorPlanIdentity(cloudItem, localItem), localItem);
             })
             .sort((a: any, b: any) => Number(a?.order || 0) - Number(b?.order || 0));
@@ -4810,15 +4820,14 @@ function AuthenticatedApp() {
             teams: Array.isArray((verifiedPayload as any).teams) ? (verifiedPayload as any).teams : [],
           };
 
-          lastSyncedPresentRef.current = verifiedState;
-          localDirtyRevisionRef.current = {};
-          localMetadataDirtyRevisionRef.current = 0;
-          authoritativeVerifiedUpdatedAt = parseLegacyTimestamp((verifiedCloud as any)?.updatedAt || (verifiedPayload as any).updatedAt, Date.now());
-
           if (isCurrentActive) {
+            lastSyncedPresentRef.current = verifiedState;
+            localDirtyRevisionRef.current = {};
+            localMetadataDirtyRevisionRef.current = 0;
             setPresent(verifiedState);
             setBusinessDataSource('cloud');
           }
+          authoritativeVerifiedUpdatedAt = parseLegacyTimestamp((verifiedCloud as any)?.updatedAt || (verifiedPayload as any).updatedAt, Date.now());
           console.log('[RESTORE VERIFIED]', pid, 'defects=', verifiedState.defects.length);
         }
 
