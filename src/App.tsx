@@ -1,4 +1,3 @@
-import { applyDefectManualOrder, type DefectOrderRequest } from './utils/defectManualOrder';
 import { assertMaterialCatalogDeletionAllowed, localMaterialOrderRows, sameMaterialDeletionTarget } from './lib/materialCatalogDeletion';
 import { materialDeletionError, materialDeletionWarnings } from './utils/materialCatalogDeletion';
 import { mergeMaterialNormUpserts } from './utils/materialNormImportDelta';
@@ -7638,22 +7637,11 @@ function AuthenticatedApp() {
     // Realtime supplies the canonical row; never autosave a local lock snapshot.
   };
 
-  const handleReorderDefects = (request: DefectOrderRequest) => {
-    if (!isProjectRoleResolved || !canEditDefectData(currentUserRole)
-        || request.projectId !== activeProjectId || request.projectId !== activeProjectIdRef.current
-        || switchingProjectRef.current) return;
-    updateAppData((prev) => {
-      if (request.projectId !== activeProjectIdRef.current || switchingProjectRef.current) return prev;
-      const defects = applyDefectManualOrder(prev.defects, request);
-      return defects === prev.defects ? prev : { ...prev, defects };
-    });
-  };
-
   const handleUpdateDefect = (updatedDefect: DefectItem) => {
     if (!isProjectRoleResolved || !canEditDefectData(currentUserRole)) { console.warn('[RBAC] Tài khoản không có quyền cập nhật Defect.'); return; }
     updateAppData((prev) => ({
       ...prev,
-      defects: prev.defects.map((d) => (d.id === updatedDefect.id ? { ...updatedDefect, manualOrderRank: d.manualOrderRank } : d)),
+      defects: prev.defects.map((d) => (d.id === updatedDefect.id ? updatedDefect : d)),
     }));
   };
 
@@ -8856,7 +8844,6 @@ function AuthenticatedApp() {
               onAddDefect={handleAddDefect}
               onUpdateDefectStatus={handleUpdateDefectStatus}
               onUpdateDefect={handleUpdateDefect}
-              onReorderDefects={handleReorderDefects}
               onDeleteDefect={handleDeleteDefect}
               onDeleteMultipleDefects={handleDeleteMultipleDefects}
               onSaveRoomProgress={handleSaveRoomProgress}

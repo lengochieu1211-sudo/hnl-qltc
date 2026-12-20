@@ -1,4 +1,3 @@
-import { applyDefectManualOrder, type DefectOrderRequest } from '../../../src/utils/defectManualOrder';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { RoomHighlightModal } from '../../../src/components/RoomHighlightModal';
@@ -262,32 +261,14 @@ function RoomDefectViewFixture(){
    return snapshot;
   });
  };
- const manualDefectTest=params.get('defect-manual-order')==='1';
- const defectKey='fixture-defect-manual-order-cloud-snapshot';
- const initialDefects=React.useMemo<DefectItem[]>(()=>Array.from({length:count},(_,i)=>({id:'VD'+i,floorId:plan.id,floorName:plan.floorName,roomId:rooms[i].id,x:5+i*10,y:5,category:'Khác',description:'Lỗi thử '+(i+1),severity:'Thấp',assignedTo:'Đội kiểm thử',createdAt:i%2===0?'2026-12-16':'2026-08-15',status:manualDefectTest&&i===2?'Đang sửa':'Mới phát hiện'})),[count,rooms,manualDefectTest]);
- const [manualDefects,setManualDefects]=React.useState<DefectItem[]>(()=>{
-   if(!manualDefectTest)return initialDefects;
-   try{return JSON.parse(localStorage.getItem(defectKey)||'null')||initialDefects;}catch{return initialDefects;}
- });
- const defects=manualDefectTest?manualDefects:initialDefects;
- const reorderDefects=(request:DefectOrderRequest)=>{
-   if(!manualDefectTest||role!=='ADMIN'||request.projectId!=='fixture-room-defect-view-no-cloud')return forbidden();
-   setManualDefects(previous=>{
-     const next=applyDefectManualOrder(previous,request);
-     if(next===previous)throw Error('Defect fixture rejected a valid reorder');
-     const snapshot=JSON.parse(JSON.stringify(next)) as DefectItem[];
-     snapshot.sort((a,b)=>a.id.localeCompare(b.id));
-     localStorage.setItem(defectKey,JSON.stringify(snapshot));
-     return snapshot;
-   });
- };
+ const defects=React.useMemo<DefectItem[]>(()=>Array.from({length:count},(_,i)=>({id:'VD'+i,floorId:plan.id,floorName:plan.floorName,roomId:rooms[i].id,x:5+i*10,y:5,category:'Khác',description:'Lỗi thử '+(i+1),severity:'Thấp',assignedTo:'Đội kiểm thử',createdAt:i%2===0?'2026-12-16':'2026-08-15',status:'Mới phát hiện'})),[count,rooms]);
  const secondPlan=React.useMemo<FloorPlan>(()=>({...plan,id:'F2',floorName:'Tầng ít bản ghi'}),[]);
  const secondRooms=React.useMemo<RoomProgressItem[]>(()=>[{...room,id:'VR-B',floorId:'F2',floorName:secondPlan.floorName,roomName:'Phòng B',subItems:[]}],[secondPlan]);
  const secondDefects=React.useMemo<DefectItem[]>(()=>[{...defects[0],id:'VD-B',floorId:'F2',floorName:secondPlan.floorName,roomId:'VR-B'}],[defects,secondPlan]);
  const multi=params.get('multi')==='1';
  React.useEffect(()=>{document.body.dataset.fixtureRoomDefect=JSON.stringify({rooms,defects});},[rooms,defects]);
  return <FloorPlanDefectTab projectId="fixture-room-defect-view-no-cloud" isActive roleResolved userRole={role} floorPlans={multi?[plan,secondPlan]:floors} structureConfig={DEFAULT_STRUCTURE_CONFIG} roomProgressList={multi?[...rooms,...secondRooms]:rooms} defects={multi?[...defects,...secondDefects]:defects} workVolumes={catalog}
- onAddFloorPlan={forbidden} onUpdateFloorPlan={forbidden} onAddDefect={forbidden} onUpdateDefectStatus={forbidden} onUpdateDefect={forbidden} onDeleteDefect={forbidden} onSaveRoomProgress={forbidden} onDeleteRoomProgress={forbidden} onBatchSaveRooms={forbidden} onReorderRoomProgressList={manualTest?reorderRooms:forbidden} onReorderDefects={manualDefectTest?reorderDefects:undefined}/>;
+ onAddFloorPlan={forbidden} onUpdateFloorPlan={forbidden} onAddDefect={forbidden} onUpdateDefectStatus={forbidden} onUpdateDefect={forbidden} onDeleteDefect={forbidden} onSaveRoomProgress={forbidden} onDeleteRoomProgress={forbidden} onBatchSaveRooms={forbidden} onReorderRoomProgressList={manualTest?reorderRooms:forbidden}/>;
 }
 function VolumeSttFixture(){
  const grouped=params.get('grouped')==='1';

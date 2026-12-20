@@ -179,7 +179,6 @@ export type DefectSeverity = 'Thấp' | 'Trung bình' | 'Nghiêm trọng';
 export type DefectStatus = 'Mới phát hiện' | 'Đang sửa' | 'Đã khắc phục' | 'Đã nghiệm thu';
 
 export interface DefectItem {
-  manualOrderRank?: number; // Shared Defect-list rank within floor; independent of status.
   id: string;
   floorId: string;
   floorName: string;
