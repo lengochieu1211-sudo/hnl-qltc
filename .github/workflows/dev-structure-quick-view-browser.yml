@@ -37,6 +37,8 @@ jobs:
           if [ ! -e node_modules/playwright ]; then ln -s "$RUNNER_TEMP/hnl-playwright/node_modules/playwright" node_modules/playwright; fi
           "$RUNNER_TEMP/hnl-playwright/node_modules/.bin/playwright" install --with-deps chromium
           node scripts/structure-quick-view-browser.mjs
+          node --experimental-strip-types scripts/room-category-order-golden.mjs
+          node scripts/room-category-order-browser.mjs
           node scripts/operational-stt-browser.mjs
           git diff --exit-code -- package.json package-lock.json .firebaserc firebase.json firestore.rules storage.rules
       - uses: actions/upload-artifact@v4

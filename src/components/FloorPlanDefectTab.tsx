@@ -1,3 +1,5 @@
+import { orderRoomCategories, orderRoomChildren } from '../utils/roomCategoryOrder';
+import { roomFormulaCategoryKey } from '../utils/roomQuantityAutoUpdate';
 import { TableRowNumberHeader, TableRowNumberCell } from './TableRowNumber';
 import { DesktopWorkspaceMetrics } from './DesktopWorkspaceMetrics';
 import { buildFloorChildQuantitySummaries } from '../utils/floorChildQuantities';
@@ -10264,6 +10266,18 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                   const primaryResolvedCategory = resolveOperationalCategoryName(room.workCategory, room.workCategoryId);
                   if (primaryResolvedCategory) roomCategoryNames.add(primaryResolvedCategory);
                   const roomCategoryCount = roomCategoryNames.size;
+                  const roomSubItemsByCategory = new Map<string, RoomSubItem[]>();
+                  if (roomExpanded) for (const sub of operationalSubItems) {
+                    const name = resolveOperationalSubCategory(room, sub);
+                    if (!name) continue;
+                    const group = roomSubItemsByCategory.get(name);
+                    if (group) group.push(sub);
+                    else roomSubItemsByCategory.set(name, [sub]);
+                  }
+                  const displayedRoomCategories = orderRoomCategories(
+                    [...roomSubItemsByCategory.keys()], room.categoryOrder,
+                    name => roomFormulaCategoryKey(name, workVolumes, room.floorId, name),
+                  );
                   const roomVolumeByUnit: Record<string, number> = {};
                   const categoryUnitMax = new Map<string, { value: number; unit: string }>();
                   Object.entries(room.categoryVolumes || {}).forEach(([rawCategoryName, value]) => {
@@ -10430,16 +10444,8 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                     {/* Sub-Items or Dual Grid */}
                     {operationalSubItems.length > 0 ? (
                       <div className="space-y-3">
-                        {Object.entries(
-                          operationalSubItems.reduce((acc: Record<string, RoomSubItem[]>, sub) => {
-                            const catName = resolveOperationalSubCategory(room, sub);
-                            if (!catName) return acc;
-                            if (!acc[catName]) acc[catName] = [];
-                            acc[catName].push(sub);
-                            return acc;
-                          }, {} as Record<string, RoomSubItem[]>)
-                        ).map(([catName, subsVal], catIdx) => {
-                          const subs = subsVal as RoomSubItem[];
+                        {displayedRoomCategories.map((catName, catIdx) => {
+                          const subs = orderRoomChildren<RoomSubItem>(roomSubItemsByCategory.get(catName) || [], room.childItemOrder);
                           return (
                             <div key={`${catName}-${catIdx}`} className="space-y-2 border border-slate-100 bg-slate-50/50 p-2.5 rounded-xl">
                               {/* Group Header */}

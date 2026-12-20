@@ -693,6 +693,16 @@ try {
       assert.deepEqual((await getDocFromServer(editorRemoteRef)).data().quantityFormulaSettings,remote.quantityFormulaSettings);
     }finally{await enableNetwork(db);}
     console.log('PASS room editor category field mask: offline/reconnect, second ADMIN readback, stale write denied');
+    const beforeOrder = (await getDocFromServer(editorRemoteRef)).data();
+    const displayOrder = { order: 2, categoryOrder: ['id:CAT-NEW', 'legacy:Khác'], childItemOrder: ['S1'] };
+    await expectAllowed('ADMIN saves room display order fields only', () => writeCategory(editorCategoryRef, {
+      ...displayOrder, revision: beforeOrder.revision + 1, updatedAt: beforeOrder.updatedAt + 1,
+    }));
+    const reopenedOrder = (await getDocFromServer(editorRemoteRef)).data();
+    for (const [key, value] of Object.entries(displayOrder)) assert.deepEqual(reopenedOrder[key], value);
+    assert.deepEqual(reopenedOrder.subItems, beforeOrder.subItems);
+    assert.deepEqual(reopenedOrder.categoryVolumes, beforeOrder.categoryVolumes);
+
 
 
     assert.equal((await getDocFromServer(fr)).data().quantityFormulaSettings['sub:S1'].expression,'KL*2');
@@ -852,6 +862,7 @@ try {
     createdAt: Date.now(), updatedAt: Date.now(), createdByUid: editorUid,
     deleted: false, deletedAt: null,
   }));
+
   const first = await getDoc(recordRef);
   const firstUpdatedAt = Number(first.data()?.updatedAt || 0);
   await expectAllowed('EDITOR defect operational update is monotonic', () => updateDoc(recordRef, {
