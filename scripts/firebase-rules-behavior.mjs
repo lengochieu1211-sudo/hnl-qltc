@@ -693,6 +693,16 @@ try {
       assert.deepEqual((await getDocFromServer(editorRemoteRef)).data().quantityFormulaSettings,remote.quantityFormulaSettings);
     }finally{await enableNetwork(db);}
     console.log('PASS room editor category field mask: offline/reconnect, second ADMIN readback, stale write denied');
+    const beforeOrder = (await getDocFromServer(editorRemoteRef)).data();
+    const displayOrder = { order: 2, categoryOrder: ['id:CAT-NEW', 'legacy:Khác'], childItemOrder: ['S1'] };
+    await expectAllowed('ADMIN saves room display order fields only', () => writeCategory(editorCategoryRef, {
+      ...displayOrder, revision: beforeOrder.revision + 1, updatedAt: beforeOrder.updatedAt + 1,
+    }));
+    const reopenedOrder = (await getDocFromServer(editorRemoteRef)).data();
+    for (const [key, value] of Object.entries(displayOrder)) assert.deepEqual(reopenedOrder[key], value);
+    assert.deepEqual(reopenedOrder.subItems, beforeOrder.subItems);
+    assert.deepEqual(reopenedOrder.categoryVolumes, beforeOrder.categoryVolumes);
+
 
 
     assert.equal((await getDocFromServer(fr)).data().quantityFormulaSettings['sub:S1'].expression,'KL*2');
@@ -852,6 +862,21 @@ try {
     createdAt: Date.now(), updatedAt: Date.now(), createdByUid: editorUid,
     deleted: false, deletedAt: null,
   }));
+
+  const orderDefectRef = doc(db, 'projects', pid, 'defects', 'DF-MANUAL-ORDER-TEST');
+  const orderDefectAt = Date.now();
+  await expectAllowed('EDITOR creates isolated Defect order fixture', () => setDoc(orderDefectRef, {
+    id: 'DF-MANUAL-ORDER-TEST', description: 'Manual order fixture', status: 'Đang sửa', floorId: 'F1',
+    revision: 1, createdAt: orderDefectAt, updatedAt: orderDefectAt, createdByUid: editorUid,
+    deleted: false, deletedAt: null,
+  }));
+  await expectAllowed('EDITOR saves Defect manual rank without changing its status', () => updateDoc(orderDefectRef, {
+    manualOrderRank: 2, revision: 2, updatedAt: orderDefectAt + 1,
+  }));
+  const reopenedDefect = (await getDocFromServer(orderDefectRef)).data();
+  assert.equal(reopenedDefect.manualOrderRank, 2);
+  assert.equal(reopenedDefect.description, 'Manual order fixture');
+  assert.equal(reopenedDefect.status, 'Đang sửa');
   const first = await getDoc(recordRef);
   const firstUpdatedAt = Number(first.data()?.updatedAt || 0);
   await expectAllowed('EDITOR defect operational update is monotonic', () => updateDoc(recordRef, {
@@ -1439,6 +1464,11 @@ try {
     deletedAt: Date.now(), deletedByUid: viewerUid, revision: 5, updatedAt: Date.now() + 70,
   }));
   await expectAllowed('VIEWER reads project/core record', () => getDoc(recordRef));
+  assert.equal((await getDocFromServer(orderDefectRef)).data().manualOrderRank, 2);
+  await expectDenied('VIEWER cannot change saved Defect rank', () => updateDoc(orderDefectRef, {
+    manualOrderRank: 0, revision: 3, updatedAt: orderDefectAt + 2,
+  }));
+
   await expectDenied('VIEWER cannot read isolated work-volume financial record', () => getDoc(workVolumeFinancialRef));
   await expectAllowed('VIEWER reads shared settings', () => getDoc(sharedSettingsRef));
   await expectDenied('VIEWER cannot read protected Trash snapshots', () => getDoc(trashRef));

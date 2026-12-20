@@ -179,6 +179,7 @@ export type DefectSeverity = 'Thấp' | 'Trung bình' | 'Nghiêm trọng';
 export type DefectStatus = 'Mới phát hiện' | 'Đang sửa' | 'Đã khắc phục' | 'Đã nghiệm thu';
 
 export interface DefectItem {
+  manualOrderRank?: number; // Shared Defect-list rank within floor; independent of status.
   id: string;
   floorId: string;
   floorName: string;
@@ -348,6 +349,10 @@ export interface RoomProgressItem {
   roomName: string; // Tên phòng / Căn hộ (VD: Căn A101, Phòng Khách, WC 1...)
   workCategory?: string; // Loại hạng mục thi công (VD: Trần Thạch Cao Khung Chìm Tấm Tiêu Chuẩn, Vách Thạch Cao Hai Mặt...)
   workCategoryId?: string;
+  /** Optional manual display order for the room's main categories (identity tokens). */
+  categoryOrder?: string[];
+  /** Optional child display rank by ID; the legacy subItems array is not reordered. */
+  childItemOrder?: string[];
   categoryVolumes?: Record<string, number>; // Khối lượng riêng theo từng hạng mục thi công đang có trong căn hộ
   categoryVolumeUnits?: Record<string, string>; // ĐVT riêng theo từng hạng mục (m², m, bộ, cái...). Nếu thiếu sẽ fallback volumeUnit.
   subItems?: RoomSubItem[]; // Danh sách các hạng mục/công đoạn thi công & nghiệm thu chi tiết

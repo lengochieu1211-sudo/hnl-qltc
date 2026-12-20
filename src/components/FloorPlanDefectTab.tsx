@@ -1,3 +1,6 @@
+import { orderRoomCategories, orderRoomChildren } from '../utils/roomCategoryOrder';
+import { roomFormulaCategoryKey } from '../utils/roomQuantityAutoUpdate';
+import { defectOrderSignature, hasManualDefectOrder, isOrderableDefect, sortDefectsManually, type DefectOrderKey, type DefectOrderRequest } from '../utils/defectManualOrder';
 import { TableRowNumberHeader, TableRowNumberCell } from './TableRowNumber';
 import { DesktopWorkspaceMetrics } from './DesktopWorkspaceMetrics';
 import { buildFloorChildQuantitySummaries } from '../utils/floorChildQuantities';
@@ -397,6 +400,7 @@ interface FloorPlanDefectTabProps {
   onAddDefect: (defect: Omit<DefectItem, 'id' | 'createdAt'> & { id?: string }) => void;
   onUpdateDefectStatus: (id: string, status: DefectStatus) => void;
   onUpdateDefect?: (defect: DefectItem) => void;
+  onReorderDefects?: (request: DefectOrderRequest) => void;
   onDeleteDefect: (id: string) => void;
   onDeleteMultipleDefects?: (ids: string[]) => void;
   onSaveRoomProgress: (room: Omit<RoomProgressItem, 'id' | 'updatedAt'> & { id?: string }) => void;
@@ -723,6 +727,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   onAddDefect,
   onUpdateDefectStatus,
   onUpdateDefect,
+  onReorderDefects,
   onDeleteDefect,
   onDeleteMultipleDefects,
   onSaveRoomProgress,
@@ -5060,7 +5065,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     });
   }, [isActive, canEditDefects, floorDefects, allFloorRooms, teams, onUpdateDefect]);
 
-  const filteredDefects = React.useMemo(() => {
+  const standardDefects = React.useMemo(() => {
     const getRoomLabel = (defect: DefectItem) =>
       floorRoomById.get(defect.roomId || '')?.roomName || defect.positionDetail || defect.axisGrid || '';
 
@@ -5105,6 +5110,28 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       return defectSortOrder === 'asc' ? comparison : -comparison;
     });
   }, [floorDefects, floorRoomById, statusFilter, defectSortBy, defectSortOrder]);
+
+  const defectOrderScope = statusFilter as DefectOrderKey;
+  const defectOrderViewKey = JSON.stringify([currentProjectId, activeFloorId]);
+  const manualFloorSequence = React.useMemo(() => sortDefectsManually(
+    floorDefects.filter(isOrderableDefect).sort((a,b) =>
+      parseLegacyTimestamp(b.createdAt, 0) - parseLegacyTimestamp(a.createdAt, 0) || a.id.localeCompare(b.id)),
+  ), [floorDefects]);
+  const [defectOrderView, setDefectOrderView] = useState<{key: string; manual: boolean}>();
+  const manualDefects = defectOrderView?.key === defectOrderViewKey ? defectOrderView.manual
+    : hasManualDefectOrder(manualFloorSequence);
+  const filteredDefects = React.useMemo(() =>
+    manualDefects ? manualFloorSequence.filter(item => defectOrderScope === 'all' || item.status === defectOrderScope) : standardDefects,
+    [manualDefects, manualFloorSequence, standardDefects, defectOrderScope]);
+  const moveDefect = (index: number, offset: number) => {
+    const target = index + offset;
+    if (!canEditDefects || !manualDefects || !activeFloorId || !onReorderDefects || !projectId
+      || target < 0 || target >= filteredDefects.length) return;
+    const ids = filteredDefects.map(item => item.id);
+    [ids[index], ids[target]] = [ids[target], ids[index]];
+    onReorderDefects({projectId, floorId: activeFloorId, scope: defectOrderScope,
+      expected: defectOrderSignature(manualFloorSequence), floorIds: manualFloorSequence.map(item => item.id), ids});
+  };
 
   // Helper handlers for floor plan customization (rename, duplicate, delete, quick add)
   const isFloorNameTaken = (name: string, exceptFloorId?: string) => {
@@ -10264,6 +10291,18 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                   const primaryResolvedCategory = resolveOperationalCategoryName(room.workCategory, room.workCategoryId);
                   if (primaryResolvedCategory) roomCategoryNames.add(primaryResolvedCategory);
                   const roomCategoryCount = roomCategoryNames.size;
+                  const roomSubItemsByCategory = new Map<string, RoomSubItem[]>();
+                  if (roomExpanded) for (const sub of operationalSubItems) {
+                    const name = resolveOperationalSubCategory(room, sub);
+                    if (!name) continue;
+                    const group = roomSubItemsByCategory.get(name);
+                    if (group) group.push(sub);
+                    else roomSubItemsByCategory.set(name, [sub]);
+                  }
+                  const displayedRoomCategories = orderRoomCategories(
+                    [...roomSubItemsByCategory.keys()], room.categoryOrder,
+                    name => roomFormulaCategoryKey(name, workVolumes, room.floorId, name),
+                  );
                   const roomVolumeByUnit: Record<string, number> = {};
                   const categoryUnitMax = new Map<string, { value: number; unit: string }>();
                   Object.entries(room.categoryVolumes || {}).forEach(([rawCategoryName, value]) => {
@@ -10430,16 +10469,8 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                     {/* Sub-Items or Dual Grid */}
                     {operationalSubItems.length > 0 ? (
                       <div className="space-y-3">
-                        {Object.entries(
-                          operationalSubItems.reduce((acc: Record<string, RoomSubItem[]>, sub) => {
-                            const catName = resolveOperationalSubCategory(room, sub);
-                            if (!catName) return acc;
-                            if (!acc[catName]) acc[catName] = [];
-                            acc[catName].push(sub);
-                            return acc;
-                          }, {} as Record<string, RoomSubItem[]>)
-                        ).map(([catName, subsVal], catIdx) => {
-                          const subs = subsVal as RoomSubItem[];
+                        {displayedRoomCategories.map((catName, catIdx) => {
+                          const subs = orderRoomChildren(roomSubItemsByCategory.get(catName) || [], room.childItemOrder);
                           return (
                             <div key={`${catName}-${catIdx}`} className="space-y-2 border border-slate-100 bg-slate-50/50 p-2.5 rounded-xl">
                               {/* Group Header */}
@@ -10678,9 +10709,14 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                 </select>
               </div>
 
+              {(onReorderDefects || manualDefects) && <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700">
+                <input type="checkbox" checked={manualDefects}
+                  onChange={e => setDefectOrderView({key: defectOrderViewKey, manual: e.target.checked})} />
+                Thứ tự thủ công
+              </label>}
               <QuickViewSortToolbar itemCount={filteredDefects.length} viewMinItems={1}
                 view={<QuickViewBar labels={DEFECT_VIEW_LABELS} value={defectListView} onChange={setDefectListView} ariaLabel="Kiểu hiển thị Defect"/>}
-                sort={<QuickSortBar
+                sort={manualDefects ? undefined : <QuickSortBar
                 itemCount={filteredDefects.length}
                 options={[
                   { key: 'createdAt', label: 'Ngày ghi nhận', kind: 'date', defaultOrder: 'desc' },
@@ -10758,9 +10794,15 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                 ? floorRoomById.get(defect.roomId)?.roomName || ''
                 : '';
               const defectShareText = buildDefectShareText(defect, defectRoomName);
+              const orderControls = manualDefects && canEditDefects && onReorderDefects && filteredDefects.length > 1
+                ? <span className="inline-flex" onClick={event => event.stopPropagation()}>
+                    <MoveOrderControls disableUp={index === 0} disableDown={index === filteredDefects.length - 1}
+                      onMoveUp={() => moveDefect(index, -1)} onMoveDown={() => moveDefect(index, 1)}
+                      label={`Sắp xếp Defect ${getDefectShortCode(defect.id)}`} />
+                  </span> : null;
               if(defectListView==='details')return <tbody key={defect.id} data-hnl-defect-view-detail-table={defect.id} className="border-t border-slate-200"><tr data-hnl-defect-list-card={defect.id} tabIndex={0} onClick={()=>setActiveDefectDetail(defect)} onKeyDown={event=>{if(event.target===event.currentTarget&&(event.key==='Enter'||event.key===' ')){event.preventDefault();setActiveDefectDetail(defect);}}} className={`cursor-pointer focus-visible:outline-2 focus-visible:outline-indigo-500 ${selectedDefectIds.includes(defect.id)?'bg-indigo-50':'hover:bg-slate-50'}`}>
                 <td className="px-2 py-2">{canDeleteDefects&&<input type="checkbox" aria-label={`Chọn Defect ${getDefectShortCode(defect.id)}`} checked={selectedDefectIds.includes(defect.id)} onClick={event=>event.stopPropagation()} onChange={e=>setSelectedDefectIds(prev=>e.target.checked?Array.from(new Set([...prev,defect.id])):prev.filter(id=>id!==defect.id))}/>}</td>
-                <td className="px-2 py-2 tabular-nums text-slate-500">{index+1}</td><td className="px-2 py-2 min-w-[160px] break-words"><b>{defect.category}</b><p>{defect.description}</p></td>
+                <td className="px-2 py-2 tabular-nums text-slate-500">{index+1}{orderControls}</td><td className="px-2 py-2 min-w-[160px] break-words"><b>{defect.category}</b><p>{defect.description}</p></td>
                 <td className="px-2 py-2">{defectRoomName||'—'}</td><td className="px-2 py-2"><span data-hnl-defect-status-label="true">{getDefectStatusLabel(defect, defectDisplayNow)}</span><p className="font-semibold">{overdueInfo.shortText}</p></td>
                 <td className="px-2 py-2">{defect.assignedTo||'—'}</td><td data-hnl-defect-table-created-at="true" className="px-2 py-2 whitespace-nowrap">{defect.createdAt ? formatDateDDMMYYYY(defect.createdAt) : 'Chưa ghi nhận'}</td>
                 <td className="px-2 py-2 whitespace-nowrap">{defect.dueDate?formatDateDDMMYYYY(defect.dueDate):'—'}</td><td className="px-2 py-2 whitespace-nowrap">{defect.completedAt?formatDateDDMMYYYY(defect.completedAt):'—'}</td>
@@ -10808,6 +10850,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                           <div>
                             <span className="text-[10px] font-black text-slate-400 mr-1.5">[{getDefectShortCode(defect.id)}]</span>
                             <span className="text-xs font-extrabold text-slate-900 leading-snug">{defect.category}</span>
+                            {orderControls}
                             <p className="mt-0.5 text-[10px] font-semibold text-slate-500" data-hnl-defect-list-created-at="true">
                               Ngày tạo: {defect.createdAt ? formatDateDDMMYYYY(defect.createdAt) : 'Chưa ghi nhận'}
                             </p>
