@@ -8,7 +8,7 @@ let browser;
 try{
  let ready=false;for(let i=0;i<100;i++){try{if((await fetch(link)).ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,250));}
  assert(ready);
- browser=await chromium.launch();
+ browser=await chromium.launch({executablePath:process.env.HNL_TEST_CHROMIUM||undefined});
  for(const [width,height] of [[1280,800],[393,852]]){
   const ctx=await browser.newContext({viewport:{width,height},locale:'vi-VN',isMobile:width<500,hasTouch:width<500,serviceWorkers:'block'});
   await ctx.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
@@ -47,7 +47,36 @@ try{
   assert.deepEqual([saved.frameStatus,saved.boardStatus,saved.targetFrameDate,saved.targetBoardDate],
     ['Chưa làm','Đã hoàn thành','2026-12-21','2026-12-22']);
   assert.deepEqual(errors,[]);
-  console.log('PASS '+width+'px mounted RoomHighlightModal: assigned empty group, group/child reorder, save and reload, original quantities and identity, ordinary save omits rank.');
+  // Ordinary same-unit transfer still moves both children and its parent quantity.
+  await p.getByRole("button",{name:"Mở lại fixture",exact:true}).click();
+  await group("Trần").waitFor();
+  await group('Trần').locator('select').first().selectOption('Sơn');
+  await group('Sơn').waitFor();
+  assert.equal(await group('Sơn').locator('[data-hnl-room-subitem-card]').count(),2);
+  await save();await done();
+  saved=await data();
+  assert.equal(saved.categoryVolumes.Sơn,25);
+  assert.equal(Object.hasOwn(saved.categoryVolumes,'Trần'),false);
+  assert.deepEqual(saved.subItems.filter(item=>item.category==='Sơn').map(item=>item.id).sort(),['S1','S2']);
+  assert.deepEqual(errors,[]);
+  // Legacy mixed raw names render in one group. Transfer must make no partial edits.
+  await p.evaluate(()=>localStorage.clear());
+  await p.goto(link+'?mixed=1');
+  await group('Trần').waitFor();
+  assert.deepEqual(await shownChildren(),['S1','S2']);
+  await group('Trần').locator('select').first().selectOption('Sơn');
+  await p.waitForFunction(()=>!document.querySelector('[data-hnl-room-category-group="Sơn"]'));
+  assert.equal(errors.length,1);
+  assert.match(errors[0],/Chưa chuyển hạng mục hay khối lượng/);
+  assert.equal(await group('Trần').locator('select').first().inputValue(),'Trần');
+  assert.deepEqual(await shownChildren(),['S1','S2']);
+  assert.equal(await data(),null);
+  await save();await done();
+  saved=await data();
+  assert.deepEqual(saved.subItems.slice(0,2).map(item=>[item.category,item.workCategoryId]),[['Trần','C1'],['Trần ','C1']]);
+  assert.equal(saved.categoryVolumes.Trần,25);
+  assert.equal(Object.hasOwn(saved.categoryVolumes,'Sơn'),false);
+  console.log('PASS '+width+'px mounted RoomHighlightModal: persisted ordering, same-unit transfer, mixed-label transfer refused without a partial edit.');
   await ctx.close();
  }
 }finally{await browser?.close();server.kill();}
