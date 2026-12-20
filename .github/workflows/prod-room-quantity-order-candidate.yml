@@ -1,0 +1,55 @@
+name: PROD room quantity and manual order candidate (NO DEPLOY)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - src/components/FloorPlanDefectTab.tsx
+      - src/components/RoomHighlightModal.tsx
+      - src/utils/floorChildQuantities.ts
+      - src/utils/operationalFloorCategories.ts
+      - src/utils/roomCategoryOrder.ts
+      - scripts/floor-child-quantities-*
+      - scripts/room-category-order-*
+      - scripts/prod-room-list-rank-golden.ts
+      - scripts/fixtures/floor-child-quantities/**
+      - scripts/fixtures/room-rank-isolated/**
+      - .github/workflows/prod-room-quantity-order-candidate.yml
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      VITE_APP_ENV: DEV
+      VITE_RUNTIME_BACKEND: firebase-only
+      VITE_USE_FIREBASE_EMULATORS: 'true'
+      VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+      VITE_FIREBASE_EMULATOR_HOST: '127.0.0.1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Assert exact scope and validate quantities and ranks
+        run: |
+          set -euo pipefail
+          npm run typecheck
+          npm run lint
+          node --import tsx scripts/floor-child-quantities-golden.ts
+          node --import tsx scripts/prod-room-list-rank-golden.ts
+          node --experimental-strip-types scripts/room-category-order-golden.mjs
+      - name: Verify isolated mounted browsers (no cloud requests)
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/hnl-playwright" --no-save --package-lock=false playwright@1.55.0
+          if [ ! -e node_modules/playwright ]; then ln -s "$RUNNER_TEMP/hnl-playwright/node_modules/playwright" node_modules/playwright; fi
+          "$RUNNER_TEMP/hnl-playwright/node_modules/.bin/playwright" install --with-deps chromium
+          node scripts/floor-child-quantities-browser.mjs
+          node scripts/room-category-order-browser.mjs
+          git diff --exit-code -- package.json package-lock.json firestore.rules storage.rules firebase.json firebase.prod.json .firebaserc

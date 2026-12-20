@@ -306,6 +306,9 @@ export interface RoomQuantityFormulaSetting {
 }
 
 export interface RoomProgressItem {
+  order?: number;
+  categoryOrder?: string[];
+  childItemOrder?: string[];
   /** Optional Basic formulas, keyed by stable category identity or sub-item ID. */
   quantityFormulaSettings?: Record<string, RoomQuantityFormulaSetting>;
   id: string;

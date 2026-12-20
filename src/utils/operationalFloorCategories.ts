@@ -5,7 +5,8 @@ import { canonicalWorkCategoryId, normalizeLinkText, workVolumeAppliesToFloor } 
 export const isOperationalFloorRecord = (record: { deletedAt?: unknown }): boolean =>
   record.deletedAt == null && (record as { deleted?: boolean }).deleted !== true;
 
-type Entry = { id: string; title: string };
+export type OperationalCategoryIdentity = { id: string; title: string };
+type Entry = OperationalCategoryIdentity;
 type Index = Map<string, Entry | null>;
 type Catalog = { byId: Index; byName: Index; knownIds: Set<string>; hasCatalog: boolean };
 const clean = (value?: unknown): string => String(value ?? '').trim();
@@ -38,15 +39,19 @@ export function buildOperationalFloorCategoryCatalog(
   return { byId, byName, knownIds, hasCatalog: !allowLegacyFallback || workVolumes.length > 0 };
 }
 
-export function resolveOperationalFloorCategory(catalog: Catalog, rawName?: string | null, rawId?: string | null): string | null {
+export function resolveOperationalFloorCategoryIdentity(catalog: Catalog, rawName?: string | null, rawId?: string | null): OperationalCategoryIdentity | null {
   const id = clean(rawId);
   const name = clean(rawName);
-  if (!catalog.hasCatalog) return name || null;
+  if (!catalog.hasCatalog) return name ? { id: id ? 'legacy-id:' + id : 'legacy-name:' + normalizeLinkText(name), title: name } : null;
   // An explicit missing/deleted ID must never bind to a different same-name category.
-  if (id) return catalog.byId.get(id)?.title ?? null;
+  if (id) return catalog.byId.get(id) ?? null;
   if (!name) return null;
-  if (catalog.knownIds.has(name)) return catalog.byId.get(name)?.title ?? null;
-  return catalog.byName.get(normalizeLinkText(name))?.title ?? null;
+  if (catalog.knownIds.has(name)) return catalog.byId.get(name) ?? null;
+  return catalog.byName.get(normalizeLinkText(name)) ?? null;
+}
+
+export function resolveOperationalFloorCategory(catalog: Catalog, rawName?: string | null, rawId?: string | null): string | null {
+  return resolveOperationalFloorCategoryIdentity(catalog, rawName, rawId)?.title ?? null;
 }
 
 function subReference(room: RoomProgressItem, sub: RoomSubItem) {
@@ -55,9 +60,13 @@ function subReference(room: RoomProgressItem, sub: RoomSubItem) {
   return { label, id: clean(sub.workCategoryId) || (inherits ? clean(room.workCategoryId) : '') };
 }
 
-export function resolveOperationalFloorSubCategory(catalog: Catalog, room: RoomProgressItem, sub: RoomSubItem): string | null {
+export function resolveOperationalFloorSubCategoryIdentity(catalog: Catalog, room: RoomProgressItem, sub: RoomSubItem): OperationalCategoryIdentity | null {
   const { label, id } = subReference(room, sub);
-  return resolveOperationalFloorCategory(catalog, label, id);
+  return resolveOperationalFloorCategoryIdentity(catalog, label, id);
+}
+
+export function resolveOperationalFloorSubCategory(catalog: Catalog, room: RoomProgressItem, sub: RoomSubItem): string | null {
+  return resolveOperationalFloorSubCategoryIdentity(catalog, room, sub)?.title ?? null;
 }
 
 export function resolveOperationalRoomCategoryKey(catalog: Catalog, room: RoomProgressItem, rawKey: string): string | null {
@@ -84,6 +93,19 @@ export function resolveOperationalRoomCategoryKey(catalog: Catalog, room: RoomPr
   return resolveOperationalFloorCategory(catalog, key);
 }
 
+/** Ranked rooms retain their manual order across unordered Cloud snapshots.
+ * Unranked legacy/new rooms stay in their received relative order, after ranked rooms. */
+export function sortOperationalFloorRoomOrder(rooms: readonly RoomProgressItem[]): RoomProgressItem[] {
+  const rank = (room: RoomProgressItem) =>
+    typeof room.order === 'number' && Number.isFinite(room.order) ? room.order : Number.POSITIVE_INFINITY;
+  return [...rooms].sort((a, b) => {
+    const left = rank(a), right = rank(b);
+    if (left !== right) return left < right ? -1 : 1;
+    // Stable tie-break for duplicate persisted ranks (e.g. restoring an older room).
+    return Number.isFinite(left) ? a.id.localeCompare(b.id) : 0;
+  });
+}
+
 /**
  * A floor UI now supplies active rows only. Reorder IDs, never replace the
  * authoritative current records or remove historical rows. A concurrent
@@ -96,7 +118,12 @@ export function mergeOperationalFloorRoomOrder(current: RoomProgressItem[], requ
   const byId = new Map(active.map(room => [room.id, room]));
   const ids = requested.map(room => room.id);
   if (byId.size !== active.length || ids.length !== active.length || new Set(ids).size !== ids.length || ids.some(id => !byId.has(id))) return current;
-  if (active.every((room, index) => room.id === ids[index])) return current;
+  if (sortOperationalFloorRoomOrder(active).every((room, index) => room.id === ids[index])) return current;
   let index = 0;
-  return current.map(room => room.floorId === floorId && isOperationalFloorRecord(room) ? byId.get(ids[index++])! : room);
+  return current.map(room => {
+    if (room.floorId !== floorId || !isOperationalFloorRecord(room)) return room;
+    const record = byId.get(ids[index])!;
+    const order = ++index;
+    return record.order === order ? record : { ...record, order };
+  });
 }
