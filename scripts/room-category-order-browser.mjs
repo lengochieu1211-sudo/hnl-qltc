@@ -48,6 +48,8 @@ try{
     ['Chưa làm','Đã hoàn thành','2026-12-21','2026-12-22']);
   assert.deepEqual(errors,[]);
   // Ordinary same-unit transfer still moves both children and its parent quantity.
+  await p.getByRole("button",{name:"Mở lại fixture",exact:true}).click();
+  await group("Trần").waitFor();
   await group('Trần').locator('select').first().selectOption('Sơn');
   await group('Sơn').waitFor();
   assert.equal(await group('Sơn').locator('[data-hnl-room-subitem-card]').count(),2);
