@@ -43,7 +43,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APPROVED_SOURCE="$(git rev-parse HEAD^)"
+          test "$(git rev-parse HEAD^)" = 'fdcbfb5b2a62cd5da7df414a9b30a1d4274d0c60'
+          APPROVED_SOURCE="$(git rev-parse HEAD^^)"
           PREVIOUS_DEV=94b98d4ba894fdc592e84bf5157f76ef8f76e793
           PREVIOUS_LIVE=94b98d4ba894fdc592e84bf5157f76ef8f76e793
           test "$GITHUB_REPOSITORY" = 'lengochieu1211-sudo/hnl-qltc'
@@ -55,7 +56,8 @@ jobs:
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = '99f75db9dfaac9695b27a9df9a6cf4cf015f093b'
           test "$APPROVED_SOURCE" = '3ec35075caedffca45075fe86960fedce8b95e9b'
           test "$(git rev-parse "$APPROVED_SOURCE^1")" = "$PREVIOUS_DEV"
-          test "$(git rev-list --parents -n1 "$APPROVED_SOURCE" | wc -w)" = '2'
+          test "$(git rev-list --parents -n1 "$APPROVED_SOURCE" | wc -w)" = '3'
+          test "$(git rev-parse "$APPROVED_SOURCE^2")" = 'e02a01f1b9fee1907dac5dbf9bc028e36b1ab71b'
           test "$(git rev-parse "$APPROVED_SOURCE^{tree}")" = 7f6d3402039d5467345431a882a24e2e8c7acbae
           EXPECTED="$(printf '%s\n' 'public/sw.js' 'scripts/warehouse-trial-browser-golden.mjs' 'scripts/warehouse-trial-isolation-golden.mjs' 'src/components/AppAuthGate.tsx' 'vite.config.ts' 'warehouse-trial/index.html' 'warehouse-trial/model.mjs' 'warehouse-trial/trial.css' 'warehouse-trial/trial.mjs' | LC_ALL=C sort)"
           test "$(git diff --name-only "$PREVIOUS_DEV" "$APPROVED_SOURCE" | LC_ALL=C sort)" = "$EXPECTED"
@@ -77,7 +79,7 @@ jobs:
           fetch_json "$API/runs/50629072297" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);if(j.head_sha!=='e02a01f1b9fee1907dac5dbf9bc028e36b1ab71b'||j.event!=='pull_request'||j.status!=='completed'||j.conclusion!=='success')process.exit(1)})"
           fetch_json "$API/runs/50629072275" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);if(j.head_sha!=='e02a01f1b9fee1907dac5dbf9bc028e36b1ab71b'||j.event!=='pull_request'||j.status!=='completed'||j.conclusion!=='success')process.exit(1)})"
           fetch_json "$API/runs/50629072349" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);if(j.head_sha!=='e02a01f1b9fee1907dac5dbf9bc028e36b1ab71b'||j.event!=='pull_request'||j.status!=='completed'||j.conclusion!=='success')process.exit(1)})"
-          APPROVED_SOURCE="$(git rev-parse HEAD^)"
+          APPROVED_SOURCE="$(git rev-parse HEAD^^)"
           ready=0
           for attempt in $(seq 1 180); do
             ready=1
