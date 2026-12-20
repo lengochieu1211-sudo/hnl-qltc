@@ -726,7 +726,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
   // the WorkVolume ID as the categoryVolumes key. Resolve those IDs back to titles.
   const itemsByCategory = React.useMemo(() => {
     const groups = new Map<string, RoomSubItem[]>();
-    for (const item of orderRoomChildren(subItems, childItemOrder)) {
+    for (const item of orderRoomChildren<RoomSubItem>(subItems, childItemOrder)) {
       const title = (item.category || workCategory || 'Chưa phân nhóm').trim() || 'Chưa phân nhóm';
       const group = groups.get(title);
       if (group) group.push(item); else groups.set(title, [item]);
@@ -1333,7 +1333,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     if (index < 0) return;
     const neighborId = group[index + (direction === 'up' ? -1 : 1)]?.id;
     if (!neighborId) return;
-    const ordered = orderRoomChildren(subItems, childItemOrder).map(row => row.id);
+    const ordered = orderRoomChildren<RoomSubItem>(subItems, childItemOrder).map(row => row.id);
     if (ordered.filter(id => id === itemId).length !== 1 || ordered.filter(id => id === neighborId).length !== 1) return;
     const sourceIndex = ordered.indexOf(itemId);
     const targetIndex = ordered.indexOf(neighborId);
@@ -1529,7 +1529,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
       ...(Object.keys(categoryHighlightShapes).length || roomItem?.categoryHighlightShapes ? { categoryHighlightShapes } : {}),
       ...(Object.keys(categoryHighlightAutoMode).length || roomItem?.categoryHighlightAutoMode ? { categoryHighlightAutoMode } : {}),
       ...(Object.keys(categoryHighlightRegions).length || Object.keys(roomItem?.categoryHighlightRegions || {}).length ? { categoryHighlightRegions } : {}),
-      ...(childItemOrderDirtyRef.current && childItemOrder ? { childItemOrder: orderRoomChildren(finalSubItems, childItemOrder).map(item => item.id) } : {}),
+      ...(childItemOrderDirtyRef.current && childItemOrder ? { childItemOrder: orderRoomChildren<RoomSubItem>(finalSubItems, childItemOrder).map(item => item.id) } : {}),
       subItems: finalSubItems,
       workVolume: ADVANCED_HIGHLIGHT_ENABLED && categoryHighlightAutoMode[effectiveWorkCategory] && roomItem?.inspectionStatus !== 'Đạt nghiệm thu'
         ? Math.round(getHighlightTotalQuantity(effectiveWorkCategory) * getMainHighlightResult(effectiveWorkCategory).ratio * 10000) / 10000

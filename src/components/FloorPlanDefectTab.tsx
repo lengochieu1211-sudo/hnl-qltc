@@ -10470,7 +10470,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                     {operationalSubItems.length > 0 ? (
                       <div className="space-y-3">
                         {displayedRoomCategories.map((catName, catIdx) => {
-                          const subs = orderRoomChildren(roomSubItemsByCategory.get(catName) || [], room.childItemOrder);
+                          const subs = orderRoomChildren<RoomSubItem>(roomSubItemsByCategory.get(catName) || [], room.childItemOrder);
                           return (
                             <div key={`${catName}-${catIdx}`} className="space-y-2 border border-slate-100 bg-slate-50/50 p-2.5 rounded-xl">
                               {/* Group Header */}
