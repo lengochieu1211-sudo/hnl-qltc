@@ -212,7 +212,10 @@ for(const size of [{width:1280,height:800},{width:393,height:852}]) for(const da
  // One voucher is one click: no nested <details> must be opened first.
  assert.equal(await page.locator('[data-hnl-team-material-voucher-details]').count(),0,label+': single material voucher has extra disclosure');
  const materialVoucher=page.locator('[data-hnl-team-material-voucher="FLOW-OUT-MAT-001"]');
- await materialVoucher.waitFor({state:'visible'});await materialVoucher.click();
+ await materialVoucher.waitFor({state:'visible'});
+ assert.match((await materialVoucher.innerText()).trim(),/^\d[\d.,]*\s+\S+/u,label+': clickable label is issued amount and unit');
+ assert.match(await materialVoucher.getAttribute('aria-label'),/Mở phiếu xuất kho FLOW-OUT-MAT-001$/);
+ await materialVoucher.click();
  await page.locator('[data-hnl-fixture-active-tab="warehouse"]').waitFor({state:'visible'});
  const directMaterial=page.locator('[data-hnl-warehouse-direct-voucher="true"]');
  await directMaterial.waitFor({state:'visible',timeout:15000});
@@ -244,6 +247,7 @@ for(const size of [{width:1280,height:800},{width:393,height:852}]) for(const da
  }
  await page.locator('[data-hnl-crew-equipment-tab="true"]').click();
  const equipmentTable=modal.locator('[data-hnl-team-equipment-table] table');
+ assert.equal(await equipmentTable.locator('tbody [data-hnl-stt="row"]').first().evaluate(el=>getComputedStyle(el).verticalAlign),'middle',label+': only equipment STT vertical center');
  await assertHeaderTone(equipmentTable,label);if(dark)await assertDarkReadable(equipmentTable.locator('thead th'),label+' crew equipment');
  assert.equal(await equipmentTable.locator('thead tr th').first().innerText(),'STT');
  assert.deepEqual(await equipmentTable.locator('tbody [data-hnl-stt="row"]').allTextContents(),['1']);

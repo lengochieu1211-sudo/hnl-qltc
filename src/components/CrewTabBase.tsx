@@ -4259,6 +4259,14 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                             {displayedMaterials.map((line, index) => {
                               const over = line.varianceQty > 0.01;
                               const under = line.varianceQty < -0.01;
+                              const issuedLabel = `${formatDecimal(line.issuedQty)} ${line.unit}`;
+                              const matchedVouchers = line.issuedQty > 0 && roleResolved && onOpenWarehouseVoucher
+                                ? [...new Set(line.voucherIds ?? [])].flatMap(id => {
+                                    const voucher = structureScopedInventory.find(item => item.id === id && item.type === 'out'
+                                      && item.deletedAt == null && item.sourceTeamId === team.id);
+                                    return voucher ? [voucher] : [];
+                                  })
+                                : [];
                               return (
                                 <tr key={line.materialKey} className="hover:bg-slate-50">
                                   <TableRowNumberCell index={index} />
@@ -4270,32 +4278,32 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                                   <td className="p-2 text-right font-semibold">{line.integrityWarning ? 'Chưa xác định' : `${formatDecimal(line.expectedAssignedQty)} ${line.unit}`}</td>
                                   <td className="p-2 text-right font-extrabold text-indigo-700">{line.integrityWarning ? 'Chưa xác định' : `${formatDecimal(line.expectedConstructedQty)} ${line.unit}`}</td>
                                   <td className="p-2 text-right font-extrabold text-cyan-700">
-                                    {formatDecimal(line.issuedQty)} {line.unit}
-                                    {line.voucherIds?.length === 1 && (() => {
-                                      const id = line.voucherIds[0];
-                                      const voucher = structureScopedInventory.find(item => item.id === id && item.type === 'out' && item.deletedAt == null);
-                                      return voucher ? <button type="button" key={id}
+                                    {matchedVouchers.length === 0 ? issuedLabel : matchedVouchers.length === 1 ? (() => {
+                                      const {id} = matchedVouchers[0];
+                                      return <button type="button"
                                         data-hnl-team-material-voucher={id}
+                                        aria-label={`${issuedLabel} · Mở phiếu xuất kho ${id}`}
                                         disabled={!roleResolved || !onOpenWarehouseVoucher}
                                         onClick={() => openTeamWarehouseVoucher(id)}
-                                        className="mt-1 block min-h-9 w-full rounded-lg border border-cyan-200 bg-cyan-50 px-2 py-1.5 text-left text-[11px] font-bold text-cyan-800 hover:bg-cyan-100 disabled:opacity-60">
-                                        Xem phiếu xuất · {formatDateDDMMYYYY(voucher.date)} · {formatDecimal(voucher.quantity)} {voucher.unit}
-                                      </button> : null;
-                                    })()}
-                                    {(line.voucherIds?.length || 0) > 1 && (
-                                      <details data-hnl-team-material-voucher-details={line.materialKey} className="mt-1 text-left text-[10px] font-normal text-slate-600">
-                                        <summary className="hnl-native-disclosure cursor-pointer font-bold text-cyan-700">Xem {line.voucherIds?.length} phiếu xuất</summary>
+                                        className="min-h-9 max-w-full rounded-lg border border-cyan-200 bg-cyan-50 px-2 py-1.5 font-bold text-cyan-800 hover:bg-cyan-100">
+                                        {issuedLabel}
+                                      </button>;
+                                    })() : (
+                                      <details data-hnl-team-material-voucher-details={line.materialKey} className="text-left text-[11px] font-normal text-slate-600">
+                                        <summary className="hnl-native-disclosure min-h-9 cursor-pointer rounded-lg border border-cyan-200 bg-cyan-50 px-2 py-1.5 text-right font-bold text-cyan-800">
+                                          {issuedLabel} · {matchedVouchers.length} phiếu
+                                        </summary>
                                         <div className="mt-1 space-y-1">
-                                          {line.voucherIds?.map(id => {
-                                            const voucher = structureScopedInventory.find(item => item.id === id && item.type === 'out' && item.deletedAt == null);
-                                            return voucher ? <button type="button" key={id}
+                                          {matchedVouchers.map(voucher => {
+                                            const {id} = voucher;
+                                            return <button type="button" key={id}
                                               data-hnl-team-material-voucher={id}
                                               disabled={!roleResolved || !onOpenWarehouseVoucher}
                                               onClick={() => openTeamWarehouseVoucher(id)}
                                               className="block w-full rounded-md border border-cyan-200 bg-cyan-50 p-1.5 text-left font-semibold text-cyan-800 hover:bg-cyan-100 disabled:opacity-60"
                                               title={`Mở phiếu xuất kho ${id}`}>
                                               {formatDateDDMMYYYY(voucher.date)} · {formatDecimal(voucher.quantity)} {voucher.unit} · {id}
-                                            </button> : null;
+                                            </button>;
                                           })}
                                         </div>
                                       </details>
@@ -4341,7 +4349,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                           <tbody className="divide-y divide-slate-100">
                             {selectedTeamEquipmentIssues.map((line, index) => (
                               <tr key={line.equipmentKey} className="align-top hover:bg-slate-50">
-                                <TableRowNumberCell index={index} />
+                                <TableRowNumberCell index={index} middle />
                                 <td className="p-2 font-extrabold text-slate-900">{line.equipmentName}</td>
                                 <td className="p-2 text-slate-600">{line.unit}</td>
                                 <td className="p-2 text-right font-extrabold text-blue-700">{formatDecimal(line.issuedQty)}</td>
