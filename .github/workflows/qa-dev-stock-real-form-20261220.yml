@@ -10,7 +10,7 @@ permissions:
 jobs:
   isolated-form:
     if: github.repository == 'lengochieu1211-sudo/hnl-qltc' && github.ref == 'refs/heads/qa/dev-scoped-stock-read-20261220'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       DEV_AUTO_TEST_ENV: isolated-emulator
