@@ -4803,7 +4803,7 @@ function AuthenticatedApp() {
           const verifiedFloorPlans = (Array.isArray((verifiedPayload as any).floorPlans) ? (verifiedPayload as any).floorPlans : [])
             .map((cloudItem: any) => {
               const localItem = backupFloorById.get(String(cloudItem?.id || ''));
-              if (!localItem || (options?.authoritativeBackupRestore !== true && Number(localItem.updatedAt || 0) < Number(cloudItem.updatedAt || 0))) return cloudItem;
+              if (!localItem || (options?.authoritativeBackupRestore !== true && Number((localItem as any).updatedAt || 0) < Number(cloudItem.updatedAt || 0))) return cloudItem;
               return restoreLocalOmittedImages(restoreLocalFloorPlanIdentity(cloudItem, localItem), localItem);
             })
             .sort((a: any, b: any) => Number(a?.order || 0) - Number(b?.order || 0));
