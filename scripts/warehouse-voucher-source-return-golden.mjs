@@ -76,7 +76,7 @@ assert.match(crew, /voucherReturnRequest\.projectId !== projectId/, 'never resto
 assert.match(crew, /onVoucherReturnRestored\?\.\(voucherReturnRequest\.token\)/, 'consume App-held return request once');
 assert.match(warehouse, /hasEditAccess && onUpdateInventory && \(!item\.warehouseTransferId \|\| canAmendTransfer\(item\)\)/, 'original voucher Edit RBAC and transfer guard unchanged');
 assert.match(warehouse, /readOnly compactViewerButton/, 'receipt photos retain read-only viewer unless using separate authorized attachment workflow');
-assert.match(crew, /line\.voucherIds\?\.length === 1/, 'single material voucher directly clickable');
+assert.match(crew, /matchedVouchers\.length === 1/, 'single material voucher directly clickable');
 assert.match(crew, /line\.voucherCount === 1 && line\.vouchers\.length === 1/, 'single equipment voucher directly clickable');
 assert.match(warehouse, /initialVoucherId=\{singleVoucherExportId \|\| undefined\}/, 'exact voucher export preset forwarded');
 assert.doesNotMatch(warehouse, /data-hnl-journal-open-voucher=\{item\.id\}/, 'journal omits redundant read-only voucher button; use existing Edit action');
