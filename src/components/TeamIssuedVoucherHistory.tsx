@@ -36,8 +36,9 @@ export function TeamIssuedVoucherHistory({ kind, rowKey, unit, vouchers, issuedL
 
   return (
     <details {...{ [`data-hnl-team-${kind}-voucher-details`]: rowKey }} className="text-left text-[11px] font-normal text-slate-600">
-      <summary className="hnl-native-disclosure cursor-pointer font-bold text-blue-700">
-        {issuedLabel ? `${issuedLabel} · ` : ''}Xem {vouchers.length} phiếu
+      <summary className="hnl-native-disclosure cursor-pointer font-bold text-blue-700"
+        aria-label={kind === 'material' && issuedLabel ? `${issuedLabel}, xem phiếu xuất` : undefined}>
+        {kind === 'material' && issuedLabel ? issuedLabel : `${issuedLabel ? `${issuedLabel} · ` : ''}Xem ${vouchers.length} phiếu`}
       </summary>
       <div className="mt-2 space-y-1">
         {vouchers.map(voucher => (

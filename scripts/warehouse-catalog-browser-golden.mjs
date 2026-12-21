@@ -222,7 +222,8 @@ for(const size of [{width:1280,height:800},{width:393,height:852}]) for(const da
  await materialSummary.waitFor({state:'visible'});
  assert.equal(await materialHistory.count(),1,label+': single material voucher is missing its disclosure');
  assert.equal(await materialHistory.evaluate(el=>el.open),false,label+': material disclosure should initially be closed');
- assert.match((await materialSummary.innerText()).trim(),/^\d[\d.,]* · Xem 1 phiếu$/u,label+': show amount and one voucher without a repeated unit');
+ assert.match((await materialSummary.innerText()).trim(),/^\d[\d.,]*$/u,label+': only the issued quantity is shown');
+ assert.match(await materialSummary.getAttribute('aria-label'),/xem phiếu xuất$/u,label+': quantity keeps accessible click label');
  assert.equal(await materialVoucher.isVisible(),false,label+': physical voucher link must wait for expansion');
  await materialSummary.click();
  await materialVoucher.waitFor({state:'visible'});
@@ -299,7 +300,7 @@ for (const size of [{width:1280,height:800},{width:393,height:852}]) {
  await page.getByRole('button',{name:/Vật tư đối chiếu/}).click();
  const history=page.locator('[data-hnl-team-material-voucher-details]');
  await history.locator('summary').click();
- assert.equal((await history.locator('summary').innerText()).trim(),'10 · Xem 2 phiếu',label+': multi-voucher summary does not repeat the unit');
+ assert.equal((await history.locator('summary').innerText()).trim(),'10',label+': multi-voucher summary only shows total quantity');
  assert.deepEqual(await history.locator('[data-hnl-team-material-voucher]').evaluateAll(list=>list.map(el=>el.getAttribute('data-hnl-team-material-voucher'))),['FLOW-OUT-MAT-SECOND','FLOW-OUT-MAT-001']);
  const second=history.locator('[data-hnl-team-material-voucher="FLOW-OUT-MAT-SECOND"]');
  assert.match(await second.locator('..').innerText(),/Người giao mẫu[\s\S]*Ghi chú thử[\s\S]*Mã phiếu: FLOW-OUT-MAT-SECOND/);
