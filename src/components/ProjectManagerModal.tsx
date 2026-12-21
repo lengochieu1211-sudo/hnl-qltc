@@ -1502,7 +1502,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
     try {
       const actor=getCurrentRealFirebaseUser();
       if(!actor) throw new Error('Cần đăng nhập ADMIN để sao lưu đơn giá.');
-      const rateProjectIds=[...new Set(saveScope==='active'?[activeId]:saveScope==='selected'?selectedProjectIds:projects.map(p=>p.id))];
+      const rateProjectIds=[...new Set<string>(saveScope==='active'?[activeId]:saveScope==='selected'?selectedProjectIds:projects.map(p=>p.id))];
       if(!rateProjectIds.length || rateProjectIds.some(id=>!id)) throw new Error('Chưa chọn dự án sao lưu.');
       const rateProjects=[];
       for(const id of rateProjectIds){
