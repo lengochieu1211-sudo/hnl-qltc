@@ -1700,6 +1700,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
       paymentUnitRates,
       paymentExportDate,
       paymentAdvance,
+      paymentCellValues:draft?.cells?.[draft.period],
       workVolumes,
       inventory: structureScopedInventory,
       equipmentInventory: inventory,

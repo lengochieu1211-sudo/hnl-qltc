@@ -318,50 +318,45 @@ try{
   pass('Payment period is still a native date input',await period.getAttribute('type'),'date');
   const paymentToolbarLayout=()=>preview.locator('[data-hnl-payment-toolbar]').evaluate(el=>{
    const box=node=>node.getBoundingClientRect();
-   const heading=box(el.querySelector('[data-hnl-payment-heading]'));
-   const reload=box(el.querySelector('[data-hnl-payment-heading] button'));
-   const editor=box(el.querySelector('[data-hnl-payment-advance-editor]'));
-   const date=box(el.querySelector('[data-hnl-payment-period]'));
-   const advance=box(el.querySelector('[data-hnl-payment-advance-display],input[aria-label="Đã ứng kỳ trước (VNĐ)"]'));
-   return {oneRow:reload.right<=date.left&&date.right<=advance.left&&Math.abs(reload.bottom-date.bottom)<=2&&Math.abs((date.top+date.bottom)-(advance.top+advance.bottom))<=4,
-           stacked:heading.bottom<editor.top,fit:el.scrollWidth<=el.clientWidth+1};
+   const left=box(el.querySelector('[data-hnl-payment-heading]'));
+   const right=box(el.querySelector('[data-hnl-payment-advance-editor]'));
+   return {oneRow:left.right<=right.left&&Math.abs(left.bottom-right.bottom)<=2,stacked:left.bottom<right.top,fit:el.scrollWidth<=el.clientWidth+1};
   });
   for(const width of [1440,1280,1024]){
    await page.setViewportSize({width,height:900});
    pass('Desktop payment header is one row at '+width,await paymentToolbarLayout(),{oneRow:true,stacked:false,fit:true});
   }
-  await period.fill('2026-12-15');
-  await preview.getByRole('button',{name:'Sửa số đã ứng'}).click();
-  pass('Desktop payment header stays on one row while editing at 1024',await paymentToolbarLayout(),{oneRow:true,stacked:false,fit:true});
   await page.setViewportSize({width:1440,height:900});
-  const advanceInput=preview.getByLabel('Đã ứng kỳ trước (VNĐ)');
-  const advanceActions=preview.locator('[data-hnl-inline-edit-action]');
-  const advanceStyle=()=>advanceActions.evaluateAll(els=>els.map(el=>{
-   const tile=getComputedStyle(el,'::before'),glyph=el.querySelector('svg').getBoundingClientRect();
-   return [el.dataset.hnlInlineEditAction,el.offsetHeight,tile.width,tile.backgroundColor,Math.round(glyph.width)];
-  }));
-  const expectedAdvanceStyle=[['save',40,'26px','rgb(5, 150, 105)',14],['cancel',40,'26px','rgb(226, 232, 240)',14]];
-  await page.mouse.move(0,0);
-  pass('Advance editor uses the same green and gray Khu / Khối buttons on PC',await advanceStyle(),expectedAdvanceStyle);
-  await advanceInput.fill('250.000');
-  await preview.getByRole('button',{name:'Lưu số đã ứng'}).click();
   const advanceCell=grid.locator('[data-hnl-payment-preview-kind="summaryInput"] [data-hnl-payment-preview-col="G"]');
+  const advanceButton=advanceCell.locator('[data-hnl-payment-cell]');
   const paymentCell=grid.locator('[data-hnl-payment-preview-kind="summaryFinal"] [data-hnl-payment-preview-col="G"]');
+  const editor=preview.locator('[data-hnl-payment-edit-input]');
+  const save=preview.getByRole('button',{name:'Lưu ô',exact:true});
+  const undo=preview.getByTitle('Hoàn tác thao tác trước (Ctrl + Z)');
+  const redo=preview.getByTitle('Khôi phục thao tác (Ctrl + Y)');
+  await period.fill('2026-12-15');
+  await advanceButton.click();
+  pass('Single desktop click does not open cell editor',await editor.count(),0);
+  await advanceButton.dblclick();
+  await editor.fill('250.000');
+  await save.click();
   pass('Confirmed advance changes preview and payment due',[await advanceCell.innerText(),await paymentCell.innerText()],['250.000','2.000.000']);
+  await undo.click();
+  pass('Undo restores original advance',await advanceCell.innerText(),'0');
+  await redo.click();
+  pass('Redo restores edited advance',await advanceCell.innerText(),'250.000');
   await period.fill('2026-12-16');
-  pass('Another payment period defaults to zero, without leaking previous advance',await advanceCell.innerText(),'0');
+  pass('Another payment period defaults to zero and has its own undo',[await advanceCell.innerText(),await undo.isEnabled()],['0',false]);
   await period.fill('2026-12-15');
   pass('Original period retains own confirmed advance',await advanceCell.innerText(),'250.000');
   await page.evaluate(()=>{localStorage.setItem('app_number_format_preset','comma_dot');window.dispatchEvent(new Event('app_settings_changed'));});
   pass('Payment displays grouped currency using the selected preset',[await advanceCell.innerText(),await paymentCell.innerText()],['250,000','2,000,000']);
-  await preview.getByRole('button',{name:'Sửa số đã ứng'}).click();
-  await advanceInput.fill('250.500');
-  await preview.getByRole('button',{name:'Lưu số đã ứng'}).click();
-  pass('Decimal amount is not reinterpreted as grouped whole VND',await advanceInput.getAttribute('aria-invalid'),'true');
-  await advanceInput.fill('250,000');
-  await preview.getByRole('button',{name:'Lưu số đã ứng'}).click();
-  await advanceInput.waitFor({state:'hidden'});
-  pass('Configured comma grouping saves the same whole VND amount',await paymentCell.innerText(),'2,000,000');
+  await advanceButton.dblclick();
+  await editor.fill('250.500');
+  await save.click();
+  pass('Decimal amount is not reinterpreted as grouped whole VND',await editor.getAttribute('aria-invalid'),'true');
+  await editor.press('Escape');
+  pass('Cancel preserves prior amount',await advanceCell.innerText(),'250,000');
   await page.evaluate(()=>{localStorage.setItem('app_number_format_preset','dot_comma');window.dispatchEvent(new Event('app_settings_changed'));});
   await page.screenshot({path:dir+'/team-payment-preview-desktop.png'});
   await page.setViewportSize({width:393,height:852});
@@ -369,11 +364,10 @@ try{
   pass('Phone payment table scrolls horizontally without widening the page',sizes.grid>sizes.viewport&&sizes.outer<=sizes.screen+1,true);
   pass('Phone payment header stays stacked without overflow',await paymentToolbarLayout(),{oneRow:false,stacked:true,fit:true});
   pass('Phone payment period text is 13px, including date segments',await dateFont(),['13px','13px']);
-  pass('Phone period typography matches the adjacent amount',await preview.locator('[data-hnl-payment-advance-display]').evaluate(el=>getComputedStyle(el).fontSize),'13px');
-  await preview.getByRole('button',{name:'Sửa số đã ứng'}).click();
-  await page.mouse.move(0,0);
-  pass('Advance editor keeps its compact shared style on phone',await advanceStyle(),expectedAdvanceStyle);
-  await preview.getByRole('button',{name:'Hủy sửa số đã ứng'}).click();
+  pass('Phone payment header stays stacked without overflow',await paymentToolbarLayout(),{oneRow:false,stacked:true,fit:true});
+  await advanceButton.evaluate(el=>el.dispatchEvent(new PointerEvent('click',{bubbles:true,pointerType:'touch',detail:1})));
+  pass('Touch opens yellow-cell editor once',await editor.count(),1);
+  await preview.getByRole('button',{name:'Hủy sửa ô',exact:true}).click();
   await page.screenshot({path:dir+'/team-payment-preview-phone.png'});
   await page.setViewportSize({width:320,height:720});
   const closePayment=page.locator('[data-hnl-team-statistics-close]');
@@ -416,6 +410,33 @@ try{
   pass('Price caches real amounts but preserves zero on future room',
     [ws['G'+active].v,ws['I'+active].v,ws['G'+pending].v],[2500000,2250000,0]);
   pass('Room price cells remain blank',ws['F'+(active+1)]?.v||'','');
+  if(testWebPayment){
+   const grid=page.locator('[data-hnl-team-payment-preview-table]');
+   const button=col=>grid.locator('[data-hnl-payment-cell="'+col+'"]');
+   const put=async (col,value)=>{
+    await button(col).dblclick();
+    await page.locator('[data-hnl-payment-edit-input]').fill(value);
+    await page.getByRole('button',{name:'Lưu ô',exact:true}).click();
+   };
+   const rowExtra=find('PHÁT SINH KHÁC')+1;
+   await put('F'+active,'130.000');
+   await put('H'+active,'80');
+   await put('D'+(active+1),'1,5');
+   await put('B'+rowExtra,'=TÊN THỬ');
+   await put('C'+rowExtra,'m²');
+   await put('D'+rowExtra,'2');
+   await put('F'+rowExtra,'10.000');
+   const testFile=page.waitForEvent('download',{timeout:60000});
+   await page.locator('[data-hnl-team-statistics-excel]').click();
+   const d=await testFile;await d.saveAs(dir+'/payment-edited.xlsx');
+   const edited=XLSX.read(fs.readFileSync(dir+'/payment-edited.xlsx'),{type:'buffer',cellFormula:true}).Sheets['Thanh Toán'];
+   pass('Confirmed cell edits are native numbers or literal text in Excel',
+    [edited['F'+active].v,edited['H'+active].v,edited['D'+active].v,edited['D'+(active+1)].v,edited['G'+rowExtra].v,edited['B'+rowExtra].v,Boolean(edited['B'+rowExtra].f)],
+    [130000,0.8,1.5,1.5,20000,'=TÊN THỬ',false]);
+   pass('Grand total and payable caches follow edits while keeping formulas',
+    [edited['G'+find('TỔNG GIÁ TRỊ')].v,edited['G'+find('GIÁ TRỊ ĐƯỢC THANH TOÁN KỲ NÀY')].v,Boolean(edited['G'+find('GIÁ TRỊ ĐƯỢC THANH TOÁN KỲ NÀY')].f)],
+    [2620000,1850000,true]);
+  }
   await page.locator('[data-hnl-team-statistics-close]').click();
   const configTab=page.locator('[data-hnl-nav-surface="desktop"] [data-hnl-nav-tab="config"]');
   await configTab.click({timeout:30000});

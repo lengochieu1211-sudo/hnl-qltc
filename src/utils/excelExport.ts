@@ -1204,6 +1204,7 @@ export function exportTeamStatisticsToExcel(params: {
   paymentUnitRates?: ReadonlyMap<string, number>;
   paymentExportDate?: string;
   paymentAdvance?: import('./teamPaymentAdvance').TeamAdvanceInput;
+  paymentCellValues?: import('./teamPaymentAdvance').TeamPaymentCellValues;
 }) {
   const wb = XLSX.utils.book_new();
   const projectNameStr = params.projectName || 'Cong_Trinh';
@@ -1420,7 +1421,7 @@ export function exportTeamStatisticsToExcel(params: {
     const payment = appendTeamPaymentSheet(wb, {
       team, teams: params.teams, rooms: params.roomProgressList,
       main: stat.teamRoomDetails || [], children: stat.teamSubItemDetails || [],
-      projectName: projectNameStr, exportDate: params.paymentExportDate ?? toLocalDateInputValue(new Date()), unitRates: params.paymentUnitRates, advance:params.paymentAdvance,
+      projectName: projectNameStr, exportDate: params.paymentExportDate ?? toLocalDateInputValue(new Date()), unitRates: params.paymentUnitRates, advance:params.paymentAdvance, cellValues:params.paymentCellValues,
     });
     const bytes = serializeTeamPaymentWorkbook(wb, payment);
     return saveBlobToDownloads(new Blob([Uint8Array.from(bytes)], {

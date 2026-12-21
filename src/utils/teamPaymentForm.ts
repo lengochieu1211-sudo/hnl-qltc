@@ -2,13 +2,13 @@ import type { RoomProgressItem, TeamInfo, TeamRoomDetail } from '../types';
 import type { TeamSubItemDetail } from './teamUtils';
 import {buildTeamPaymentGroups,type PaymentBasis} from './teamPaymentModel.ts';
 import {isTeamUnitRate} from './projectTeamRates.ts';
-import {isAdvanceAmount,isAdvancePeriod,type TeamAdvanceInput} from './teamPaymentAdvance.ts';
+import {isAdvanceAmount,isAdvancePeriod,isPaymentCellValue,type TeamAdvanceInput,type TeamPaymentCell,type TeamPaymentCellValues,type TeamPaymentCellType} from './teamPaymentAdvance.ts';
 import type {PaymentRowKind} from './teamPaymentXlsxStyle';
 
 export type TeamPaymentOptions={
   team:TeamInfo; teams:TeamInfo[]; rooms:RoomProgressItem[];
   main:TeamRoomDetail[]; children:TeamSubItemDetail[]; projectName:string;
-  exportDate:string; basis?:PaymentBasis; unitRates?:ReadonlyMap<string, number>; advance?:TeamAdvanceInput;
+  exportDate:string; basis?:PaymentBasis; unitRates?:ReadonlyMap<string, number>; advance?:TeamAdvanceInput; cellValues?:TeamPaymentCellValues;
 };
 const roman=(n:number)=>{if(n>3999)return String(n);const pairs:[number,string][]=[[1000,'M'],[900,'CM'],[500,'D'],[400,'CD'],[100,'C'],[90,'XC'],[50,'L'],[40,'XL'],[10,'X'],[9,'IX'],[5,'V'],[4,'IV'],[1,'I']];let s='';for(const [v,r] of pairs)while(n>=v){s+=r;n-=v;}return s;};
 const basisLabel={inspected:'đã hoàn thành và đạt nghiệm thu',constructed:'đã hoàn thành',assigned:'được giao',started:'được giao (chưa thi công/chưa xác nhận: 0%)'};
@@ -34,6 +34,13 @@ export function buildTeamPaymentForm(opts:TeamPaymentOptions){
   };
   const merge=(r:number,a:number,b:number)=>merges.push({s:{r:r-1,c:a},e:{r:r-1,c:b}});
   const f=(cell:string,formula:string,value:number|string='')=>formulas.push({cell,formula,value});
+  const editable = new Map<string,TeamPaymentCell>();
+  function edited(cell:string, parts:string[], type:TeamPaymentCellType, fallback:CellValue):CellValue {
+    const key=JSON.stringify(parts);
+    editable.set(cell,{key,type});
+    const value=opts.cellValues && Object.hasOwn(opts.cellValues,key) ? opts.cellValues[key] : undefined;
+    return isPaymentCellValue(value,type)?value:fallback;
+  }
   type CachedAmount = number | '';
   const validSum=(values:CachedAmount[]):CachedAmount=>values.every(v=>typeof v==='number')
     ? values.reduce<number>((total,v)=>total+Number(v),0) : '';
@@ -51,13 +58,18 @@ export function buildTeamPaymentForm(opts:TeamPaymentOptions){
     const groupStart=rows.length+1;
     const itemGross:CachedAmount[]=[], itemPaid:CachedAmount[]=[];
     for(const [ii,item] of g.items.entries()){
-      const defaultRate=item.details.some(d=>!d.notStarted)?0.9:0;
-      const price=item.rateKey?opts.unitRates?.get(item.rateKey):undefined;
-      const itemRow=push('item',[ii+1,item.name,item.unit,'','',isTeamUnitRate(price)?price:'','',defaultRate,'','PAY'],Math.max(24,14+Math.ceil(item.name.length/50)*11));
+      const originalRate=item.details.some(d=>!d.notStarted)?0.9:0;
+      const originalPrice=item.rateKey?opts.unitRates?.get(item.rateKey):undefined;
+      const index=rows.length+1;
+      const price=edited('F'+index,['item',item.draftKey,'price'],'money',isTeamUnitRate(originalPrice)?originalPrice:'');
+      const defaultRate=Number(edited('H'+index,['item',item.draftKey,'rate'],'percent',originalRate));
+      const itemRow=push('item',[ii+1,item.name,item.unit,'','',price,'',defaultRate,'','PAY'],Math.max(24,14+Math.ceil(item.name.length/50)*11));
       const first=rows.length+1;
-      const detailGross:CachedAmount[]=[], detailPaid:CachedAmount[]=[];
+      const detailGross:CachedAmount[]=[], detailPaid:CachedAmount[]=[], enteredQty:number[]=[];
       for(const d of item.details){
-        const detail=push('detail',['',d.label,item.unit,'',d.quantity??'','','',d.notStarted?0:''],Math.max(21,11+Math.ceil(d.label.length/50)*11));
+        const qty=edited('D'+(rows.length+1),['detail',item.draftKey,d.draftKey,'qty'],'qty','');
+        if(typeof qty==='number')enteredQty.push(qty);
+        const detail=push('detail',['',d.label,item.unit,qty,d.quantity??'','','',d.notStarted?0:''],Math.max(21,11+Math.ceil(d.label.length/50)*11));
         if(!d.notStarted)f('H'+detail,'IF(ISNUMBER(H'+itemRow+'),H'+itemRow+',"")',defaultRate);
         const gross:CachedAmount=d.notStarted||d.quantity===0 ? 0 :
           d.quantity!==null&&isTeamUnitRate(price) ? d.quantity*price : '';
@@ -70,7 +82,7 @@ export function buildTeamPaymentForm(opts:TeamPaymentOptions){
       const count=item.details.length;
       const known=item.details.every(d=>d.quantity!==null);
       const total=known?item.details.reduce((s,d)=>s+(d.quantity??0),0):'';
-      f('D'+itemRow,'IF(COUNT(D'+first+':D'+last+')=0,"",SUM(D'+first+':D'+last+'))');
+      f('D'+itemRow,'IF(COUNT(D'+first+':D'+last+')=0,"",SUM(D'+first+':D'+last+'))',enteredQty.length?enteredQty.reduce((a,b)=>a+b,0):'');
       f('E'+itemRow,'IF(AND(COUNT(E'+first+':E'+last+')='+count+',COUNTIF(E'+first+':E'+last+',"<0")=0),SUM(E'+first+':E'+last+'),"")',total);
       const gross=validSum(detailGross), paid=validSum(detailPaid);
       itemGross.push(gross); itemPaid.push(paid);
@@ -87,21 +99,31 @@ export function buildTeamPaymentForm(opts:TeamPaymentOptions){
   }
   if(!groups.length){r=push('note',['Chưa có khối lượng đủ định danh cho đội trong phạm vi xuất.']);merge(r,0,8);}
   const extrasGroup=push('group',[roman(groups.length+1),'PHÁT SINH KHÁC']);
+  const extraGross:CachedAmount[]=[],extraPaid:CachedAmount[]=[];
   for(let i=1;i<=4;i++){
-    const row=push('extra',[i,'','','','','','',1,'','PAY'],25);
-    f('E'+row,'IF(ISNUMBER(D'+row+'),D'+row+',"")');
-    f('G'+row,'IF(AND(B'+row+'="",C'+row+'="",D'+row+'="",E'+row+'="",F'+row+'=""),0,IF(AND(B'+row+'<>"",C'+row+'<>"",ISNUMBER(E'+row+'),E'+row+'>=0,ISNUMBER(F'+row+'),F'+row+'>=0),E'+row+'*F'+row+',""))',0);
-    f('I'+row,paidFormula(row),0);
+    const row=rows.length+1;
+    const val=(col:string,type:TeamPaymentCellType,original:CellValue='')=>edited(col+row,['extra',String(i),col],type,original);
+    const desc=val('B','text'),unit=val('C','text'),qty=val('D','qty'),price=val('F','money'),rate=Number(val('H','percent',1));
+    push('extra',[i,desc,unit,qty,'',price,'',rate,'','PAY'],25);
+    const gross:CachedAmount=desc===''&&unit===''&&qty===''&&price===''?0:desc!==''&&unit!==''&&typeof qty==='number'&&typeof price==='number'?qty*price:'';
+    const paid:CachedAmount=typeof gross==='number'?gross*rate:'';
+    extraGross.push(gross);extraPaid.push(paid);
+    f('E'+row,'IF(ISNUMBER(D'+row+'),D'+row+',"")',qty);
+    f('G'+row,'IF(AND(B'+row+'="",C'+row+'="",D'+row+'="",E'+row+'="",F'+row+'=""),0,IF(AND(B'+row+'<>"",C'+row+'<>"",ISNUMBER(E'+row+'),E'+row+'>=0,ISNUMBER(F'+row+'),F'+row+'>=0),E'+row+'*F'+row+',""))',gross);
+    f('I'+row,paidFormula(row),paid);
   }
   const end=rows.length;
-  f('G'+extrasGroup,subtotalFormula('G',extrasGroup+1,end),0);
-  f('I'+extrasGroup,subtotalFormula('I',extrasGroup+1,end),0);
+  const extrasGross=validSum(extraGross),extrasPaid=validSum(extraPaid);
+  groupGross.push(extrasGross);groupPaid.push(extrasPaid);
+  f('G'+extrasGroup,subtotalFormula('G',extrasGroup+1,end),extrasGross);
+  f('I'+extrasGroup,subtotalFormula('I',extrasGroup+1,end),extrasPaid);
   const totalFormula=(c:string)=>subtotalFormula(c,start,end);
   const totalGross=validSum(groupGross),totalPaid=validSum(groupPaid);
   const total=push('total',['','TỔNG GIÁ TRỊ','','','','','','',''],26);
   f('G'+total,totalFormula('G'),totalGross);f('I'+total,totalFormula('I'),totalPaid);
   push('spacer',[],11);
   const advance=push('summaryInput',['','TỔNG ĐÃ ỨNG KỲ TRƯỚC','','','','',advanceAmount],25);merge(advance,1,5);
+  editable.set('G'+advance,{key:'advance',type:'advance'});
   const cumulative=push('summary',['','GIÁ TRỊ LŨY KẾ'],25);merge(cumulative,1,5);
   f('G'+cumulative,'IF(ISNUMBER(G'+total+'),G'+total+',"")',totalGross);
   const retained=push('summary',['','GIÁ TRỊ GIỮ LẠI'],25);merge(retained,1,5);
@@ -120,7 +142,7 @@ export function buildTeamPaymentForm(opts:TeamPaymentOptions){
   push('spacer',[],70);
   const signatureNames=push('signature',[opts.team.leader||opts.team.name,'','','','','','',''],24);
   merge(signatureNames,0,1);merge(signatureNames,2,3);merge(signatureNames,4,6);merge(signatureNames,7,8);
-  return {rows,kinds,heights,merges,formulas,headerRow,signatureDateRow:signed};
+  return {rows,kinds,heights,merges,formulas,editable,headerRow,signatureDateRow:signed};
 }
 function subtotalFormula(c:string,start:number,end:number){
   const marker='J'+start+':J'+end, amounts=c+start+':'+c+end;

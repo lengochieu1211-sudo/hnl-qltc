@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { buildTeamPaymentForm, type TeamPaymentOptions } from '../utils/teamPaymentForm';
 import { teamRateVietnamDate } from '../utils/projectTeamRates';
-import { Check, Edit3, X } from 'lucide-react';
+import { Check, X } from 'lucide-react';
+import { UndoRedoControls } from './UndoRedoControls';
 import { getNumberFormatPreset, useFormatSettings } from '../utils/numberUtils';
-import { isAdvancePeriod, parseAdvanceAmount, type TeamAdvanceDraft } from '../utils/teamPaymentAdvance';
+import { isAdvancePeriod, commitPaymentCell, paymentDraftHistory, replayPaymentCell, parsePaymentCell, type TeamPaymentCell, type TeamAdvanceDraft } from '../utils/teamPaymentAdvance';
 
 type Props = Omit<TeamPaymentOptions, 'exportDate' | 'unitRates'> & {
   loadRates: () => Promise<ReadonlyMap<string, number>>;
@@ -28,18 +29,27 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
     return (column===0||column>=5?formatters.money:formatters.qty).format(value);
   };
   const [date,setDate] = useState(teamRateVietnamDate);
-  const [advanceText,setAdvanceText] = useState('');
-  const [editingAdvance,setEditingAdvance] = useState(false);
-  const [advanceError,setAdvanceError] = useState(false);
-  const advanceAmount=advanceDraft.amounts[advanceDraft.period] ?? 0;
-  const saveAdvance = () => {
-    if(!editingAdvance)return;
-    const raw=advanceText.trim();
-    const amount=parseAdvanceAmount(raw,preset);
-    if(raw && amount===null){setAdvanceError(true);return;}
-    const amounts={...advanceDraft.amounts};
-    if(amount===null)delete amounts[advanceDraft.period]; else amounts[advanceDraft.period]=amount;
-    onAdvanceDraftChange({...advanceDraft,amounts});setEditingAdvance(false);setAdvanceError(false);
+  const [cellEdit,setCellEdit]=useState<{cell:TeamPaymentCell;raw:string;error:boolean}|null>(null);
+  const activePeriod=advanceDraft.period;
+  const cellValues=advanceDraft.cells?.[activePeriod];
+  const beginCell=(cell:TeamPaymentCell,value:string|number)=>{
+    const raw=typeof value==='number'&&(cell.type==='qty'||cell.type==='percent')
+      ? new Intl.NumberFormat(locale,{maximumFractionDigits:2,useGrouping:false}).format(cell.type==='percent'?value*100:value)
+      : String(value);
+    setCellEdit({cell,raw,error:false});
+  };
+  const saveCell=()=>{
+    if(!cellEdit)return;
+    const {cell,raw}=cellEdit;
+    const result=parsePaymentCell(raw,cell.type,preset);
+    if(!result.ok){setCellEdit({...cellEdit,error:true});return;}
+    onAdvanceDraftChange(commitPaymentCell(advanceDraft,cell,result.value));
+    setCellEdit(null);
+  };
+  const advanceAmount=advanceDraft.amounts[activePeriod]??0;
+  const history=paymentDraftHistory(advanceDraft);
+  const replay=(direction:'undo'|'redo')=>{
+    if(!cellEdit)onAdvanceDraftChange(replayPaymentCell(advanceDraft,direction));
   };
   const [retry,setRetry] = useState(0);
   const [prices,setPrices] = useState<ReadonlyMap<string, number>>();
@@ -60,14 +70,21 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
 
   const report = useMemo(() => {
     try {
-      return buildTeamPaymentForm({team,teams,rooms,main,children,projectName,exportDate:date,unitRates:prices,advance:{period:advanceDraft.period,amount:advanceAmount}});
+      return buildTeamPaymentForm({team,teams,rooms,main,children,projectName,exportDate:date,unitRates:prices,advance:{period:advanceDraft.period,amount:advanceAmount},cellValues});
     } catch {
       return null;
     }
-  },[team,teams,rooms,main,children,projectName,date,prices,advanceDraft.period,advanceAmount]);
+  },[team,teams,rooms,main,children,projectName,date,prices,advanceDraft.period,advanceAmount,cellValues]);
   const formulaValues = useMemo(() => new Map(report?.formulas.map(f=>[f.cell,f.value] as const) ?? []),[report]);
   if(!report) return <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[13px] text-rose-800">Có hạng mục thiếu hoặc trùng mã. Kiểm tra dữ liệu trước khi xem hoặc tải bảng Thanh toán.</p>;
-  return <section data-hnl-team-payment-preview="true" aria-label="Xem trước bảng Thanh toán" className="min-w-0 space-y-2.5 text-[13px]">
+  return <section data-hnl-team-payment-preview="true" aria-label="Xem trước bảng Thanh toán" onKeyDown={e=>{
+    if(!(e.ctrlKey||e.metaKey)||e.altKey||e.nativeEvent.isComposing)return;
+    const key=e.key.toLowerCase();
+    if(key!=='z'&&key!=='y')return;
+    e.stopPropagation();
+    if(e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement)return;
+    e.preventDefault();replay(key==='y'||e.shiftKey?'redo':'undo');
+  }} className="min-w-0 space-y-2.5 text-[13px]">
     <div data-hnl-payment-toolbar className="space-y-2.5 lg:flex lg:flex-wrap lg:items-end lg:justify-between lg:gap-x-4 lg:gap-y-2 lg:space-y-0 lg:rounded-xl lg:border lg:border-indigo-100 lg:bg-indigo-50 lg:p-3">
     <div data-hnl-payment-heading className="flex min-w-0 flex-wrap items-start justify-between gap-2 rounded-xl border border-indigo-100 bg-indigo-50 p-3 text-slate-800 lg:flex-nowrap lg:items-end lg:gap-3 lg:border-0 lg:bg-transparent lg:p-0">
       <div className="min-w-0">
@@ -79,30 +96,16 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
     </div>
     <div className="flex flex-wrap items-end gap-2 rounded-xl border border-slate-200 bg-white p-3 lg:flex-none lg:gap-x-3 lg:border-0 lg:bg-transparent lg:p-0" data-hnl-payment-advance-editor>
       <label className="block text-[12px] font-semibold text-slate-700">Kỳ thanh toán
-        <input data-hnl-payment-period className="mt-1 block min-h-10 min-w-0 max-w-full rounded-lg border border-slate-300 px-2 text-[13px]" type="date" value={advanceDraft.period} disabled={editingAdvance}
+        <input data-hnl-payment-period className="mt-1 block min-h-10 min-w-0 max-w-full rounded-lg border border-slate-300 px-2 text-[13px]" type="date" value={advanceDraft.period} disabled={Boolean(cellEdit)}
           onChange={e=>{if(isAdvancePeriod(e.target.value))onAdvanceDraftChange({...advanceDraft,period:e.target.value});}}/>
       </label>
-      <div className="min-w-0">
-        <p className="text-[12px] font-semibold text-slate-700">Đã ứng kỳ trước (VNĐ)</p>
-        <div className="mt-1 flex items-center gap-1">
-          {editingAdvance ? <>
-            <input autoFocus inputMode="numeric" aria-label="Đã ứng kỳ trước (VNĐ)" aria-invalid={advanceError}
-              className={`h-10 min-w-0 w-36 rounded-lg border px-2 text-[13px] font-bold tabular-nums ${advanceError?'border-rose-500':'border-indigo-300'}`} value={advanceText}
-              onChange={e=>{setAdvanceText(e.target.value);setAdvanceError(false);}}
-              onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();saveAdvance();}if(e.key==='Escape'){e.stopPropagation();setEditingAdvance(false);setAdvanceError(false);}}}/>
-            <button type="button" aria-label="Lưu số đã ứng" title="Lưu" onClick={saveAdvance} data-hnl-inline-edit-action="save" className="h-10 w-10"><Check aria-hidden="true"/></button>
-            <button type="button" aria-label="Hủy sửa số đã ứng" title="Hủy" onClick={()=>{setEditingAdvance(false);setAdvanceError(false);}} data-hnl-inline-edit-action="cancel" className="h-10 w-10"><X aria-hidden="true"/></button>
-          </> : <>
-            <span data-hnl-payment-advance-display className="min-w-0 rounded-lg bg-slate-50 px-2 py-2 text-[13px] tabular-nums">{formatters.money.format(advanceAmount)}</span>
-            <button type="button" aria-label="Sửa số đã ứng" title="Sửa" onClick={()=>{setAdvanceText(String(advanceAmount));setAdvanceError(false);setEditingAdvance(true);}} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-indigo-700 hover:bg-indigo-50"><Edit3 className="h-3.5 w-3.5" aria-hidden="true"/></button>
-          </>}
-        </div>
-      </div>
-      {advanceError&&<p role="alert" className="basis-full text-xs text-rose-700">Nhập số nguyên VNĐ, dùng đúng dấu tách hàng nghìn. Để trống để về 0.</p>}
+      <UndoRedoControls className="mb-1" canUndo={!cellEdit&&history.undo.length>0} canRedo={!cellEdit&&history.redo.length>0}
+        onUndo={()=>replay('undo')} onRedo={()=>replay('redo')}/>
     </div>
     </div>
     {loading && <p role="status" className="text-[12px] text-slate-600">Đang tải đơn giá hiện hành…</p>}
     {error && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">Chưa đọc được đơn giá từ máy chủ. Các ô giá đang để trống. Bấm Tải lại giá để thử lại.</p>}
+    {cellEdit?.error && <p role="alert" className="text-[12px] text-rose-700">{cellEdit.cell.type==='percent'?'Nhập tỷ lệ từ 0 đến 100%.':cellEdit.cell.type==='text'?'Nhập tối đa 240 ký tự.':'Số không hợp lệ. Kiểm tra dấu phân cách và giá trị.'}</p>}
     <div className="max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white" tabIndex={0} aria-label="Bảng Thanh toán chi tiết, cuộn ngang để xem đủ cột">
       <table className="w-full min-w-[900px] border-collapse text-left text-[12px] sm:text-[13px]" data-hnl-team-payment-preview-table="true">
         <thead className="bg-slate-100 font-bold text-slate-900">
@@ -121,11 +124,29 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
             return <tr className={rowStyle} key={i} data-hnl-payment-preview-kind={kind}>
               {values.map((value,c)=>{
                 if(summary&&c>=2&&c<=5)return null;
-                const isManual = (kind==='summaryInput'&&c===6)||(kind==='item'&&(c===5||c===7))
-                  ||(kind==='detail'&&c===3)||(kind==='extra'&&[1,2,3,5,7].includes(c));
-                const style=`${cell} ${c>=3?'whitespace-nowrap text-right tabular-nums':''} ${isManual?'bg-amber-50':''} ${kind==='detail'&&c===1?'pl-5 text-slate-700':''}`;
-                return c===1 ? <th key={columns[c]} scope="row" colSpan={summary?5:1} className={`${style} text-left ${kind==='detail'||kind==='extra'?'font-normal':'font-semibold'}`}>{value}</th>
-                  : <td key={columns[c]} data-hnl-payment-preview-col={columns[c]} className={style}>{cellText(value,c)}</td>;
+
+                const editable=report.editable.get(columns[c]+(i+1));
+                const isEditing=Boolean(editable&&cellEdit?.cell.key===editable.key);
+                const style=`${cell} ${c>=3?'whitespace-nowrap text-right tabular-nums':''} ${editable?'bg-amber-50':''} ${kind==='detail'&&c===1?'pl-5 text-slate-700':''}`;
+                const title=kind==='summaryInput'?'Đã ứng kỳ trước (VNĐ)':String(report.rows[report.headerRow-1][c]);
+                const content=editable&&isEditing&&cellEdit ? <div className="flex min-w-[126px] items-center gap-1">
+                  <input autoFocus data-hnl-payment-edit-input aria-label={'Sửa '+title} aria-invalid={cellEdit.error}
+                    className={`h-9 min-w-0 w-full rounded-lg border px-2 text-[13px] ${cellEdit.error?'border-rose-500':'border-indigo-300'}`}
+                    inputMode={editable.type==='text'?'text':editable.type==='qty'||editable.type==='percent'?'decimal':'numeric'}
+                    maxLength={editable.type==='text'?240:30} value={cellEdit.raw}
+                    onChange={e=>setCellEdit({...cellEdit,raw:e.target.value,error:false})}
+                    onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();saveCell();} if(e.key==='Escape'){e.stopPropagation();setCellEdit(null);}}}/>
+                  <button type="button" aria-label="Lưu ô" title="Lưu" data-hnl-inline-edit-action="save" className="h-9 w-8 shrink-0" onClick={saveCell}><Check aria-hidden="true"/></button>
+                  <button type="button" aria-label="Hủy sửa ô" title="Hủy" data-hnl-inline-edit-action="cancel" className="h-9 w-8 shrink-0" onClick={()=>setCellEdit(null)}><X aria-hidden="true"/></button>
+                </div> : editable ? <button type="button" data-hnl-payment-cell={columns[c]+(i+1)} disabled={Boolean(cellEdit)}
+                  aria-label={title+': '+(value===''?'Trống':cellText(value,c))}
+                  title="Nhấp đúp để sửa" onDoubleClick={()=>beginCell(editable,value)}
+                  onClick={e=>{if(e.detail===0||(e.nativeEvent as PointerEvent).pointerType==='touch')beginCell(editable,value);}}
+                  className="min-h-7 w-full min-w-7 rounded px-0.5 text-inherit [text-align:inherit] hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500">
+                  {value===''?'\u00a0':cellText(value,c)}
+                </button> : c===1?value:cellText(value,c);
+                return c===1 ? <th key={columns[c]} scope="row" colSpan={summary?5:1} className={`${style} text-left ${kind==='detail'||kind==='extra'?'font-normal':'font-semibold'}`}>{content}</th>
+                  : <td key={columns[c]} data-hnl-payment-preview-col={columns[c]} className={style}>{content}</td>;
               })}
             </tr>;
           })}

@@ -4,8 +4,8 @@ import { teamRateKey } from './projectTeamRates.ts';
 import { compareFloorValues, naturalCompare } from './sortUtils.ts';
 
 export type PaymentBasis = 'inspected' | 'constructed' | 'assigned' | 'started';
-export type PaymentDetail = { label:string; quantity:number|null; notStarted:boolean };
-export type PaymentItem = { name:string; unit:string; details:PaymentDetail[]; rateKey?:string };
+export type PaymentDetail = { draftKey:string; label:string; quantity:number|null; notStarted:boolean };
+export type PaymentItem = { draftKey:string; name:string; unit:string; details:PaymentDetail[]; rateKey?:string };
 export type PaymentGroup = { name:string; parentUnit:string; items:PaymentItem[] };
 type Inputs = {
   team:TeamInfo; teams:TeamInfo[]; rooms:RoomProgressItem[];
@@ -39,7 +39,7 @@ export function buildTeamPaymentGroups(input:Inputs):PaymentGroup[] {
   const groups=new Map<string,{group:PaymentGroup;items:Map<string,PaymentItem>}>();
   type RoomOrder={floorId?:string;floorName:string;roomName:string;notStarted:boolean};
   const roomOrder=new WeakMap<PaymentDetail,RoomOrder>();
-  const add=(d:{workCategoryId?:string;workCategoryName:string;floorId?:string;floorName:string;roomName:string},parentUnit:string,itemName:string,unit:string,itemKind:string,quantity:number|null,isUnstarted:boolean)=>{
+  const add=(d:{workCategoryId?:string;workCategoryName:string;floorId?:string;floorName:string;roomName:string},parentUnit:string,itemName:string,unit:string,itemKind:string,detailKey:string,quantity:number|null,isUnstarted:boolean)=>{
     // Parent ID + unit, and child label + unit, not name alone.
     const parentKey=JSON.stringify([d.workCategoryId||nameKey(d.workCategoryName),nameKey(parentUnit)]);
     let groupEntry=groups.get(parentKey);
@@ -52,12 +52,12 @@ export function buildTeamPaymentGroups(input:Inputs):PaymentGroup[] {
     const rateKey=itemKind==='child'?teamRateKey(d.workCategoryId,itemName,unit):undefined;
     const key=JSON.stringify([itemKind,rateKey??[nameKey(itemName),nameKey(unit)]]);
     let item=groupEntry.items.get(key);
-    if(!item){item={name:clean(itemName)||'Hạng mục chưa rõ tên',unit,details:[],rateKey};groupEntry.items.set(key,item);groupEntry.group.items.push(item);}
+    if(!item){item={draftKey:JSON.stringify([parentKey,key]),name:clean(itemName)||'Hạng mục chưa rõ tên',unit,details:[],rateKey};groupEntry.items.set(key,item);groupEntry.group.items.push(item);}
     const roomLabel=[clean(d.floorName),clean(d.roomName)].filter(Boolean).join(' / ')||'Phòng / Khu vực';
     // Display order applies in every export mode. The 0% override still applies
     // only in the started basis, as before.
     const notStarted=basis==='started'&&isUnstarted;
-    const detail={label:roomLabel+(notStarted?' (Chưa thi công)':''),quantity:unit?quantity:null,notStarted};
+    const detail={draftKey:detailKey,label:roomLabel+(notStarted?' (Chưa thi công)':''),quantity:unit?quantity:null,notStarted};
     roomOrder.set(detail,{floorId:d.floorId,floorName:clean(d.floorName),roomName:clean(d.roomName),notStarted:isUnstarted});
     item.details.push(detail);
   };
@@ -71,7 +71,7 @@ export function buildTeamPaymentGroups(input:Inputs):PaymentGroup[] {
     childKeys.add(rowKey);childScope.add(keyFor(d));
     const isUnstarted=d.status!=='Đang làm'&&d.status!=='Đã hoàn thành';
     const eligible=basis==='assigned'||basis==='started'||(d.status==='Đã hoàn thành'&&(basis==='constructed'||d.inspectionStatus==='Đạt nghiệm thu'));
-    add(d,clean(d.parentUnit),d.name,clean(d.unit),'child',eligible?safeQty(d.quantity):0,isUnstarted);
+    add(d,clean(d.parentUnit),d.name,clean(d.unit),'child',rowKey,eligible?safeQty(d.quantity):0,isUnstarted);
   }
   const mainKeys=new Set<string>();
   for(const d of input.main){
@@ -89,7 +89,7 @@ export function buildTeamPaymentGroups(input:Inputs):PaymentGroup[] {
                  title.includes('tấm')||title.includes('bắn')?started(d.boardStatus):
                  started(d.frameStatus)||started(d.boardStatus)));
     const raw=basis==='assigned'||basis==='started'?d.assignedVolume:basis==='constructed'?d.constructedVolume:d.inspectedVolume;
-    add(d,clean(d.unit),'Khối lượng hạng mục chính',clean(d.unit),'main',safeQty(raw),!isStarted);
+    add(d,clean(d.unit),'Khối lượng hạng mục chính',clean(d.unit),'main',key,safeQty(raw),!isStarted);
   }
   return [...groups.values()].map(({group})=>{
     for(const item of group.items)item.details.sort((a,b)=>{
