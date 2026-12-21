@@ -215,7 +215,7 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
   const [auditLoadingMore, setAuditLoadingMore] = useState(false);
   const [auditError, setAuditError] = useState('');
   const [auditHasMore, setAuditHasMore] = useState(false);
-  const [auditLoadedRange, setAuditLoadedRange] = useState<{ projectId: string; startMs: number; endMs: number; label: string } | null>(null);
+  const [auditLoadedRange, setAuditLoadedRange] = useState<{ startMs: number; endMs: number; label: string } | null>(null);
   const [memberAudit, setMemberAudit] = useState<{
     key:string; byEmail:Map<string, number>; truncated:boolean; failed:boolean;
   } | null>(null);
@@ -458,7 +458,7 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
       const unique = Array.from(new Map(normalized.map((log: any) => [String(log.id || `${log.timestamp}-${log.action}`), log])).values())
         .sort((a: any, b: any) => Number(b.timestamp || 0) - Number(a.timestamp || 0)) as AuditLogEntry[];
       setAuditLogs(unique);
-      setAuditLoadedRange({ projectId:selectedPid, startMs: effectiveStart, endMs: baseRange.endMs, label });
+      setAuditLoadedRange({ startMs: effectiveStart, endMs: baseRange.endMs, label });
       setAuditHasMore(unique.length >= AUDIT_PAGE_SIZE);
     };
 
@@ -1381,9 +1381,6 @@ PIN cũ sẽ bị vô hiệu khi thiết bị trực tuyến. Người dùng s�
     ];
     return matchesDisplaySearch(auditSearchTokens, ...haystack);
   });
-  const latestFilteredAuditTime = canReadAudit && !auditLoading && !auditError &&
-    auditLoadedRange?.projectId === selectedPid
-    ? summarizeLatestAudit(filteredAuditLogs, selectedPid, Date.now()).latest : 0;
   const sortedAuditLogs = [...filteredAuditLogs].sort((a, b) => {
     let comparison = 0;
     if (auditSortBy === 'action') {
@@ -2237,7 +2234,7 @@ PIN cũ sẽ bị vô hiệu khi thiết bị trực tuyến. Người dùng s�
                                 <span>{presenceRecencyLabel(presence)}</span>
                                 {presence && <span>· {presenceModuleLabel(presence.module)} · {presenceClientLabel(presence)}</span>}
                               </div>
-                              {presence && presenceLastSeenMs(presence) > 0 && (
+                              {!canReadAudit && presence && presenceLastSeenMs(presence) > 0 && (
                                 <div className="mt-0.5 text-[9.5px] text-slate-500">
                                   Lần cuối hoạt động: {presenceExactTime(presenceLastSeenMs(presence))}
                                 </div>
@@ -2367,14 +2364,9 @@ PIN cũ sẽ bị vô hiệu khi thiết bị trực tuyến. Người dùng s�
                   ? 'Đang tải nhật ký Cloud theo khoảng thời gian đã chọn...'
                   : auditError
                     ? `Không tải được nhật ký: ${auditError}`
-                    : `${auditLoadedRange?.label || 'Chưa tải'} · ${auditLogs.length} bản ghi. Danh sách tải theo khoảng thời gian.`}
+                    : `${auditLoadedRange?.label || 'Chưa tải'} · ${auditLogs.length} bản ghi. Chỉ đọc Cloud khi mở tab Nhật ký.`}
               </div>
 
-              {latestFilteredAuditTime > 0 && (
-                <p data-hnl-audit-latest-visible="true" className="text-[10px] font-semibold text-slate-700">
-                  Thao tác mới nhất trong kết quả đang xem: {formatLatestAuditTime(latestFilteredAuditTime)}
-                </p>
-              )}
               <div className="flex flex-wrap items-center gap-1.5">
                 {([
                   ['today', 'Hôm nay'],
