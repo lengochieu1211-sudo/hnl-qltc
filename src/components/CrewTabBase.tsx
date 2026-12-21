@@ -432,20 +432,31 @@ export const CrewTab: React.FC<CrewTabProps> = ({
   const paymentKeyboardFrame=paymentCellEditing&&activeHistoryKey?paymentKeyboardViewport:null;
   useEffect(()=>{
     if(!paymentKeyboardFrame)return;
-    const frame=requestAnimationFrame(()=>{
+    // Chromium and Android WebView may finish native focus panning after the
+    // resize event. Re-align briefly after the layout settles, without touching
+    // the page's scroll or detaching the editor from its cell.
+    const align=()=>{
       const dialog=teamStatisticsDialogRef.current;
       const input=dialog?.querySelector<HTMLInputElement>('[data-hnl-payment-edit-input]');
       const body=dialog?.querySelector<HTMLElement>('[data-hnl-crew-team-modal-body]');
       const edited=input?.parentElement;
       const rail=input?.closest<HTMLElement>('[data-hnl-payment-scroll]');
       if(!edited||!body||!rail)return;
-      const cell=edited.getBoundingClientRect(), area=body.getBoundingClientRect(), table=rail.getBoundingClientRect();
-      if(cell.bottom+10>area.bottom)body.scrollTop+=cell.bottom+10-area.bottom;
-      else if(cell.top-10<area.top)body.scrollTop+=cell.top-10-area.top;
-      if(cell.right+8>table.right)rail.scrollLeft+=cell.right+8-table.right;
-      else if(cell.left-8<table.left)rail.scrollLeft+=cell.left-8-table.left;
-    });
-    return ()=>cancelAnimationFrame(frame);
+      const area=body.getBoundingClientRect(), table=rail.getBoundingClientRect();
+      const visible=window.visualViewport, top=visible?.offsetTop??0;
+      const bottom=top+(visible?.height??window.innerHeight);
+      const left=visible?.offsetLeft??0, right=left+(visible?.width??window.innerWidth);
+      const cell=edited.getBoundingClientRect();
+      const availableBottom=Math.min(area.bottom, bottom), availableTop=Math.max(area.top,top);
+      if(cell.bottom+8>availableBottom)body.scrollTop+=Math.ceil(cell.bottom+8-availableBottom);
+      else if(cell.top-8<availableTop)body.scrollTop-=Math.ceil(availableTop-cell.top+8);
+      const availableRight=Math.min(table.right,right),availableLeft=Math.max(table.left,left);
+      if(cell.right+8>availableRight)rail.scrollLeft+=Math.ceil(cell.right+8-availableRight);
+      else if(cell.left-8<availableLeft)rail.scrollLeft-=Math.ceil(availableLeft-cell.left+8);
+    };
+    const frame=requestAnimationFrame(align);
+    const late=[50,120,240].map(ms=>window.setTimeout(align,ms));
+    return ()=>{cancelAnimationFrame(frame); late.forEach(id=>window.clearTimeout(id));};
   },[paymentKeyboardFrame]);
   useEffect(()=>{
     onPaymentHistoryScope?.(activeHistoryKey?{key:activeHistoryKey,editing:paymentCellEditing}:null);
