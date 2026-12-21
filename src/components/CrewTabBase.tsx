@@ -3801,12 +3801,15 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                   )}
                 </div>
 
-                <button 
+                <button
+                  type="button"
+                  data-hnl-team-statistics-close="true"
                   onClick={() => setSelectedTeamForDetail(null)}
-                  className="text-slate-400 hover:text-white transition bg-slate-800 hover:bg-slate-700 p-2 rounded-xl shrink-0"
-                  title="Đóng"
+                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-800 text-slate-300 transition hover:bg-slate-700 hover:text-white focus-visible:ring-2 focus-visible:ring-indigo-300"
+                  aria-label="Đóng thống kê đội"
+                  title="Đóng thống kê đội"
                 >
-                  <X className="w-5 h-5" />
+                  <X className="h-5 w-5" aria-hidden="true" />
                 </button>
               </div>
 
@@ -4644,33 +4647,25 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                 )}
               </div>
 
-              {/* Footer */}
-              <div className="bg-white border-t border-slate-200 p-3 grid grid-cols-2 gap-2 sm:flex sm:items-center sm:justify-between shrink-0">
-                <button
-                  type="button"
-                  data-hnl-team-statistics-excel="true"
-                  onClick={() => handleExportTeamStats(team.name)}
-                  className="inline-flex min-h-11 w-full sm:w-28 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-bold text-white disabled:opacity-40 bg-green-600 hover:bg-green-700"
-                  title="Tải báo cáo Excel thống kê chi tiết cho đội thi công này"
-                  aria-label="Excel – xuất thống kê đội này"
-                >
-                  <FileSpreadsheet className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  Excel
-                </button>
+              {/* Only the two task actions belong below the scrollable body. */}
+              <div data-hnl-team-statistics-actions="true"
+                className={`grid shrink-0 ${onOpenTeamRateSheet ? 'grid-cols-2' : 'grid-cols-1'} gap-2 border-t border-slate-200 bg-white p-3 sm:flex sm:items-center sm:justify-end`}>
                 {onOpenTeamRateSheet && (
                   <button type="button" data-hnl-open-project-team-rates="team" onClick={onOpenTeamRateSheet}
-                    className="order-first col-span-2 inline-flex min-h-11 items-center justify-center rounded-xl border border-indigo-200 bg-indigo-50 px-3 text-[13px] font-semibold text-indigo-800 hover:bg-indigo-100 sm:order-none">
+                    className="inline-flex min-h-11 min-w-0 items-center justify-center rounded-xl border border-indigo-200 bg-indigo-50 px-2 text-center text-[13px] font-semibold text-indigo-800 hover:bg-indigo-100 sm:w-36">
                     Đơn giá thi công
                   </button>
                 )}
                 <button
                   type="button"
-                  data-hnl-team-statistics-close="true"
-                  onClick={() => setSelectedTeamForDetail(null)}
-                  className="inline-flex min-h-11 w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl px-2 sm:px-5 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 whitespace-nowrap"
+                  data-hnl-team-statistics-excel="true"
+                  onClick={() => handleExportTeamStats(team.name)}
+                  className="inline-flex min-h-11 w-full sm:w-28 items-center justify-center gap-1.5 rounded-xl px-2 text-[13px] font-bold text-white disabled:opacity-40 bg-green-600 hover:bg-green-700"
+                  title="Tải báo cáo Excel thống kê chi tiết cho đội thi công này"
+                  aria-label="Excel – xuất thống kê đội này"
                 >
-                  <span className="sm:hidden">Đóng</span>
-                  <span className="hidden sm:inline">Đóng thống kê</span>
+                  <FileSpreadsheet className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  Tải Excel
                 </button>
               </div>
             </div>

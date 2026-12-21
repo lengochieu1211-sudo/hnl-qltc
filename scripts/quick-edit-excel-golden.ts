@@ -248,9 +248,9 @@ assert.match(excelExport, /'Đội Thi Công': team\.name/, 'All-team detail she
 assert.doesNotMatch(crew, /bg-emerald-600[\s\S]{0,220}Báo cáo chi tiết tất cả đội/, 'All-team statistics must not remain as a standalone toolbar button');
 const singleTeamExcelAction = crew.match(/<button\s+type="button"\s+data-hnl-team-statistics-excel="true"[\s\S]*?<\/button>/)?.[0] || '';
 assert.ok(singleTeamExcelAction.includes('onClick={() => handleExportTeamStats(team.name)}'), 'Single-team report export must retain its exact team-scoped handler');
-assert.match(crew, /grid grid-cols-2 gap-2 sm:flex sm:items-center sm:justify-between/, 'Team-detail footer must use two balanced mobile columns');
-assert.match(singleTeamExcelAction, /\bExcel\s*<\/button>/, 'Team-detail Excel action uses the same compact Excel label on PC and mobile');
-assert.match(crew, /sm:hidden">Đóng</, 'Team-detail close action must use a compact mobile label');
+assert.match(crew, /data-hnl-team-statistics-actions="true"[\s\S]{0,400}grid-cols-2[\s\S]{0,150}sm:justify-end/, 'Both available team actions share balanced mobile columns and sit right on PC');
+assert.match(singleTeamExcelAction, /Tải Excel\s*<\/button>/, 'Team Excel has the same concise label on PC and mobile');
+assert.match(crew, /data-hnl-team-statistics-close="true"[\s\S]{0,520}aria-label="Đóng thống kê đội"/, 'The team detail uses one accessible close action in its header');
 assert.ok(singleTeamExcelAction.includes('min-h-11 w-full sm:w-28') && singleTeamExcelAction.includes('bg-green-600 hover:bg-green-700'), 'Team-detail Excel fills its mobile column and matches the report format palette and 112x44 desktop size');
 assert.match(crew, /selectedLogStructureGroupId/, 'Crew entry must expose an explicit Khu/Khối selection state');
 assert.match(crew, /Danh sách Tầng bên dưới chỉ hiện trong/, 'Crew entry must explain that floor choices are filtered by Khu/Khối');

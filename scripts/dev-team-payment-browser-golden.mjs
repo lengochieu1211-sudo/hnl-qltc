@@ -4,6 +4,7 @@ import {spawn} from 'node:child_process';
 import {chromium} from 'playwright';
 import * as XLSX from 'xlsx';
 const testProjectRates=process.env.HNL_QA_TEST_PROJECT_RATES==='1';
+const testTeamActions=process.env.HNL_QA_TEST_TEAM_ACTIONS==='1';
 const project='demo-hnl-qltc-dev',pid='qa-isolated-team-payment-project',web='http://127.0.0.1:4179';
 assert.equal(process.env.DEV_AUTO_TEST_ENV,'isolated-emulator');
 assert.equal(process.env.VITE_APP_ENV,'DEV');
@@ -63,6 +64,39 @@ try{
  await action.first().click({timeout:30000});
  await page.locator('[data-hnl-team-statistics-excel]').waitFor({timeout:60000});
  await page.screenshot({path:dir+'/team-statistics.png'});
+ if(testTeamActions){
+  const actions=page.locator('[data-hnl-team-statistics-actions="true"]');
+  const close=page.locator('[data-hnl-team-statistics-close="true"]');
+  const body=page.locator('[data-hnl-crew-team-modal-body="true"]');
+  pass('One close action outside the footer', [await close.count(),await actions.locator('[data-hnl-team-statistics-close]').count()],[1,0]);
+  pass('Footer visual order uses just rate and Excel',await actions.getByRole('button').allTextContents().then(rows=>rows.map(x=>x.trim())),['Đơn giá thi công','Tải Excel']);
+  for(const width of [1440,393,320]){
+   await page.setViewportSize({width,height:width>=1000?900:720});
+   await actions.waitFor({state:'visible'});
+   const buttons=await actions.getByRole('button').evaluateAll(list=>list.map(el=>{
+    const b=el.getBoundingClientRect();return {x:b.x,y:b.y,width:b.width,height:b.height,right:b.right};
+   }));
+   const header=await close.boundingBox();
+   const footer=await actions.boundingBox();
+   assert(header&&footer);
+   pass('Visible 44px hit targets and single same row at '+width,
+    buttons.length===2&&buttons.every(b=>b.height>=44&&b.x>=0&&b.right<=width+1)&&Math.abs(buttons[0].y-buttons[1].y)<=1
+    &&header.width>=44&&header.height>=44&&header.y>=0&&header.y+44<footer.y,true);
+   if(width<1000)pass('Mobile equal width at '+width,Math.abs(buttons[0].width-buttons[1].width)<=1,true);
+   const headerY=header.y;
+   const scroll=await body.evaluate(el=>{
+    const before=el.style.maxHeight;
+    el.style.maxHeight='45px';el.scrollTop=el.scrollHeight;
+    return {scrolled:el.scrollTop,before};
+   });
+   assert(scroll.scrolled>0,'fixture needs a scrollable team report');
+   pass('Header close stays fixed during content scroll at '+width,Math.abs((await close.boundingBox()).y-headerY)<=1,true);
+   await body.evaluate((el,value)=>{el.scrollTop=0;el.style.maxHeight=value;},scroll.before);
+   await page.screenshot({path:dir+'/team-actions-'+width+'.png'});
+  }
+  await page.setViewportSize({width:1440,height:900});
+ }
+
  if(testProjectRates){
   await page.locator('[data-hnl-open-project-team-rates="team"]').click();
   const rateSheet=page.locator('[data-hnl-settings-sheet="project-team-rates"]');
