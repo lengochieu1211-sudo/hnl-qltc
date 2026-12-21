@@ -241,7 +241,24 @@ try{
   await page.evaluate(()=>{localStorage.setItem('app_number_format_preset','dot_comma');window.dispatchEvent(new Event('app_settings_changed'));});
   await grid.getByText('125.000',{exact:false}).waitFor({timeout:30000});
   const second=await readRates();
+
   pass('Overwrite same stable ID, no new history document',[second.length,second[0].name,decode(second[0].fields.revision)],[1,first[0].name,2]);
+  const quickGrid=page.locator('[data-hnl-pc-v32-window="quick-grid"]');
+  const setProjectPrice=async(value,display)=>{
+   await rateSheet.getByRole('button',{name:'Bảng chỉnh nhanh',exact:true}).click();
+   const row=quickGrid.locator('tbody tr').filter({has:page.locator('input[value="Lắp khung"]')}).first();
+   const cell=row.locator('[data-column-key="price"]');
+   await cell.dblclick();
+   await cell.locator('input').fill(value);
+   await cell.locator('input').press('Tab');
+   await quickGrid.getByRole('button',{name:/Lưu giá chung/}).click();
+   await quickGrid.waitFor({state:'hidden'});
+   await grid.getByText(display,{exact:false}).waitFor({timeout:30000});
+  };
+  await setProjectPrice('125100','125.100');
+  const quickRates=await readRates();
+  pass('Quick project rate updates the same stable record',[quickRates.length,quickRates[0].name,decode(quickRates[0].fields.amount)],[1,first[0].name,125100]);
+  await setProjectPrice('125000','125.000');
   await rateSheet.getByRole('button',{name:/Nhập giá Trần QA \/ Lắp khung/}).click();
   const form=rateSheet.locator('form').filter({has:page.getByRole('textbox',{name:'Đơn giá (VNĐ)',exact:true})});
   const formControls=[
@@ -333,7 +350,6 @@ try{
   const advanceButton=advanceCell.locator('[data-hnl-payment-cell]');
   const paymentCell=grid.locator('[data-hnl-payment-preview-kind="summaryFinal"] [data-hnl-payment-preview-col="G"]');
   const editor=preview.locator('[data-hnl-payment-edit-input]');
-  const save=preview.getByRole('button',{name:'Lưu ô',exact:true});
   const dialog=page.locator('[data-hnl-team-statistics-dialog]');
   const undoTitle='Hoàn tác thao tác trước (Ctrl + Z)';
   const redoTitle='Khôi phục thao tác (Ctrl + Y)';
@@ -347,7 +363,7 @@ try{
   pass('Single desktop click does not open cell editor',await editor.count(),0);
   await advanceButton.dblclick();
   await editor.fill('250.000');
-  await save.click();
+  await editor.press('Enter');
   pass('Confirmed advance changes preview and payment due',[await advanceCell.innerText(),await paymentCell.innerText()],['250.000','2.000.000']);
   pass('System undo is enabled after saving payment draft',await anyUndoEnabled(),true);
   await advanceButton.focus();
@@ -368,10 +384,16 @@ try{
   pass('Payment displays grouped currency using the selected preset',[await advanceCell.innerText(),await paymentCell.innerText()],['250,000','2,000,000']);
   await advanceButton.dblclick();
   await editor.fill('250.500');
-  await save.click();
+  await editor.press('Enter');
   pass('Decimal amount is not reinterpreted as grouped whole VND',await editor.getAttribute('aria-invalid'),'true');
   await editor.press('Escape');
   pass('Cancel preserves prior amount',await advanceCell.innerText(),'250,000');
+  await advanceButton.dblclick();
+  await editor.fill('260,000');
+  await editor.evaluate(el=>el.blur());
+  pass('Blur commits a valid payment input without extra buttons',await advanceCell.innerText(),'260,000');
+  await advanceButton.focus();
+  await page.keyboard.press('Control+z');
   await page.evaluate(()=>{localStorage.setItem('app_number_format_preset','dot_comma');window.dispatchEvent(new Event('app_settings_changed'));});
   await page.screenshot({path:dir+'/team-payment-preview-desktop.png'});
   await page.setViewportSize({width:393,height:852});
@@ -386,8 +408,6 @@ try{
   await page.setViewportSize({width:393,height:380});
   const tabRail=page.locator('[data-hnl-pc-deep-tabs="crew-team-detail"]');
   await tabRail.waitFor({state:'hidden'});
-  const saveInline=preview.getByRole('button',{name:'Lưu ô',exact:true});
-  const cancelInline=preview.getByRole('button',{name:'Hủy sửa ô',exact:true});
   await page.waitForFunction(()=>{
     const row=document.querySelector('[data-hnl-payment-edit-input]')?.parentElement;
     const frame=document.querySelector('[data-hnl-payment-keyboard-frame="true"]');
@@ -399,10 +419,11 @@ try{
   });
   pass('Phone keeps editor in the original yellow cell when keyboard shrinks viewport',
     await advanceCell.locator('[data-hnl-payment-edit-input]').count(),1);
-  pass('Phone keyboard focus keeps both commit and cancel inside visible screen',await Promise.all([saveInline,cancelInline].map(locator=>locator.evaluate(el=>{
-    const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight&&r.left>=0&&r.right<=innerWidth;
-  }))),[true,true]);
-  await cancelInline.click();
+  pass('Phone inline editor uses keyboard Done without duplicate actions',
+    [await editor.getAttribute('enterkeyhint'),await preview.getByRole('button',{name:/Lưu ô|Hủy sửa ô/}).count()],['done',0]);
+  await editor.fill('250.000');
+  await editor.press('Enter');
+  await editor.waitFor({state:'hidden'});
   await page.setViewportSize({width:393,height:852});
   await tabRail.waitFor({state:'visible'});
   await page.screenshot({path:dir+'/team-payment-preview-phone.png'});
@@ -454,13 +475,31 @@ try{
    const put=async (col,value)=>{
     await button(col).dblclick();
     await page.locator('[data-hnl-payment-edit-input]').fill(value);
-    await page.getByRole('button',{name:'Lưu ô',exact:true}).click();
+    await page.locator('[data-hnl-payment-edit-input]').press('Enter');
    };
    const rowExtra=find('PHÁT SINH KHÁC')+1;
    await put('F'+active,'130.000');
    pass('Item percentage is read-only in the preview',await button('H'+active).count(),0);
-   await put('H'+(active+1),'80');
-   await put('D'+(active+1),'1,5');
+
+   await page.locator('[data-hnl-team-payment-preview]').getByRole('button',{name:'Bảng chỉnh nhanh',exact:true}).click();
+   const quickPayment=page.locator('[data-hnl-pc-v32-window="quick-grid"]');
+   const qr=quickPayment.locator('tbody tr').filter({has:page.locator('input[value*="QA-R101"]')}).first();
+   for(const [col,value] of [['H','80'],['D','1,5']]){
+    const cell=qr.locator('[data-column-key="'+col+'"]');
+    await cell.dblclick();
+    await cell.locator('input').fill(value);
+    await cell.locator('input').press('Tab');
+   }
+   pass('Quick payment does not create new rows or remove rooms',
+    [await quickPayment.getByRole('button',{name:/Thêm dòng/}).count(),await quickPayment.getByRole('button',{name:/Xóa dòng/}).count()],[0,0]);
+   await quickPayment.getByRole('button',{name:/Lưu bản nháp/}).click();
+   await quickPayment.waitFor({state:'hidden'});
+   pass('Quick payment saves percent and quantity into the same draft',[
+    (await button('H'+(active+1)).innerText()).trim(),(await button('D'+(active+1)).innerText()).trim()],['80%','1,5']);
+   await button('H'+(active+1)).focus();
+   await page.keyboard.press('Control+z');
+   pass('Quick payment batch undoes together',[(await button('H'+(active+1)).innerText()).trim(),(await button('D'+(active+1)).innerText()).trim()],['90%','']);
+   await page.keyboard.press('Control+y');
    await put('B'+rowExtra,'=TÊN THỬ');
    await put('C'+rowExtra,'m²');
    await put('D'+rowExtra,'2');
