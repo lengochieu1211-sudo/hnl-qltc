@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Banknote, Search } from 'lucide-react';
 import type { FloorPlan, RoomProgressItem, WorkVolume } from '../types';
 import { getProjectTeamRateItems } from '../utils/teamUtils';
+import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import { collectTeamRateItems, isTeamUnitRate, resolveTeamRateItems,
   type EligibleTeamRateItem, type TeamRateVersion } from '../utils/projectTeamRates';
 import { planTeamRateRestore, rateRestoreFingerprint, readTeamRateBackup } from '../utils/projectTeamRateBackup';
@@ -11,7 +12,7 @@ import { SettingsFeatureSheet } from './SettingsFeatureSheet';
 
 type Props = {
   projectId: string; uid: string; projectName: string; floorPlans: FloorPlan[];
-  rooms: RoomProgressItem[]; workVolumes: WorkVolume[]; onClose: () => void;
+  rooms: RoomProgressItem[]; workVolumes: WorkVolume[]; onClose: () => void; restoreInline?: boolean;
 };
 const money = new Intl.NumberFormat('vi-VN');
 const PAGE_SIZE = 25;
@@ -19,7 +20,7 @@ const control = 'min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-w
 const secondary = 'inline-flex min-h-11 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 px-3 text-[13px] font-semibold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50';
 const primary = 'inline-flex min-h-11 items-center justify-center rounded-lg bg-indigo-600 px-3 text-[13px] font-semibold text-white hover:bg-indigo-700 disabled:opacity-50';
 
-export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, rooms, workVolumes, onClose }: Props) {
+export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, rooms, workVolumes, onClose, restoreInline = false }: Props) {
   const [versions, setVersions] = useState<TeamRateVersion[] | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [reload, setReload] = useState(0);
@@ -35,8 +36,7 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
   const [encrypted, setEncrypted] = useState<Parameters<typeof decryptBackupData>[0] | null>(null);
   const [password, setPassword] = useState('');
   const [backupPage, setBackupPage] = useState(1);
-  const [backupOpen, setBackupOpen] = useState(false);
-  useEffect(()=>{setBackup(null);setEncrypted(null);setPassword('');setBackupOpen(false);setBackupPage(1);},[projectId,uid]);
+  useEffect(()=>{setBackup(null);setEncrypted(null);setPassword('');setBackupPage(1);},[projectId,uid]);
   const identity=useRef({projectId,uid});
   identity.current={projectId,uid};
   const isSameIdentity=()=>identity.current.projectId===projectId && identity.current.uid===uid;
@@ -46,8 +46,8 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
   const resolved = useMemo(() => resolveTeamRateItems(versions ?? [],items), [versions,items]);
   const latest = resolved.rows;
   const filtered = useMemo(() => {
-    const tokens = search.normalize('NFC').toLocaleLowerCase('vi-VN').trim().split(/\s+/u).filter(Boolean);
-    return items.filter(i=>tokens.every(token=>`${i.workCategoryName} ${i.name} ${i.unit}`.normalize('NFC').toLocaleLowerCase('vi-VN').includes(token)));
+    const tokens = displaySearchTokens(search);
+    return items.filter(item=>matchesDisplaySearch(tokens,item.workCategoryName,item.name,item.unit));
   }, [items,search]);
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const visiblePage = Math.min(page,totalPages);
@@ -128,10 +128,9 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
     } finally { writing.current = false; setBusy(false); }
   };
 
-  return (
-    <SettingsFeatureSheet open onClose={onClose} beforeClose={()=>!writing.current && (!edit || window.confirm('Đóng và bỏ phần đang nhập?'))}
-      sheetKey="project-team-rates" icon={Banknote} title="Đơn giá thi công" description={`${projectName} · Bảng giá chung cho mọi đội`}>
-      <p className="text-[13px] leading-5 text-slate-600">Mỗi hạng mục dùng giá mới nhất, không đặt ngày áp dụng. Lưu giá để liên kết ID công việc; đổi tên vẫn giữ giá nếu hạng mục chính và ĐVT không đổi.</p>
+  const contents = (
+    <>
+      {!restoreInline && <p className="text-[13px] leading-5 text-slate-600">Mỗi hạng mục dùng đơn giá mới nhất.</p>}
       {message && <p role={message.error ? 'alert' : 'status'} className={`rounded-lg px-3 py-2 text-[13px] ${message.error?'bg-rose-50 text-rose-800':'bg-emerald-50 text-emerald-800'}`}>{message.text}</p>}
       {loadError ? (
         <div role="alert" className="space-y-2 text-[13px] text-slate-700">
@@ -140,12 +139,8 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
         </div>
       ) : versions === null ? <p role="status" className="text-[13px] text-slate-600">Đang tải bảng giá…</p> : (
         <>
-          <section className="rounded-xl border border-slate-200 p-3 text-[13px]" data-hnl-rate-backup-panel>
-            <button type="button" className={secondary} disabled={busy||Boolean(edit)} onClick={()=>{setBackupOpen(v=>!v);setBackup(null);setEncrypted(null);setPassword('');setMessage(null);}}>
-              {backupOpen?'Đóng đối chiếu JSON':'Đối chiếu JSON'}
-            </button>
-            {backupOpen && <div className="mt-3 space-y-2">
-              <p className="text-slate-600">Chọn bản sao JSON của đúng dự án. Chỉ phục hồi từng giá thiếu có ID khớp; giá hiện tại (kể cả 0 hoặc ngừng áp giá) không bị ghi đè.</p>
+          {restoreInline ? <section className="space-y-2 rounded-xl border border-slate-200 p-3 text-[13px]" data-hnl-rate-backup-panel>
+              <p className="text-slate-600">Chọn bản sao JSON của dự án này. Chỉ khôi phục giá còn thiếu, không ghi đè giá hiện tại.</p>
               <label className="block text-slate-700 font-medium">Tệp sao lưu JSON
                 <input aria-label="Tệp sao lưu JSON" type="file" accept=".json,application/json" disabled={busy||Boolean(edit)} className="mt-1 block w-full min-w-0 text-[13px]" onChange={e=>{const f=e.target.files?.[0];e.target.value='';void loadBackup(f);}}/>
               </label>
@@ -168,8 +163,7 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
                   <button type="button" className={secondary} disabled={backupPage*PAGE_SIZE>=preview.length} onClick={()=>setBackupPage(p=>p+1)}>Sau</button>
                 </div>}
               </>}
-            </div>}
-          </section>
+          </section> : <>
           {resolved.unmatched.length>0 && <details className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-[13px] text-amber-900">
             <summary className="cursor-pointer font-medium">{resolved.unmatched.length} giá cũ chưa xác định được hạng mục hiện tại</summary>
             <ul className="mt-2 space-y-1 break-words">{resolved.unmatched.map(r=><li key={r.id}>{r.categoryId} / {r.childName} · {r.unit}: {r.amount===null?'Ngừng áp giá':money.format(r.amount)+' VNĐ'}</li>)}</ul>
@@ -188,11 +182,10 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
               </div>
             </div>
           </form>}
-          <div className="min-w-0">
-            <label className="flex min-w-0 items-center gap-2 text-slate-500">
-              <Search className="h-4 w-4 shrink-0" aria-hidden="true"/>
-              <input className={control} aria-label="Tìm hạng mục hoặc đơn vị" placeholder="Tìm hạng mục hoặc đơn vị" value={search} onChange={e=>{setSearch(e.target.value);setPage(1);}}/>
-            </label>
+          <div className="relative min-w-0">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true"/>
+            <input type="search" className="min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-[13px] text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              aria-label="Tìm hạng mục hoặc đơn vị" placeholder="Tìm hạng mục hoặc đơn vị" value={search} onChange={e=>{setSearch(e.target.value);setPage(1);}}/>
           </div>
           {filtered.length === 0 ? <p className="rounded-xl border border-dashed border-slate-300 p-4 text-[13px] text-slate-600">
             {items.length?'Không tìm thấy hạng mục phù hợp.':'Chưa có hạng mục con xác định được hạng mục chính và đơn vị.'}
@@ -213,11 +206,11 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
                   <td className="col-start-1 row-start-3 min-w-0 break-words px-3 py-2 tabular-nums text-slate-700 sm:text-right">{rate?.amount == null?'—':money.format(rate.amount)}<span className="sm:hidden"> VNĐ</span>
                     {match?.conflict ? <span className="block text-[12px] text-rose-700">Trùng mã giá – chưa áp dụng</span> :
                       !item.stageRefs.length ? <span className="block text-[12px] text-amber-700">Thiếu ID công việc</span> :
-                      rate && rate.kind!=='current' ? <span className="block text-[12px] text-amber-700">Giá cũ – lưu lại để liên kết ID</span> :
+                      rate && rate.kind!=='current' ? <span className="block text-[12px] text-amber-700">Giá cũ</span> :
                       match?.shared ? <span className="block text-[12px] text-slate-600">Dùng chung mã giá</span> : null}
                   </td>
                   <td className="col-start-2 row-start-3 px-3 py-2 text-right"><button type="button" disabled={busy||Boolean(edit)||!item.stageRefs.length||Boolean(match?.conflict)} className={secondary}
-                    aria-label={`Nhập giá ${item.workCategoryName} / ${item.name} (${item.unit})`} onClick={()=>startEdit(item)}>{rate && rate.kind!=='current'?'Liên kết ID':rate?.amount==null?'Nhập giá':'Sửa giá'}</button></td>
+                    aria-label={`Nhập giá ${item.workCategoryName} / ${item.name} (${item.unit})`} onClick={()=>startEdit(item)}>{rate && rate.kind!=='current'?'Cập nhật giá cũ':rate?.amount==null?'Nhập giá':'Sửa giá'}</button></td>
                 </tr>;
               })}</tbody>
             </table>
@@ -227,8 +220,17 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
             <span>Trang {visiblePage}/{totalPages}</span>
             <button type="button" className={secondary} disabled={visiblePage===totalPages} onClick={()=>setPage(visiblePage+1)}>Sau</button>
           </div>}
+          </>}
         </>
       )}
+    </>
+  );
+
+  if (restoreInline) return contents;
+  return (
+    <SettingsFeatureSheet open onClose={onClose} beforeClose={()=>!writing.current && (!edit || window.confirm('Đóng và bỏ phần đang nhập?'))}
+      sheetKey="project-team-rates" icon={Banknote} title="Đơn giá thi công" description={`${projectName} · Bảng giá chung cho mọi đội`}>
+      {contents}
     </SettingsFeatureSheet>
   );
 }

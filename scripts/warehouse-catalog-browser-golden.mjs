@@ -220,6 +220,15 @@ for(const size of [{width:1280,height:800},{width:393,height:852}]) for(const da
  const materialSummary=materialHistory.locator('summary.hnl-native-disclosure');
  const materialVoucher=materialHistory.locator('[data-hnl-team-material-voucher="FLOW-OUT-MAT-001"]');
  await materialSummary.waitFor({state:'visible'});
+ const qtyFonts=await materialSummary.evaluate(el=>[el,el.closest('td').previousElementSibling].map(node=>{
+   const css=getComputedStyle(node); return [css.fontSize,css.fontWeight,css.lineHeight];
+ }));
+ assert.deepEqual(qtyFonts[0],qtyFonts[1],label+': clickable material quantity uses the adjacent amount typography');
+ if(size.width>=500){
+   const stretch=await page.addStyleTag({content:'[data-hnl-team-material-table] tbody td {font-size:12.5px;line-height:18px}'});
+   assert.equal(await materialSummary.evaluate(el=>getComputedStyle(el).fontSize),'12.5px',label+': accepts desktop table font override');
+   await stretch.evaluate(node=>node.remove());
+ }
  assert.equal(await materialHistory.count(),1,label+': single material voucher is missing its disclosure');
  assert.equal(await materialHistory.evaluate(el=>el.open),false,label+': material disclosure should initially be closed');
  assert.match((await materialSummary.innerText()).trim(),/^\d[\d.,]*$/u,label+': only the issued quantity is shown');
@@ -271,6 +280,10 @@ for(const size of [{width:1280,height:800},{width:393,height:852}]) for(const da
  const equipmentVoucher=page.locator('[data-hnl-team-equipment-voucher="FLOW-OUT-EQUIP-002"]');
  await equipmentVoucher.waitFor({state:'visible'});
  assert.equal((await equipmentVoucher.innerText()).trim(),'2',label+': single equipment voucher shows only its issued quantity');
+ const eqFonts=await equipmentVoucher.evaluate(el=>[el,el.closest('td')].map(node=>{
+   const css=getComputedStyle(node); return [css.fontSize,css.fontWeight,css.lineHeight];
+ }));
+ assert.deepEqual(eqFonts[0],eqFonts[1],label+': clickable equipment quantity inherits typography from its cell');
  await equipmentVoucher.click();
  await page.locator('[data-hnl-fixture-active-tab="warehouse"]').waitFor({state:'visible'});
  const directEquipment=page.locator('[data-hnl-warehouse-direct-voucher="true"]');
