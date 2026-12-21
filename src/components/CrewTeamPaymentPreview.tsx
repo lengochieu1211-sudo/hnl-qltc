@@ -93,11 +93,9 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
         </div>
       </div>
       {advanceError&&<p role="alert" className="basis-full text-xs text-rose-700">Nhập số tiền nguyên từ 0 trở lên. Để trống để về 0.</p>}
-      <p className="basis-full text-[12px] text-slate-600">Mặc định 0, chỉ lưu trong phiên. Excel lấy số của kỳ này.</p>
     </div>
     {loading && <p role="status" className="text-[12px] text-slate-600">Đang tải đơn giá hiện hành…</p>}
     {error && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">Chưa đọc được đơn giá từ máy chủ. Các ô giá đang để trống. Bấm Tải lại giá để thử lại.</p>}
-    <p className="text-[12px] text-slate-600 lg:hidden">Vuốt ngang bảng để xem đơn giá và thành tiền.</p>
     <div className="max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white" tabIndex={0} aria-label="Bảng Thanh toán chi tiết, cuộn ngang để xem đủ cột">
       <table className="w-full min-w-[900px] border-collapse text-left text-[12px] sm:text-[13px]" data-hnl-team-payment-preview-table="true">
         <thead className="bg-slate-100 font-bold text-slate-900">

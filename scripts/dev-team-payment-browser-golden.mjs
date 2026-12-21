@@ -251,7 +251,7 @@ try{
     await grid.locator('[data-hnl-payment-preview-kind="summaryFinal"] [data-hnl-payment-preview-col="G"]').innerText(),
     await preview.locator('input, select, textarea').count()],['0%','0','2.250.000',1]);
   pass('Compact payment title',await preview.getByRole('heading',{name:'Phiếu tạm ứng',exact:true}).count(),1);
-  pass('Draft lifetime and Excel period are disclosed',await preview.getByText('Mặc định 0, chỉ lưu trong phiên. Excel lấy số của kỳ này.',{exact:true}).count(),1);
+  pass('Redundant draft and swipe notes are removed',await preview.getByText(/Mặc định 0, chỉ lưu trong phiên|Vuốt ngang bảng để xem đơn giá/).count(),0);
   const period=preview.getByLabel('Kỳ thanh toán');
   const dateFont=()=>period.evaluate(el=>[getComputedStyle(el).fontSize,getComputedStyle(el,'::-webkit-datetime-edit').fontSize]);
   pass('Desktop payment period text matches the adjacent 13px value',await dateFont(),['13px','13px']);
