@@ -1710,7 +1710,7 @@ namespace QLTCAnPhu
                 Color fill = contrast ? (active ? SystemColors.Highlight : SystemColors.Window)
                     : active ? colors.SurfaceAlt : colors.Surface;
                 Color ink = contrast ? (active ? SystemColors.HighlightText : SystemColors.WindowText)
-                    : active ? (colors.IsDark ? colors.Text : colors.Primary) : colors.TextMuted;
+                    : active ? (colors.IsDark ? colors.Text : colors.Primary) : colors.Text;
                 Color border = contrast ? ink : active ? colors.Primary : colors.Border;
                 float scale = Math.Min(Width, Height) / 42F;
                 g.Clear(fill);
@@ -1719,20 +1719,25 @@ namespace QLTCAnPhu
                 using (var outline = new Pen(border, Math.Max(1F, scale)))
                     g.DrawPath(outline, tile);
 
-                // Two offset slider rails, aligned on a 20px glyph grid. Thin
-                // round strokes and open rails keep the control legible at 100%.
+                // Continuous rails with round knobs on a 20-unit glyph grid.
+                // Match the approved 42px light/dark preview without a raster asset.
                 var saved = g.Save();
                 g.TranslateTransform(Width / 2F - 10F * scale, Height / 2F - 10F * scale);
                 g.ScaleTransform(scale, scale);
-                using (var glyph = new Pen(ink, 1.6F))
+                using (var glyph = new Pen(ink, 2.2F))
+                using (var knockout = new SolidBrush(fill))
+                using (var knobs = new SolidBrush(ink))
                 {
                     glyph.StartCap = glyph.EndCap = LineCap.Round;
-                    g.DrawLine(glyph, 2F, 6F, 6.4F, 6F);
-                    g.DrawLine(glyph, 10.4F, 6F, 18F, 6F);
-                    g.DrawLine(glyph, 8.4F, 3.4F, 8.4F, 8.6F);
-                    g.DrawLine(glyph, 2F, 14F, 10.1F, 14F);
-                    g.DrawLine(glyph, 14.1F, 14F, 18F, 14F);
-                    g.DrawLine(glyph, 12.1F, 11.4F, 12.1F, 16.6F);
+                    g.DrawLine(glyph, 0F, 5F, 20F, 5F);
+                    g.DrawLine(glyph, 0F, 15F, 20F, 15F);
+
+                    g.FillEllipse(knockout, 1.3F, 0.3F, 9.4F, 9.4F);
+                    g.FillEllipse(knockout, 9.3F, 10.3F, 9.4F, 9.4F);
+                    g.FillEllipse(knobs, 2.5F, 1.5F, 7F, 7F);
+                    g.FillEllipse(knobs, 10.5F, 11.5F, 7F, 7F);
+                    g.FillEllipse(knockout, 4.55F, 3.55F, 2.9F, 2.9F);
+                    g.FillEllipse(knockout, 12.55F, 13.55F, 2.9F, 2.9F);
                 }
                 g.Restore(saved);
                 if (Focused && ShowFocusCues)
