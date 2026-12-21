@@ -187,6 +187,8 @@ try{
   pass('Rate edit confirms and cancels via icons',[await rateSheet.locator('[data-hnl-rate-edit-commit] svg').count(),await rateSheet.locator('[data-hnl-rate-edit-cancel] svg').count()],[1,1]);
   const priceInput=rateSheet.getByRole('textbox',{name:'Đơn giá (VNĐ)'});
   pass('Desktop amount is 12px type and 32px high',await priceInput.evaluate(el=>[getComputedStyle(el).fontSize,el.offsetHeight]),['12px',32]);
+  const rateLabelGap=()=>priceInput.evaluate(el=>Math.round(el.getBoundingClientRect().top-el.previousElementSibling.getBoundingClientRect().bottom));
+  pass('Desktop unit price label has a 4px gap',await rateLabelGap(),4);
   const priceIcons=rateSheet.locator(':is([data-hnl-rate-edit-commit], [data-hnl-rate-edit-cancel]) svg');
   const exactIconSize=()=>priceIcons.evaluateAll(all=>all.map(el=>[Math.round(el.getBoundingClientRect().width),Math.round(el.getBoundingClientRect().height)]));
   pass('Both editor glyphs are 14px, not oversized',await exactIconSize(),[[14,14],[14,14]]);
@@ -252,6 +254,7 @@ try{
   }
   await page.setViewportSize({width:393,height:852});
   pass('Phone glyphs are compact while hit targets stay accessible',await exactIconSize(),[[14,14],[14,14]]);
+  pass('Phone unit price label has a 4px gap',await rateLabelGap(),4);
   pass('Phone unit-price input matches the 13px settings typography',await priceInput.evaluate(el=>getComputedStyle(el).fontSize),'13px');
   for (const label of ['Tìm hạng mục hoặc đơn vị']){
    pass('Phone '+label+' stays consistent at 13px',await rateSheet.getByLabel(label).evaluate(el=>getComputedStyle(el).fontSize),'13px');

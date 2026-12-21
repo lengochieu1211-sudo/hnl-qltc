@@ -179,8 +179,9 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
             <p className="mb-2 break-words text-[13px] font-bold text-slate-900">{edit.workCategoryName} / {edit.name} · {edit.unit}</p>
             <div className="flex flex-wrap items-end gap-2">
               <div className="flex w-full min-w-0 items-end gap-1 @min-[540px]:w-[272px]">
-                <label className="min-w-0 flex-1 text-[13px] font-medium text-slate-700">Đơn giá (VNĐ)
-                  <input autoFocus inputMode="numeric" aria-label="Đơn giá (VNĐ)" data-hnl-rate-amount className={`${control} block font-bold`} value={value} onChange={e=>setValue(e.target.value)} maxLength={17} disabled={busy}/>
+                <label className="min-w-0 flex-1 text-[13px] font-medium text-slate-700">
+                  <span data-hnl-rate-amount-label className="block">Đơn giá (VNĐ)</span>
+                  <input autoFocus inputMode="numeric" aria-label="Đơn giá (VNĐ)" data-hnl-rate-amount className={`${control} mt-[4px] block font-bold`} value={value} onChange={e=>setValue(e.target.value)} maxLength={17} disabled={busy}/>
                 </label>
                 <button disabled={busy} type="submit" aria-label="Lưu đơn giá" title="Lưu đơn giá" aria-busy={busy}
                   data-hnl-inline-edit-action="save" data-hnl-rate-edit-commit className="disabled:opacity-50"><Check aria-hidden="true"/></button>
