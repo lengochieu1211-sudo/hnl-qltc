@@ -1,4 +1,4 @@
-name: HNL QLTC Windows Classic More TEST
+name: HNL QLTC Windows Smooth More TEST
 # DEV certification trigger 2026-09-13 for lifecycle/RBAC/financial/media hardening + Material Need multi-scope.
 
 on:
@@ -266,6 +266,6 @@ jobs:
             HNL-QLTC-Windows-DEV.exe
             HNL-QLTC-DEV-Setup.exe
             icon-golden-evidence/**
-            webview2-runtime-evidence/classic-more-ellipsis.png
+            webview2-runtime-evidence/classic-more-ellipsis*.png
           if-no-files-found: error
           retention-days: 30

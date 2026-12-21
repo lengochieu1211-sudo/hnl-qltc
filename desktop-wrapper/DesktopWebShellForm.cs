@@ -1377,6 +1377,18 @@ namespace QLTCAnPhu
                             floatingToolsButton.DrawToBitmap(iconSample, floatingToolsButton.ClientRectangle);
                             iconSample.Save(Path.Combine(Path.GetDirectoryName(smokeFile), "classic-more-ellipsis.png"), ImageFormat.Png);
                         }
+                        foreach (int dpi in new[] { 96, 120, 144 })
+                        {
+                            int px = (int)Math.Round(42F * dpi / 96F, MidpointRounding.AwayFromZero);
+                            using (var sample = new FloatingToolsButton())
+                            using (var rendered = new Bitmap(px, px))
+                            {
+                                sample.Size = new Size(px, px);
+                                sample.SetTheme(theme);
+                                sample.DrawToBitmap(rendered, sample.ClientRectangle);
+                                rendered.Save(Path.Combine(Path.GetDirectoryName(smokeFile), "classic-more-ellipsis-" + dpi + ".png"), ImageFormat.Png);
+                            }
+                        }
                         finish("READY|" + Program.GetReleaseTag() + "|FLOATING_TOOLS_OK|FLOATING_TOGGLE_OK|FLOATING_MOUSE_OK");
                         if (embeddedRuntime != null) embeddedRuntime.AllowCiRuntimeProbe();
                         return;
@@ -1984,17 +1996,40 @@ namespace QLTCAnPhu
                 Color border = contrast ? ink : active ? colors.Primary : colors.Border;
                 float scale = Math.Min(Width, Height) / 42F;
                 g.Clear(fill);
+                // Paint at an integer multiple of the device-pixel size and reduce once.
+                // The anti-aliased outline is inset so the native Window Region cannot
+                // clip its fractional edge at 125% or 150% scaling.
+                const int oversample = 4;
+                using (var glyphLayer = new Bitmap(Width * oversample, Height * oversample, PixelFormat.Format32bppPArgb))
+                {
+                    using (var hi = Graphics.FromImage(glyphLayer))
+                    {
+                        hi.Clear(fill);
+                        hi.ScaleTransform(oversample, oversample);
+                        hi.SmoothingMode = SmoothingMode.AntiAlias;
+                        hi.PixelOffsetMode = PixelOffsetMode.Half;
+                        float inset = Math.Max(1.65F, 1.65F * scale);
+                        using (var tile = TileShape(inset, inset, Width - 2F * inset, Height - 2F * inset, 8.1F * scale))
+                        using (var outline = new Pen(border, Math.Max(1F, scale)))
+                            hi.DrawPath(outline, tile);
+                        float dot = Math.Max(3.25F, 3.6F * scale);
+                        float gap = Math.Max(5F, (float)Math.Round(6.7F * scale));
+                        float centerX = (float)Math.Floor(Width / 2F) + (Width % 2 == 0 ? 0F : 0.5F);
+                        float centerY = (float)Math.Floor(Height / 2F) + (Height % 2 == 0 ? 0F : 0.5F);
+                        using (var brush = new SolidBrush(ink))
+                            for (int i = -1; i <= 1; i++)
+                                hi.FillEllipse(brush, centerX + i * gap - dot / 2F, centerY - dot / 2F, dot, dot);
+                    }
+                    var state = g.Save();
+                    try
+                    {
+                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        g.PixelOffsetMode = PixelOffsetMode.Half;
+                        g.DrawImage(glyphLayer, ClientRectangle, 0, 0, glyphLayer.Width, glyphLayer.Height, GraphicsUnit.Pixel);
+                    }
+                    finally { g.Restore(state); }
+                }
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                using (var tile = TileShape(0.75F, 0.75F, Width - 1.5F, Height - 1.5F, 9.3F * scale))
-                using (var outline = new Pen(border, Math.Max(1F, scale)))
-                    g.DrawPath(outline, tile);
-
-                // Match the standard More ellipsis, sized from the actual DPI-scaled tile.
-                float dot = Math.Max(2.5F, 3.2F * scale), gap = 6.2F * scale;
-                float centerX = Width / 2F, centerY = Height / 2F;
-                using (var brush = new SolidBrush(ink))
-                    for (int i = -1; i <= 1; i++)
-                        g.FillEllipse(brush,centerX + i * gap - dot / 2F,centerY - dot / 2F,dot,dot);
                 if (Focused && ShowFocusCues)
                 {
                     using (var focus = TileShape(3F, 3F, Width - 6F, Height - 6F, 6F * scale))

@@ -35,8 +35,10 @@ try {
   $final = (Get-Content -Raw -LiteralPath $marker).Trim()
   if (-not $final.StartsWith('READY|')) { throw "Unexpected WebView2 marker: $final" }
   if ($Channel -eq 'DEV' -and $env:HNL_QLTC_REQUIRE_CLASSIC_MORE_EVIDENCE -eq '1') {
-    $sample = Join-Path $evidence 'classic-more-ellipsis.png'
-    if (-not (Test-Path -LiteralPath $sample) -or (Get-Item -LiteralPath $sample).Length -lt 100) { throw 'Classic More visual evidence missing' }
+    foreach ($file in @('classic-more-ellipsis.png','classic-more-ellipsis-96.png','classic-more-ellipsis-120.png','classic-more-ellipsis-144.png')) {
+      $sample = Join-Path $evidence $file
+      if (-not (Test-Path -LiteralPath $sample) -or (Get-Item -LiteralPath $sample).Length -lt 100) { throw "Classic More visual evidence missing: $file" }
+    }
   }
   if ($Channel -eq 'DEV' -and $final -notmatch '\|FLOATING_TOOLS_OK\|FLOATING_TOGGLE_OK\|FLOATING_MOUSE_OK\|PID=') { throw "DEV floating-tools layout or toggle evidence missing: $final" }
 
