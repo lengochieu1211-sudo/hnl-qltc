@@ -316,8 +316,24 @@ try{
   const dateFont=()=>period.evaluate(el=>[getComputedStyle(el).fontSize,getComputedStyle(el,'::-webkit-datetime-edit').fontSize]);
   pass('Desktop payment period text matches the adjacent 13px value',await dateFont(),['13px','13px']);
   pass('Payment period is still a native date input',await period.getAttribute('type'),'date');
+  const paymentToolbarLayout=()=>preview.locator('[data-hnl-payment-toolbar]').evaluate(el=>{
+   const box=node=>node.getBoundingClientRect();
+   const heading=box(el.querySelector('[data-hnl-payment-heading]'));
+   const reload=box(el.querySelector('[data-hnl-payment-heading] button'));
+   const editor=box(el.querySelector('[data-hnl-payment-advance-editor]'));
+   const date=box(el.querySelector('[data-hnl-payment-period]'));
+   const advance=box(el.querySelector('[data-hnl-payment-advance-display],input[aria-label="Đã ứng kỳ trước (VNĐ)"]'));
+   return {oneRow:reload.right<=date.left&&date.right<=advance.left&&Math.abs(reload.bottom-date.bottom)<=2&&Math.abs((date.top+date.bottom)-(advance.top+advance.bottom))<=4,
+           stacked:heading.bottom<editor.top,fit:el.scrollWidth<=el.clientWidth+1};
+  });
+  for(const width of [1440,1280,1024]){
+   await page.setViewportSize({width,height:900});
+   pass('Desktop payment header is one row at '+width,await paymentToolbarLayout(),{oneRow:true,stacked:false,fit:true});
+  }
   await period.fill('2026-12-15');
   await preview.getByRole('button',{name:'Sửa số đã ứng'}).click();
+  pass('Desktop payment header stays on one row while editing at 1024',await paymentToolbarLayout(),{oneRow:true,stacked:false,fit:true});
+  await page.setViewportSize({width:1440,height:900});
   const advanceInput=preview.getByLabel('Đã ứng kỳ trước (VNĐ)');
   const advanceActions=preview.locator('[data-hnl-inline-edit-action]');
   const advanceStyle=()=>advanceActions.evaluateAll(els=>els.map(el=>{
@@ -351,6 +367,7 @@ try{
   await page.setViewportSize({width:393,height:852});
   const sizes=await grid.evaluate(el=>({grid:el.scrollWidth, viewport:el.parentElement.clientWidth, outer:document.documentElement.scrollWidth, screen:window.innerWidth}));
   pass('Phone payment table scrolls horizontally without widening the page',sizes.grid>sizes.viewport&&sizes.outer<=sizes.screen+1,true);
+  pass('Phone payment header stays stacked without overflow',await paymentToolbarLayout(),{oneRow:false,stacked:true,fit:true});
   pass('Phone payment period text is 13px, including date segments',await dateFont(),['13px','13px']);
   pass('Phone period typography matches the adjacent amount',await preview.locator('[data-hnl-payment-advance-display]').evaluate(el=>getComputedStyle(el).fontSize),'13px');
   await preview.getByRole('button',{name:'Sửa số đã ứng'}).click();

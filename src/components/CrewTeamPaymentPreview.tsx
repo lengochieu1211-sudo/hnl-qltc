@@ -68,15 +68,16 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
   const formulaValues = useMemo(() => new Map(report?.formulas.map(f=>[f.cell,f.value] as const) ?? []),[report]);
   if(!report) return <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[13px] text-rose-800">Có hạng mục thiếu hoặc trùng mã. Kiểm tra dữ liệu trước khi xem hoặc tải bảng Thanh toán.</p>;
   return <section data-hnl-team-payment-preview="true" aria-label="Xem trước bảng Thanh toán" className="min-w-0 space-y-2.5 text-[13px]">
-    <div className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-indigo-100 bg-indigo-50 p-3 text-slate-800">
-      <div>
+    <div data-hnl-payment-toolbar className="space-y-2.5 lg:flex lg:flex-wrap lg:items-end lg:justify-between lg:gap-x-4 lg:gap-y-2 lg:space-y-0 lg:rounded-xl lg:border lg:border-indigo-100 lg:bg-indigo-50 lg:p-3">
+    <div data-hnl-payment-heading className="flex min-w-0 flex-wrap items-start justify-between gap-2 rounded-xl border border-indigo-100 bg-indigo-50 p-3 text-slate-800 lg:flex-nowrap lg:items-end lg:gap-3 lg:border-0 lg:bg-transparent lg:p-0">
+      <div className="min-w-0">
         <h3 className="text-sm font-bold text-slate-900">Phiếu tạm ứng</h3>
         <p className="mt-0.5">{team.name} · {date.split('-').reverse().join('/')} · Tạm tính</p>
       </div>
       <button type="button" disabled={loading} onClick={()=>{setDate(teamRateVietnamDate());setRetry(n=>n+1);}}
-        className="min-h-11 rounded-lg border border-indigo-200 bg-white px-3 text-[12px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50">Tải lại giá</button>
+        className="min-h-11 shrink-0 whitespace-nowrap rounded-lg border border-indigo-200 bg-white px-3 text-[12px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50">Tải lại giá</button>
     </div>
-    <div className="flex flex-wrap items-end gap-2 rounded-xl border border-slate-200 bg-white p-3" data-hnl-payment-advance-editor>
+    <div className="flex flex-wrap items-end gap-2 rounded-xl border border-slate-200 bg-white p-3 lg:flex-none lg:gap-x-3 lg:border-0 lg:bg-transparent lg:p-0" data-hnl-payment-advance-editor>
       <label className="block text-[12px] font-semibold text-slate-700">Kỳ thanh toán
         <input data-hnl-payment-period className="mt-1 block min-h-10 min-w-0 max-w-full rounded-lg border border-slate-300 px-2 text-[13px]" type="date" value={advanceDraft.period} disabled={editingAdvance}
           onChange={e=>{if(isAdvancePeriod(e.target.value))onAdvanceDraftChange({...advanceDraft,period:e.target.value});}}/>
@@ -98,6 +99,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
         </div>
       </div>
       {advanceError&&<p role="alert" className="basis-full text-xs text-rose-700">Nhập số nguyên VNĐ, dùng đúng dấu tách hàng nghìn. Để trống để về 0.</p>}
+    </div>
     </div>
     {loading && <p role="status" className="text-[12px] text-slate-600">Đang tải đơn giá hiện hành…</p>}
     {error && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">Chưa đọc được đơn giá từ máy chủ. Các ô giá đang để trống. Bấm Tải lại giá để thử lại.</p>}
