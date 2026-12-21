@@ -253,6 +253,9 @@ try{
   pass('Compact payment title',await preview.getByRole('heading',{name:'Phiếu tạm ứng',exact:true}).count(),1);
   pass('Draft lifetime and Excel period are disclosed',await preview.getByText('Mặc định 0, chỉ lưu trong phiên. Excel lấy số của kỳ này.',{exact:true}).count(),1);
   const period=preview.getByLabel('Kỳ thanh toán');
+  const dateFont=()=>period.evaluate(el=>[getComputedStyle(el).fontSize,getComputedStyle(el,'::-webkit-datetime-edit').fontSize]);
+  pass('Desktop payment period text matches the adjacent 13px value',await dateFont(),['13px','13px']);
+  pass('Payment period is still a native date input',await period.getAttribute('type'),'date');
   await period.fill('2026-12-15');
   await preview.getByRole('button',{name:'Sửa số đã ứng'}).click();
   const advanceInput=preview.getByLabel('Đã ứng kỳ trước (VNĐ)');
@@ -269,6 +272,8 @@ try{
   await page.setViewportSize({width:393,height:852});
   const sizes=await grid.evaluate(el=>({grid:el.scrollWidth, viewport:el.parentElement.clientWidth, outer:document.documentElement.scrollWidth, screen:window.innerWidth}));
   pass('Phone payment table scrolls horizontally without widening the page',sizes.grid>sizes.viewport&&sizes.outer<=sizes.screen+1,true);
+  pass('Phone payment period text is 13px, including date segments',await dateFont(),['13px','13px']);
+  pass('Phone period typography matches the adjacent amount',await preview.locator('[data-hnl-payment-advance-display]').evaluate(el=>getComputedStyle(el).fontSize),'13px');
   await page.screenshot({path:dir+'/team-payment-preview-phone.png'});
   await page.setViewportSize({width:320,height:720});
   const closePayment=page.locator('[data-hnl-team-statistics-close]');

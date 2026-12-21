@@ -1296,3 +1296,23 @@ html[data-hnl-theme="dark"] [data-hnl-inline-edit-action="cancel"]:hover:not(:di
   html [data-hnl-inline-edit-action]::before { background: ButtonFace; border: 1px solid ButtonText; }
   html [data-hnl-inline-edit-action] { color: ButtonText; }
 }
+
+/* Keep native date text in scale with the adjacent payment value without replacing the picker. */
+html [data-hnl-payment-advance-editor] input[data-hnl-payment-period] {
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+html input[data-hnl-payment-period]::-webkit-datetime-edit {
+  font: inherit;
+  line-height: inherit;
+}
+html input[data-hnl-payment-period]::-webkit-date-and-time-value {
+  font: inherit;
+  line-height: inherit;
+  text-align: start;
+}

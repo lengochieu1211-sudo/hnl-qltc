@@ -73,7 +73,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
     </div>
     <div className="flex flex-wrap items-end gap-2 rounded-xl border border-slate-200 bg-white p-3" data-hnl-payment-advance-editor>
       <label className="block text-[12px] font-semibold text-slate-700">Kỳ thanh toán
-        <input className="mt-1 block min-h-10 rounded-lg border border-slate-300 px-2 text-[13px]" type="date" value={advanceDraft.period} disabled={editingAdvance}
+        <input data-hnl-payment-period className="mt-1 block min-h-10 min-w-0 max-w-full rounded-lg border border-slate-300 px-2 text-[13px]" type="date" value={advanceDraft.period} disabled={editingAdvance}
           onChange={e=>{if(isAdvancePeriod(e.target.value))onAdvanceDraftChange({...advanceDraft,period:e.target.value});}}/>
       </label>
       <div className="min-w-0">
@@ -87,7 +87,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
             <button type="button" aria-label="Lưu số đã ứng" title="Lưu" onClick={saveAdvance} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white"><Check className="h-4 w-4" aria-hidden="true"/></button>
             <button type="button" aria-label="Hủy sửa số đã ứng" title="Hủy" onClick={()=>{setEditingAdvance(false);setAdvanceError(false);}} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-600"><X className="h-4 w-4" aria-hidden="true"/></button>
           </> : <>
-            <span className="min-w-0 rounded-lg bg-slate-50 px-2 py-2 text-[13px] tabular-nums">{money.format(advanceAmount)}</span>
+            <span data-hnl-payment-advance-display className="min-w-0 rounded-lg bg-slate-50 px-2 py-2 text-[13px] tabular-nums">{money.format(advanceAmount)}</span>
             <button type="button" aria-label="Sửa số đã ứng" title="Sửa" onClick={()=>{setAdvanceText(String(advanceAmount));setAdvanceError(false);setEditingAdvance(true);}} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-indigo-700 hover:bg-indigo-50"><Edit3 className="h-3.5 w-3.5" aria-hidden="true"/></button>
           </>}
         </div>
