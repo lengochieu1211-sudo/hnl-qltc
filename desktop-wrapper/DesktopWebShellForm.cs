@@ -1136,8 +1136,6 @@ namespace QLTCAnPhu
             floatingToolsButton.Location = new Point(toolsOnLeft ? area.Left : area.Right,
                 area.Top + (int)Math.Round(toolsVerticalRatio * area.Height));
             floatingToolsButton.BringToFront();
-            if (floatingToolsButton.IsHandleCreated)
-                SetWindowPos(floatingToolsButton.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0213);
         }
 
         private string FloatingToolsPreferencePath()
@@ -1238,9 +1236,6 @@ namespace QLTCAnPhu
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder className, int count);
-
-        [DllImport("user32.dll")]
-        private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
 
         private static string ProbeWindowClass(IntPtr hwnd)
         {
@@ -1359,6 +1354,7 @@ namespace QLTCAnPhu
                         PositionFloatingTools();
                         if (!VerifyFloatingToolsToggle()) { finish("FAIL|FLOATING_TOOLS_TOGGLE"); return; }
                         finish("READY|" + Program.GetReleaseTag() + "|FLOATING_TOOLS_OK|FLOATING_TOGGLE_OK|FLOATING_MOUSE_OK");
+                        if (embeddedRuntime != null) embeddedRuntime.AllowCiRuntimeProbe();
                         return;
                     }
                     if (step == 2) floatingToolsButton.Top = FloatingToolsArea().Bottom;
@@ -1370,7 +1366,6 @@ namespace QLTCAnPhu
                         return;
                     }
                     attempts = 0;
-                    SetWindowPos(floatingToolsButton.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0213);
                     Point center = floatingToolsButton.PointToScreen(new Point(
                         floatingToolsButton.Width / 2, floatingToolsButton.Height / 2));
                     Cursor.Position = center;
@@ -2863,7 +2858,11 @@ namespace QLTCAnPhu
                 statusCallback(success
                     ? "HNL QLTC đang chạy bên trong ứng dụng Windows."
                     : "Trang chưa tải hoàn tất; kiểm tra kết nối mạng hoặc bấm Tải lại.");
-                if (success) TryRunCiRuntimeProbe(sender);
+                if (success)
+                {
+                    ciRuntimeDocumentReady = true;
+                    TryRunCiRuntimeProbe(sender);
+                }
             }
             catch { }
         }
@@ -2873,8 +2872,21 @@ namespace QLTCAnPhu
             // Native window title stays stable as HNL QLTC; page title remains inside WebView2.
         }
 
+        private bool ciRuntimeDocumentReady;
+        private bool ciRuntimeProbeAllowed;
+
+        internal void AllowCiRuntimeProbe()
+        {
+            // The popup/download test creates an owned WebView window. Run it
+            // after the mouse probe so it cannot intercept the pointer.
+            ciRuntimeProbeAllowed = true;
+            if (ciRuntimeDocumentReady) TryRunCiRuntimeProbe(coreWebView2);
+        }
+
         private void TryRunCiRuntimeProbe(object core)
         {
+            if (Program.IsDevBuild() && !ciRuntimeProbeAllowed &&
+                !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HNL_QLTC_WEBVIEW2_SMOKE_FILE"))) return;
             string probeFile = Environment.GetEnvironmentVariable("HNL_QLTC_WEBVIEW2_PROBE_FILE");
             if (runtimeProbeStarted || string.IsNullOrWhiteSpace(probeFile) || core == null) return;
             runtimeProbeStarted = true;
