@@ -32,7 +32,7 @@ try {
   assert.equal(await layer.locator('polygon[data-hnl-report-room-polygon]').getAttribute('stroke-linejoin'),'miter');
   assert.equal(await layer.locator('polygon:not([data-hnl-report-room-polygon])').getAttribute('stroke-linejoin'),'round','freeform quad unchanged');
   assert.equal(await layer.locator('polyline').getAttribute('stroke-linecap'),'round','open line unchanged');
-  assert.equal(await layer.locator('svg rect[rx]:not([rx="0"])').count()>0,true,'rounded marker badges retained');
+  assert.equal(await layer.locator(':scope > g > rect[rx]:not([rx="0"])').count()>0,true,'rounded marker badges retained');
   assert.equal(await rect.evaluate(el=>getComputedStyle(el.closest('svg').parentElement).borderRadius),'0px','drawing container does not clip room at corner');
   await layer.locator('xpath=..').screenshot({path:dir+'/'+width+'-highlight.png'});
   await report.pdf({path:dir+'/'+width+'-report.pdf',preferCSSPageSize:true,printBackground:true});

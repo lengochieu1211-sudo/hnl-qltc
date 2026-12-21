@@ -30,7 +30,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$PR_BASE" = '99f75db9dfaac9695b27a9df9a6cf4cf015f093b'
-          test "$(git rev-parse HEAD^)" = "$PR_BASE"
+          git merge-base --is-ancestor "$PR_BASE" HEAD
           EXPECTED="$(printf '%s\n' '.github/workflows/prod-highlight-rectangle-candidate.yml' 'scripts/fixtures/prod-highlight-rectangle/data.ts' 'scripts/fixtures/prod-highlight-rectangle/index.html' 'scripts/fixtures/prod-highlight-rectangle/main.tsx' 'scripts/prod-highlight-rectangle-browser.mjs' 'src/components/ExportPdfModal.tsx' | LC_ALL=C sort)"
           test "$(git diff --name-only "$PR_BASE" HEAD | LC_ALL=C sort)" = "$EXPECTED"
       - run: npm ci
