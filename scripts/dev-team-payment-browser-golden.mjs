@@ -312,11 +312,8 @@ try{
   await page.locator('[data-hnl-team-statistics-close]').click();
   const configTab=page.locator('[data-hnl-nav-surface="desktop"] [data-hnl-nav-tab="config"]');
   await configTab.click({timeout:30000});
-  await page.locator('[data-hnl-open-project-team-rates="settings"]').click({timeout:30000});
-  const settingsRateSheet=page.locator('[data-hnl-settings-sheet="project-team-rates"]');
-  await settingsRateSheet.getByText('125.000',{exact:false}).waitFor({timeout:30000});
-  pass('Settings opens the same project rates',await settingsRateSheet.getByRole('heading',{name:'Đơn giá thi công'}).count(),1);
-  await settingsRateSheet.getByRole('button',{name:'Đóng Đơn giá thi công'}).click();
+  await page.locator('[data-hnl-settings-surface]').waitFor();
+  pass('Settings has no duplicate price editor shortcut',await page.locator('[data-hnl-open-project-team-rates="settings"]').count(),0);
   // Close the previous client so its pending reconciliation cannot write its old
   // snapshot back. Simulate a newer, revisioned cloud rename and use a clean
   // client rather than trusting the old client's persisted cache.
@@ -344,8 +341,10 @@ try{
   pass('Fresh client same isolated project admin',reauth,uid);
   await page.evaluate(id=>{sessionStorage.setItem('active_project_id',id);localStorage.setItem('active_project_id',id)},pid);
   await page.reload();
-  await page.locator('[data-hnl-nav-surface="desktop"] [data-hnl-nav-tab="config"]').click({timeout:90000});
-  await page.locator('[data-hnl-open-project-team-rates="settings"]').click({timeout:30000});
+  await page.locator('[data-hnl-nav-tab="crew"]:visible').click({timeout:90000});
+  await page.locator('#crew-subtab-navigation button').nth(1).click({timeout:90000});
+  await page.locator('[data-hnl-team-statistics-action] button').first().click({timeout:60000});
+  await page.locator('[data-hnl-open-project-team-rates="team"]').click({timeout:30000});
   const renamed=page.locator('[data-hnl-settings-sheet="project-team-rates"] [data-hnl-project-team-rate-table] tbody tr').filter({hasText:'Lắp khung trần mới'});
   await renamed.getByText('125.000',{exact:false}).waitFor({timeout:60000});
   pass('Renamed child price remains visible in actual rate sheet',await renamed.count(),1);
@@ -410,7 +409,7 @@ try{
  }
  assert(ws['G'+pending].f&&ws['I'+pending].f);
  if(process.env.HNL_QA_TEST_SETTINGS_TOUCH==='1'){
-  const cdp=await context.newCDPSession(page);
+  const cdp=await page.context().newCDPSession(page);
   await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
   await page.setViewportSize({width:393,height:740});
   await page.reload();
@@ -433,7 +432,11 @@ try{
   const down=await page.evaluate(()=>window.scrollY);
   await swipe(140,275,570);
   pass('Mobile Settings scrolls back up',await page.evaluate(start=>window.scrollY<start-40,down),true);
-  await settings.locator('[data-hnl-open-project-team-rates="settings"]').click();
+  pass('Phone Settings has no duplicate rate shortcut',await settings.locator('[data-hnl-open-project-team-rates="settings"]').count(),0);
+  await page.locator('[data-hnl-nav-tab="crew"]:visible').click({timeout:90000});
+  await page.locator('#crew-subtab-navigation button').nth(1).click({timeout:90000});
+  await page.locator('[data-hnl-team-statistics-action] button').first().click({timeout:60000});
+  await page.locator('[data-hnl-open-project-team-rates="team"]').click({timeout:30000});
   const sheet=page.locator('[data-hnl-settings-sheet="project-team-rates"]');
   await sheet.locator('[data-hnl-project-team-rate-table]').waitFor({timeout:30000});
   await page.setViewportSize({width:393,height:420});
@@ -449,6 +452,10 @@ try{
   await sheet.getByRole('button',{name:'Đóng Đơn giá thi công'}).click();
   await sheet.waitFor({state:'hidden'});
   await page.setViewportSize({width:393,height:740});
+  await page.locator('[data-hnl-team-statistics-close]').click();
+  await page.locator('[data-hnl-nav-tab="more"]:visible').click({timeout:60000});
+  await page.locator('[data-hnl-nav-tab="config"]:visible').click({timeout:60000});
+  await settings.waitFor({timeout:60000});
   await page.evaluate(()=>window.scrollTo(0,0));
   await swipe(140,540,275);
   pass('Mobile Settings still scrolls after closing rates',await page.evaluate(()=>window.scrollY>50),true);

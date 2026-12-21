@@ -36,7 +36,6 @@ import {
   Plus,
   Layers3,
   BookOpen,
-  Banknote,
 } from 'lucide-react';
 import { GoogleAuthStatus, FloorPlan } from '../types';
 import { ConflictMergeModal } from './ConflictMergeModal';
@@ -76,7 +75,6 @@ import {
 declare const __BUILD_TIME__: string;
 
 interface GoogleConfigTabProps {
-  onOpenTeamRateSheet?: () => void;
   projectName: string;
   setProjectName: (name: string) => void;
   contractorName: string;
@@ -157,7 +155,6 @@ const formatSyncPhaseLabel = (phase?: string) => {
 };
 
 export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
-  onOpenTeamRateSheet,
   projectName,
   setProjectName,
   contractorName,
@@ -855,16 +852,6 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
         )}
       </div>
 
-
-      {onOpenTeamRateSheet && (
-        <button type="button" data-hnl-open-project-team-rates="settings" onClick={onOpenTeamRateSheet}
-          className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 text-left hover:border-indigo-300 focus-visible:ring-2 focus-visible:ring-indigo-500">
-          <Banknote className="h-5 w-5 shrink-0 text-indigo-600" aria-hidden="true" />
-          <span className="min-w-0"><span className="block text-[13px] font-bold text-slate-900">Đơn giá thi công</span>
-            <span className="mt-0.5 block text-[12px] text-slate-600">Giá hạng mục con dùng chung cho các đội của dự án.</span>
-          </span>
-        </button>
-      )}
 
       {/* SYNC / BACKUP CENTER — shared inline Settings accordion */}
       <div className="hnl-pc-v3-section-band" data-hnl-v3-section="02" aria-label="Dữ liệu & đồng bộ">

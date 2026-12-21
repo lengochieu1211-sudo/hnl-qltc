@@ -9169,7 +9169,6 @@ function AuthenticatedApp() {
               style={{ display: visibleTab === 'config' ? 'contents' : 'none' }}
             >
             <GoogleConfigTab
-              onOpenTeamRateSheet={openTeamRateSheet}
               projectName={projectName}
               setProjectName={handleUpdateProjectName}
               contractorName={contractorName}

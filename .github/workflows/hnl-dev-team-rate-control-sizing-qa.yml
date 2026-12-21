@@ -5,6 +5,8 @@ on:
     paths:
       - .github/workflows/hnl-dev-team-rate-control-sizing-qa.yml
       - src/components/ProjectTeamRateSheet.tsx
+      - src/components/GoogleConfigTab.tsx
+      - src/components/SettingsFeatureSheet.tsx
 permissions:
   contents: read
 jobs:
