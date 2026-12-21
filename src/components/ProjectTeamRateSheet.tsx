@@ -9,12 +9,13 @@ import { planTeamRateRestore, rateRestoreFingerprint, readTeamRateBackup } from 
 import { decryptBackupData, isEncryptedBackup } from '../utils/cryptoUtils';
 import { restoreMissingProjectTeamRate, saveProjectTeamRate, readProjectTeamRates } from '../lib/projectTeamRateStore';
 import { SettingsFeatureSheet } from './SettingsFeatureSheet';
+import { getNumberFormatPreset, useFormatSettings } from '../utils/numberUtils';
+import { parseAdvanceAmount } from '../utils/teamPaymentAdvance';
 
 type Props = {
   projectId: string; uid: string; projectName: string; floorPlans: FloorPlan[];
   rooms: RoomProgressItem[]; workVolumes: WorkVolume[]; onClose: () => void; restoreInline?: boolean;
 };
-const money = new Intl.NumberFormat('vi-VN');
 const PAGE_SIZE = 25;
 const control = 'min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 text-[13px] text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500';
 const secondary = 'inline-flex min-h-11 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 px-3 text-[13px] font-semibold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50';
@@ -23,6 +24,9 @@ const editIcon = 'inline-flex min-h-10 min-w-10 items-center justify-center roun
 
 
 export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, rooms, workVolumes, onClose, restoreInline = false }: Props) {
+  useFormatSettings();
+  const preset=getNumberFormatPreset();
+  const money=useMemo(()=>new Intl.NumberFormat(preset==='comma_dot'?'en-US':'vi-VN'),[preset]);
   const [versions, setVersions] = useState<TeamRateVersion[] | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [reload, setReload] = useState(0);
@@ -112,9 +116,9 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
       setMessage({text:'ID hạng mục đã thay đổi hoặc bị trùng. Hủy và kiểm tra lại trước khi lưu.',error:true});return;
     }
     const raw = value.trim();
-    const amount = clear ? null : /^\d{1,13}$/.test(raw) ? Number(raw) : NaN;
+    const amount = clear ? null : parseAdvanceAmount(raw,preset);
     if (!clear && !isTeamUnitRate(amount)) {
-      setMessage({text:'Nhập đơn giá VNĐ bằng số nguyên từ 0 trở lên, không gõ dấu phân cách.', error:true});
+      setMessage({text:'Nhập đơn giá VNĐ bằng số nguyên từ 0 trở lên, dùng đúng dấu tách hàng nghìn.', error:true});
       return;
     }
     if (clear && !window.confirm('Ngừng áp giá ngay? Các Excel đã tải trước đây không đổi.')) return;
@@ -176,7 +180,7 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
             <div className="flex flex-wrap items-end gap-2">
               <div className="flex w-full min-w-0 items-end gap-1 @min-[540px]:w-[272px]">
                 <label className="min-w-0 flex-1 text-[13px] font-medium text-slate-700">Đơn giá (VNĐ)
-                  <input autoFocus inputMode="numeric" aria-label="Đơn giá (VNĐ)" data-hnl-rate-amount className={`${control} block font-bold`} value={value} onChange={e=>setValue(e.target.value)} maxLength={13} disabled={busy}/>
+                  <input autoFocus inputMode="numeric" aria-label="Đơn giá (VNĐ)" data-hnl-rate-amount className={`${control} block font-bold`} value={value} onChange={e=>setValue(e.target.value)} maxLength={17} disabled={busy}/>
                 </label>
                 <button disabled={busy} type="submit" aria-label="Lưu đơn giá" title="Lưu đơn giá" aria-busy={busy}
                   data-hnl-inline-edit-action="save" data-hnl-rate-edit-commit className="disabled:opacity-50"><Check aria-hidden="true"/></button>

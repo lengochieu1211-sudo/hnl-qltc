@@ -3,10 +3,11 @@ export type TeamAdvanceInput = { period: string; amount?: number };
 export const isAdvanceAmount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 9_999_999_999_999;
 
-export function parseAdvanceAmount(raw: string): number | null {
+export function parseAdvanceAmount(raw: string, preset: 'dot_comma'|'comma_dot' = 'dot_comma'): number | null {
   const input = raw.trim();
-  if (!/^\d+$/.test(input) && !/^\d{1,3}(?:\.\d{3})+$/.test(input)) return null;
-  const value = Number(input.replace(/\./g,''));
+  const grouped = preset==='comma_dot' ? /^\d{1,3}(?:,\d{3})+$/ : /^\d{1,3}(?:\.\d{3})+$/;
+  if (!/^\d+$/.test(input) && !grouped.test(input)) return null;
+  const value = Number(input.replace(preset==='comma_dot' ? /,/g : /\./g,''));
   return isAdvanceAmount(value) ? value : null;
 }
 

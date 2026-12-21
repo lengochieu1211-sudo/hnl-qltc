@@ -32,6 +32,7 @@ try{
  server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','4179','--strictPort'],{env,stdio:'ignore'});
  let up=false;for(let i=0;i<120;i++){try{if((await fetch(web)).ok){up=true;break}}catch{}await wait(250)}assert(up,'Vite startup');
  browser=await chromium.launch();const context=await browser.newContext({viewport:{width:1440,height:900}});
+ await context.addInitScript(()=>localStorage.setItem('app_number_format_preset','dot_comma'));
  await context.route('**/*',r=>{try{const h=new URL(r.request().url()).hostname;return ['localhost','127.0.0.1'].includes(h)?r.continue():r.abort()}catch{return r.abort()}});
  page=await context.newPage();page.on('dialog',async d=>{dialogs.push(d.message());await d.accept()});
  await page.goto(web);await page.locator('[data-hnl-dev-test-role="ADMIN"]').click({timeout:60000});
@@ -180,8 +181,12 @@ try{
   const first=await readRates();
   pass('Only one current record created',first.length,1);
   await rateSheet.getByRole('button',{name:/Nhập giá Trần QA \/ Lắp khung/}).click();
-  await priceInput.fill('125000');
+  await page.evaluate(()=>{localStorage.setItem('app_number_format_preset','comma_dot');window.dispatchEvent(new Event('app_settings_changed'));});
+  await priceInput.fill('125,000');
   await rateSheet.getByRole('button',{name:'Lưu đơn giá'}).click();
+  await grid.getByText('125,000',{exact:false}).waitFor({timeout:30000});
+  pass('Grouped unit price follows the current comma-dot preset',await grid.getByText('125,000',{exact:false}).count(),1);
+  await page.evaluate(()=>{localStorage.setItem('app_number_format_preset','dot_comma');window.dispatchEvent(new Event('app_settings_changed'));});
   await grid.getByText('125.000',{exact:false}).waitFor({timeout:30000});
   const second=await readRates();
   pass('Overwrite same stable ID, no new history document',[second.length,second[0].name,decode(second[0].fields.revision)],[1,first[0].name,2]);
@@ -268,6 +273,17 @@ try{
   pass('Another payment period defaults to zero, without leaking previous advance',await advanceCell.innerText(),'0');
   await period.fill('2026-12-15');
   pass('Original period retains own confirmed advance',await advanceCell.innerText(),'250.000');
+  await page.evaluate(()=>{localStorage.setItem('app_number_format_preset','comma_dot');window.dispatchEvent(new Event('app_settings_changed'));});
+  pass('Payment displays grouped currency using the selected preset',[await advanceCell.innerText(),await paymentCell.innerText()],['250,000','2,000,000']);
+  await preview.getByRole('button',{name:'Sửa số đã ứng'}).click();
+  await advanceInput.fill('250.500');
+  await preview.getByRole('button',{name:'Lưu số đã ứng'}).click();
+  pass('Decimal amount is not reinterpreted as grouped whole VND',await advanceInput.getAttribute('aria-invalid'),'true');
+  await advanceInput.fill('250,000');
+  await preview.getByRole('button',{name:'Lưu số đã ứng'}).click();
+  await advanceInput.waitFor({state:'hidden'});
+  pass('Configured comma grouping saves the same whole VND amount',await paymentCell.innerText(),'2,000,000');
+  await page.evaluate(()=>{localStorage.setItem('app_number_format_preset','dot_comma');window.dispatchEvent(new Event('app_settings_changed'));});
   await page.screenshot({path:dir+'/team-payment-preview-desktop.png'});
   await page.setViewportSize({width:393,height:852});
   const sizes=await grid.evaluate(el=>({grid:el.scrollWidth, viewport:el.parentElement.clientWidth, outer:document.documentElement.scrollWidth, screen:window.innerWidth}));
@@ -340,6 +356,7 @@ try{
     pass('Server readback new child name '+id,fresh.fields.subItems.arrayValue.values[0].mapValue.fields.name.stringValue,'Lắp khung trần mới');
   }
   const clean=await browser.newContext({viewport:{width:1440,height:900}});
+  await clean.addInitScript(()=>localStorage.setItem('app_number_format_preset','dot_comma'));
   await clean.route('**/*',r=>{try{const h=new URL(r.request().url()).hostname;return ['localhost','127.0.0.1'].includes(h)?r.continue():r.abort()}catch{return r.abort()}});
   page=await clean.newPage();page.on('dialog',async d=>d.accept());
   await page.goto(web);await page.locator('[data-hnl-dev-test-role="ADMIN"]').click({timeout:60000});

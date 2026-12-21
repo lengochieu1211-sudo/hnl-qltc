@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { buildTeamPaymentForm, type TeamPaymentOptions } from '../utils/teamPaymentForm';
 import { teamRateVietnamDate } from '../utils/projectTeamRates';
 import { Check, Edit3, X } from 'lucide-react';
+import { getNumberFormatPreset, useFormatSettings } from '../utils/numberUtils';
 import { isAdvancePeriod, parseAdvanceAmount, type TeamAdvanceDraft } from '../utils/teamPaymentAdvance';
 
 type Props = Omit<TeamPaymentOptions, 'exportDate' | 'unitRates'> & {
@@ -10,17 +11,22 @@ type Props = Omit<TeamPaymentOptions, 'exportDate' | 'unitRates'> & {
   advanceDraft: TeamAdvanceDraft;
   onAdvanceDraftChange: (draft: TeamAdvanceDraft) => void;
 };
-const qty = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
-const money = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 });
-const percent = new Intl.NumberFormat('vi-VN', { style:'percent', maximumFractionDigits: 2 });
 const columns = ['A','B','C','D','E','F','G','H','I'] as const;
-const cellText = (value: string|number, column: number) => {
-  if (typeof value!=='number') return value;
-  if (column===7) return percent.format(value);
-  return (column===0 || (column>=5 && column!==7) ? money : qty).format(value);
-};
 
 export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, projectName, loadRates, refreshKey, advanceDraft, onAdvanceDraftChange }: Props) {
+  useFormatSettings();
+  const preset=getNumberFormatPreset();
+  const locale=preset==='comma_dot'?'en-US':'vi-VN';
+  const formatters=useMemo(()=>({
+    qty:new Intl.NumberFormat(locale,{maximumFractionDigits:2}),
+    money:new Intl.NumberFormat(locale,{maximumFractionDigits:0}),
+    percent:new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:2}),
+  }),[locale]);
+  const cellText=(value:string|number,column:number)=>{
+    if(typeof value!=='number')return value;
+    if(column===7)return formatters.percent.format(value);
+    return (column===0||column>=5?formatters.money:formatters.qty).format(value);
+  };
   const [date,setDate] = useState(teamRateVietnamDate);
   const [advanceText,setAdvanceText] = useState('');
   const [editingAdvance,setEditingAdvance] = useState(false);
@@ -29,7 +35,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
   const saveAdvance = () => {
     if(!editingAdvance)return;
     const raw=advanceText.trim();
-    const amount=parseAdvanceAmount(raw);
+    const amount=parseAdvanceAmount(raw,preset);
     if(raw && amount===null){setAdvanceError(true);return;}
     const amounts={...advanceDraft.amounts};
     if(amount===null)delete amounts[advanceDraft.period]; else amounts[advanceDraft.period]=amount;
@@ -87,12 +93,12 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
             <button type="button" aria-label="Lưu số đã ứng" title="Lưu" onClick={saveAdvance} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white"><Check className="h-4 w-4" aria-hidden="true"/></button>
             <button type="button" aria-label="Hủy sửa số đã ứng" title="Hủy" onClick={()=>{setEditingAdvance(false);setAdvanceError(false);}} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-600"><X className="h-4 w-4" aria-hidden="true"/></button>
           </> : <>
-            <span data-hnl-payment-advance-display className="min-w-0 rounded-lg bg-slate-50 px-2 py-2 text-[13px] tabular-nums">{money.format(advanceAmount)}</span>
+            <span data-hnl-payment-advance-display className="min-w-0 rounded-lg bg-slate-50 px-2 py-2 text-[13px] tabular-nums">{formatters.money.format(advanceAmount)}</span>
             <button type="button" aria-label="Sửa số đã ứng" title="Sửa" onClick={()=>{setAdvanceText(String(advanceAmount));setAdvanceError(false);setEditingAdvance(true);}} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-indigo-700 hover:bg-indigo-50"><Edit3 className="h-3.5 w-3.5" aria-hidden="true"/></button>
           </>}
         </div>
       </div>
-      {advanceError&&<p role="alert" className="basis-full text-xs text-rose-700">Nhập số tiền nguyên từ 0 trở lên. Để trống để về 0.</p>}
+      {advanceError&&<p role="alert" className="basis-full text-xs text-rose-700">Nhập số nguyên VNĐ, dùng đúng dấu tách hàng nghìn. Để trống để về 0.</p>}
     </div>
     {loading && <p role="status" className="text-[12px] text-slate-600">Đang tải đơn giá hiện hành…</p>}
     {error && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">Chưa đọc được đơn giá từ máy chủ. Các ô giá đang để trống. Bấm Tải lại giá để thử lại.</p>}
