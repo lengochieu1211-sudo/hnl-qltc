@@ -103,6 +103,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 40
     env:
+      HNL_QLTC_REQUIRE_CLASSIC_MORE_EVIDENCE: '1'
       VITE_APP_ENV: DEV
       VITE_RUNTIME_BACKEND: firebase-only
       VITE_BINARY_STORAGE_PROVIDER: r2
