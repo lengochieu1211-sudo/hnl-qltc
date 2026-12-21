@@ -244,6 +244,7 @@ const getCrewLogFloorLabel = (log: CrewRecord, floorPlans: FloorPlan[]) => {
 
 
 
+const LazyCrewTeamPaymentPreview = React.lazy(() => import('./CrewTeamPaymentPreview').then(m => ({default:m.CrewTeamPaymentPreview})));
 export const CrewTab: React.FC<CrewTabProps> = ({
   isActive = true,
   quickEditEnabled = true,
@@ -389,7 +390,11 @@ export const CrewTab: React.FC<CrewTabProps> = ({
 
   // Team detail & statistics modal state
   const [selectedTeamForDetail, setSelectedTeamForDetail] = useState<TeamInfo | null>(null);
-  const [detailModalTab, setDetailModalTab] = useState<'rooms' | 'materials' | 'equipment' | 'defects' | 'logs'>('rooms');
+  const [detailModalTab, setDetailModalTab] = useState<CrewVoucherOrigin['tab'] | 'payment'>('rooms');
+  const canReadTeamPayment = roleResolved && userRole === 'ADMIN' && Boolean(loadTeamPaymentRates);
+  useEffect(() => {
+    if (!canReadTeamPayment && detailModalTab === 'payment') setDetailModalTab('rooms');
+  }, [canReadTeamPayment, detailModalTab]);
   const [defectFilter, setDefectFilter] = useState<'all' | 'open' | 'resolved'>('all');
   const [teamFloorSortOrder, setTeamFloorSortOrder] = useState<TeamSortOrder>('asc');
   const [teamDefectSortBy, setTeamDefectSortBy] = useState<'floor' | 'room' | 'status' | 'due'>('floor');
@@ -414,7 +419,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
     const openEquipmentKeys = Array.from(body?.querySelectorAll<HTMLDetailsElement>('[data-hnl-team-equipment-voucher-details]') || [])
       .filter(detail => detail.open).map(detail => detail.dataset.hnlTeamEquipmentVoucherDetails || '').filter(Boolean);
     return {
-      projectId, teamId: selectedTeamForDetail.id, tab: detailModalTab, activeSubTab,
+      projectId, teamId: selectedTeamForDetail.id, tab: detailModalTab === 'payment' ? 'rooms' : detailModalTab, activeSubTab,
       defectFilter, teamDefectSortBy, teamDefectSortOrder, teamMaterialSortBy, teamMaterialSortOrder,
       viewport: { scrollTop: body?.scrollTop || 0, openMaterialKeys, openEquipmentKeys, pageScrollY: window.scrollY },
     };
@@ -3991,10 +3996,30 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                   <Clipboard className="w-3.5 h-3.5" />
                   <span>Lịch sử nhật ký ({teamLogs.length})</span>
                 </button>
+                {canReadTeamPayment && (
+                  <button type="button" data-hnl-crew-payment-tab="true" onClick={() => setDetailModalTab('payment')}
+                    aria-pressed={detailModalTab === 'payment'}
+                    className={`flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-xs font-bold transition ${detailModalTab === 'payment'
+                      ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
+                    <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                    Thanh toán
+                  </button>
+                )}
               </div>
 
               {/* Modal Body */}
               <div data-hnl-crew-team-modal-body="true" className="p-4 overflow-y-auto flex-1 space-y-3">
+                {detailModalTab === 'payment' && canReadTeamPayment && loadTeamPaymentRates && (
+                  teams.filter(item=>isTeamMatch(team.name,item)).length === 1 ? (
+                    <React.Suspense fallback={<p role="status" className="text-[13px] text-slate-600">Đang mở bảng Thanh toán…</p>}>
+                      <LazyCrewTeamPaymentPreview key={JSON.stringify([projectId,team.id,currentUserUid])}
+                        team={team} teams={teams} rooms={structureScopedRooms}
+                        main={stat.teamRoomDetails || []} children={stat.teamSubItemDetails || []}
+                        projectName={projectName || 'Công Trình'} loadRates={loadTeamPaymentRates} />
+                    </React.Suspense>
+                  ) : <p role="alert" className="text-[13px] text-amber-800">Tên đội chưa xác định được duy nhất. Kiểm tra danh mục đội trước khi xem hoặc tải bảng Thanh toán.</p>
+                )}
+
                 {/* SUB TAB 1: ROOMS / APARTMENTS */}
                 {detailModalTab === 'rooms' && (
                   <div>

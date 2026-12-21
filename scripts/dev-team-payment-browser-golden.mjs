@@ -5,6 +5,7 @@ import {chromium} from 'playwright';
 import * as XLSX from 'xlsx';
 const testProjectRates=process.env.HNL_QA_TEST_PROJECT_RATES==='1';
 const testTeamActions=process.env.HNL_QA_TEST_TEAM_ACTIONS==='1';
+const testWebPayment=process.env.HNL_QA_TEST_WEB_PAYMENT==='1';
 const project='demo-hnl-qltc-dev',pid='qa-isolated-team-payment-project',web='http://127.0.0.1:4179';
 assert.equal(process.env.DEV_AUTO_TEST_ENV,'isolated-emulator');
 assert.equal(process.env.VITE_APP_ENV,'DEV');
@@ -123,6 +124,31 @@ try{
   await page.locator('[data-hnl-team-statistics-excel]').waitFor({timeout:30000});
  }
 
+ if(testWebPayment){
+  const tab=page.locator('[data-hnl-crew-payment-tab="true"]');
+  pass('Thanh toán follows Lịch sử nhật ký',
+    await tab.evaluate(el=>el.previousElementSibling?.textContent?.trim().startsWith('Lịch sử nhật ký')),true);
+  await tab.click();
+  const preview=page.locator('[data-hnl-team-payment-preview="true"]');
+  const grid=preview.locator('[data-hnl-team-payment-preview-table="true"]');
+  const item=grid.locator('[data-hnl-payment-preview-kind="item"]').filter({hasText:'Lắp khung'});
+  await item.getByText('125.000',{exact:true}).waitFor({timeout:30000});
+  pass('Preview renders nine Excel columns',await grid.locator('thead th').count(),9);
+  pass('Preview uses verified item rate and calculated amounts',
+    await Promise.all(['F','G','I'].map(c=>item.locator('[data-hnl-payment-preview-col="'+c+'"]').innerText())),['125.000','2.500.000','2.250.000']);
+  const pendingRow=grid.locator('[data-hnl-payment-preview-kind="detail"]').filter({hasText:'QA-R103'});
+  pass('Unstarted room is shown at 0% while advance remains unfilled',[
+    await pendingRow.locator('[data-hnl-payment-preview-col="H"]').innerText(),
+    await grid.locator('[data-hnl-payment-preview-kind="summaryInput"] [data-hnl-payment-preview-col="G"]').innerText(),
+    await grid.locator('[data-hnl-payment-preview-kind="summaryFinal"] [data-hnl-payment-preview-col="G"]').innerText(),
+    await preview.locator('input, select, textarea').count()],['0%','','',0]);
+  await page.screenshot({path:dir+'/team-payment-preview-desktop.png'});
+  await page.setViewportSize({width:393,height:852});
+  const sizes=await grid.evaluate(el=>({grid:el.scrollWidth, viewport:el.parentElement.clientWidth, outer:document.documentElement.scrollWidth, screen:window.innerWidth}));
+  pass('Phone payment table scrolls horizontally without widening the page',sizes.grid>sizes.viewport&&sizes.outer<=sizes.screen+1,true);
+  await page.screenshot({path:dir+'/team-payment-preview-phone.png'});
+  await page.setViewportSize({width:1440,height:900});
+ }
  const downloadPromise=page.waitForEvent('download',{timeout:60000});
  await page.locator('[data-hnl-team-statistics-excel]').click();
  const download=await downloadPromise;
