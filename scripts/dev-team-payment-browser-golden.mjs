@@ -74,12 +74,18 @@ try{
   for(const width of [1440,393,320]){
    await page.setViewportSize({width,height:width>=1000?900:720});
    await actions.waitFor({state:'visible'});
+   // Visible is not the same as settled: the modal can animate on a PC/mobile
+   // breakpoint switch. Wait for Playwright's stable/clickable geometry without
+   // clicking either control before measuring the hit target and alignment.
+   await close.click({trial:true});
+   for(const button of await actions.getByRole('button').all()) await button.click({trial:true});
    const buttons=await actions.getByRole('button').evaluateAll(list=>list.map(el=>{
     const b=el.getBoundingClientRect();return {x:b.x,y:b.y,width:b.width,height:b.height,right:b.right};
    }));
    const header=await close.boundingBox();
    const footer=await actions.boundingBox();
    assert(header&&footer);
+   console.log('TEAM_ACTIONS_GEOMETRY',JSON.stringify({width,buttons,header,footer}));
    pass('Visible 44px hit targets and single same row at '+width,
     buttons.length===2&&buttons.every(b=>b.height>=44&&b.x>=0&&b.right<=width+1)&&Math.abs(buttons[0].y-buttons[1].y)<=1
     &&header.width>=44&&header.height>=44&&header.y>=0&&header.y+44<footer.y,true);
