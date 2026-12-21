@@ -173,17 +173,17 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
           </details>}
           {edit && <form data-hnl-rate-editor className="@container rounded-xl border border-indigo-200 bg-indigo-50 p-3" onSubmit={e=>{e.preventDefault();void submit();}}>
             <p className="mb-2 break-words text-[13px] font-bold text-slate-900">{edit.workCategoryName} / {edit.name} · {edit.unit}</p>
-            <div className="grid gap-2 @min-[540px]:grid-cols-[minmax(8rem,12rem)_auto] @min-[540px]:justify-start @min-[540px]:items-end">
-              <label className="min-w-0 text-[13px] font-medium text-slate-700">Đơn giá (VNĐ)
-                <input autoFocus inputMode="numeric" aria-label="Đơn giá (VNĐ)" data-hnl-rate-amount className={`${control} block`} value={value} onChange={e=>setValue(e.target.value)} maxLength={13} disabled={busy}/>
-              </label>
-              <div className="flex flex-wrap gap-2 @min-[540px]:flex-nowrap @min-[540px]:whitespace-nowrap">
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="flex w-full min-w-0 items-end gap-1 @min-[540px]:w-[272px]">
+                <label className="min-w-0 flex-1 text-[13px] font-medium text-slate-700">Đơn giá (VNĐ)
+                  <input autoFocus inputMode="numeric" aria-label="Đơn giá (VNĐ)" data-hnl-rate-amount className={`${control} block font-bold`} value={value} onChange={e=>setValue(e.target.value)} maxLength={13} disabled={busy}/>
+                </label>
                 <button disabled={busy} type="submit" aria-label="Lưu đơn giá" title="Lưu đơn giá" aria-busy={busy}
-                  data-hnl-rate-edit-commit className={primary}><Check className="h-4 w-4" aria-hidden="true"/></button>
-                {latest.get(edit.key)?.rate?.amount != null && <button disabled={busy} type="button" data-hnl-rate-edit-stop className={secondary} onClick={()=>void submit(true)}>Ngừng áp giá</button>}
-                <button disabled={busy} type="button" aria-label="Hủy" title="Hủy" data-hnl-rate-edit-cancel className={secondary}
-                  onClick={()=>{setEdit(null);setMessage(null);}}><X className="h-4 w-4" aria-hidden="true"/></button>
+                  data-hnl-inline-edit-action="save" data-hnl-rate-edit-commit className="disabled:opacity-50"><Check aria-hidden="true"/></button>
+                <button disabled={busy} type="button" aria-label="Hủy" title="Hủy" data-hnl-inline-edit-action="cancel" data-hnl-rate-edit-cancel className="disabled:opacity-50"
+                  onClick={()=>{setEdit(null);setMessage(null);}}><X aria-hidden="true"/></button>
               </div>
+              {latest.get(edit.key)?.rate?.amount != null && <button disabled={busy} type="button" data-hnl-rate-edit-stop className={secondary} onClick={()=>void submit(true)}>Ngừng áp giá</button>}
             </div>
           </form>}
           <div className="relative min-w-0">

@@ -160,6 +160,7 @@ try{
   const priceIcons=rateSheet.locator(':is([data-hnl-rate-edit-commit], [data-hnl-rate-edit-cancel]) svg');
   const exactIconSize=()=>priceIcons.evaluateAll(all=>all.map(el=>[Math.round(el.getBoundingClientRect().width),Math.round(el.getBoundingClientRect().height)]));
   pass('Both editor glyphs are 14px, not oversized',await exactIconSize(),[[14,14],[14,14]]);
+  pass('Rate actions use Khu / Khối green and gray tiles',await rateSheet.locator('[data-hnl-inline-edit-action]').evaluateAll(els=>els.map(el=>{const s=getComputedStyle(el,'::before');return [s.width,s.backgroundColor]})),[['26px','rgb(5, 150, 105)'],['26px','rgb(226, 232, 240)']]);
   const html=page.locator('html');
   const oldIconSize=await html.getAttribute('data-hnl-icon-size');
   try {
@@ -189,8 +190,8 @@ try{
   const formControls=[
    priceInput,
    form.getByRole('button',{name:'Lưu đơn giá',exact:true}),
-   form.getByRole('button',{name:'Ngừng áp giá',exact:true}),
    form.getByRole('button',{name:'Hủy',exact:true}),
+   form.getByRole('button',{name:'Ngừng áp giá',exact:true}),
   ];
   const formGeometry=async()=>{
    await formControls[3].click({trial:true});
@@ -211,8 +212,9 @@ try{
   for(const width of [393,320]){
    await page.setViewportSize({width,height:852});
    const boxes=await formGeometry();
-   pass('Phone rate field order preserved and each action below fields at '+width,
-     boxes.slice(1).every(box=>box.y>=boxes[0].y+boxes[0].height-1&&box.height>=44),true);
+   pass('Phone rate input, Save and Cancel share a row; Stop stays separate at '+width,
+     boxes.slice(1,3).every((box,i)=>Math.abs(box.y+box.height-boxes[0].y-boxes[0].height)<=1&&box.height>=44&&box.x>=boxes[i].x+boxes[i].width-1)
+       && boxes[3].y>=boxes[0].y+boxes[0].height-1,true);
   }
   await page.setViewportSize({width:393,height:852});
   pass('Phone glyphs are compact while hit targets stay accessible',await exactIconSize(),[[14,14],[14,14]]);

@@ -1259,3 +1259,40 @@ html [data-hnl-order-number-line] > button > svg.lucide {
 @media (min-width: 768px) and (pointer: fine) {
   html [data-hnl-order-number-field] { --hnl-order-action-size: 32px; }
 }
+
+/* Match Khu / Khối: small green check and gray cancel tiles inside stable hit areas. */
+html [data-hnl-rate-editor] [data-hnl-rate-amount] { border-color: #a5b4fc; }
+html [data-hnl-inline-edit-action] {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 0;
+  border-radius: .5rem;
+  padding: 0;
+}
+html [data-hnl-inline-edit-action]::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: 26px;
+  height: 26px;
+  border-radius: .5rem;
+  background: var(--hnl-inline-action-bg);
+  pointer-events: none;
+}
+html [data-hnl-inline-edit-action="save"] { --hnl-inline-action-bg: #059669; color: #fff; }
+html [data-hnl-inline-edit-action="save"]:hover:not(:disabled) { --hnl-inline-action-bg: #047857; }
+html [data-hnl-inline-edit-action="cancel"] { --hnl-inline-action-bg: #e2e8f0; color: #334155; }
+html [data-hnl-inline-edit-action="cancel"]:hover:not(:disabled) { --hnl-inline-action-bg: #cbd5e1; }
+html[data-hnl-theme="dark"] [data-hnl-inline-edit-action="cancel"] { --hnl-inline-action-bg: #334155; color: #e2e8f0; }
+html[data-hnl-theme="dark"] [data-hnl-inline-edit-action="cancel"]:hover:not(:disabled) { --hnl-inline-action-bg: #475569; }
+@media (forced-colors: active) {
+  html [data-hnl-inline-edit-action]::before { background: ButtonFace; border: 1px solid ButtonText; }
+  html [data-hnl-inline-edit-action] { color: ButtonText; }
+}

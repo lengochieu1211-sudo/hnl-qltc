@@ -76,10 +76,10 @@ const NumberField:React.FC<{
             if(e.key==='Escape'){e.preventDefault();e.stopPropagation();finish();}
           }}
           title="Có thể nhập 12*5, (20+10)/2 hoặc =12*5"
-          className={`min-w-0 w-full rounded-lg border bg-white px-2 text-right text-xs tabular-nums ${error?'border-rose-600 ring-1 ring-rose-300':'border-slate-300'}`}
+          className={`min-w-0 w-full rounded-lg border bg-white px-2 text-right text-xs font-bold tabular-nums ${error?'border-rose-600 ring-1 ring-rose-300':'border-indigo-300'}`}
           placeholder="—"/>
-        <button type="button" aria-label={`Lưu ${label}`} title="Lưu" onClick={save} className={iconButton+' text-emerald-700 hover:bg-emerald-50'}><Check className="h-3.5 w-3.5" aria-hidden="true"/></button>
-        <button type="button" aria-label={`Hủy sửa ${label}`} title="Hủy" onClick={finish} className={iconButton+' text-slate-500 hover:bg-slate-100'}><X className="h-3.5 w-3.5" aria-hidden="true"/></button>
+        <button type="button" aria-label={`Lưu ${label}`} title="Lưu" onClick={save} data-hnl-inline-edit-action="save"><Check className="h-3.5 w-3.5" aria-hidden="true"/></button>
+        <button type="button" aria-label={`Hủy sửa ${label}`} title="Hủy" onClick={finish} data-hnl-inline-edit-action="cancel"><X className="h-3.5 w-3.5" aria-hidden="true"/></button>
       </> : <>
         <span data-hnl-order-number-value={field} title={expression ? `Công thức đã lưu: ${expression}` : undefined}
           className={`${editable?'col-span-2':'col-span-3'} min-w-0 flex items-center justify-end truncate rounded-lg border border-slate-200 bg-slate-50 px-2 text-right text-xs tabular-nums text-slate-700`}>{display}</span>
