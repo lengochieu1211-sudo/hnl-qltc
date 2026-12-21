@@ -193,11 +193,24 @@ try{
   pass('Preview uses verified item rate and calculated amounts',
     await Promise.all(['F','G','I'].map(c=>item.locator('[data-hnl-payment-preview-col="'+c+'"]').innerText())),['125.000','2.500.000','2.250.000']);
   const pendingRow=grid.locator('[data-hnl-payment-preview-kind="detail"]').filter({hasText:'QA-R103'});
-  pass('Unstarted room is shown at 0% while advance remains unfilled',[
+  pass('Unstarted room stays at 0%; default advance is zero',[
     await pendingRow.locator('[data-hnl-payment-preview-col="H"]').innerText(),
     await grid.locator('[data-hnl-payment-preview-kind="summaryInput"] [data-hnl-payment-preview-col="G"]').innerText(),
     await grid.locator('[data-hnl-payment-preview-kind="summaryFinal"] [data-hnl-payment-preview-col="G"]').innerText(),
-    await preview.locator('input, select, textarea').count()],['0%','','',0]);
+    await preview.locator('input, select, textarea').count()],['0%','0','2.250.000',1]);
+  const period=preview.getByLabel('Kỳ thanh toán');
+  await period.fill('2026-12-15');
+  await preview.getByRole('button',{name:'Sửa số đã ứng'}).click();
+  const advanceInput=preview.getByLabel('Tổng đã ứng kỳ trước (VNĐ)');
+  await advanceInput.fill('250.000');
+  await preview.getByRole('button',{name:'Lưu số đã ứng'}).click();
+  const advanceCell=grid.locator('[data-hnl-payment-preview-kind="summaryInput"] [data-hnl-payment-preview-col="G"]');
+  const paymentCell=grid.locator('[data-hnl-payment-preview-kind="summaryFinal"] [data-hnl-payment-preview-col="G"]');
+  pass('Confirmed advance changes preview and payment due',[await advanceCell.innerText(),await paymentCell.innerText()],['250.000','2.000.000']);
+  await period.fill('2026-12-16');
+  pass('Another payment period defaults to zero, without leaking previous advance',await advanceCell.innerText(),'0');
+  await period.fill('2026-12-15');
+  pass('Original period retains own confirmed advance',await advanceCell.innerText(),'250.000');
   await page.screenshot({path:dir+'/team-payment-preview-desktop.png'});
   await page.setViewportSize({width:393,height:852});
   const sizes=await grid.evaluate(el=>({grid:el.scrollWidth, viewport:el.parentElement.clientWidth, outer:document.documentElement.scrollWidth, screen:window.innerWidth}));
@@ -228,6 +241,11 @@ try{
  pass('Ten worksheets and last payment',[wb.SheetNames.length,wb.SheetNames.at(-1)],[10,'Thanh Toán']);
  const ws=wb.Sheets['Thanh Toán'];
  const find=(value)=>Number(Object.keys(ws).find(k=>/^B\d+$/.test(k)&&ws[k].v===value)?.slice(1));
+ if(testWebPayment){
+  const advance=find('TỔNG ĐÃ ỨNG KỲ TRƯỚC'), period=find('Kỳ thanh toán'), payable=find('GIÁ TRỊ ĐƯỢC THANH TOÁN KỲ NÀY');
+  pass('Excel carries the chosen period and same confirmed advance',[ws['C'+period].v,ws['G'+advance].v,ws['G'+payable].v],['15/12/2026',250000,2000000]);
+  assert.match(ws['G'+payable].f,/ROUND/);
+ }
  const active=find('Lắp khung'),pending=find('Tầng QA / QA-R103 (Chưa thi công)');
  assert(active>0&&pending>0,'Expected one item and room-level 0% row, got '+JSON.stringify(XLSX.utils.sheet_to_json(ws,{header:1})));
  pass('One item total assigned quantity and default rate',[ws['E'+active].v,ws['H'+active].v],[70,0.9]);

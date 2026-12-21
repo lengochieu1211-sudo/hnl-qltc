@@ -1,4 +1,5 @@
 import { teamRateVietnamDate } from '../utils/projectTeamRates';
+import type { TeamAdvanceDraft } from '../utils/teamPaymentAdvance';
 import { getCrewTaskDescription } from '../utils/crewTaskDescription';
 import { TableRowNumberHeader, TableRowNumberCell } from './TableRowNumber';
 import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
@@ -142,6 +143,8 @@ interface CrewTabProps {
   onOpenTeamRateSheet?: () => void;
   loadTeamPaymentRates?: () => Promise<ReadonlyMap<string, number>>;
   teamRateRefreshKey?: number;
+  teamAdvanceDrafts?: ReadonlyMap<string,TeamAdvanceDraft>;
+  onTeamAdvanceDraftChange?: (key:string,draft:TeamAdvanceDraft)=>void;
   onOpenExportPdf?: () => void;
   onExportExcel?: () => void;
   /** Open a current-project source voucher by immutable ID; navigation only. */
@@ -276,6 +279,8 @@ export const CrewTab: React.FC<CrewTabProps> = ({
   onOpenTeamRateSheet,
   loadTeamPaymentRates,
   teamRateRefreshKey,
+  teamAdvanceDrafts,
+  onTeamAdvanceDraftChange,
   onOpenExportPdf,
   onExportExcel,
   onOpenWarehouseVoucher,
@@ -397,6 +402,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
   const [selectedTeamForDetail, setSelectedTeamForDetail] = useState<TeamInfo | null>(null);
   const [detailModalTab, setDetailModalTab] = useState<CrewVoucherOrigin['tab'] | 'payment'>('rooms');
   const canReadTeamPayment = roleResolved && userRole === 'ADMIN' && Boolean(loadTeamPaymentRates);
+  const paymentDraftKey = (teamId:string) => canReadTeamPayment && projectId && currentUserUid ? JSON.stringify([projectId,currentUserUid,teamId]) : '';
   useEffect(() => {
     if (!canReadTeamPayment && detailModalTab === 'payment') setDetailModalTab('rooms');
   }, [canReadTeamPayment, detailModalTab]);
@@ -1663,6 +1669,10 @@ export const CrewTab: React.FC<CrewTabProps> = ({
   };
 
   const handleExportTeamStats = async (teamName?: string) => {
+    const matchingTeams=teamName ? teams.filter(t=>isTeamMatch(teamName,t)) : [];
+    const draftKey=matchingTeams.length===1 ? paymentDraftKey(matchingTeams[0].id) : '';
+    const draft=draftKey ? teamAdvanceDrafts?.get(draftKey) : undefined;
+    const paymentAdvance=draft ? {period:draft.period,amount:draft.amounts[draft.period]} : undefined;
     const { exportTeamStatisticsToExcel } = await import('../utils/excelExport');
     const paymentExportDate = teamName ? teamRateVietnamDate() : undefined;
     let paymentUnitRates: ReadonlyMap<string,number> | undefined;
@@ -1688,6 +1698,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
       selectedTeamName: teamName,
       paymentUnitRates,
       paymentExportDate,
+      paymentAdvance,
       workVolumes,
       inventory: structureScopedInventory,
       equipmentInventory: inventory,
@@ -4070,7 +4081,9 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                       <LazyCrewTeamPaymentPreview key={JSON.stringify([projectId,team.id,currentUserUid])}
                         team={team} teams={teams} rooms={structureScopedRooms}
                         main={stat.teamRoomDetails || []} children={stat.teamSubItemDetails || []}
-                        projectName={projectName || 'Công Trình'} loadRates={loadTeamPaymentRates} refreshKey={teamRateRefreshKey} />
+                        projectName={projectName || 'Công Trình'} loadRates={loadTeamPaymentRates} refreshKey={teamRateRefreshKey}
+                        advanceDraft={teamAdvanceDrafts?.get(paymentDraftKey(team.id)) ?? {period:teamRateVietnamDate(),amounts:{}}}
+                        onAdvanceDraftChange={draft=>{const key=paymentDraftKey(team.id);if(key)onTeamAdvanceDraftChange?.(key,draft);}} />
                     </React.Suspense>
                   ) : <p role="alert" className="text-[13px] text-amber-800">Tên đội chưa xác định được duy nhất. Kiểm tra danh mục đội trước khi xem hoặc tải bảng Thanh toán.</p>
                 )}

@@ -18,11 +18,18 @@ const fixture={
   ],
 } as unknown as TeamPaymentOptions;
 const form=buildTeamPaymentForm(fixture);
+const zeroAdvance=buildTeamPaymentForm({...fixture,advance:{period:'2026-12-15',amount:0}});
+const invalidAdvance=buildTeamPaymentForm({...fixture,advance:{period:'2026-02-30',amount:123}});
+const negativeAdvance=buildTeamPaymentForm({...fixture,advance:{period:'2026-12-15',amount:-1}});
+assert.equal(zeroAdvance.rows[zeroAdvance.kinds.indexOf('summaryInput')][6],0,'zero is an explicit advance');
+assert.equal(zeroAdvance.rows[zeroAdvance.kinds.indexOf('date')][2],'15/12/2026');
+assert.equal(invalidAdvance.rows[invalidAdvance.kinds.indexOf('summaryInput')][6],0,'invalid period rejects the submitted amount');
+assert.equal(negativeAdvance.rows[negativeAdvance.kinds.indexOf('summaryInput')][6],0,'negative advance is invalid');
 const find=(value:string)=>form.rows.findIndex(r=>r.includes(value))+1;
 const leaf=form.kinds.indexOf('item')+1;
 const unstarted=find('Tầng 1 / P102 (Chưa thi công)');
 const other=form.kinds.lastIndexOf('item')+1;
-const advance=find('TỔNG GIÁ TRỊ ĐÃ ỨNG KỲ TRƯỚC:');
+const advance=find('TỔNG ĐÃ ỨNG KỲ TRƯỚC');
 const final=find('GIÁ TRỊ ĐƯỢC THANH TOÁN KỲ NÀY');
 const gross=find('TỔNG GIÁ TRỊ');
 const wb=XLSX.utils.book_new();
@@ -50,7 +57,7 @@ assert.equal(ws['H'+(leaf+1)].v,0.9);
 assert.match(ws['H'+(leaf+1)].f||'',new RegExp('H'+leaf));
 assert.match(ws['G'+leaf].f||'',/COUNT\(G\d+:G\d+\).*SUM/);
 assert.equal(ws['F'+advance]?.v,'');
-assert.equal(ws['G'+advance]?.v,'');
+assert.equal(ws['G'+advance]?.v,0,'default advance is zero in XLSX');
 assert.equal(ws['G'+final].v,'');
 assert.match(ws['G'+final].f||'',/ROUND\(G\d+,-3\)/);
 assert.match(ws['G'+gross].f||'',/SUMIF\(J/);

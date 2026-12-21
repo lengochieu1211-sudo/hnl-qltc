@@ -2,12 +2,13 @@ import type { RoomProgressItem, TeamInfo, TeamRoomDetail } from '../types';
 import type { TeamSubItemDetail } from './teamUtils';
 import {buildTeamPaymentGroups,type PaymentBasis} from './teamPaymentModel.ts';
 import {isTeamUnitRate} from './projectTeamRates.ts';
+import {isAdvanceAmount,isAdvancePeriod,type TeamAdvanceInput} from './teamPaymentAdvance.ts';
 import type {PaymentRowKind} from './teamPaymentXlsxStyle';
 
 export type TeamPaymentOptions={
   team:TeamInfo; teams:TeamInfo[]; rooms:RoomProgressItem[];
   main:TeamRoomDetail[]; children:TeamSubItemDetail[]; projectName:string;
-  exportDate:string; basis?:PaymentBasis; unitRates?:ReadonlyMap<string, number>;
+  exportDate:string; basis?:PaymentBasis; unitRates?:ReadonlyMap<string, number>; advance?:TeamAdvanceInput;
 };
 const roman=(n:number)=>{if(n>3999)return String(n);const pairs:[number,string][]=[[1000,'M'],[900,'CM'],[500,'D'],[400,'CD'],[100,'C'],[90,'XC'],[50,'L'],[40,'XL'],[10,'X'],[9,'IX'],[5,'V'],[4,'IV'],[1,'I']];let s='';for(const [v,r] of pairs)while(n>=v){s+=r;n-=v;}return s;};
 const basisLabel={inspected:'đã hoàn thành và đạt nghiệm thu',constructed:'đã hoàn thành',assigned:'được giao',started:'được giao (chưa thi công/chưa xác nhận: 0%)'};
@@ -24,6 +25,8 @@ const serialDate=(date:string)=>{
 /** Attach one independent nine-column payment form to an existing single-team workbook. */
 export function buildTeamPaymentForm(opts:TeamPaymentOptions){
   const basis=opts.basis||'started';
+  const selectedAdvance=opts.advance && isAdvancePeriod(opts.advance.period) ? opts.advance : undefined;
+  const advanceAmount=isAdvanceAmount(selectedAdvance?.amount) ? selectedAdvance.amount : 0;
   const groups=buildTeamPaymentGroups({...opts,basis});
   const rows:CellValue[][]=[],kinds:PaymentRowKind[]=[],heights:number[]=[],merges:Array<{s:{r:number;c:number};e:{r:number;c:number}}>=[],formulas:Formula[]=[];
   const push=(kind:PaymentRowKind,cells:CellValue[],height=22)=>{
@@ -36,7 +39,7 @@ export function buildTeamPaymentForm(opts:TeamPaymentOptions){
     ? values.reduce<number>((total,v)=>total+Number(v),0) : '';
   const groupGross:CachedAmount[]=[], groupPaid:CachedAmount[]=[];
   const title=push('title',['PHIẾU XÁC ĐỊNH GIÁ TRỊ TẠM ỨNG'],33);merge(title,0,8);
-  const date=push('date',['','Đợt:','','Ngày:',serialDate(opts.exportDate)],24);merge(date,4,5);
+  const date=push('date',['','Kỳ thanh toán',selectedAdvance?.period.split('-').reverse().join('/') ?? '','Ngày:',serialDate(opts.exportDate)],24);merge(date,4,5);
   let r=push('meta',['Công trình: '+opts.projectName],25);merge(r,0,8);
   r=push('meta',['Hạng mục: Theo chi tiết công việc của đội'],23);merge(r,0,8);
   r=push('meta',['Đội thi công: '+opts.team.name+(opts.team.leader&&opts.team.leader!==opts.team.name?' – '+opts.team.leader:'')],25);merge(r,0,8);
@@ -98,17 +101,19 @@ export function buildTeamPaymentForm(opts:TeamPaymentOptions){
   const total=push('total',['','TỔNG GIÁ TRỊ','','','','','','',''],26);
   f('G'+total,totalFormula('G'),totalGross);f('I'+total,totalFormula('I'),totalPaid);
   push('spacer',[],11);
-  const advance=push('summaryInput',['','TỔNG GIÁ TRỊ ĐÃ ỨNG KỲ TRƯỚC:'],25);merge(advance,1,5);
+  const advance=push('summaryInput',['','TỔNG ĐÃ ỨNG KỲ TRƯỚC','','','','',advanceAmount],25);merge(advance,1,5);
   const cumulative=push('summary',['','GIÁ TRỊ LŨY KẾ'],25);merge(cumulative,1,5);
   f('G'+cumulative,'IF(ISNUMBER(G'+total+'),G'+total+',"")',totalGross);
   const retained=push('summary',['','GIÁ TRỊ GIỮ LẠI'],25);merge(retained,1,5);
   f('G'+retained,'IF(AND(ISNUMBER(G'+total+'),ISNUMBER(I'+total+')),G'+total+'-I'+total+',"")',typeof totalGross==='number'&&typeof totalPaid==='number'?totalGross-totalPaid:'');
   const due=push('summary',['','TỔNG GIÁ TRỊ THỰC HIỆN ĐẾN KỲ NÀY'],25);merge(due,1,5);
-  f('G'+due,'IF(AND(ISNUMBER(I'+total+'),ISNUMBER(G'+advance+'),G'+advance+'>=0),I'+total+'-G'+advance+',"")');
+  const dueAmount=typeof totalPaid==='number' ? totalPaid-advanceAmount : '';
+  f('G'+due,'IF(AND(ISNUMBER(I'+total+'),ISNUMBER(G'+advance+'),G'+advance+'>=0),I'+total+'-G'+advance+',"")',dueAmount);
   const final=push('summaryFinal',['','GIÁ TRỊ ĐƯỢC THANH TOÁN KỲ NÀY'],28);merge(final,1,5);
-  f('G'+final,'IF(ISNUMBER(G'+due+'),ROUND(G'+due+',-3),"")');
+  f('G'+final,'IF(ISNUMBER(G'+due+'),ROUND(G'+due+',-3),"")',typeof dueAmount==='number'
+    ? Math.sign(dueAmount)*Math.round(Math.abs(dueAmount)/1000)*1000 : '');
   const check=push('note',[''],28);merge(check,0,8);
-  f('A'+check,'IF(NOT(ISNUMBER(I'+total+')),"Cần điền đủ khối lượng, đơn giá và tỷ lệ hợp lệ.",IF(OR(NOT(ISNUMBER(G'+advance+')),G'+advance+'<0),"Cần nhập giá trị đã ứng kỳ trước (0 nếu chưa ứng).",IF(G'+due+'<0,"Đã ứng vượt giá trị lũy kế; kiểm tra trước khi thanh toán.","")))',typeof totalPaid==='number'?'Cần nhập giá trị đã ứng kỳ trước (0 nếu chưa ứng).':'Cần điền đủ khối lượng, đơn giá và tỷ lệ hợp lệ.');
+  f('A'+check,'IF(NOT(ISNUMBER(I'+total+')),"Cần điền đủ khối lượng, đơn giá và tỷ lệ hợp lệ.",IF(OR(NOT(ISNUMBER(G'+advance+')),G'+advance+'<0),"Cần nhập giá trị đã ứng kỳ trước (0 nếu chưa ứng).",IF(G'+due+'<0,"Đã ứng vượt giá trị lũy kế; kiểm tra trước khi thanh toán.","")))',typeof totalPaid!=='number'?'Cần điền đủ khối lượng, đơn giá và tỷ lệ hợp lệ.':typeof dueAmount==='number'&&dueAmount<0?'Đã ứng vượt giá trị lũy kế; kiểm tra trước khi thanh toán.':'');
   const signed=push('meta',['','','','','','Ngày','',serialDate(opts.exportDate)],24);merge(signed,7,8);
   const signature=push('signature',['ĐỘI THI CÔNG','','KẾ TOÁN','','GIÁM SÁT','','','GIÁM ĐỐC'],26);
   merge(signature,0,1);merge(signature,2,3);merge(signature,4,6);merge(signature,7,8);
