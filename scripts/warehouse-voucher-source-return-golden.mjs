@@ -47,7 +47,9 @@ assert.doesNotMatch(crew.slice(crew.indexOf('const openTeamWarehouseVoucher'), c
 assert.match(crew, /viewport: \{ scrollTop: body\?\.scrollTop \|\| 0, openMaterialKeys, openEquipmentKeys, pageScrollY: window\.scrollY \}/, 'capture crew body, equipment/material rows and page scroll');
 assert.match(crew, /teamMaterialSortBy, teamMaterialSortOrder/, 'persist material sorting');
 assert.match(crew, /data-hnl-crew-team-modal-body="true"/, 'crew scroll restoration target');
-assert.match(crew, /data-hnl-team-material-voucher-details=\{line\.materialKey\}/, 'crew source material details restoration');
+const issueHistory = read('src/components/TeamIssuedVoucherHistory.tsx');
+assert.match(crew, /<TeamIssuedVoucherHistory kind="material" rowKey=\{line\.materialKey\}/, 'crew source material row key');
+assert.match(issueHistory, /data-hnl-team-\$\{kind\}-voucher-details\x60\]: rowKey/, 'crew source history restoration key');
 assert.match(crew, /tx\.sourceTeamId === selectedTeamForDetail\.id/, 'crew source only for exact team id');
 assert.match(crew, /if \(!saved\?\.restore\) return/, 'no unconditional session restore');
 assert.match(app, /navigateFromLink\('warehouse', 'crew-voucher'\)/, 'typed crew voucher return context');
@@ -76,8 +78,7 @@ assert.match(crew, /voucherReturnRequest\.projectId !== projectId/, 'never resto
 assert.match(crew, /onVoucherReturnRestored\?\.\(voucherReturnRequest\.token\)/, 'consume App-held return request once');
 assert.match(warehouse, /hasEditAccess && onUpdateInventory && \(!item\.warehouseTransferId \|\| canAmendTransfer\(item\)\)/, 'original voucher Edit RBAC and transfer guard unchanged');
 assert.match(warehouse, /readOnly compactViewerButton/, 'receipt photos retain read-only viewer unless using separate authorized attachment workflow');
-assert.match(crew, /matchedVouchers\.length === 1/, 'single material voucher directly clickable');
-assert.match(crew, /line\.voucherCount === 1 && line\.vouchers\.length === 1/, 'single equipment voucher directly clickable');
+assert.match(issueHistory, /if \(vouchers\.length === 1\)[\s\S]*?onOpen\(id\)/, 'single voucher directly clickable in both reports');
 assert.match(warehouse, /initialVoucherId=\{singleVoucherExportId \|\| undefined\}/, 'exact voucher export preset forwarded');
 assert.doesNotMatch(warehouse, /data-hnl-journal-open-voucher=\{item\.id\}/, 'journal omits redundant read-only voucher button; use existing Edit action');
 assert.match(detail, /role="dialog" aria-modal="true"/, 'read-only modal is accessible');

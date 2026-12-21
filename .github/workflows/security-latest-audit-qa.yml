@@ -1,0 +1,24 @@
+name: HNL QLTC Security latest activity QA
+on:
+  push:
+    branches: [qa/security-latest-audit-20261221]
+permissions:
+  contents: read
+jobs:
+  read-only-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: node --experimental-strip-types scripts/security-latest-audit-golden.mjs
+      - run: node scripts/activity-notification-golden.mjs
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: node scripts/stability-gate.mjs

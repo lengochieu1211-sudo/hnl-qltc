@@ -120,7 +120,10 @@ try{
   await page.screenshot({path:dir+'/project-rate-desktop.png'});
   await page.setViewportSize({width:393,height:852});
   await rateSheet.getByRole('button',{name:/Nhập giá Trần QA \/ Lắp khung/}).click();
-  pass('Phone editor uses 16px input to avoid unwanted browser zoom',await priceInput.evaluate(el=>getComputedStyle(el).fontSize),'16px');
+  pass('Phone unit-price input matches the 13px settings typography',await priceInput.evaluate(el=>getComputedStyle(el).fontSize),'13px');
+  for (const label of ['Áp dụng từ ngày','Tìm hạng mục hoặc đơn vị']){
+   pass('Phone '+label+' stays consistent at 13px',await rateSheet.getByLabel(label).evaluate(el=>getComputedStyle(el).fontSize),'13px');
+  }
   const overflow = await rateSheet.evaluate(el=>el.scrollWidth>el.clientWidth+1);
   pass('Phone rate sheet does not overflow horizontally',overflow,false);
   await page.screenshot({path:dir+'/project-rate-phone.png'});

@@ -1,3 +1,4 @@
+import { auditAccountKey, formatLatestAuditTime, MEMBER_AUDIT_LIMIT, summarizeLatestAudit } from '../utils/latestAuditActivity';
 import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import React, { useState, useEffect, useRef } from 'react';
 import {
@@ -215,6 +216,9 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
   const [auditError, setAuditError] = useState('');
   const [auditHasMore, setAuditHasMore] = useState(false);
   const [auditLoadedRange, setAuditLoadedRange] = useState<{ startMs: number; endMs: number; label: string } | null>(null);
+  const [memberAudit, setMemberAudit] = useState<{
+    key:string; byEmail:Map<string, number>; truncated:boolean; failed:boolean;
+  } | null>(null);
 
   const canManageProjectMembers = canManageMembers(currentRole);
   const canReadMemberContacts = currentRole === 'ADMIN' || currentRole === 'EDITOR';
@@ -222,6 +226,8 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
   const canManageSecuritySettings = canManageSecurity(currentRole);
   const canReadAudit = currentRole === 'ADMIN' || currentRole === 'EDITOR';
   const normalizedCloudEmail = String(cloudUser?.email || '').trim().toLowerCase();
+  const memberAuditKey = JSON.stringify([selectedPid, cloudUser?.uid || '', normalizedCloudEmail]);
+  const currentMemberAudit = memberAudit?.key === memberAuditKey ? memberAudit : null;
   const normalizedOwnerEmail = String(cloudRoleInfo?.ownerEmail || '').trim().toLowerCase();
   const hasDifferentCloudOwner = Boolean((cloudRoleInfo?.ownerUid || normalizedOwnerEmail) && !cloudRoleInfo?.isOwner && normalizedOwnerEmail && normalizedOwnerEmail !== normalizedCloudEmail);
   const canAttemptOwnerRecovery = isOpen && shouldShowOwnerRecovery(
@@ -376,6 +382,27 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
 
     return () => { cancelled = true; unsubMembers(); };
   }, [isOpen, selectedPid]);
+
+  useEffect(() => {
+    setMemberAudit(null);
+    if (!isOpen || activeTab !== 'rbac' || memberAccessView !== 'project' || !canReadAudit ||
+        !selectedPid || !normalizedCloudEmail || cloudUser?.isAnonymous) return;
+    let cancelled = false;
+    const now = Date.now();
+    // One bounded, server-only project read, no additional listener or writes.
+    void fetchProjectAuditLogsRangeFromCloud(selectedPid, {
+      startMs: 0, endMs: now + 1, maxItems: MEMBER_AUDIT_LIMIT,
+    }).then((rows) => {
+      if (cancelled || selectedPidRef.current !== selectedPid) return;
+      const { byEmail } = summarizeLatestAudit(rows, selectedPid, now);
+      setMemberAudit({ key:memberAuditKey, byEmail, truncated:rows.length >= MEMBER_AUDIT_LIMIT, failed:false });
+    }).catch(() => {
+      if (!cancelled && selectedPidRef.current === selectedPid) {
+        setMemberAudit({ key:memberAuditKey, byEmail:new Map(), truncated:false, failed:true });
+      }
+    });
+    return () => { cancelled = true; };
+  }, [isOpen, activeTab, memberAccessView, canReadAudit, selectedPid, normalizedCloudEmail, cloudUser?.isAnonymous, memberAuditKey]);
 
   useEffect(() => {
     if (!isOpen || activeTab !== 'audit' || !selectedPid || !canReadAudit) {
@@ -2171,6 +2198,9 @@ PIN cũ sẽ bị vô hiệu khi thiết bị trực tuyến. Người dùng s�
                   <span className="font-medium text-emerald-700">· trạng thái gần đúng trong 2 phút · cập nhật ~45 giây/lần</span>
                 </div>
 
+                {canReadAudit && currentMemberAudit?.failed && (
+                  <p className="text-[9.5px] text-slate-500">Không tải được mốc thao tác gần nhất từ nhật ký.</p>
+                )}
                 <div className="space-y-1 pt-1 max-h-48 overflow-y-auto">
                   {projectMembers.length === 0 ? (
                     <p className="text-[10px] text-slate-400 italic py-2 text-center">
@@ -2183,6 +2213,7 @@ PIN cũ sẽ bị vô hiệu khi thiết bị trực tuyến. Người dùng s�
                       const phoneValue = contactDrafts[email] ?? contact?.phone ?? '';
                       const presence = presenceByEmail.get(email);
                       const presenceActive = presenceIsActive(presence);
+                      const memberLastAction = currentMemberAudit?.byEmail.get(auditAccountKey(m.email));
                       const openPhoneEditor = () => {
                         setContactDrafts((prev) => ({ ...prev, [email]: contact?.phone || '' }));
                         setEditingContactEmail(email);
@@ -2203,9 +2234,15 @@ PIN cũ sẽ bị vô hiệu khi thiết bị trực tuyến. Người dùng s�
                                 <span>{presenceRecencyLabel(presence)}</span>
                                 {presence && <span>· {presenceModuleLabel(presence.module)} · {presenceClientLabel(presence)}</span>}
                               </div>
-                              {presence && presenceLastSeenMs(presence) > 0 && (
+                              {!canReadAudit && presence && presenceLastSeenMs(presence) > 0 && (
                                 <div className="mt-0.5 text-[9.5px] text-slate-500">
                                   Lần cuối hoạt động: {presenceExactTime(presenceLastSeenMs(presence))}
+                                </div>
+                              )}
+                              {canReadAudit && currentMemberAudit && !currentMemberAudit.failed && (
+                                <div data-hnl-member-latest-audit="true" className="mt-0.5 text-[9.5px] text-slate-600">
+                                  {memberLastAction ? 'Thao tác gần nhất: '+formatLatestAuditTime(memberLastAction)
+                                    : currentMemberAudit.truncated ? `Chưa thấy trong ${MEMBER_AUDIT_LIMIT} bản ghi mới nhất` : 'Chưa có thao tác ghi nhận'}
                                 </div>
                               )}
                               {presence && Number.isFinite(Number(presence.lastLoginAt)) && Number(presence.lastLoginAt) > 0 && Number(presence.lastLoginAt) <= presenceNow && (
