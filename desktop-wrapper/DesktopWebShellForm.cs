@@ -1223,6 +1223,39 @@ namespace QLTCAnPhu
         [DllImport("user32.dll")]
         private static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extraInfo);
 
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hwnd);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hwnd, IntPtr processId);
+
+        [DllImport("kernel32.dll")]
+        private static extern uint GetCurrentThreadId();
+
+        [DllImport("user32.dll")]
+        private static extern bool AttachThreadInput(uint first, uint second, bool attach);
+
+        private bool FocusFloatingProbeWindow()
+        {
+            IntPtr foreground = GetForegroundWindow();
+            if (foreground == Handle || GetAncestor(foreground, 3) == Handle) return true;
+            uint current = GetCurrentThreadId();
+            uint other = foreground == IntPtr.Zero ? 0 : GetWindowThreadProcessId(foreground, IntPtr.Zero);
+            bool attached = other != 0 && current != other && AttachThreadInput(current, other, true);
+            try
+            {
+                Activate();
+                SetForegroundWindow(Handle);
+            }
+            finally
+            {
+                if (attached) AttachThreadInput(current, other, false);
+            }
+
+            foreground = GetForegroundWindow();
+            return foreground == Handle || GetAncestor(foreground, 3) == Handle;
+        }
+
         private void StartFloatingPointerProbe()
         {
             // Smoke-only: dispatch real mouse down/up through Windows, with one
@@ -1230,8 +1263,10 @@ namespace QLTCAnPhu
             if (floatingPointerProbeStarted) return;
             floatingPointerProbeStarted = true;
             Point oldCursor = Cursor.Position;
-            var timer = new System.Windows.Forms.Timer { Interval = 520 };
+            var timer = new System.Windows.Forms.Timer
+                { Interval = Math.Max(550, SystemInformation.DoubleClickTime + 125) };
             int step = 0;
+            int attempts = 0;
             Action<string> finish = delegate(string marker)
             {
                 timer.Stop();
@@ -1267,12 +1302,14 @@ namespace QLTCAnPhu
                         return;
                     }
                     if (step == 2) floatingToolsButton.Top = FloatingToolsArea().Bottom;
-                    IntPtr foreground = GetForegroundWindow();
-                    if (foreground != Handle && GetAncestor(foreground, 3) != Handle)
+                    if (!FocusFloatingProbeWindow())
                     {
-                        finish("FAIL|FLOATING_MOUSE_FOREGROUND");
+                        if (++attempts < 5) return;
+                        finish("FAIL|FLOATING_MOUSE_FOREGROUND_STEP_" + step +
+                            (GetForegroundWindow() == IntPtr.Zero ? "_NO_ACTIVE_WINDOW" : "_OTHER_WINDOW"));
                         return;
                     }
+                    attempts = 0;
                     Cursor.Position = floatingToolsButton.PointToScreen(new Point(
                         floatingToolsButton.Width / 2, floatingToolsButton.Height / 2));
                     if (!floatingToolsButton.HitTools(Cursor.Position))
