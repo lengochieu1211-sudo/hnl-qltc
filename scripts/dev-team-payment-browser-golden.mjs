@@ -171,6 +171,18 @@ try{
   await defectFilters.getByRole('button',{name:/^Tất cả/}).click();
   for(let i=1;i<=8;i++)assert((await fetch(root+'/'+docPath('defects','QA-FILTER-DEF-'+i),{method:'DELETE',headers})).ok);
   await page.setViewportSize({width:1440,height:900});
+  for(let i=1;i<=6;i++){
+   const id='QA-SORT-LOG-'+i;
+   await seed(docPath('crew_records',id),{id,teamId:team.id,teamName:team.name,date:'2026-12-'+(10+i),workerCount:1,floorId:floor.id,floorName:floor.floorName,taskDescription:'Nhật ký QA '+i,createdAt:Date.now(),updatedAt:Date.now()});
+  }
+  await page.getByRole('button',{name:/^Lịch sử nhật ký/}).click();
+  const historySort=page.locator('[data-hnl-team-history-sort]');
+  await historySort.getByText('Sắp xếp nhanh:',{exact:true}).waitFor({timeout:30000});
+  pass('Crew history quick sort aligns left on desktop',await historySort.evaluate(el=>{
+   const bar=[...el.children].find(c=>c.getBoundingClientRect().width>0);
+   return !!bar&&Math.abs(bar.getBoundingClientRect().left-el.getBoundingClientRect().left-4)<=2;
+  }),true);
+  for(let i=1;i<=6;i++)assert((await fetch(root+'/'+docPath('crew_records','QA-SORT-LOG-'+i),{method:'DELETE',headers})).ok);
   await page.getByRole('button',{name:/^Căn \/ Phòng đang làm/}).click();
  }
 

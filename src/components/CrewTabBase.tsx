@@ -4633,7 +4633,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                             Lịch sử công nhật đã ghi nhận ({teamLogs.length} lượt / {formatDecimal(totalWorkdays)} công thợ):
                           </div>
                         </div>
-                        <div className="flex justify-end px-1">
+                        <div data-hnl-team-history-sort className="flex justify-end px-1 lg:justify-start">
                           <QuickSortBar
                             itemCount={teamLogs.length}
                             options={[
