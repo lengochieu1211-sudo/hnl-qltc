@@ -34,7 +34,8 @@ try {
   if (-not (Test-Path -LiteralPath $marker)) { throw 'Timed out waiting for embedded WebView2 READY marker.' }
   $final = (Get-Content -Raw -LiteralPath $marker).Trim()
   if (-not $final.StartsWith('READY|')) { throw "Unexpected WebView2 marker: $final" }
-  if ($Channel -eq 'DEV' -and $final -notmatch '\|FLOATING_TOOLS_OK\|FLOATING_TOGGLE_OK\|FLOATING_MOUSE_OK\|PID=') { throw "DEV floating-tools layout or toggle evidence missing: $final" }
+  if ($Channel -eq 'DEV' -and $env:HNL_QLTC_REQUIRE_CAPTION_PROBE -eq '1' -and $final -notmatch '\|NATIVE_CAPTION_OK\|NATIVE_CAPTION_MOUSE_OK\|PID=') { throw "DEV native caption evidence missing: $final" }
+  if ($Channel -eq 'DEV' -and $final -notmatch '(\|FLOATING_TOOLS_OK\|FLOATING_TOGGLE_OK\|FLOATING_MOUSE_OK|\|NATIVE_CAPTION_OK\|NATIVE_CAPTION_MOUSE_OK)\|PID=') { throw "DEV tools layout or toggle evidence missing: $final" }
 
   $probeDeadline = (Get-Date).AddSeconds(25)
   $popupReady = $false

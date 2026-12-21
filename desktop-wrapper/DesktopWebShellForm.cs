@@ -61,6 +61,9 @@ namespace QLTCAnPhu
         private bool webInitializationStarted;
         private bool allowClose;
         private bool compactChrome;
+        private bool integratedCaption;
+        private bool captionSuppressClick;
+        private int CaptionHeight { get { return CaptionScale(37); } }
         private FormWindowState restoreWindowState = FormWindowState.Normal;
         private int maintenanceRunning;
 
@@ -221,7 +224,19 @@ namespace QLTCAnPhu
 
             moreMenu = BuildMoreMenu();
             syncMenu = BuildSyncMenu();
-            moreButton.Click += delegate { ShowMoreMenu(moreButton); };
+            moreButton.MouseDown += delegate
+            {
+                if (integratedCaption)
+                {
+                    captionSuppressClick = toolsDismissMessageTime == GetMessageTime();
+                    toolsDismissMessageTime = null;
+                }
+            };
+            moreButton.Click += delegate
+            {
+                if (captionSuppressClick) { captionSuppressClick = false; return; }
+                ShowMoreMenu(moreButton);
+            };
             PositionToolbarActions();
 
             contentHost = new Panel
@@ -325,7 +340,12 @@ namespace QLTCAnPhu
             {
                 if (e.KeyCode == Keys.F11)
                 {
-                    if (floatingToolsButton != null)
+                    if (integratedCaption)
+                    {
+                        moreButton.Focus();
+                        ShowMoreMenu(moreButton);
+                    }
+                    else if (floatingToolsButton != null)
                     {
                         floatingToolsButton.Focus();
                         ShowMoreMenu(floatingToolsButton);
@@ -362,6 +382,7 @@ namespace QLTCAnPhu
             SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
             Shown += delegate
             {
+                TryEnableIntegratedCaption();
                 ApplyTheme();
                 BeginInvoke((MethodInvoker)delegate { ShowWebApp(); });
             };
@@ -433,7 +454,14 @@ namespace QLTCAnPhu
                                     if (!string.IsNullOrWhiteSpace(smoke) && floatingToolsButton != null)
                                     {
                                         PositionFloatingTools();
-                                        if (!VerifyFloatingToolsLayout()) WriteWebViewSmokeMarker("FAIL|FLOATING_TOOLS_LAYOUT");
+                                        if (integratedCaption)
+                                        {
+                                            if (!VerifyCaptionLayout()) WriteWebViewSmokeMarker("FAIL|NATIVE_CAPTION_LAYOUT");
+                                            else StartFloatingPointerProbe();
+                                        }
+                                        else if (Environment.GetEnvironmentVariable("HNL_QLTC_REQUIRE_CAPTION_PROBE") == "1")
+                                            WriteWebViewSmokeMarker("FAIL|NATIVE_CAPTION_UNAVAILABLE");
+                                        else if (!VerifyFloatingToolsLayout()) WriteWebViewSmokeMarker("FAIL|FLOATING_TOOLS_LAYOUT");
                                         else StartFloatingPointerProbe();
                                     }
                                     else WriteWebViewSmokeMarker("READY|" + Program.GetReleaseTag());
@@ -688,7 +716,8 @@ namespace QLTCAnPhu
                     // Native menu tracking may close first, then dispatch the same
                     // press to the opener. Do not reopen on that press's release.
                     if (e.CloseReason == ToolStripDropDownCloseReason.AppClicked &&
-                        floatingToolsButton != null && floatingToolsButton.HitTools(Control.MousePosition))
+                        ((integratedCaption && moreButton.RectangleToScreen(moreButton.ClientRectangle).Contains(Control.MousePosition)) ||
+                         (!integratedCaption && floatingToolsButton != null && floatingToolsButton.HitTools(Control.MousePosition))))
                         toolsDismissMessageTime = GetMessageTime();
                 };
                 menu.Opened += delegate { if (floatingToolsButton != null) floatingToolsButton.SetMenuOpen(true); };
@@ -936,7 +965,7 @@ namespace QLTCAnPhu
                 moreMenu = BuildMoreMenu();
             }
 
-            if (owner == floatingToolsButton && moreMenu.Visible)
+            if ((owner == floatingToolsButton || (integratedCaption && owner == moreButton)) && moreMenu.Visible)
             {
                 moreMenu.Close(ToolStripDropDownCloseReason.CloseCalled);
                 return;
@@ -1015,6 +1044,23 @@ namespace QLTCAnPhu
         {
             if (toolbarPanel == null || navPanel == null) return;
 
+            if (integratedCaption)
+            {
+                var systemButtons = ReadCaptionButtonBounds();
+                int reserved = Math.Max(CaptionScale(150), systemButtons.Width + CaptionScale(7));
+                int itemSize = CaptionScale(30);
+                foreach (Button button in new[] {syncButton, reloadButton, moreButton})
+                    if (button.Width != itemSize || button.Height != itemSize) button.Size = new Size(itemSize, itemSize);
+                navPanel.Width = CalculateToolbarActionsWidth();
+                navPanel.Height = CaptionHeight - CaptionScale(2);
+                navPanel.Location = new Point(Math.Max(CaptionScale(140),
+                    toolbarPanel.ClientSize.Width - reserved - navPanel.Width - CaptionScale(8)), CaptionScale(2));
+                navPanel.BringToFront();
+                if (brandLogo != null) brandLogo.Bounds = new Rectangle(CaptionScale(12), CaptionScale(7), CaptionScale(22), CaptionScale(22));
+                brandLabel.Location = new Point(CaptionScale(42), CaptionScale(9));
+                return;
+            }
+
             int right = compactChrome ? 8 : 10;
             int preferred = CalculateToolbarActionsWidth();
             navPanel.Width = preferred;
@@ -1027,7 +1073,7 @@ namespace QLTCAnPhu
 
         private void ShowNativeToolsMenu(ContextMenuStrip menu, Control owner)
         {
-            if (owner == floatingToolsButton)
+            if (owner == floatingToolsButton || integratedCaption)
             {
                 Rectangle anchor = owner.RectangleToScreen(owner.ClientRectangle);
                 Rectangle work = Screen.FromRectangle(anchor).WorkingArea;
@@ -1035,7 +1081,8 @@ namespace QLTCAnPhu
                 const int gap = 4;
                 int below = work.Bottom - anchor.Bottom;
                 int above = anchor.Top - work.Top;
-                int x = toolsOnLeft ? anchor.Left : anchor.Right - preferred.Width;
+                bool menuOnLeft = !integratedCaption && toolsOnLeft;
+                int x = menuOnLeft ? anchor.Left : anchor.Right - preferred.Width;
                 int y;
                 if (below >= preferred.Height + gap)
                     y = anchor.Bottom + gap;
@@ -1045,7 +1092,7 @@ namespace QLTCAnPhu
                 {
                     // On very short screens prefer placing the menu alongside the
                     // button; clamping below may cover the opener itself.
-                    x = toolsOnLeft ? anchor.Right + gap : anchor.Left - preferred.Width - gap;
+                    x = menuOnLeft ? anchor.Right + gap : anchor.Left - preferred.Width - gap;
                     y = anchor.Top;
                 }
                 x = ClampTools(x, work.Left, Math.Max(work.Left, work.Right - preferred.Width));
@@ -1142,7 +1189,7 @@ namespace QLTCAnPhu
 
         private void PositionFloatingTools()
         {
-            if (floatingToolsButton == null || floatingToolsButton.IsDisposed || toolsDragging) return;
+            if (integratedCaption || floatingToolsButton == null || floatingToolsButton.IsDisposed || toolsDragging) return;
             Rectangle area = FloatingToolsArea();
             floatingToolsButton.Location = new Point(toolsOnLeft ? area.Left : area.Right,
                 area.Top + (int)Math.Round(toolsVerticalRatio * area.Height));
@@ -1301,6 +1348,164 @@ namespace QLTCAnPhu
             return foreground == Handle || GetAncestor(foreground, 3) == Handle;
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct CaptionRect
+        {
+            internal int Left, Top, Right, Bottom;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct CaptionMargins
+        {
+            internal int Left, Right, Top, Bottom;
+        }
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmIsCompositionEnabled(out int enabled);
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out CaptionRect rect, int size);
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref CaptionMargins margins);
+
+        [DllImport("dwmapi.dll")]
+        private static extern bool DwmDefWindowProc(IntPtr hwnd, int msg, IntPtr wparam, IntPtr lparam, out IntPtr result);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForWindow(IntPtr hwnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool ReleaseCapture();
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr handle, int message, IntPtr wParam, IntPtr lParam);
+
+        private int CaptionScale(int value)
+        {
+            try
+            {
+                uint dpi = GetDpiForWindow(Handle);
+                return (int)Math.Round(value * Math.Max(96U, dpi) / 96.0);
+            }
+            catch (EntryPointNotFoundException) { return value; }
+        }
+
+        private Rectangle ReadCaptionButtonBounds()
+        {
+            CaptionRect native;
+            if (!IsHandleCreated || DwmGetWindowAttribute(Handle, 5, out native, Marshal.SizeOf(typeof(CaptionRect))) != 0)
+                return Rectangle.Empty;
+            return Rectangle.FromLTRB(native.Left, native.Top, native.Right, native.Bottom);
+        }
+
+        private void TryEnableIntegratedCaption()
+        {
+            if (!Program.IsDevBuild() || SystemInformation.HighContrast ||
+                Environment.GetEnvironmentVariable("HNL_QLTC_CLASSIC_CAPTION") == "1") return;
+            try
+            {
+                int enabled;
+                // Require a modern per-monitor DPI API and an active DWM frame.
+                if (GetDpiForWindow(Handle) == 0 || DwmIsCompositionEnabled(out enabled) != 0 || enabled == 0)
+                    return;
+                if (ReadCaptionButtonBounds().Width <= 0) return;
+                var margin = new CaptionMargins { Top = CaptionHeight };
+                if (DwmExtendFrameIntoClientArea(Handle, ref margin) != 0) return;
+                integratedCaption = true;
+                if (floatingToolsButton != null) floatingToolsButton.Visible = false;
+                if (floatingToolsMenuFilter != null) Application.RemoveMessageFilter(floatingToolsMenuFilter);
+                floatingToolsMenuFilter = new FloatingToolsMenuFilter(moreButton, delegate { return moreMenu; });
+                Application.AddMessageFilter(floatingToolsMenuFilter);
+                rootLayout.RowStyles[0].Height = CaptionHeight;
+                toolbarPanel.Visible = true;
+                if (brandLogo != null) brandLogo.Visible = true;
+                brandLabel.Visible = true;
+                releaseLabel.Visible = false;
+                syncButton.Visible = reloadButton.Visible = moreButton.Visible = true;
+                compactButton.Visible = false;
+                foreach (Control captionSurface in new Control[] { toolbarPanel, navPanel, brandLabel, brandLogo })
+                {
+                    if (captionSurface == null) continue;
+                    captionSurface.MouseDown += delegate(object sender, MouseEventArgs e)
+                    {
+                        if (e.Button != MouseButtons.Left) return;
+                        Point current = Control.MousePosition;
+                        ReleaseCapture();
+                        int packed = (current.X & 65535) | ((current.Y & 65535) << 16);
+                        SendMessage(Handle, e.Clicks > 1 ? 0x00A3 : 0x00A1, (IntPtr)2, (IntPtr)packed);
+                    };
+                }
+                SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0237);
+                PositionToolbarActions();
+            }
+            catch (EntryPointNotFoundException) { }
+            catch (DllNotFoundException) { }
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            const int calc = 0x0083, hit = 0x0084, ncLeave = 0x02A2, dpiChanged = 0x02E0;
+            if (!integratedCaption) { base.WndProc(ref m); return; }
+            if (m.Msg == calc && m.WParam != IntPtr.Zero)
+            {
+                int top = Marshal.ReadInt32(m.LParam, 4);
+                base.WndProc(ref m); // retain native side and bottom resize margins
+                int safeTop = WindowState == FormWindowState.Maximized
+                    ? Math.Max(top, Screen.FromHandle(Handle).WorkingArea.Top) : top + CaptionScale(6);
+                Marshal.WriteInt32(m.LParam, 4, safeTop);
+                m.Result = IntPtr.Zero;
+                return;
+            }
+            if (m.Msg == hit || m.Msg == ncLeave)
+            {
+                IntPtr dwmResult;
+                if (DwmDefWindowProc(Handle, m.Msg, m.WParam, m.LParam, out dwmResult))
+                {
+                    m.Result = dwmResult;
+                    return;
+                }
+                if (m.Msg == hit)
+                {
+                    base.WndProc(ref m);
+                    int packed = unchecked((int)m.LParam.ToInt64());
+                    Point current = PointToClient(new Point(unchecked((short)(packed & 65535)), unchecked((short)(packed >> 16))));
+                    if (m.Result == (IntPtr)1 && current.Y >= 0 && current.Y < CaptionHeight &&
+                        (navPanel == null || !navPanel.Bounds.Contains(current)))
+                        m.Result = (IntPtr)2;
+                    return;
+                }
+            }
+            base.WndProc(ref m);
+            if (m.Msg == dpiChanged && rootLayout != null && IsHandleCreated)
+            {
+                rootLayout.RowStyles[0].Height = CaptionHeight;
+                var margin = new CaptionMargins { Top = CaptionHeight };
+                DwmExtendFrameIntoClientArea(Handle, ref margin);
+                PositionToolbarActions();
+            }
+        }
+
+        private bool VerifyCaptionLayout()
+        {
+            Rectangle sys = ReadCaptionButtonBounds();
+            Point origin = PointToScreen(Point.Empty);
+            int systemLeft = Left + sys.Left;
+            Rectangle appActions = navPanel.RectangleToScreen(navPanel.ClientRectangle);
+            if (sys.Width <= 0 || !toolbarPanel.Visible || floatingToolsButton.Visible ||
+                !syncButton.Visible || !reloadButton.Visible || !moreButton.Visible || compactButton.Visible ||
+                appActions.Right >= systemLeft || appActions.Top < origin.Y ||
+                contentHost.Top != rootLayout.GetRowHeights()[0] || contentHost.Top > CaptionScale(42)) return false;
+            int x = Left + sys.Left + sys.Width * 5 / 6;
+            int y = Top + sys.Top + sys.Height / 2;
+            int packed = (x & 65535) | ((y & 65535) << 16);
+            IntPtr result;
+            return DwmDefWindowProc(Handle, 0x0084, IntPtr.Zero, (IntPtr)packed, out result) && result == (IntPtr)20;
+        }
+
         private void StartFloatingPointerProbe()
         {
             // Smoke-only: dispatch real mouse down/up through Windows, with one
@@ -1308,6 +1513,7 @@ namespace QLTCAnPhu
             if (floatingPointerProbeStarted) return;
             floatingPointerProbeStarted = true;
             Point oldCursor = Cursor.Position;
+            Control pointerTarget = integratedCaption ? (Control)moreButton : floatingToolsButton;
             var timer = new System.Windows.Forms.Timer
                 { Interval = Math.Max(550, SystemInformation.DoubleClickTime + 125) };
             int step = 0;
@@ -1361,7 +1567,7 @@ namespace QLTCAnPhu
                             finish("FAIL|FLOATING_SINGLE_CLICK_STEP_" + step);
                             return;
                         }
-                        if (open && moreMenu.Bounds.IntersectsWith(floatingToolsButton.RectangleToScreen(floatingToolsButton.ClientRectangle)))
+                        if (open && moreMenu.Bounds.IntersectsWith(pointerTarget.RectangleToScreen(pointerTarget.ClientRectangle)))
                         {
                             finish("FAIL|FLOATING_MENU_COVERS_OPENER");
                             return;
@@ -1370,12 +1576,20 @@ namespace QLTCAnPhu
                     if (step == 4)
                     {
                         PositionFloatingTools();
-                        if (!VerifyFloatingToolsToggle()) { finish("FAIL|FLOATING_TOOLS_TOGGLE"); return; }
-                        finish("READY|" + Program.GetReleaseTag() + "|FLOATING_TOOLS_OK|FLOATING_TOGGLE_OK|FLOATING_MOUSE_OK");
+                        if (integratedCaption)
+                        {
+                            if (!VerifyCaptionLayout()) { finish("FAIL|NATIVE_CAPTION_LAYOUT_AFTER_CLICK"); return; }
+                            finish("READY|" + Program.GetReleaseTag() + "|NATIVE_CAPTION_OK|NATIVE_CAPTION_MOUSE_OK");
+                        }
+                        else
+                        {
+                            if (!VerifyFloatingToolsToggle()) { finish("FAIL|FLOATING_TOOLS_TOGGLE"); return; }
+                            finish("READY|" + Program.GetReleaseTag() + "|FLOATING_TOOLS_OK|FLOATING_TOGGLE_OK|FLOATING_MOUSE_OK");
+                        }
                         if (embeddedRuntime != null) embeddedRuntime.AllowCiRuntimeProbe();
                         return;
                     }
-                    if (step == 2) floatingToolsButton.Top = FloatingToolsArea().Bottom;
+                    if (step == 2 && !integratedCaption) floatingToolsButton.Top = FloatingToolsArea().Bottom;
                     if (!FocusFloatingProbeWindow())
                     {
                         if (++attempts < 5) return;
@@ -1384,16 +1598,15 @@ namespace QLTCAnPhu
                         return;
                     }
                     attempts = 0;
-                    Point center = floatingToolsButton.PointToScreen(new Point(
-                        floatingToolsButton.Width / 2, floatingToolsButton.Height / 2));
+                    Point center = pointerTarget.PointToScreen(new Point(pointerTarget.Width / 2, pointerTarget.Height / 2));
                     Cursor.Position = center;
-                    if (!floatingToolsButton.HitTools(Cursor.Position))
+                    if (!pointerTarget.RectangleToScreen(pointerTarget.ClientRectangle).Contains(Cursor.Position))
                     {
                         finish("FAIL|FLOATING_MOUSE_CURSOR");
                         return;
                     }
                     IntPtr hit = WindowFromPoint(Cursor.Position);
-                    if (hit != floatingToolsButton.Handle)
+                    if (hit != pointerTarget.Handle)
                     {
                         finish("FAIL|FLOATING_MOUSE_HIT_TARGET_STEP_" + step +
                             "|HIT=" + ProbeWindowClass(hit) +
@@ -1411,6 +1624,7 @@ namespace QLTCAnPhu
 
         private void SetCompactChrome(bool compact)
         {
+            if (integratedCaption) return;
             compactChrome = compact;
             rootLayout.SuspendLayout();
             toolbarPanel.SuspendLayout();
@@ -1547,7 +1761,7 @@ namespace QLTCAnPhu
 
         private void ShowSyncMenu()
         {
-            Control owner = floatingToolsButton != null ? (Control)floatingToolsButton : syncButton;
+            Control owner = floatingToolsButton != null && !integratedCaption ? (Control)floatingToolsButton : syncButton;
             if (owner == null || owner.IsDisposed || IsDisposed || Disposing) return;
 
             if (syncMenu == null || syncMenu.IsDisposed)
