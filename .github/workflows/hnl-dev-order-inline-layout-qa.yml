@@ -6,6 +6,8 @@ on:
       - .github/workflows/hnl-dev-order-inline-layout-qa.yml
       - src/components/WarehouseOrderSheet.tsx
       - scripts/warehouse-catalog-browser-golden.mjs
+      - src/components/CrewTabBase.tsx
+      - src/components/WarehouseTab.tsx
 permissions:
   contents: read
 jobs:

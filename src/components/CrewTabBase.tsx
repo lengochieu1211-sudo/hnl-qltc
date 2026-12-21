@@ -3088,7 +3088,9 @@ export const CrewTab: React.FC<CrewTabProps> = ({
             </div>
 
             {/* Modal Form */}
-            <form data-hnl-pc-v3-form="crew-log" aria-busy={crewSaveBusy} onSubmit={handleLogSubmit} className="flex-1 min-h-0 p-4 lg:p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 overflow-y-auto overscroll-contain">
+            <form data-hnl-pc-v3-form="crew-log" aria-busy={crewSaveBusy} onSubmit={handleLogSubmit} className="flex min-h-0 flex-1 flex-col">
+              <div data-hnl-form-content-scroll="crew-log" className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 lg:p-5">
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
               {/* Date (Informative) */}
               <div>
                 <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Ngày Ghi Nhận</label>
@@ -3425,7 +3427,9 @@ export const CrewTab: React.FC<CrewTabProps> = ({
 
               {/* One-step close / multi-entry actions; the header X remains available for cancelling. */}
               {crewSaveMessage && <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 md:col-span-2 lg:col-span-4">{crewSaveMessage}</p>}
-              <div data-hnl-pc-v35-actions="crew-save" className="sticky bottom-0 z-10 -mx-4 lg:-mx-5 -mb-4 lg:-mb-5 mt-1 flex gap-2.5 border-t border-slate-100 bg-white px-4 lg:px-5 py-3 md:col-span-2 lg:col-span-4">
+                </div>
+              </div>
+              <div data-hnl-pc-v35-actions="crew-save" className="flex shrink-0 gap-2.5 border-t border-slate-100 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:px-5">
                 {!editingRecord && (
                   <button disabled={crewSaveBusy} type="submit" name="submitMode" value="continue"
                     className="flex-1 rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-xs font-bold text-indigo-700 transition hover:bg-indigo-100">

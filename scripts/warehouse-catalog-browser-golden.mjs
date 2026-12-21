@@ -394,6 +394,43 @@ for(const [label,size] of [['desktop-editor',{width:1280,height:800}],['phone-ed
  await ctx.close();
 }
 
+// The footer must not sit on top of any live form content.
+for(const size of [{width:1280,height:540},{width:393,height:640}]){
+ const ctx=await browser.newContext({viewport:size,locale:'vi-VN',hasTouch:size.width<500});
+ const page=await ctx.newPage();
+ page.on('pageerror',e=>errors.push('form-footer-'+size.width+': '+e.message));
+ const fixture=url.replace(/\/index\.html$/,'/crew-return.html')+'?editor=1';
+ await page.goto(fixture,{waitUntil:'domcontentloaded'});
+ const verifyFooter=async(kind,action)=>{
+   const form=page.locator('[data-hnl-pc-v3-form="'+kind+'"]');
+   const footer=form.locator('[data-hnl-pc-v35-actions="'+action+'"]');
+   await footer.getByRole('button',{name:'Lưu & đóng',exact:true}).click({trial:true});
+   const geometry=await form.evaluate((el,{kind,action})=>{
+     const body=el.querySelector('[data-hnl-form-content-scroll="'+kind+'"]');
+     const foot=el.querySelector('[data-hnl-pc-v35-actions="'+action+'"]');
+     body.scrollTop=0;
+     const before=foot.getBoundingClientRect();
+     const b=body.getBoundingClientRect();
+     body.scrollTop=body.scrollHeight;
+     const after=foot.getBoundingClientRect();
+     const content=body.firstElementChild.getBoundingClientRect();
+     return {overlap:b.bottom-before.top,footShift:Math.abs(before.top-after.top),scrolled:body.scrollTop,
+       finalContent:content.bottom-b.bottom,valid:Array.from(foot.querySelectorAll('button')).every(btn=>btn.form===el)};
+   },{kind,action});
+   assert(geometry.overlap<=1&&geometry.footShift<=1&&geometry.scrolled>0&&geometry.finalContent<=1&&geometry.valid,
+     kind+' footer must stay outside the scrolling content, including its last field: '+JSON.stringify(geometry));
+   checks.push({viewport:size.width,flow:kind+'-fixed-footer-no-overlap',result:'PASS'});
+ };
+ await page.locator('[data-hnl-fixture-open-crew]').click();
+ await page.getByRole('button',{name:'Ghi nhận quân số',exact:true}).click();
+ await verifyFooter('crew-log','crew-save');
+ await page.reload();
+ await page.locator('[data-hnl-fixture-open-warehouse]').click();
+ await page.getByRole('button',{name:'Tạo phiếu',exact:true}).click();
+ await verifyFooter('warehouse','warehouse-save');
+ await ctx.close();
+}
+
 // Dedicated isolated STT checks on the real warehouse/order/need components.
 for (const size of [{width:1280,height:800},{width:393,height:852},{width:360,height:640}]) {
  for (const dark of [false,true]) {

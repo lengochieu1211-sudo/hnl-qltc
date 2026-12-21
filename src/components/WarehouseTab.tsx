@@ -4662,7 +4662,9 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
 
             <form data-hnl-pc-v3-form="warehouse"
               data-hnl-original-voucher-editor={directVoucherId && editingInventory?.id === directVoucherId ? directVoucherId : undefined}
-              onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 lg:px-6 pb-5 lg:pb-6 pt-4 grid grid-cols-1 lg:grid-cols-6 gap-3 text-xs">
+              onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col text-xs">
+              <div data-hnl-form-content-scroll="warehouse" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-4 pb-5 lg:px-6 lg:pb-6">
+                <div className="grid grid-cols-1 gap-3 lg:grid-cols-6">
               {/* Warehouse item kind: share a desktop row with voucher type, stacked on touch layouts. */}
               <div data-hnl-v35-voucher-group="item-kind" className="lg:col-span-3 min-w-0">
                 <label className="block text-slate-700 font-bold mb-1">Loại hàng</label>
@@ -5227,8 +5229,10 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
                 </div>
               )}
 
-              {/* Buttons */}
-              <div data-hnl-pc-v35-actions="warehouse-save" className={`sticky bottom-0 z-10 -mx-5 lg:-mx-6 -mb-5 lg:-mb-6 mt-1 grid gap-2 border-t border-slate-100 bg-white px-5 lg:px-6 py-4 lg:col-span-6 ${editingInventory ? 'grid-cols-1' : 'grid-cols-2'}`}>
+                </div>
+              </div>
+              {/* Keep actions outside the scroll viewport, inside the submitting form. */}
+              <div data-hnl-pc-v35-actions="warehouse-save" className={`grid shrink-0 gap-2 border-t border-slate-100 px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:px-6 ${editingInventory ? 'grid-cols-1' : 'grid-cols-2'}`}>
                 {!editingInventory && (
                   <button
                     type="submit"
