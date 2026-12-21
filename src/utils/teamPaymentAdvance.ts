@@ -44,7 +44,7 @@ export function parsePaymentCell(raw:string, type:TeamPaymentCellType, preset:'d
 
 type CellValue = string | number | undefined;
 type TeamPaymentChange = { cell:TeamPaymentCell; before:CellValue; after:CellValue };
-type TeamPaymentHistory = { undo:readonly TeamPaymentChange[]; redo:readonly TeamPaymentChange[] };
+type TeamPaymentHistory = { undo:readonly (readonly TeamPaymentChange[])[]; redo:readonly (readonly TeamPaymentChange[])[] };
 export function paymentDraftHistory(draft:TeamAdvanceDraft):TeamPaymentHistory {
   return draft.history?.[draft.period] ?? {undo:[],redo:[]};
 }
@@ -61,16 +61,27 @@ function writeDraftCell(draft:TeamAdvanceDraft,cell:TeamPaymentCell,value:CellVa
   if(value===undefined)delete changes[cell.key]; else changes[cell.key]=value;
   return {...draft,cells:{...draft.cells,[draft.period]:changes}};
 }
-export function commitPaymentCell(draft:TeamAdvanceDraft,cell:TeamPaymentCell,value:CellValue):TeamAdvanceDraft {
-  if(value!==undefined&&!isPaymentCellValue(value,cell.type))return draft;
-  const before=draftCell(draft,cell);
-  if(before===value)return draft;
+export function commitPaymentCells(draft:TeamAdvanceDraft,edits:readonly {cell:TeamPaymentCell;value:CellValue}[]):TeamAdvanceDraft {
+  const keys=new Set<string>();
+  const step:TeamPaymentChange[]=[];
+  for(const {cell,value} of edits){
+    if(keys.has(cell.key)||(value!==undefined&&!isPaymentCellValue(value,cell.type)))throw new Error('Dữ liệu ô Thanh toán không hợp lệ.');
+    keys.add(cell.key);
+    const before=draftCell(draft,cell);
+    if(before!==value)step.push({cell,before,after:value});
+  }
+  if(!step.length)return draft;
   const h=paymentDraftHistory(draft);
-  return {...writeDraftCell(draft,cell,value), history:{...draft.history,[draft.period]:{undo:[...h.undo,{cell,before,after:value}].slice(-60),redo:[]}}};
+  const changed=step.reduce((next,x)=>writeDraftCell(next,x.cell,x.after),draft);
+  return {...changed,history:{...draft.history,[draft.period]:{undo:[...h.undo,step].slice(-60),redo:[]}}};
+}
+export function commitPaymentCell(draft:TeamAdvanceDraft,cell:TeamPaymentCell,value:CellValue):TeamAdvanceDraft {
+  return value!==undefined&&!isPaymentCellValue(value,cell.type)?draft:commitPaymentCells(draft,[{cell,value}]);
 }
 export function replayPaymentCell(draft:TeamAdvanceDraft,direction:'undo'|'redo'):TeamAdvanceDraft {
-  const h=paymentDraftHistory(draft), change=h[direction].at(-1);
-  if(!change||draftCell(draft,change.cell)!==(direction==='undo'?change.after:change.before))return draft;
-  const next=direction==='undo'?{undo:h.undo.slice(0,-1),redo:[...h.redo,change]}:{undo:[...h.undo,change],redo:h.redo.slice(0,-1)};
-  return {...writeDraftCell(draft,change.cell,direction==='undo'?change.before:change.after),history:{...draft.history,[draft.period]:next}};
+  const h=paymentDraftHistory(draft), step=h[direction].at(-1);
+  if(!step||step.some(change=>draftCell(draft,change.cell)!==(direction==='undo'?change.after:change.before)))return draft;
+  const next=direction==='undo'?{undo:h.undo.slice(0,-1),redo:[...h.redo,step]}:{undo:[...h.undo,step],redo:h.redo.slice(0,-1)};
+  const updated=step.reduce((d,change)=>writeDraftCell(d,change.cell,direction==='undo'?change.before:change.after),draft);
+  return {...updated,history:{...draft.history,[draft.period]:next}};
 }

@@ -1,3 +1,5 @@
+import { createPortal } from 'react-dom';
+import { QuickEditGridModal, type QuickGridRow, type QuickGridColumn } from './QuickEditGridModal';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Banknote, Check, Edit3, Search, X } from 'lucide-react';
 import type { FloorPlan, RoomProgressItem, WorkVolume } from '../types';
@@ -7,7 +9,7 @@ import { collectTeamRateItems, isTeamUnitRate, resolveTeamRateItems,
   type EligibleTeamRateItem, type TeamRateVersion } from '../utils/projectTeamRates';
 import { planTeamRateRestore, rateRestoreFingerprint, readTeamRateBackup } from '../utils/projectTeamRateBackup';
 import { decryptBackupData, isEncryptedBackup } from '../utils/cryptoUtils';
-import { restoreMissingProjectTeamRate, saveProjectTeamRate, readProjectTeamRates } from '../lib/projectTeamRateStore';
+import { restoreMissingProjectTeamRate, saveProjectTeamRate, saveProjectTeamRates, readProjectTeamRates } from '../lib/projectTeamRateStore';
 import { SettingsFeatureSheet } from './SettingsFeatureSheet';
 import { getNumberFormatPreset, useFormatSettings } from '../utils/numberUtils';
 import { parseAdvanceAmount } from '../utils/teamPaymentAdvance';
@@ -32,6 +34,7 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
   const [reload, setReload] = useState(0);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [quickOpen,setQuickOpen]=useState(false);
   const [edit, setEdit] = useState<EligibleTeamRateItem | null>(null);
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
@@ -134,9 +137,54 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
     } finally { writing.current = false; setBusy(false); }
   };
 
+  const quickRows=useMemo<QuickGridRow[]>(()=>quickOpen?items.map(item=>{
+    const match=latest.get(item.key);
+    return {__rowKey:encodeURIComponent(item.key),category:item.workCategoryName,child:item.name,unit:item.unit,
+      price:match?.rate?.amount??'',status:match?.conflict?'Trùng ID':match?.shared?'Dùng chung mã':priceLabel(match?.rate),
+      canChange:Boolean(item.stageRefs.length&&!match?.conflict&&!match?.shared),sourceItem:item,sourceVersion:match?.rate};
+  }):[],[items,latest,quickOpen,preset]);
+  const quickColumns:QuickGridColumn[]=[
+    {key:'category',label:'Hạng mục chính',width:165,editable:false},
+    {key:'child',label:'Hạng mục con',width:190,editable:false},
+    {key:'unit',label:'ĐVT',width:72,editable:false},
+    {key:'price',label:'Đơn giá (VNĐ)',width:130,type:'text',inputMode:'numeric',editable:row=>Boolean(row.canChange),
+      validate:(v,row)=>!row.canChange||String(v??'').trim()===''||isTeamUnitRate(parseAdvanceAmount(String(v),preset))?null:'Nhập giá nguyên VNĐ đúng dấu phân cách.'},
+    {key:'status',label:'Hiện hành',width:145,editable:false},
+  ];
+  const saveQuickRates=async(rows:QuickGridRow[],dirty:Set<string>)=>{
+    if(!versions||!isSameIdentity()||writing.current)return false;
+    const changed=rows.filter(row=>dirty.has(row.__rowKey+'::price')).map(row=>{
+      const snapshot=row.sourceItem as EligibleTeamRateItem;
+      const item=items.find(i=>i.key===snapshot.key);
+      const match=latest.get(snapshot.key);
+      const previous=row.sourceVersion as TeamRateVersion|undefined;
+      const amount=parseAdvanceAmount(String(row.price??''),preset);
+      if(!item||!row.canChange||match?.conflict||match?.shared||
+        match?.rate?.id!==previous?.id||match?.rate?.revision!==previous?.revision||
+        JSON.stringify(item.stageRefs)!==JSON.stringify(snapshot.stageRefs))throw Error('Mã hoặc giá hạng mục đã đổi. Chưa lưu dòng nào.');
+      if(!isTeamUnitRate(amount))throw Error('Để ngừng áp giá, dùng mục Ngừng áp giá. Bảng chỉnh nhanh chỉ lưu số từ 0 trở lên.');
+      return {item,amount,previous};
+    });
+    if(changed.length!==dirty.size||changed.length>20)throw Error('Chỉ sửa tối đa 20 dòng hợp lệ mỗi lần.');
+    if(!window.confirm('Lưu '+changed.length+' đơn giá dùng chung cho tất cả đội trong dự án?'))return false;
+    writing.current=true;setBusy(true);setMessage(null);
+    try{
+      await saveProjectTeamRates(projectId,uid,changed);
+      setQuickOpen(false);setReload(k=>k+1);
+      setMessage({text:'Đã lưu '+changed.length+' đơn giá chung.'});
+      return true;
+    }finally{writing.current=false;setBusy(false);}
+  };
+
   const contents = (
     <>
-      {!restoreInline && <p className="text-[13px] leading-5 text-slate-600">Mỗi hạng mục dùng đơn giá mới nhất.</p>}
+      {!restoreInline && <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[13px] leading-5 text-slate-600">Mỗi hạng mục dùng đơn giá mới nhất.</p>
+        <button type="button" className={secondary} disabled={busy||Boolean(edit)||!versions} onClick={()=>setQuickOpen(true)}>Bảng chỉnh nhanh</button>
+      </div>}
+      {quickOpen&&createPortal(<QuickEditGridModal open title="Bảng chỉnh nhanh Đơn giá thi công" subtitle="Giá dự án dùng chung · Tối đa 20 dòng mỗi lượt"
+        rows={quickRows} columns={quickColumns} canAddRows={false} canDeleteRows={false} requireCanonicalRows mobileKeyboardFriendly
+        onClose={()=>setQuickOpen(false)} onSave={saveQuickRates} saveLabel="Lưu giá chung"/>,document.body)}
       {message && <p role={message.error ? 'alert' : 'status'} className={`rounded-lg px-3 py-2 text-[13px] ${message.error?'bg-rose-50 text-rose-800':'bg-emerald-50 text-emerald-800'}`}>{message.text}</p>}
       {loadError ? (
         <div role="alert" className="space-y-2 text-[13px] text-slate-700">
@@ -239,7 +287,7 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
 
   if (restoreInline) return contents;
   return (
-    <SettingsFeatureSheet open onClose={onClose} beforeClose={()=>!writing.current && (!edit || window.confirm('Đóng và bỏ phần đang nhập?'))}
+    <SettingsFeatureSheet open onClose={onClose} beforeClose={()=>!quickOpen&&!writing.current && (!edit || window.confirm('Đóng và bỏ phần đang nhập?'))}
       sheetKey="project-team-rates" icon={Banknote} title="Đơn giá thi công" description={`${projectName} · Bảng giá chung cho mọi đội`}>
       {contents}
     </SettingsFeatureSheet>

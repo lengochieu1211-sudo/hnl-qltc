@@ -36,6 +36,7 @@ export interface QuickGridColumn {
   syncGroupKey?: (row: QuickGridRow) => string;
   syncGroupDisplayOnly?: boolean;
   suggestions?: string[];
+  inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode'];
   validate?: (value: QuickGridCellValue, row: QuickGridRow) => string | null;
 }
 
@@ -56,6 +57,7 @@ interface QuickEditGridModalProps {
   /** Spreadsheet-like Ctrl/Shift selection shared by all Quick Edit modules; can opt out for special embeds. */
   spreadsheetSelection?: boolean;
   requireCanonicalRows?: boolean;
+  mobileKeyboardFriendly?: boolean;
   getCellActions?: (row:QuickGridRow,column:QuickGridColumn,rows:QuickGridRow[])=>QuickGridCellAction[];
   /** Compute read-only presentation fields without changing the draft or save payload. */
   presentRow?: (row: QuickGridRow, dirty: ReadonlySet<string>) => QuickGridRow;
@@ -137,6 +139,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
   syncGroupColumns = [],
   spreadsheetSelection = true,
   requireCanonicalRows = false,
+  mobileKeyboardFriendly = false,
   getCellActions,
   scopeFilters,
   presentRow,
@@ -1047,7 +1050,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
                       const error = validation.get(key);
                       const value = row[column.key] as QuickGridCellValue;
                       const cellSelected = spreadsheetSelection && selectedCellKeys.has(key);
-                      const baseClass = `w-full h-8 px-2 border-0 outline-none bg-transparent text-[11px] select-text ${editable ? 'text-slate-900' : 'text-slate-500 cursor-default'}`;
+                      const baseClass = `w-full h-8 px-2 border-0 outline-none bg-transparent ${mobileKeyboardFriendly?'text-[13px]':'text-[11px]'} select-text ${editable ? 'text-slate-900' : 'text-slate-500 cursor-default'}`;
                       return (
                         <td
                           key={column.key}
@@ -1127,6 +1130,8 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
                             <><input
                               list={column.suggestions?.length ? 'hnl-quick-options-'+column.key+'-'+row.__rowKey : undefined}
                               type={column.type === 'date' ? 'date' : column.type === 'number' ? 'number' : 'text'}
+                              inputMode={column.inputMode}
+                              style={mobileKeyboardFriendly&&editable&&editingCellKey===key&&typeof window!=='undefined'&&window.matchMedia('(max-width: 639px)').matches?{fontSize:16}:undefined}
                               value={normalizeCell(value)}
                               readOnly={!editable || (spreadsheetSelection && editingCellKey !== key)}
                               onBlur={() => setEditingCellKey((current) => current === key ? null : current)}

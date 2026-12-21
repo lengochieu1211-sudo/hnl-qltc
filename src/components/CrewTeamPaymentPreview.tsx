@@ -1,9 +1,11 @@
+import { createPortal } from 'react-dom';
+import { QuickEditGridModal, type QuickGridColumn, type QuickGridRow } from './QuickEditGridModal';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { buildTeamPaymentForm, type TeamPaymentOptions } from '../utils/teamPaymentForm';
 import { teamRateVietnamDate } from '../utils/projectTeamRates';
 import { Check, X } from 'lucide-react';
 import { getNumberFormatPreset, useFormatSettings } from '../utils/numberUtils';
-import { isAdvancePeriod, commitPaymentCell, parsePaymentCell, type TeamPaymentCell, type TeamAdvanceDraft } from '../utils/teamPaymentAdvance';
+import { isAdvancePeriod, commitPaymentCell, commitPaymentCells, parsePaymentCell, type TeamPaymentCell, type TeamAdvanceDraft } from '../utils/teamPaymentAdvance';
 
 type Props = Omit<TeamPaymentOptions, 'exportDate' | 'unitRates'> & {
   loadRates: () => Promise<ReadonlyMap<string, number>>;
@@ -30,6 +32,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
     return (column===0||column>=5?formatters.money:formatters.qty).format(value);
   };
   const [date,setDate] = useState(teamRateVietnamDate);
+  const [quickOpen,setQuickOpen]=useState(false);
   const [cellEdit,setCellEdit]=useState<{cell:TeamPaymentCell;raw:string;error:boolean}|null>(null);
   const cellEditing=Boolean(cellEdit);
   useEffect(()=>{
@@ -78,16 +81,71 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
     }
   },[team,teams,rooms,main,children,projectName,date,prices,advanceDraft.period,advanceAmount,cellValues]);
   const formulaValues = useMemo(() => new Map(report?.formulas.map(f=>[f.cell,f.value] as const) ?? []),[report]);
+  const quickRows=useMemo<QuickGridRow[]>(()=>{
+    if(!report||!quickOpen)return [];
+    const cache=new Map(report.formulas.map(f=>[f.cell,f.value]));
+    let itemName='';
+    return report.rows.flatMap((row,index)=>{
+      const kind=report.kinds[index];
+      if(kind==='item')itemName=String(row[1]);
+      if(!['item','detail','extra','summaryInput'].includes(kind))return [];
+      const rowRef=index+1;
+      const label=kind==='detail'?itemName+' · '+row[1]:kind==='extra'?'Phát sinh '+row[0]:String(row[1]);
+      const rowKey=report.editable.get('H'+rowRef)?.key??report.editable.get('F'+rowRef)?.key??report.editable.get('G'+rowRef)?.key;
+      const cells:Record<string,TeamPaymentCell>={};
+      const values:QuickGridRow={__rowKey:encodeURIComponent(rowKey??String(rowRef)),label,unit:row[2]};
+      for(const [col,ix] of [['B',1],['C',2],['D',3],['E',4],['F',5],['G',6],['H',7],['I',8]] as const){
+        const address=col+rowRef, rule=report.editable.get(address), value=col==='B'&&kind!=='extra'?'':cache.get(address)??row[ix]??'';
+        if(rule)cells[col]=rule;
+        values[col]=typeof value==='number'&&col==='H'
+          ? new Intl.NumberFormat(locale,{maximumFractionDigits:2,useGrouping:false}).format(value*100)
+          : typeof value==='number'&&col==='D'
+            ? new Intl.NumberFormat(locale,{maximumFractionDigits:2,useGrouping:false}).format(value)
+            : value;
+      }
+      return [{...values,cells}];
+    });
+  },[report,quickOpen,locale]);
+  const quickColumns:QuickGridColumn[]=[
+    {key:'label',label:'Dòng thanh toán',width:210,editable:false},
+    ...([['B','Mô tả phát sinh',160],['C','ĐVT',68],['D','KL kỳ này',100],['E','KL lũy kế',105],['F','Đơn giá (đ)',115],['H','% căn',80],['G','Thành tiền / Đã ứng',128],['I','Thanh toán (đ)',128]] as const)
+      .map(([key,label,width]):QuickGridColumn=>({key,label,width,type:'text',inputMode:key==='F'||key==='G'?'numeric':key==='D'||key==='H'?'decimal':undefined,editable:r=>Boolean((r.cells as Record<string,TeamPaymentCell>)[key]),
+        validate:(value,row)=>{
+          const rule=(row.cells as Record<string,TeamPaymentCell>)[key];
+          return !rule||parsePaymentCell(String(value??''),rule.type,preset).ok?null:'Giá trị không hợp lệ.';
+        }})),
+  ];
+  const saveQuick=(rows:QuickGridRow[],dirty:Set<string>)=>{
+    const live=new Map(quickRows.map(row=>[row.__rowKey,row]));
+    const changes=rows.flatMap(row=>Object.entries(row.cells as Record<string,TeamPaymentCell>).flatMap(([col,cell])=>{
+      if(!dirty.has(row.__rowKey+'::'+col))return [];
+      const current=live.get(row.__rowKey)?.cells as Record<string,TeamPaymentCell>|undefined;
+      if(current?.[col]?.key!==cell.key)throw new Error('Bảng đã thay đổi. Mở lại để đối chiếu.');
+      const result=parsePaymentCell(String(row[col]??''),cell.type,preset);
+      if(!result.ok)throw new Error('Có ô nhập chưa hợp lệ.');
+      return [{cell,value:result.value}];
+    }));
+    if(changes.length!==dirty.size)throw new Error('Có dữ liệu không còn khớp. Chưa lưu.');
+    onAdvanceDraftChange(commitPaymentCells(advanceDraft,changes));
+    setQuickOpen(false);
+    return true;
+  };
   if(!report) return <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[13px] text-rose-800">Có hạng mục thiếu hoặc trùng mã. Kiểm tra dữ liệu trước khi xem hoặc tải bảng Thanh toán.</p>;
   return <section data-hnl-team-payment-preview="true" aria-label="Xem trước bảng Thanh toán" className="min-w-0 space-y-2.5 text-[13px]">
+    {quickOpen&&createPortal(<QuickEditGridModal open title="Bảng chỉnh nhanh Thanh toán" subtitle={team.name+' · '+activePeriod.split('-').reverse().join('/')+' · Chỉ lưu bản nháp'}
+      rows={quickRows} columns={quickColumns} canAddRows={false} canDeleteRows={false} requireCanonicalRows mobileKeyboardFriendly
+      onClose={()=>setQuickOpen(false)} onSave={saveQuick} saveLabel="Lưu bản nháp"/>,document.body)}
     <div data-hnl-payment-toolbar style={compactCellEditing?{display:'none'}:undefined} className="space-y-2.5 lg:flex lg:flex-wrap lg:items-end lg:justify-between lg:gap-x-4 lg:gap-y-2 lg:space-y-0 lg:rounded-xl lg:border lg:border-indigo-100 lg:bg-indigo-50 lg:p-3">
     <div data-hnl-payment-heading className="flex min-w-0 flex-wrap items-start justify-between gap-2 rounded-xl border border-indigo-100 bg-indigo-50 p-3 text-slate-800 lg:flex-nowrap lg:items-end lg:gap-3 lg:border-0 lg:bg-transparent lg:p-0">
       <div className="min-w-0">
         <h3 className="text-sm font-bold text-slate-900">Phiếu tạm ứng</h3>
         <p className="mt-0.5">{team.name} · Tạm tính</p>
       </div>
+      <div className="flex flex-wrap items-end justify-end gap-1.5">
+      <button type="button" disabled={Boolean(cellEdit)||loading} className="min-h-11 whitespace-nowrap rounded-lg border border-indigo-200 bg-white px-2.5 text-[13px] font-semibold text-indigo-700 disabled:opacity-50" onClick={()=>setQuickOpen(true)}>Bảng chỉnh nhanh</button>
       <button type="button" disabled={loading} onClick={()=>{setDate(teamRateVietnamDate());setRetry(n=>n+1);}}
         className="min-h-11 shrink-0 whitespace-nowrap rounded-lg border border-indigo-200 bg-white px-3 text-[12px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50">Tải lại giá</button>
+      </div>
     </div>
     <div className="flex flex-wrap items-end gap-2 rounded-xl border border-slate-200 bg-white p-3 lg:flex-none lg:gap-x-3 lg:border-0 lg:bg-transparent lg:p-0" data-hnl-payment-advance-editor>
       <label className="block text-[12px] font-semibold text-slate-700">Kỳ thanh toán
