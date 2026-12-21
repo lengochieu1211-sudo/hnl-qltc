@@ -26,7 +26,7 @@ assert.match(order, /onCommit\(number,isWarehouseOrderExpression\(raw\)\?raw:und
 assert.match(order, /aria-invalid=\{error\} value=\{text\}/);
 assert.match(order, /data-hnl-order-number-input type="text" inputMode="text" size=\{1\}/);
 const orderStyles=read('src/index.css');
-assert.match(orderStyles, /grid-template-columns: minmax\(0,1fr\) repeat\(2, var\(--hnl-order-action-size\)\)/);
+assert.match(orderStyles, /grid-template-columns: minmax\(0,\s*1fr\) repeat\(2, var\(--hnl-order-action-size\)\)/);
 assert.match(orderStyles, /min-height: var\(--hnl-order-action-size\);\s*height: var\(--hnl-order-action-size\);/);
 assert.match(order, /if\(number===null\|\|\(positive&&number<=0\)\)\{setError\(true\);return;\}/);
 assert.match(order, /onClick=\{save\}/);
