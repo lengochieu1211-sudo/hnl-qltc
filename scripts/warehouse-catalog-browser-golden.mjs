@@ -320,7 +320,16 @@ for (const size of [{width:1280,height:800},{width:393,height:852}]) {
  assert.equal((await materialAmount.innerText()).trim(),'10',label+': multiple vouchers still show only total quantity');
  await materialAmount.click();
  const history=page.locator('[data-hnl-team-issued-history="material"]');
- assert.deepEqual(await history.locator('[data-hnl-team-material-voucher]').evaluateAll(list=>list.map(el=>el.getAttribute('data-hnl-team-material-voucher'))),['FLOW-OUT-MAT-SECOND','FLOW-OUT-MAT-001']);
+ const newestDate = history.locator('[data-hnl-team-history-date="2026-11-19"]');
+ const olderDate = history.locator('[data-hnl-team-history-date="2026-11-17"]');
+ assert.equal(await newestDate.getAttribute('aria-expanded'),'true',label+': latest date opens by default');
+ assert.equal(await olderDate.getAttribute('aria-expanded'),'false',label+': older dates start collapsed');
+ await newestDate.click();
+ assert.equal(await history.locator('[data-hnl-team-material-voucher]').count(),0,label+': date arrow collapses the group');
+ await olderDate.click();
+ await history.locator('[data-hnl-team-material-voucher="FLOW-OUT-MAT-001"]').waitFor({state:'visible'});
+ await newestDate.click();
+ assert.equal(await olderDate.getAttribute('aria-expanded'),'false',label+': only selected date remains open');
  const second=history.locator('[data-hnl-team-material-voucher="FLOW-OUT-MAT-SECOND"]');
  assert.match(await second.locator('xpath=ancestor::li').innerText(),/Người giao mẫu[\s\S]*Ghi chú thử[\s\S]*Mã phiếu: FLOW-OUT-MAT-SECOND/);
  await second.click();
@@ -329,6 +338,7 @@ for (const size of [{width:1280,height:800},{width:393,height:852}]) {
  await voucher.locator('[data-hnl-context-back-button="true"]').click();
  await second.waitFor({state:'visible'});
  assert.equal(await history.isVisible(),true,label+': separate history did not restore');
+ assert.equal(await newestDate.getAttribute('aria-expanded'),'true',label+': material history restores selected date');
  await page.locator('[data-hnl-settings-sheet="team-issued-vouchers"] [data-hnl-sheet-header-back]').click();
  assert.equal(await page.locator('[data-hnl-fixture-saved-count="true"]').textContent(),'0');
  checks.push({viewport:label,flow:'material-history-exact-voucher-and-expanded-back',result:'PASS'});
@@ -339,6 +349,11 @@ for (const size of [{width:1280,height:800},{width:393,height:852}]) {
  assert.equal((await equipmentQuantity.innerText()).trim(),'3',label+': multi-voucher equipment shows only total issued');
  assert.equal(await secondEquipment.isVisible(),false,label+': equipment history starts closed');
  await equipmentQuantity.click();
+ const equipmentDate=equipmentHistory.locator('[data-hnl-team-history-date="2026-11-20"]');
+ assert.equal(await equipmentDate.getAttribute('aria-expanded'),'true',label+': latest equipment date opens');
+ await equipmentDate.click();
+ assert.equal(await secondEquipment.isVisible(),false,label+': equipment arrow collapses the group');
+ await equipmentDate.click();
  await secondEquipment.click();
  const equipmentDetail=page.locator('[data-hnl-warehouse-direct-voucher="true"]');
  await equipmentDetail.locator('[data-hnl-warehouse-direct-voucher-id="FLOW-OUT-EQUIP-SECOND"]').waitFor({state:'visible'});

@@ -112,7 +112,11 @@ try{
   const grid=rateSheet.locator('[data-hnl-project-team-rate-table]');
   await grid.waitFor({timeout:30000});
   pass('Shared rates table groups item once',await grid.locator('tbody tr').count(),1);
+  pass('No price input until the pencil is pressed',await rateSheet.getByLabel('Đơn giá (VNĐ)').count(),0);
+  pass('Rate actions use the common pencil icon',await rateSheet.locator('[data-hnl-rate-edit-action] svg').first().count(),1);
   await rateSheet.getByRole('button',{name:/Nhập giá Trần QA \/ Lắp khung/}).click();
+  pass('Unsaved rate does not offer stop',await rateSheet.getByRole('button',{name:'Ngừng áp giá',exact:true}).count(),0);
+  pass('Rate edit confirms and cancels via icons',[await rateSheet.locator('[data-hnl-rate-edit-commit] svg').count(),await rateSheet.locator('[data-hnl-rate-edit-cancel] svg').count()],[1,1]);
   const priceInput=rateSheet.getByRole('textbox',{name:'Đơn giá (VNĐ)'});
   pass('Desktop input uses 13px type',await priceInput.evaluate(el=>getComputedStyle(el).fontSize),'13px');
   pass('No price application date or future schedule controls',await rateSheet.locator('input[type=date],input[type=checkbox]').count(),0);
