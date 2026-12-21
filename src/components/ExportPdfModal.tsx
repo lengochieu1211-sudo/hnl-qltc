@@ -14,6 +14,8 @@ import { computeDefectLabelPositions, computeRoomLabelPositions } from '../utils
 import { canViewFinancials, getCurrentUserRole, UserRole } from '../utils/securityUtils';
 import { apiFetch, hasApiBackend } from '../utils/api';
 import { saveHtmlPdf, saveTextFileToDownloads, isAndroidExportBridgeAvailable } from '../utils/fileExport';
+import { compressImage } from '../utils/imageCompressor';
+import { renderCrewPhotoAppendix } from '../utils/crewPhotoPrintAppendix';
 import { calculateStockSummary } from '../utils/inventoryUtils';
 import { createWarehouseDisplayNames } from '../utils/warehouseDisplayName';
 import { useProjectEquipmentLabels } from '../hooks/useProjectEquipmentLabels';
@@ -253,6 +255,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
         // requireBinary=true is intentional: never claim a PDF/HTML report is complete
         // while shared R2 metadata exists but the authenticated binary cannot be read.
         const photos = await getProjectPhotosWithBinary(activeProjectId, false);
+        const androidPrintThumbnails = isAndroidExportBridgeAvailable();
         const cMap: Record<string, string[]> = {};
         const dMap: Record<string, { before: string[]; after: string[] }> = {};
         const missingReportPhotoIds: string[] = [];
@@ -268,7 +271,18 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
 
           if (p.entityType === 'crewRecord' && p.entityId) {
             if (!cMap[p.entityId]) cMap[p.entityId] = [];
-            cMap[p.entityId].push(embeddedUrl);
+            // These images are displayed in 120×100px print cards. Use a
+            // separate thumbnail for Android to limit the native HTML payload.
+            // Keep the original on any conversion failure; nothing is written back.
+            let reportUrl = embeddedUrl;
+            if (androidPrintThumbnails && embeddedUrl.length >= 50000) {
+              try {
+                const compressed = await compressImage(embeddedUrl, 720, 0.78);
+                if (compressed.startsWith('data:image/') && compressed.length < embeddedUrl.length) reportUrl = compressed;
+              } catch { /* Preserve source image on conversion failure. */ }
+              if (!isMounted) return;
+            }
+            cMap[p.entityId].push(reportUrl);
           } else if (p.entityType === 'defect' && p.entityId) {
             if (!dMap[p.entityId]) dMap[p.entityId] = { before: [], after: [] };
             if (p.category === 'defect_after') {
@@ -1470,39 +1484,14 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
         ` : ''}
 
         <!-- Phụ lục hình ảnh thi công theo đội -->
-        ${includeCrewPhotos && filteredCrew.length > 0 ? (() => {
-          const crewWithPhotos = filteredCrew.filter(c => crewPhotosMap[c.id] && crewPhotosMap[c.id].length > 0);
-          if (crewWithPhotos.length === 0) return '';
-
-          return `
-            <div class="page-break-avoid" style="margin-top: 16px; background: #eff6ff; border: 1.5px solid #bfdbfe; border-radius: 10px; padding: 10px;">
-              <h4 style="margin: 0 0 10px 0; font-size: 11.5px; color: #1e3a8a; font-weight: 800; border-bottom: 1.5px solid #93c5fd; padding-bottom: 4px;">
-                📸 PHỤ LỤC HÌNH ẢNH THI CÔNG THEO ĐỘI (${crewWithPhotos.length} đội có ảnh nhật ký)
-              </h4>
-              <div style="display: flex; flex-direction: column; gap: 10px;">
-                ${crewWithPhotos.map(c => {
-                  const photos = crewPhotosMap[c.id] || [];
-                  return `
-                    <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px;">
-                      <div style="font-weight: 800; font-size: 10px; color: #0f172a; margin-bottom: 4px; display: flex; justify-content: space-between; align-items: center;">
-                        <span style="color: #1d4ed8;">${formatDateDDMMYYYY(c.date)} | Đội: <strong>${escapeHtml(c.teamName)}</strong></span>
-                        <span style="font-size: 8.5px; background: #f1f5f9; padding: 1px 6px; border-radius: 4px; color: #475569;">Tầng: ${escapeHtml(c.floorName || 'Công trình')} | ${c.workerCount} người</span>
-                      </div>
-                      <div style="font-size: 9px; color: #334155; margin-bottom: 6px;">Nhiệm vụ: ${escapeHtml(getCrewTaskDescription(c))}</div>
-                      <div style="display: flex; flex-wrap: wrap; gap: 6px;">
-                        ${photos.map(url => `
-                          <div style="width: 120px; height: 100px; background: #f8fafc; border-radius: 4px; overflow: hidden; border: 1px solid #cbd5e1;">
-                            <img src="${url}" style="width: 100%; height: 100%; object-fit: contain; display: block;" />
-                          </div>
-                        `).join('')}
-                      </div>
-                    </div>
-                  `;
-                }).join('')}
-              </div>
-            </div>
-          `;
-        })() : ''}
+        ${includeCrewPhotos ? renderCrewPhotoAppendix(filteredCrew.map(record => ({
+          date: formatDateDDMMYYYY(record.date),
+          team: record.teamName,
+          floor: record.floorName || 'Công trình',
+          workers: record.workerCount,
+          task: record.taskDescription,
+          photos: crewPhotosMap[record.id] || [],
+        }))) : ''}
 
         ${includeSignatures ? `
           <div style="margin-top: 30px; display: flex; justify-content: space-between; page-break-inside: avoid; break-inside: avoid;">

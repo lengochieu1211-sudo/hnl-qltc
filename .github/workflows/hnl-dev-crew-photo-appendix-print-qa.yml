@@ -1,0 +1,32 @@
+name: HNL Crew Photo Appendix Print QA
+on:
+  push:
+    branches: [dev]
+    paths:
+      - src/components/ExportPdfModal.tsx
+      - src/utils/crewPhotoPrintAppendix.ts
+      - scripts/crew-photo-appendix-print-golden.mjs
+permissions:
+  contents: read
+jobs:
+  print_many_photos:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm install --no-save --package-lock=false playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - run: sudo apt-get update -qq && sudo apt-get install -y poppler-utils
+      - run: node --experimental-strip-types scripts/crew-photo-appendix-print-golden.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-crew-photo-print-evidence
+          path: runtime-evidence/crew-photo-pdf
+          if-no-files-found: ignore
