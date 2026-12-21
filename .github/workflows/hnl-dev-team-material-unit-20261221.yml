@@ -105,7 +105,8 @@ jobs:
           test "$GITHUB_EVENT_NAME" = push
           test "$GITHUB_REF" = refs/heads/dev
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^1)" = "$PREVIOUS_LIVE"
+          test "$(git rev-parse HEAD^1)" = 'b10beedf0811a228318327e0aab59592de15d01e'
+          test "$(git rev-parse HEAD~2)" = "$PREVIOUS_LIVE"
           test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$GITHUB_SHA"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = 'de27e6bd219a39dfe99bde1c1540e3012fe65e67'
           EXPECTED="$(printf '%s\n' '.github/workflows/hnl-dev-team-material-unit-20261221.yml' 'src/components/CrewTabBase.tsx' 'scripts/warehouse-catalog-browser-golden.mjs' | LC_ALL=C sort)"

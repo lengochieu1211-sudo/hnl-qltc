@@ -299,7 +299,7 @@ for (const size of [{width:1280,height:800},{width:393,height:852}]) {
  await page.getByRole('button',{name:/Vật tư đối chiếu/}).click();
  const history=page.locator('[data-hnl-team-material-voucher-details]');
  await history.locator('summary').click();
- assert.match(await history.locator('summary').innerText(),/10 Tấm · Xem 2 phiếu/);
+ assert.equal((await history.locator('summary').innerText()).trim(),'10 · Xem 2 phiếu',label+': multi-voucher summary does not repeat the unit');
  assert.deepEqual(await history.locator('[data-hnl-team-material-voucher]').evaluateAll(list=>list.map(el=>el.getAttribute('data-hnl-team-material-voucher'))),['FLOW-OUT-MAT-SECOND','FLOW-OUT-MAT-001']);
  const second=history.locator('[data-hnl-team-material-voucher="FLOW-OUT-MAT-SECOND"]');
  assert.match(await second.locator('..').innerText(),/Người giao mẫu[\s\S]*Ghi chú thử[\s\S]*Mã phiếu: FLOW-OUT-MAT-SECOND/);
