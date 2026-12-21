@@ -10,7 +10,8 @@ assert(crew.includes('inline-flex w-full sm:w-auto sm:max-w-full'), 'Team statis
 assert(crew.includes('sm:flex sm:flex-wrap sm:justify-end'), 'Team form action buttons do not shrink on PC');
 assert(order.includes('flex min-w-0 flex-row items-center'), 'Expected-date inline label missing');
 assert(order.includes('formatAdaptiveDecimal(n)'), 'Order number format not tied to preferences');
-assert(order.includes('formatPreset=getNumberFormatPreset()'), 'Number fields not refreshed on number-format changes');
+assert.match(order, /export const WarehouseOrderSheet:[^\n]+=>\{\s*useFormatSettings\(\);/, 'Order subscribes to number-format changes');
+assert.match(order, /const display=[^\n]+formatAdaptiveDecimal\(value\)/, 'Read-only quantity recalculates its format each render');
 assert(geo.includes('export function resizeRoomHighlightSide('), 'No side-only polygon transformation');
 assert(floor.includes("resizeRoomHighlightSide(initRoom, activeDragHandle as 'n' | 's' | 'e' | 'w'"), 'Side-only geometry not wired to UI');
 assert(floor.includes('data-hnl-defect-created-at="true"'), 'Defect creation date not visible in detail');

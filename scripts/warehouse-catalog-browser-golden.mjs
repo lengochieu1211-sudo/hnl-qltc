@@ -492,10 +492,15 @@ for(const size of [{width:1280,height:800},{width:393,height:852}]){
  assert.equal(await commits.innerText(),'0','blur must not save');
  await order.getByRole('button',{name:'Hủy sửa Số lượng đặt Tấm thạch cao',exact:true}).click();
  assert.equal(await commits.innerText(),'0','Cancel must not save');
- await pencil.click();await amount.fill('3*4');
+ await page.evaluate(()=>{localStorage.setItem('app_number_format_preset','comma_dot');window.dispatchEvent(new Event('app_settings_changed'));});
+ await pencil.click();await amount.fill('1234*2');
  await order.getByRole('button',{name:'Lưu Số lượng đặt Tấm thạch cao',exact:true}).click();
  assert.equal(await commits.innerText(),'1','explicit Save writes once');
- assert.equal((await order.locator('[data-hnl-order-number-value="quantity"]').first().innerText()).trim(),'12');
+ const display=order.locator('[data-hnl-order-number-value="quantity"]').first();
+ assert.equal((await display.innerText()).trim(),'2,468');
+ await page.evaluate(()=>{localStorage.setItem('app_number_format_preset','dot_comma');window.dispatchEvent(new Event('app_settings_changed'));});
+ await page.waitForFunction(()=>document.querySelector('[data-hnl-order-number-value="quantity"]')?.textContent?.trim()==='2.468');
+ assert.equal(await commits.innerText(),'1','changing format must not write');
  await order.getByRole('button',{name:'Thiết bị',exact:true}).click();
  await order.getByRole('button',{name:'Sửa Số lượng đặt Máy bắn vít',exact:true}).click();
  const equipment=order.getByRole('textbox',{name:'Số lượng đặt Máy bắn vít',exact:true});
