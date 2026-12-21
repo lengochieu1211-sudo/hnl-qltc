@@ -143,20 +143,33 @@ try{
    await page.screenshot({path:dir+'/team-actions-'+width+'.png'});
   }
   await page.setViewportSize({width:1440,height:900});
+  for(let i=1;i<=8;i++){
+   const id='QA-FILTER-DEF-'+i;
+   await seed(docPath('defects',id),{id,teamId:team.id,assignedTo:team.name,status:'Mới phát hiện',title:'Defect QA '+i,description:'Defect thử bố cục '+i,floorId:floor.id,floorName:floor.floorName,roomId:'QA-R101',createdAt:Date.now(),updatedAt:Date.now()});
+  }
   await page.getByRole('button',{name:/^Danh sách Defect/}).click();
   const defectFilters=page.getByRole('group',{name:'Lọc Defect của đội'});
-  for(const width of [1440,393,320]){
+  await defectFilters.getByRole('button',{name:'Tất cả (8)',exact:true}).waitFor({timeout:30000});
+  const defectSort=page.locator('[data-hnl-team-defect-sort]');
+  for(const width of [1440,1280,393,320]){
     await page.setViewportSize({width,height:720});
     const open=defectFilters.getByRole('button',{name:/^Cần sửa/});
     await open.click({trial:true});
     const size=await defectFilters.evaluate(el=>({box:el.getBoundingClientRect().width,outer:el.parentElement.getBoundingClientRect().width,buttons:[...el.querySelectorAll('button')].map(b=>b.getBoundingClientRect().width)}));
     pass('Three Defect filters visible at '+width,size.buttons.length,3);
-    if(width===1440)pass('Desktop Defect filters fit label widths instead of stretching',size.box<=340&&size.outer-size.box>=100&&size.buttons.every(x=>x<=115),true);
-    else pass('Phone Defect filters still share the row at '+width,Math.abs(size.box-size.outer)<=1&&Math.max(...size.buttons)-Math.min(...size.buttons)<=1,true);
+    const [filters,sort]=await Promise.all([defectFilters.boundingBox(),defectSort.boundingBox()]);assert(filters&&sort);
+    if(width>=1280){
+     pass('Desktop Defect filters fit label widths instead of stretching at '+width,size.box<=340&&size.outer-size.box>=100&&size.buttons.every(x=>x<=115),true);
+     pass('Desktop Defect filters and Quick Sort align in one row at '+width,sort.x>=filters.x+filters.width-1&&Math.abs(sort.y+sort.height/2-filters.y-filters.height/2)<=2,true);
+    } else {
+     pass('Phone Defect filters still share the row at '+width,Math.abs(size.box-size.outer)<=1&&Math.max(...size.buttons)-Math.min(...size.buttons)<=1,true);
+     pass('Phone Quick Sort stays below all three filters at '+width,sort.y>=filters.y+filters.height-1,true);
+    }
   }
   await defectFilters.getByRole('button',{name:/^Cần sửa/}).click();
   pass('Defect scope selection is unchanged',await defectFilters.getByRole('button',{name:/^Cần sửa/}).getAttribute('aria-pressed'),'true');
   await defectFilters.getByRole('button',{name:/^Tất cả/}).click();
+  for(let i=1;i<=8;i++)assert((await fetch(root+'/'+docPath('defects','QA-FILTER-DEF-'+i),{method:'DELETE',headers})).ok);
   await page.setViewportSize({width:1440,height:900});
   await page.getByRole('button',{name:/^Căn \/ Phòng đang làm/}).click();
  }

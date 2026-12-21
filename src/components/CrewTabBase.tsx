@@ -4465,6 +4465,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                 {/* SUB TAB 3: DEFECTS */}
                 {detailModalTab === 'defects' && (
                   <div className="space-y-3">
+                    <div data-hnl-team-defect-toolbar className="space-y-3 lg:flex lg:flex-wrap lg:items-center lg:justify-between lg:gap-2 lg:space-y-0">
                     {/* Defect Filter Pills */}
                     <div data-hnl-team-defect-filters role="group" aria-label="Lọc Defect của đội" className="flex items-center gap-1.5 bg-slate-200/60 p-1 rounded-xl text-xs md:inline-flex md:max-w-full md:flex-wrap">
                       <button type="button" aria-pressed={defectFilter === 'all'}
@@ -4499,7 +4500,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                       </button>
                     </div>
 
-                    <div className="flex justify-end px-1">
+                    <div data-hnl-team-defect-sort className="flex min-w-0 justify-end px-1 empty:hidden lg:px-0">
                       <QuickSortBar
                         itemCount={teamDefects.length}
                         options={[
@@ -4513,6 +4514,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                         onChange={(key, order) => { setTeamDefectSortBy(key as typeof teamDefectSortBy); setTeamDefectSortOrder(order); }}
                         onReset={() => { setTeamDefectSortBy('floor'); setTeamDefectSortOrder('asc'); }}
                       />
+                    </div>
                     </div>
 
                     {displayedDefects.length === 0 ? (
