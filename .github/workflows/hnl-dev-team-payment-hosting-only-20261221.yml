@@ -9,9 +9,56 @@ permissions:
   actions: read
 concurrency:
   group: hnl-qltc-dev-release
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
+  runtime_exact:
+    name: Exact DEV login, warehouse and team-payment UI (Emulator)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      DEV_AUTO_TEST_ENV: isolated-emulator
+      VITE_APP_ENV: DEV
+      VITE_USE_FIREBASE_EMULATORS: 'true'
+      VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+      VITE_FIREBASE_EMULATOR_HOST: 127.0.0.1
+      VITE_RUNTIME_BACKEND: firebase-only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exact DEV only
+        run: |
+          test "$GITHUB_REPOSITORY" = 'lengochieu1211-sudo/hnl-qltc'
+          test "$GITHUB_REF" = 'refs/heads/dev'
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$VITE_FIREBASE_EMULATOR_PROJECT_ID" = demo-hnl-qltc-dev
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: node --experimental-strip-types scripts/team-payment-model-golden.mjs && npx tsx scripts/team-payment-excel-golden.ts
+      - run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - name: Exact source login and actual warehouse form, isolated
+        run: npx -y firebase-tools@14.12.0 emulators:exec --project demo-hnl-qltc-dev --only auth,firestore "node scripts/dev-warehouse-json-restore-browser-golden.mjs"
+      - name: Exact source login and actual team statistics Excel, isolated
+        run: npx -y firebase-tools@14.12.0 emulators:exec --project demo-hnl-qltc-dev --only auth,firestore "node scripts/dev-team-payment-browser-golden.mjs"
+      - name: Upload exact synthetic runtime evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: exact-dev-warehouse-team-payment-runtime
+          path: |
+            runtime-evidence/dev-warehouse-json-restore
+            runtime-evidence/dev-team-payment
+          if-no-files-found: ignore
   dev-team-payment-hosting:
+    needs: runtime_exact
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
@@ -49,7 +96,8 @@ jobs:
           test "$GITHUB_EVENT_NAME" = push
           test "$GITHUB_REF" = refs/heads/dev
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = "$APPROVED_SOURCE"
+          test "$(git rev-parse HEAD^)" = 'e2e538226cd4695977af261fe3598c144902424b'
+          test "$(git rev-parse HEAD^^)" = "$APPROVED_SOURCE"
           test "$(git rev-parse "$APPROVED_SOURCE^{tree}")" = '92a948d56acc76aa30051f3a24026cbcc854e9a4'
           test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$GITHUB_SHA"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = '99f75db9dfaac9695b27a9df9a6cf4cf015f093b'
@@ -73,7 +121,7 @@ jobs:
           ready=0
           for attempt in $(seq 1 180); do
             ready=1
-            for pair in "$GITHUB_SHA:build.yml" "$GITHUB_SHA:dev-deliverables.yml" "$GITHUB_SHA:407741486"; do
+            for pair in "$GITHUB_SHA:build.yml" "$GITHUB_SHA:dev-deliverables.yml"; do
               TARGET_SHA="${pair%%:*}"
               workflow="${pair#*:}"
               state="$(fetch_json "$API/workflows/$workflow/runs?branch=dev&event=push&head_sha=$TARGET_SHA&per_page=10" | TARGET_SHA="$TARGET_SHA" node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=(JSON.parse(s).workflow_runs||[]).find(x=>x.head_sha===process.env.TARGET_SHA&&x.head_branch==='dev'&&x.event==='push');process.stdout.write(!j?'pending':j.status==='completed'?j.conclusion:'pending')})")"
