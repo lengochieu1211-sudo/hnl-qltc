@@ -1220,8 +1220,26 @@ namespace QLTCAnPhu
         [DllImport("user32.dll")]
         private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct FloatingMouseInput
+        {
+            internal uint Type;
+            internal int X, Y;
+            internal uint Data, Flags, Time;
+            internal UIntPtr ExtraInfo;
+        }
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern uint SendInput(uint count, ref FloatingMouseInput input, int inputSize);
+
         [DllImport("user32.dll")]
-        private static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extraInfo);
+        private static extern IntPtr WindowFromPoint(Point point);
+
+        private static bool SendFloatingMouse(uint flags)
+        {
+            var input = new FloatingMouseInput { Flags = flags };
+            return SendInput(1, ref input, Marshal.SizeOf(typeof(FloatingMouseInput))) == 1;
+        }
 
         [DllImport("user32.dll")]
         private static extern bool SetForegroundWindow(IntPtr hwnd);
@@ -1267,10 +1285,13 @@ namespace QLTCAnPhu
                 { Interval = Math.Max(550, SystemInformation.DoubleClickTime + 125) };
             int step = 0;
             int attempts = 0;
+            int phase = 0;
+            bool holdingMouse = false;
             Action<string> finish = delegate(string marker)
             {
                 timer.Stop();
                 timer.Dispose();
+                if (holdingMouse) SendFloatingMouse(0x0004);
                 Cursor.Position = oldCursor;
                 PositionFloatingTools();
                 WriteWebViewSmokeMarker(marker);
@@ -1281,6 +1302,29 @@ namespace QLTCAnPhu
                 try
                 {
                     if (IsDisposed || Disposing) { timer.Dispose(); return; }
+                    if (phase == 1)
+                    {
+                        if (!SendFloatingMouse(0x0002))
+                        {
+                            finish("FAIL|FLOATING_MOUSE_SEND_DOWN_" + Marshal.GetLastWin32Error());
+                            return;
+                        }
+                        holdingMouse = true;
+                        phase = 2;
+                        return;
+                    }
+                    if (phase == 2)
+                    {
+                        if (!SendFloatingMouse(0x0004))
+                        {
+                            finish("FAIL|FLOATING_MOUSE_SEND_UP_" + Marshal.GetLastWin32Error());
+                            return;
+                        }
+                        holdingMouse = false;
+                        step++;
+                        phase = 0;
+                        return;
+                    }
                     if (step > 0)
                     {
                         bool expectedOpen = (step % 2) == 1;
@@ -1317,9 +1361,12 @@ namespace QLTCAnPhu
                         finish("FAIL|FLOATING_MOUSE_CURSOR");
                         return;
                     }
-                    mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
-                    mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
-                    step++;
+                    if (WindowFromPoint(Cursor.Position) != floatingToolsButton.Handle)
+                    {
+                        finish("FAIL|FLOATING_MOUSE_HIT_TARGET_STEP_" + step);
+                        return;
+                    }
+                    phase = 1;
                 }
                 catch (Exception ex) { finish("FAIL|FLOATING_MOUSE_" + ex.GetType().Name); }
             };
@@ -1874,6 +1921,24 @@ namespace QLTCAnPhu
                     }
                 }
                 base.OnSizeChanged(e);
+            }
+
+            protected override void WndProc(ref Message m)
+            {
+                // Consume our left-button messages before ButtonBase can reset
+                // capture/pressed state or independently synthesize a Click.
+                const int down = 0x0201, up = 0x0202, doubleDown = 0x0203;
+                if (m.Msg == down || m.Msg == up || m.Msg == doubleDown)
+                {
+                    int packed = unchecked((int)m.LParam.ToInt64());
+                    var args = new MouseEventArgs(MouseButtons.Left, 1,
+                        unchecked((short)(packed & 0xffff)), unchecked((short)(packed >> 16)), 0);
+                    if (m.Msg == up) OnMouseUp(args);
+                    else OnMouseDown(args);
+                    m.Result = IntPtr.Zero;
+                    return;
+                }
+                base.WndProc(ref m);
             }
 
             protected override void OnMouseDown(MouseEventArgs e)
