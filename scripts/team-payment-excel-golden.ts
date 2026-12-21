@@ -69,6 +69,52 @@ assert.match(xml,/fitToPage="1"/);
 assert.match(xml,/orientation="portrait"/);
 assert.match(xml,/hidden="true"|hidden="1"/);
 assert.match(xml,/r="G\d+" s="\d+"/);
+// Assert exported cell format records, not only the style ID printed in a cell.
+// These rows move when teams have a different number of work details.
+const styleFor=(sheetXml:string,stylesXml:string,cell:string)=>{
+  const id=Number(new RegExp('<c\\s+r="'+cell+'"\\s+s="(\\d+)"').exec(sheetXml)?.[1]);
+  const xfs=/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/.exec(stylesXml)?.[1];
+  const xf=[...(xfs??'').matchAll(/<xf\b[^>]*>/g)][id]?.[0];
+  assert.ok(xf,cell+' must resolve to an exported style');
+  return (attr:string)=>Number(new RegExp('\\b'+attr+'="(\\d+)"').exec(xf)?.[1]);
+};
+const checkPaymentBorders=(sheetXml:string,stylesXml:string,advanceRow:number,detailRow:number)=>{
+  for(let row=advanceRow;row<advanceRow+5;row++){
+    const get=styleFor(sheetXml,stylesXml,'G'+row);
+    assert.equal(get('borderId'),0,'G'+row+' payment summary must have no border');
+    assert.equal(get('numFmtId'),3,'G'+row+' keeps VNĐ number format');
+  }
+  assert.ok(styleFor(sheetXml,stylesXml,'G'+advanceRow)('fillId')>0,'advance input stays highlighted');
+  assert.ok(styleFor(sheetXml,stylesXml,'G'+(advanceRow+4))('fillId')>0,'final amount stays highlighted');
+  assert.ok(styleFor(sheetXml,stylesXml,'G'+detailRow)('borderId')>0,'work detail retains borders');
+};
+checkPaymentBorders(xml,strFromU8(styled['xl/styles.xml']),advance,unstarted);
+const extraDetails=Array.from({length:47-advance},(_,i):{room:TeamPaymentOptions['rooms'][number];row:TeamPaymentOptions['children'][number]}=>{
+  const roomId='QA-EXTRA-'+i,subItemId='QA-SUB-'+i;
+  return {
+    room:{...fixture.rooms[0],id:roomId,roomName:roomId,subItems:[{id:subItemId,workCategoryId:'CAT-A',name:'Khung',status:'Đã hoàn thành'}]},
+    row:{...fixture.children[0],roomId,roomName:roomId,subItemId,floorName:i===0?'Tầng 10':'Tầng 2'},
+  };
+});
+const longFixture={...fixture,rooms:[...fixture.rooms,...extraDetails.map(x=>x.room)],children:[...fixture.children,...extraDetails.map(x=>x.row)]};
+const longForm=buildTeamPaymentForm(longFixture);
+assert.equal(longForm.kinds.indexOf('summaryInput')+1,47);
+const longWb=XLSX.utils.book_new();
+const longLayout=appendTeamPaymentSheet(longWb,longFixture);
+const longBytes=serializeTeamPaymentWorkbook(longWb,longLayout);
+const longZip=unzipSync(longBytes);
+checkPaymentBorders(strFromU8(longZip['xl/worksheets/sheet1.xml']),strFromU8(longZip['xl/styles.xml']),47,longForm.kinds.indexOf('detail')+1);
+const longWs=XLSX.read(longBytes,{type:'array',cellFormula:true}).Sheets[TEAM_PAYMENT_SHEET];
+const longRow=(label:string)=>longForm.rows.findIndex(r=>r[1]===label)+1;
+const firstFloor2=longRow('Tầng 2 / QA-EXTRA-1');
+const laterRoom=longRow('Tầng 2 / QA-EXTRA-10');
+const floor10=longRow('Tầng 10 / QA-EXTRA-0');
+const pending=longRow('Tầng 1 / P102 (Chưa thi công)');
+assert.ok(firstFloor2>0&&firstFloor2<laterRoom&&laterRoom<floor10&&floor10<pending,'floor and room order with pending last survives XLSX export');
+assert.equal(longWs['H'+pending].v,0);
+assert.equal(longWs['G'+pending].v,0);
+assert.match(longWs['I'+pending].f||'',new RegExp('G'+pending+'\\*H'+pending));
+
 const reloaded=XLSX.read(bytes,{type:'array',cellFormula:true,cellStyles:true});
 assert.equal(reloaded.SheetNames[9],TEAM_PAYMENT_SHEET);
 assert.equal(reloaded.Sheets[TEAM_PAYMENT_SHEET]['E'+leaf].v,70);

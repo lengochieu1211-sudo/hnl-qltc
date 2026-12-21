@@ -52,8 +52,10 @@ export function styleTeamPaymentXml(stylesXml:string,sheetXml:string,layout:Paym
     if(kind==='detail')return style(['D','E','H'].includes(col)?4:0,['D','E','H'].includes(col)?2:undefined,true,align,numberFormat);
     if(kind==='extra')return style(['B','C','D','E','F','H'].includes(col)?4:0,['B','C','D','E','F','H'].includes(col)?2:undefined,true,align,numberFormat);
     if(kind==='total')return style(2,0,true,align,numberFormat);
-    if(kind==='summaryInput')return style(col==='G'?4:2,col==='G'?2:undefined,col==='G',col==='G'?'right':'left',col==='G'?3:0);
-    if(kind==='summary'||kind==='summaryFinal')return style(2,kind==='summaryFinal'?3:undefined,col==='G',col==='G'?'right':'left',col==='G'?3:0);
+    // The five summary lines move when the number of work details changes.
+    // Preserve amount formats and highlights without a box around column G.
+    if(kind==='summaryInput')return style(col==='G'?4:2,col==='G'?2:undefined,false,col==='G'?'right':'left',col==='G'?3:0);
+    if(kind==='summary'||kind==='summaryFinal')return style(2,kind==='summaryFinal'?3:undefined,false,col==='G'?'right':'left',col==='G'?3:0);
     if(kind==='signature')return style(2,undefined,false,'center');
     return style(0,undefined,false,'left');
   };
