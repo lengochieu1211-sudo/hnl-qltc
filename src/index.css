@@ -1316,3 +1316,9 @@ html input[data-hnl-payment-period]::-webkit-date-and-time-value {
   line-height: inherit;
   text-align: start;
 }
+
+html [data-hnl-inline-edit-action] > svg.lucide {
+  width: 14px !important;
+  height: 14px !important;
+  flex: none;
+}

@@ -72,7 +72,6 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
       <div>
         <h3 className="text-sm font-bold text-slate-900">Phiếu tạm ứng</h3>
         <p className="mt-0.5">{team.name} · {date.split('-').reverse().join('/')} · Tạm tính</p>
-        <p className="mt-1 text-[12px] text-slate-600">Căn chưa thi công: 0%. Không dùng để nghiệm thu. Ô vàng sửa trong Excel.</p>
       </div>
       <button type="button" disabled={loading} onClick={()=>{setDate(teamRateVietnamDate());setRetry(n=>n+1);}}
         className="min-h-11 rounded-lg border border-indigo-200 bg-white px-3 text-[12px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50">Tải lại giá</button>
@@ -87,11 +86,11 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
         <div className="mt-1 flex items-center gap-1">
           {editingAdvance ? <>
             <input autoFocus inputMode="numeric" aria-label="Đã ứng kỳ trước (VNĐ)" aria-invalid={advanceError}
-              className="h-10 min-w-0 w-36 rounded-lg border border-slate-300 px-2 text-[13px] tabular-nums" value={advanceText}
+              className={`h-10 min-w-0 w-36 rounded-lg border px-2 text-[13px] font-bold tabular-nums ${advanceError?'border-rose-500':'border-indigo-300'}`} value={advanceText}
               onChange={e=>{setAdvanceText(e.target.value);setAdvanceError(false);}}
               onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();saveAdvance();}if(e.key==='Escape'){e.stopPropagation();setEditingAdvance(false);setAdvanceError(false);}}}/>
-            <button type="button" aria-label="Lưu số đã ứng" title="Lưu" onClick={saveAdvance} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white"><Check className="h-4 w-4" aria-hidden="true"/></button>
-            <button type="button" aria-label="Hủy sửa số đã ứng" title="Hủy" onClick={()=>{setEditingAdvance(false);setAdvanceError(false);}} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-600"><X className="h-4 w-4" aria-hidden="true"/></button>
+            <button type="button" aria-label="Lưu số đã ứng" title="Lưu" onClick={saveAdvance} data-hnl-inline-edit-action="save" className="h-10 w-10"><Check aria-hidden="true"/></button>
+            <button type="button" aria-label="Hủy sửa số đã ứng" title="Hủy" onClick={()=>{setEditingAdvance(false);setAdvanceError(false);}} data-hnl-inline-edit-action="cancel" className="h-10 w-10"><X aria-hidden="true"/></button>
           </> : <>
             <span data-hnl-payment-advance-display className="min-w-0 rounded-lg bg-slate-50 px-2 py-2 text-[13px] tabular-nums">{formatters.money.format(advanceAmount)}</span>
             <button type="button" aria-label="Sửa số đã ứng" title="Sửa" onClick={()=>{setAdvanceText(String(advanceAmount));setAdvanceError(false);setEditingAdvance(true);}} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-indigo-700 hover:bg-indigo-50"><Edit3 className="h-3.5 w-3.5" aria-hidden="true"/></button>

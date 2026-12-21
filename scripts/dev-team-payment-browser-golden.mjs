@@ -300,6 +300,8 @@ try{
     await grid.locator('[data-hnl-payment-preview-kind="summaryFinal"] [data-hnl-payment-preview-col="G"]').innerText(),
     await preview.locator('input, select, textarea').count()],['0%','0','2.250.000',1]);
   pass('Compact payment title',await preview.getByRole('heading',{name:'Phiếu tạm ứng',exact:true}).count(),1);
+  pass('Remove the explanatory line while keeping the provisional label',
+    [await preview.getByText(/Căn chưa thi công: 0%|Không dùng để nghiệm thu|Ô vàng sửa trong Excel/).count(),await preview.getByText(/· Tạm tính$/).count()],[0,1]);
   pass('Redundant draft and swipe notes are removed',await preview.getByText(/Mặc định 0, chỉ lưu trong phiên|Vuốt ngang bảng để xem đơn giá/).count(),0);
   const period=preview.getByLabel('Kỳ thanh toán');
   const dateFont=()=>period.evaluate(el=>[getComputedStyle(el).fontSize,getComputedStyle(el,'::-webkit-datetime-edit').fontSize]);
@@ -308,6 +310,14 @@ try{
   await period.fill('2026-12-15');
   await preview.getByRole('button',{name:'Sửa số đã ứng'}).click();
   const advanceInput=preview.getByLabel('Đã ứng kỳ trước (VNĐ)');
+  const advanceActions=preview.locator('[data-hnl-inline-edit-action]');
+  const advanceStyle=()=>advanceActions.evaluateAll(els=>els.map(el=>{
+   const tile=getComputedStyle(el,'::before'),glyph=el.querySelector('svg').getBoundingClientRect();
+   return [el.dataset.hnlInlineEditAction,el.offsetHeight,tile.width,tile.backgroundColor,Math.round(glyph.width)];
+  }));
+  const expectedAdvanceStyle=[['save',40,'26px','rgb(5, 150, 105)',14],['cancel',40,'26px','rgb(226, 232, 240)',14]];
+  await page.mouse.move(0,0);
+  pass('Advance editor uses the same green and gray Khu / Khối buttons on PC',await advanceStyle(),expectedAdvanceStyle);
   await advanceInput.fill('250.000');
   await preview.getByRole('button',{name:'Lưu số đã ứng'}).click();
   const advanceCell=grid.locator('[data-hnl-payment-preview-kind="summaryInput"] [data-hnl-payment-preview-col="G"]');
@@ -334,6 +344,10 @@ try{
   pass('Phone payment table scrolls horizontally without widening the page',sizes.grid>sizes.viewport&&sizes.outer<=sizes.screen+1,true);
   pass('Phone payment period text is 13px, including date segments',await dateFont(),['13px','13px']);
   pass('Phone period typography matches the adjacent amount',await preview.locator('[data-hnl-payment-advance-display]').evaluate(el=>getComputedStyle(el).fontSize),'13px');
+  await preview.getByRole('button',{name:'Sửa số đã ứng'}).click();
+  await page.mouse.move(0,0);
+  pass('Advance editor keeps its compact shared style on phone',await advanceStyle(),expectedAdvanceStyle);
+  await preview.getByRole('button',{name:'Hủy sửa số đã ứng'}).click();
   await page.screenshot({path:dir+'/team-payment-preview-phone.png'});
   await page.setViewportSize({width:320,height:720});
   const closePayment=page.locator('[data-hnl-team-statistics-close]');
