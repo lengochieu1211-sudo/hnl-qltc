@@ -28,16 +28,20 @@ try {
   assert.equal(await rect.getAttribute('ry'),'0');
   assert.equal(await rect.getAttribute('stroke-linejoin'),'miter');
   const layer=rect.locator('xpath=..');
-  assert.equal(await layer.locator('polygon[data-hnl-report-room-polygon]').count(),1);
-  assert.equal(await layer.locator('polygon[data-hnl-report-room-polygon]').getAttribute('stroke-linejoin'),'miter');
-  assert.equal(await layer.locator('polygon:not([data-hnl-report-room-polygon])').getAttribute('stroke-linejoin'),'round','freeform quad unchanged');
+  const polygons=layer.locator('polygon[data-hnl-report-room-polygon]');
+  assert.equal(await polygons.count(),2,'rectangle point path and freeform closed polygon both rendered by DEV-style branch');
+  for(const polygon of await polygons.all()){
+    assert.equal(await polygon.getAttribute('stroke-linejoin'),'miter');
+    assert.equal(await polygon.getAttribute('stroke-miterlimit'),'2');
+  }
+  assert.equal(await layer.locator('polygon[points="40,60 70,60 72,90 40,95"]').count(),1,'irregular polygon geometry retained');
   assert.equal(await layer.locator('polyline').getAttribute('stroke-linecap'),'round','open line unchanged');
   assert.equal(await layer.locator(':scope > g > rect[rx]:not([rx="0"])').count()>0,true,'rounded marker badges retained');
   assert.equal(await rect.evaluate(el=>getComputedStyle(el.closest('svg').parentElement).borderRadius),'0px','drawing container does not clip room at corner');
   await layer.locator('xpath=..').screenshot({path:dir+'/'+width+'-highlight.png'});
   await report.pdf({path:dir+'/'+width+'-report.pdf',preferCSSPageSize:true,printBackground:true});
   assert(fs.statSync(dir+'/'+width+'-report.pdf').size>1000);
-  assert.deepEqual(errors,[]);results.push({width,androidBridge:android,sharpRect:true,rectangularPath:true,otherShapesUnchanged:true,pdfBytes:fs.statSync(dir+'/'+width+'-report.pdf').size});
+  assert.deepEqual(errors,[]);results.push({width,androidBridge:android,sharpRect:true,rectangularPath:true,irregularPolygonMiter:true,openLinesAndBadgesUnchanged:true,pdfBytes:fs.statSync(dir+'/'+width+'-report.pdf').size});
   await ctx.close();
  }
  fs.writeFileSync(dir+'/report.json',JSON.stringify({status:'PASS',results},null,2));console.log('ROOM REPORT BROWSER PASS',results);
