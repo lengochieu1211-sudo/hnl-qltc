@@ -278,6 +278,7 @@ try{
   await page.screenshot({path:dir+'/project-rate-renamed.png'});
   if(testRateBackup){
     const rateSheet=page.locator('[data-hnl-settings-sheet="project-team-rates"]');
+    pass('Rate editor has no JSON controls',await rateSheet.locator('[data-hnl-rate-backup-panel]').count(),0);
     await rateSheet.getByRole('button',{name:'Đóng Đơn giá thi công'}).click();
     await page.getByText('Trung tâm đồng bộ & sao lưu',{exact:true}).click({timeout:30000});
     await page.getByRole('button',{name:/Xuất bản sao JSON/}).click({timeout:30000});
@@ -294,9 +295,9 @@ try{
     const before=await get(ratePath);
     await page.reload();
     await page.locator('[data-hnl-nav-surface="desktop"] [data-hnl-nav-tab="config"]').click({timeout:90000});
-    await page.locator('[data-hnl-open-project-team-rates="settings"]').click({timeout:30000});
+    await page.getByText('Trung tâm đồng bộ & sao lưu',{exact:true}).click({timeout:30000});
+    await page.locator('[data-hnl-open-rate-restore-from-project-backup]').click({timeout:30000});
     const panel=page.locator('[data-hnl-rate-backup-panel]');
-    await panel.getByRole('button',{name:'Đối chiếu JSON',exact:true}).click({timeout:30000});
     const file=panel.getByLabel('Tệp sao lưu JSON');
     const choose=async value=>file.setInputFiles({name:'backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))});
     await choose(data);
