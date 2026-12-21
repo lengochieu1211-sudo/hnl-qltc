@@ -29,6 +29,7 @@ import {
   Download,
   Upload,
   FileSpreadsheet,
+  Banknote,
   BarChart3,
   Home,
   CheckCircle,
@@ -4702,8 +4703,9 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                 className={`grid shrink-0 ${onOpenTeamRateSheet ? 'grid-cols-2' : 'grid-cols-1'} gap-2 border-t border-slate-200 bg-white p-3 sm:flex sm:items-center sm:justify-end`}>
                 {onOpenTeamRateSheet && (
                   <button type="button" data-hnl-open-project-team-rates="team" onClick={onOpenTeamRateSheet}
-                    className="inline-flex min-h-11 min-w-0 items-center justify-center rounded-xl border border-indigo-200 bg-indigo-50 px-2 text-center text-[13px] font-semibold text-indigo-800 hover:bg-indigo-100 sm:w-36">
-                    Đơn giá thi công
+                    className="inline-flex min-h-11 min-w-0 w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-2 text-center text-[13px] font-bold leading-tight text-white hover:bg-indigo-700 sm:w-auto sm:px-3">
+                    <Banknote className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Đơn giá thi công</span>
                   </button>
                 )}
                 <button

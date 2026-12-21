@@ -112,6 +112,15 @@ try{
   pass('One close action outside the footer', [await close.count(),await actions.locator('[data-hnl-team-statistics-close]').count()],[1,0]);
   pass('Footer visual order uses just rate and Excel',await actions.getByRole('button').allTextContents().then(rows=>rows.map(x=>x.trim())),['Đơn giá thi công','Tải Excel']);
   for(const width of [1440,393,320]){
+   await page.setViewportSize({width,height:800});
+   const buttonStyles=await actions.getByRole('button').evaluateAll(nodes=>nodes.map(node=>{
+    const s=getComputedStyle(node);const icon=node.querySelector('svg')?.getBoundingClientRect();
+    return [s.fontSize,s.fontWeight,s.borderRadius,Math.round(icon?.width||0),node.offsetHeight];
+   }));
+   pass('Rate and Excel buttons share bold 13px text, corner radius and icons at '+width,
+     buttonStyles.length===2&&buttonStyles.every(s=>s[0]==='13px'&&s[1]==='700'&&s[2]===buttonStyles[0][2]&&s[3]===16&&s[4]>=44),true);
+  }
+  for(const width of [1440,393,320]){
    await page.setViewportSize({width,height:width>=1000?900:720});
    await actions.waitFor({state:'visible'});
    // Visible is not the same as settled: the modal can animate on a PC/mobile
