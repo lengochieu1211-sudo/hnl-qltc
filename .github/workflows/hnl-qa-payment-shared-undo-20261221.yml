@@ -7,6 +7,7 @@ on:
       - src/components/ProjectTeamRateSheet.tsx
       - src/components/CrewTeamPaymentPreview.tsx
       - src/components/CrewTabBase.tsx
+      - scripts/dev-team-payment-browser-golden.mjs
       - src/components/GoogleConfigTab.tsx
       - src/components/SettingsFeatureSheet.tsx
 permissions:
