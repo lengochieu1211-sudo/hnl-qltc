@@ -1,4 +1,3 @@
-import { UndoRedoControls } from './UndoRedoControls';
 import { teamRateVietnamDate } from '../utils/projectTeamRates';
 import type { TeamAdvanceDraft } from '../utils/teamPaymentAdvance';
 import { getCrewTaskDescription } from '../utils/crewTaskDescription';
@@ -147,7 +146,6 @@ interface CrewTabProps {
   teamRateRefreshKey?: number;
   teamAdvanceDrafts?: ReadonlyMap<string,TeamAdvanceDraft>;
   onPaymentHistoryScope?: (scope:{key:string;editing:boolean}|null)=>void;
-  sharedHistory?: React.ComponentProps<typeof UndoRedoControls>;
   onTeamAdvanceDraftChange?: (key:string,draft:TeamAdvanceDraft)=>void;
   onOpenExportPdf?: () => void;
   onExportExcel?: () => void;
@@ -286,7 +284,6 @@ export const CrewTab: React.FC<CrewTabProps> = ({
   teamAdvanceDrafts,
   onTeamAdvanceDraftChange,
   onPaymentHistoryScope,
-  sharedHistory,
   onOpenExportPdf,
   onExportExcel,
   onOpenWarehouseVoucher,
@@ -3841,7 +3838,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
             style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top))', paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
           >
             <div 
-              className="hnl-ios-safe-dialog bg-slate-50 rounded-2xl shadow-2xl w-full sm:max-w-3xl lg:max-w-[1180px] xl:max-w-[1280px] overflow-hidden flex flex-col max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] border border-slate-200 animate-in fade-in zoom-in-95 duration-200"
+              data-hnl-team-statistics-dialog className="hnl-ios-safe-dialog bg-slate-50 rounded-2xl shadow-2xl w-full sm:max-w-3xl lg:max-w-[1180px] xl:max-w-[1280px] overflow-hidden flex flex-col max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] border border-slate-200 animate-in fade-in zoom-in-95 duration-200"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Header */}
@@ -3889,10 +3886,6 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                   )}
                 </div>
 
-                <div className="flex shrink-0 items-start gap-1.5 sm:gap-2">
-                {activeHistoryKey&&sharedHistory&&<div data-hnl-shared-payment-history className="mt-1.5">
-                  <UndoRedoControls {...sharedHistory} variant="dark"/>
-                </div>}
                 <button
                   type="button"
                   data-hnl-team-statistics-close="true"
@@ -3903,7 +3896,6 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                 >
                   <X className="h-5 w-5" aria-hidden="true" />
                 </button>
-                </div>
               </div>
 
               {/* KPI Summary Strip */}

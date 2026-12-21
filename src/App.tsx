@@ -8980,7 +8980,6 @@ function AuthenticatedApp() {
               teamRateRefreshKey={teamRateRefreshKey}
               teamAdvanceDrafts={teamAdvanceDrafts}
               onPaymentHistoryScope={setPaymentHistoryScope}
-              sharedHistory={{onUndo:handleUndo,onRedo:handleRedo,canUndo:canUndoShared,canRedo:canRedoShared}}
               onTeamAdvanceDraftChange={(key,draft)=>setTeamAdvanceDrafts(previous=>new Map(previous).set(key,draft))}
               projectName={projectName}
               projectLocation={projectLocation}
