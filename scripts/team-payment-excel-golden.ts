@@ -93,7 +93,7 @@ const extraDetails=Array.from({length:47-advance},(_,i)=>{
   const roomId='QA-EXTRA-'+i,subItemId='QA-SUB-'+i;
   return {
     room:{...fixture.rooms[0],id:roomId,roomName:roomId,subItems:[{id:subItemId,workCategoryId:'CAT-A'}]},
-    row:{...fixture.children[0],roomId,roomName:roomId,subItemId},
+    row:{...fixture.children[0],roomId,roomName:roomId,subItemId,floorName:i===0?'Tầng 10':'Tầng 2'},
   };
 });
 const longFixture={...fixture,rooms:[...fixture.rooms,...extraDetails.map(x=>x.room)],children:[...fixture.children,...extraDetails.map(x=>x.row)]};
@@ -101,8 +101,20 @@ const longForm=buildTeamPaymentForm(longFixture);
 assert.equal(longForm.kinds.indexOf('summaryInput')+1,47);
 const longWb=XLSX.utils.book_new();
 const longLayout=appendTeamPaymentSheet(longWb,longFixture);
-const longZip=unzipSync(serializeTeamPaymentWorkbook(longWb,longLayout));
+const longBytes=serializeTeamPaymentWorkbook(longWb,longLayout);
+const longZip=unzipSync(longBytes);
 checkPaymentBorders(strFromU8(longZip['xl/worksheets/sheet1.xml']),strFromU8(longZip['xl/styles.xml']),47,longForm.kinds.indexOf('detail')+1);
+const longWs=XLSX.read(longBytes,{type:'array',cellFormula:true}).Sheets[TEAM_PAYMENT_SHEET];
+const longRow=(label:string)=>longForm.rows.findIndex(r=>r[1]===label)+1;
+const firstFloor2=longRow('Tầng 2 / QA-EXTRA-1');
+const laterRoom=longRow('Tầng 2 / QA-EXTRA-10');
+const floor10=longRow('Tầng 10 / QA-EXTRA-0');
+const pending=longRow('Tầng 1 / P102 (Chưa thi công)');
+assert.ok(firstFloor2>0&&firstFloor2<laterRoom&&laterRoom<floor10&&floor10<pending,'floor and room order with pending last survives XLSX export');
+assert.equal(longWs['H'+pending].v,0);
+assert.equal(longWs['G'+pending].v,0);
+assert.match(longWs['I'+pending].f||'',new RegExp('G'+pending+'\\*H'+pending));
+
 const reloaded=XLSX.read(bytes,{type:'array',cellFormula:true,cellStyles:true});
 assert.equal(reloaded.SheetNames[9],TEAM_PAYMENT_SHEET);
 assert.equal(reloaded.Sheets[TEAM_PAYMENT_SHEET]['E'+leaf].v,70);

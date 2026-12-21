@@ -29,4 +29,26 @@ assert.equal(buildTeamPaymentGroups(direct)[0].items[0].details[0].quantity,100)
 assert.deepEqual(buildTeamPaymentGroups({...direct,main:[main('R3',{workCategoryId:'CAT-OTHER',workCategoryName:'Vách',constructedVolume:0,inspectedVolume:0,frameStatus:'Đang làm'})]})[0].items.map(i=>[i.details[0].notStarted,i.details[0].quantity]),[[true,100]]);
 assert.deepEqual(buildTeamPaymentGroups({...startedInput,main:[],children:[child('R1','S1',null,{status:'Chưa làm'})]})[0].items.map(i=>[i.details[0].notStarted,i.details[0].quantity]),[[true,null]]);
 assert.deepEqual(buildTeamPaymentGroups({...startedInput,main:[],children:[child('R1','S1',40,{status:undefined})]})[0].items.map(i=>i.details[0].notStarted),[true]);
-console.log('Team payment model: 16 assertions PASS (one item with mixed progress room rows, missing status/qty, team/category/unit and legacy ambiguity).');
+const floorRows=[
+  ['A','Tầng 10','P1','Đang làm'],
+  ['B','Tầng 2','P10','Đã hoàn thành'],
+  ['C','Tầng trệt','P1','Chưa làm'],
+  ['D','Tầng 2','P2','Đang làm'],
+  ['E','Hầm 1','P1','Đã hoàn thành'],
+  ['F','Tầng 1','P3','Chưa làm'],
+];
+const orderedInput={...input,rooms:floorRows.map(([id])=>room(id)),main:[],
+  children:floorRows.map(([id,floorName,roomName,status],i)=>child(id,'ORDER-'+id,i+1,{floorName,roomName,status}))};
+const expectedOrder=['Hầm 1 / P1','Tầng 2 / P2','Tầng 2 / P10','Tầng 10 / P1','Tầng trệt / P1','Tầng 1 / P3'];
+for(const basis of ['started','assigned','constructed','inspected']){
+  const details=buildTeamPaymentGroups({...orderedInput,basis})[0].items[0].details;
+  assert.deepEqual(details.map(x=>x.label.replace(' (Chưa thi công)','')),expectedOrder,basis+' room order');
+  assert.deepEqual(details.map(x=>x.notStarted),[false,false,false,false,basis==='started',basis==='started']);
+  assert.deepEqual(details.map(x=>x.quantity),basis==='started'||basis==='assigned'?[5,4,2,1,3,6]:[5,0,2,0,0,0]);
+}
+const mainOrder=buildTeamPaymentGroups({...orderedInput,basis:'started',children:[],
+  main:floorRows.map(([id,floorName,roomName,status],i)=>main(id,{floorName,roomName,frameStatus:status,boardStatus:'Chưa làm',
+    assignedVolume:i+1,constructedVolume:0,inspectedVolume:0}))})[0].items[0].details;
+assert.deepEqual(mainOrder.map(x=>x.label.replace(' (Chưa thi công)','')),expectedOrder);
+assert.deepEqual(mainOrder.map(x=>x.quantity),[5,4,2,1,3,6]);
+console.log('Team payment model: 30 assertions PASS (status, floor and room order; quantities/eligibility preserved).');
