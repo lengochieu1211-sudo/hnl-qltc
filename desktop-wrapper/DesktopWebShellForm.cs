@@ -1524,10 +1524,17 @@ namespace QLTCAnPhu
             Color text = theme == null ? Color.FromArgb(31, 45, 64) : theme.Text;
             var titleBounds = new Rectangle(CaptionScale(42), 0,
                 Math.Max(0, navPanel.Left - CaptionScale(54)), CaptionHeight);
+            // GDI TextRenderer did not survive composition on the extended DWM frame.
+            // Match the glyphs and use GDI+ on this surface, including its alpha channel.
             using (var titleFont = new Font("Segoe UI", 9.5F, FontStyle.Bold, GraphicsUnit.Point))
-                TextRenderer.DrawText(e.Graphics, Program.GetAppDisplayName(), titleFont, titleBounds, text,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
-                    TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            using (var titleBrush = new SolidBrush(text))
+            using (var titleFormat = new StringFormat { Alignment = StringAlignment.Near,
+                LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter,
+                FormatFlags = StringFormatFlags.NoWrap })
+            {
+                e.Graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                e.Graphics.DrawString(Program.GetAppDisplayName(), titleFont, titleBrush, titleBounds, titleFormat);
+            }
             
             // DWM normally paints its caption glyphs, but the extended frame can
             // leave them invisible. Paint matching glyphs in the exact OS hit
