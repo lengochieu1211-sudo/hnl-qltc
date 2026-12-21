@@ -106,10 +106,11 @@ jobs:
           test "$GITHUB_EVENT_NAME" = push
           test "$GITHUB_REF" = refs/heads/dev
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^1)" = "$PREVIOUS_LIVE"
+          test "$(git rev-parse HEAD^1)" = '2304c70728dc9824dc792403b23a2fe7f49fe385'
+          test "$(git rev-parse HEAD~2)" = "$PREVIOUS_LIVE"
           test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$GITHUB_SHA"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = 'de27e6bd219a39dfe99bde1c1540e3012fe65e67'
-          EXPECTED="$(printf '%s\n' '.github/workflows/hnl-dev-order-pencil-20261221.yml' 'src/components/WarehouseOrderSheet.tsx' 'scripts/warehouse-catalog-browser-golden.mjs' 'scripts/fixtures/warehouse-catalog/main.tsx' | LC_ALL=C sort)"
+          EXPECTED="$(printf '%s\n' '.github/workflows/hnl-dev-order-pencil-20261221.yml' 'src/components/WarehouseOrderSheet.tsx' 'scripts/warehouse-catalog-browser-golden.mjs' 'scripts/fixtures/warehouse-catalog/main.tsx' 'scripts/mobile-formula-input-golden.mjs' | LC_ALL=C sort)"
           test "$(git diff --name-only "$PREVIOUS_LIVE" HEAD | LC_ALL=C sort)" = "$EXPECTED"
           git diff --exit-code "$PREVIOUS_LIVE" HEAD -- .firebaserc firebase.json firebase.prod.json firestore.rules storage.rules .github/dev-release-approval.json cloudflare/ package.json package-lock.json
           printf '%s\n' 'e7568ce656f8ba42321bc64bda00008c67ae8f6136c94f3709cb0f599c148114  package.json' 'd0e5717381cb0fa63b742031ce2711c2b405528ec57f82f1c3cf230a766c639a  package-lock.json' | sha256sum -c
