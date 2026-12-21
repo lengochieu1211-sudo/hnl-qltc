@@ -1489,7 +1489,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
           team: record.teamName,
           floor: record.floorName || 'Công trình',
           workers: record.workerCount,
-          task: record.taskDescription,
+          task: getCrewTaskDescription(record),
           photos: crewPhotosMap[record.id] || [],
         }))) : ''}
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { renderCrewPhotoAppendix } from '../src/utils/crewPhotoPrintAppendix.ts';
 import { formatCrewTaskDescription, getCrewTaskDescription, sanitizeCrewTaskDescriptionText } from '../src/utils/crewTaskDescription.ts';
 
 assert.equal(
@@ -78,6 +79,16 @@ assert.equal(crewTabSource.match(/getCrewTaskDescription\((?:record|log)\)/g)?.l
 const excelSource = readFileSync(new URL('../src/utils/excelExport.ts', import.meta.url), 'utf8');
 assert.equal(excelSource.match(/'Nhiệm Vụ \/ (?:Hạng Mục|Công Việc)': getCrewTaskDescription\(/g)?.length, 5);
 const pdfSource = readFileSync(new URL('../src/components/ExportPdfModal.tsx', import.meta.url), 'utf8');
-assert.equal(pdfSource.match(/escapeHtml\(getCrewTaskDescription\(c\)\)/g)?.length, 2,
-  'Both PDF variants must still HTML-escape rendered data');
+assert.match(pdfSource, /escapeHtml\(getCrewTaskDescription\(c\)\)/,
+  'The report table must still escape the current structured crew text');
+assert.match(pdfSource, /task: getCrewTaskDescription\(record\)/,
+  'The crew photo appendix must use the same current structured crew text');
+const photoReport=renderCrewPhotoAppendix([{
+  date:'21/12/2026',team:'Đội A & B',floor:'Tầng < 2',workers:2,
+  task:getCrewTaskDescription(renamed)+' & < > "',
+  photos:['data:image/png;base64,AA=='],
+}]);
+assert(photoReport.includes('Đội A &amp; B')&&photoReport.includes('Tầng &lt; 2')
+  &&photoReport.includes('[Tầng mới]: Trần (Khung) | [Tầng cũ]: Vách &amp; &lt; &gt; &quot;'),
+  'The paginated appendix must retain updated task labels and HTML escaping');
 console.log('Crew renamed floor display/share/Excel/PDF golden: PASS');
