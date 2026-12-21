@@ -48,7 +48,7 @@ export function styleTeamPaymentXml(stylesXml:string,sheetXml:string,layout:Paym
     if(kind==='note')return style(3,undefined,false,'left');
     if(kind==='header')return style(2,0,true,'center');
     if(kind==='group')return style(2,0,true,col==='B'?'left':col==='G'||col==='I'?'right':'center',col==='G'||col==='I'?3:0);
-    if(kind==='item')return style(col==='F'||col==='H'?4:2,col==='F'||col==='H'?2:1,true,align,numberFormat);
+    if(kind==='item')return style(col==='F'?4:2,col==='F'?2:1,true,align,numberFormat);
     if(kind==='detail')return style(['D','E','H'].includes(col)?4:0,['D','E','H'].includes(col)?2:undefined,true,align,numberFormat);
     if(kind==='extra')return style(['B','C','D','E','F','H'].includes(col)?4:0,['B','C','D','E','F','H'].includes(col)?2:undefined,true,align,numberFormat);
     if(kind==='total')return style(2,0,true,align,numberFormat);

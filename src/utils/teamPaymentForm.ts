@@ -50,7 +50,7 @@ export function buildTeamPaymentForm(opts:TeamPaymentOptions){
   let r=push('meta',['Công trình: '+opts.projectName],25);merge(r,0,8);
   r=push('meta',['Hạng mục: Theo chi tiết công việc của đội'],23);merge(r,0,8);
   r=push('meta',['Đội thi công: '+opts.team.name+(opts.team.leader&&opts.team.leader!==opts.team.name?' – '+opts.team.leader:'')],25);merge(r,0,8);
-  r=push('note',['KL theo nhóm '+basisLabel[basis]+' trong phạm vi lọc. '+(basis==='started'?'Căn chưa thi công giữ KL giao, mặc định 0% và không tính giá trị. Căn khác lấy % của hạng mục, có thể sửa riêng. ':'')+'Ô vàng: kiểm tra KL, nhập KL kỳ này, kiểm tra đơn giá, tỷ lệ và đã ứng kỳ trước (0 nếu không có).'],basis==='started'?45:31);merge(r,0,8);
+  r=push('note',['KL theo nhóm '+basisLabel[basis]+' trong phạm vi lọc. '+(basis==='started'?'Căn chưa thi công giữ KL giao, mặc định 0% và không tính giá trị. Căn đang hoặc đã thi công tạm tính 90% nếu chưa nhập. Chỉnh % ở từng căn; dòng hạng mục tự tổng hợp theo thành tiền. ':'')+'Ô vàng: kiểm tra KL, nhập KL kỳ này, kiểm tra đơn giá, tỷ lệ và đã ứng kỳ trước (0 nếu không có).'],basis==='started'?45:31);merge(r,0,8);
   const headerRow=push('header',['STT','Mô tả','ĐVT','Khối lượng kỳ này','Khối lượng lũy kế','Đơn giá (VNĐ)','Thành tiền (VNĐ)','%','Thanh toán (VNĐ)'],38);
   const start=headerRow+1;
   for(const [gi,g] of groups.entries()){
@@ -58,22 +58,20 @@ export function buildTeamPaymentForm(opts:TeamPaymentOptions){
     const groupStart=rows.length+1;
     const itemGross:CachedAmount[]=[], itemPaid:CachedAmount[]=[];
     for(const [ii,item] of g.items.entries()){
-      const originalRate=item.details.some(d=>!d.notStarted)?0.9:0;
       const originalPrice=item.rateKey?opts.unitRates?.get(item.rateKey):undefined;
       const index=rows.length+1;
       const price=edited('F'+index,['item',item.draftKey,'price'],'money',isTeamUnitRate(originalPrice)?originalPrice:'');
-      const defaultRate=Number(edited('H'+index,['item',item.draftKey,'rate'],'percent',originalRate));
-      const itemRow=push('item',[ii+1,item.name,item.unit,'','',price,'',defaultRate,'','PAY'],Math.max(24,14+Math.ceil(item.name.length/50)*11));
+      const itemRow=push('item',[ii+1,item.name,item.unit,'','',price,'','','','PAY'],Math.max(24,14+Math.ceil(item.name.length/50)*11));
       const first=rows.length+1;
       const detailGross:CachedAmount[]=[], detailPaid:CachedAmount[]=[], enteredQty:number[]=[];
       for(const d of item.details){
         const qty=edited('D'+(rows.length+1),['detail',item.draftKey,d.draftKey,'qty'],'qty','');
         if(typeof qty==='number')enteredQty.push(qty);
-        const detail=push('detail',['',d.label,item.unit,qty,d.quantity??'','','',d.notStarted?0:''],Math.max(21,11+Math.ceil(d.label.length/50)*11));
-        if(!d.notStarted)f('H'+detail,'IF(ISNUMBER(H'+itemRow+'),H'+itemRow+',"")',defaultRate);
-        const gross:CachedAmount=d.notStarted||d.quantity===0 ? 0 :
+        const rate=Number(edited('H'+(rows.length+1),['detail',item.draftKey,d.draftKey,'rate'],'percent',d.notStarted?0:0.9));
+        const detail=push('detail',['',d.label,item.unit,qty,d.quantity??'','','',rate],Math.max(21,11+Math.ceil(d.label.length/50)*11));
+        const gross:CachedAmount=(d.notStarted&&rate===0)||d.quantity===0 ? 0 :
           d.quantity!==null&&isTeamUnitRate(price) ? d.quantity*price : '';
-        const paid:CachedAmount=typeof gross==='number' ? gross*(d.notStarted?0:defaultRate) : '';
+        const paid:CachedAmount=typeof gross==='number' ? gross*rate : '';
         detailGross.push(gross); detailPaid.push(paid);
         f('G'+detail,detailAmountFormula(detail,itemRow,d.notStarted),gross);
         f('I'+detail,paidFormula(detail),paid);
@@ -86,6 +84,10 @@ export function buildTeamPaymentForm(opts:TeamPaymentOptions){
       f('E'+itemRow,'IF(AND(COUNT(E'+first+':E'+last+')='+count+',COUNTIF(E'+first+':E'+last+',"<0")=0),SUM(E'+first+':E'+last+'),"")',total);
       const gross=validSum(detailGross), paid=validSum(detailPaid);
       itemGross.push(gross); itemPaid.push(paid);
+      // A value-weighted ratio, not the average of room percentages. Blank when
+      // prices are missing or the item has no gross value to use as a denominator.
+      f('H'+itemRow,'IF(AND(ISNUMBER(G'+itemRow+'),G'+itemRow+'>0,ISNUMBER(I'+itemRow+')),I'+itemRow+'/G'+itemRow+',"")',
+        typeof gross==='number'&&gross>0&&typeof paid==='number'?paid/gross:'');
       for(const [col,cached] of [['G',gross],['I',paid]] as const){
         const range=col+first+':'+col+last;
         f(col+itemRow,'IF(COUNT('+range+')='+count+',SUM('+range+'),"")',cached);

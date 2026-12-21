@@ -436,9 +436,10 @@ try{
  }
  const active=find('Lắp khung'),pending=find('Tầng QA / QA-R103 (Chưa thi công)');
  assert(active>0&&pending>0,'Expected one item and room-level 0% row, got '+JSON.stringify(XLSX.utils.sheet_to_json(ws,{header:1})));
- pass('One item total assigned quantity and default rate',[ws['E'+active].v,ws['H'+active].v],[70,0.9]);
+ pass('One item total assigned quantity and computed ratio',[ws['E'+active].v,ws['H'+active].v],[70,testProjectRates?0.9:'']);
+ assert.match(ws['H'+active].f||'',new RegExp('I'+active+'/G'+active));
  pass('Exactly one item heading',Object.keys(ws).filter(k=>/^B\d+$/.test(k)&&ws[k].v==='Lắp khung').length,1);
- pass('Active room rate linked',[ws['H'+(active+1)].v,ws['H'+(active+2)].v],[0.9,0.9]);
+ pass('Active room rates are independent editable inputs',[ws['H'+(active+1)].v,ws['H'+(active+2)].v,ws['H'+(active+1)].f],[0.9,0.9,undefined]);
  pass('Not started assigned quantity zero rate and zero amounts',[ws['E'+pending].v,ws['H'+pending].v,ws['G'+pending].v,ws['I'+pending].v],[50,0,0,0]);
  pass('No copied contract prices; exact optional project rate',ws['F'+active]?.v||'',testProjectRates?125000:'');
  if(testProjectRates){
@@ -455,7 +456,8 @@ try{
    };
    const rowExtra=find('PHÁT SINH KHÁC')+1;
    await put('F'+active,'130.000');
-   await put('H'+active,'80');
+   pass('Item percentage is read-only in the preview',await button('H'+active).count(),0);
+   await put('H'+(active+1),'80');
    await put('D'+(active+1),'1,5');
    await put('B'+rowExtra,'=TÊN THỬ');
    await put('C'+rowExtra,'m²');
@@ -466,11 +468,16 @@ try{
    const d=await testFile;await d.saveAs(dir+'/payment-edited.xlsx');
    const edited=XLSX.read(fs.readFileSync(dir+'/payment-edited.xlsx'),{type:'buffer',cellFormula:true}).Sheets['Thanh Toán'];
    pass('Confirmed cell edits are native numbers or literal text in Excel',
-    [edited['F'+active].v,edited['H'+active].v,edited['D'+active].v,edited['D'+(active+1)].v,edited['G'+rowExtra].v,edited['B'+rowExtra].v,Boolean(edited['B'+rowExtra].f)],
-    [130000,0.8,1.5,1.5,20000,'=TÊN THỬ',false]);
+    [edited['F'+active].v,edited['H'+(active+1)].v,edited['H'+(active+2)].v,edited['D'+active].v,edited['D'+(active+1)].v,edited['G'+rowExtra].v,edited['B'+rowExtra].v,Boolean(edited['B'+rowExtra].f)],
+    [130000,0.8,0.9,1.5,1.5,20000,'=TÊN THỬ',false]);
+   const room1Gross=edited['G'+(active+1)].v,room2Gross=edited['G'+(active+2)].v;
+   const expectedPaid=room1Gross*0.8+room2Gross*0.9;
+   assert.ok(Math.abs(edited['H'+active].v-expectedPaid/(room1Gross+room2Gross))<1e-9);
+   assert.match(edited['H'+active].f||'',new RegExp('I'+active+'/G'+active));
+   pass('A room edit leaves other room and future room unchanged',[edited['H'+(active+2)].v,edited['H'+pending].v,edited['I'+pending].v],[0.9,0,0]);
    pass('Grand total and payable caches follow edits while keeping formulas',
     [edited['G'+find('TỔNG GIÁ TRỊ')].v,edited['G'+find('GIÁ TRỊ ĐƯỢC THANH TOÁN KỲ NÀY')].v,Boolean(edited['G'+find('GIÁ TRỊ ĐƯỢC THANH TOÁN KỲ NÀY')].f)],
-    [2620000,1850000,true]);
+    [2620000,Math.round((expectedPaid+20000-250000)/1000)*1000,true]);
   }
   await page.locator('[data-hnl-team-statistics-close]').click();
   const configTab=page.locator('[data-hnl-nav-surface="desktop"] [data-hnl-nav-tab="config"]');

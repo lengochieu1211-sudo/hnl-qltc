@@ -46,7 +46,9 @@ assert.equal(ws['E'+leaf].v,70);
 assert.match(ws['E'+leaf].f||'',/COUNTIF.*SUM/);
 assert.equal(ws['E'+other].v,99);
 assert.equal(ws['F'+leaf].v,'');
-assert.equal(ws['H'+leaf].v,0.9);
+assert.equal(ws['H'+leaf].v,'','item ratio remains blank without gross value');
+assert.match(ws['H'+leaf].f||'',new RegExp('I'+leaf+'/G'+leaf));
+assert.equal(form.editable.has('H'+leaf),false,'item ratio is not an editable cell');
 assert.equal(ws['E'+unstarted].v,50);
 assert.equal(ws['H'+unstarted].v,0);
 assert.equal(ws['G'+unstarted].v,0);
@@ -54,7 +56,19 @@ assert.equal(ws['I'+unstarted].v,0);
 assert.equal(form.kinds[unstarted-1],'detail');
 assert.equal(form.kinds.filter(k=>k==='item').length,2);
 assert.equal(ws['H'+(leaf+1)].v,0.9);
-assert.match(ws['H'+(leaf+1)].f||'',new RegExp('H'+leaf));
+assert.equal(ws['H'+(leaf+1)].f,undefined,'room percentage is a numeric input');
+assert.equal(form.editable.get('H'+(leaf+1))?.type,'percent');
+assert.equal(form.editable.get('H'+unstarted)?.type,'percent');
+const values=Object.fromEntries([[form.editable.get('F'+leaf)!.key,100000],[form.editable.get('H'+(leaf+1))!.key,0.7]]);
+const edited=buildTeamPaymentForm({...fixture,cellValues:values});
+const cache=(cell:string)=>edited.formulas.find(i=>i.cell===cell)?.value;
+assert.equal(edited.rows[leaf][7],0.7,'different rate is kept on the targeted room');
+assert.equal(edited.rows[unstarted-1][7],0,'future room default remains zero');
+assert.equal(cache('H'+leaf),0.78,'item ratio is value-weighted, not the average of 70% and 90%');
+assert.equal(cache('I'+leaf),1560000,'rate affects amount only on targeted room');
+const unequal=buildTeamPaymentForm({...fixture,children:fixture.children.slice(0,2).map((d,i)=>({...d,quantity:i===0?10:2})),
+  cellValues:{...values,[form.editable.get('H'+(leaf+1))!.key]:0.5,[form.editable.get('H'+(leaf+2))!.key]:1}});
+assert.equal(unequal.formulas.find(f=>f.cell==='H'+leaf)?.value,7/12,'50% of ten and 100% of two is 58.33%, not 75%');
 assert.match(ws['G'+leaf].f||'',/COUNT\(G\d+:G\d+\).*SUM/);
 assert.equal(ws['F'+advance]?.v,'');
 assert.equal(ws['G'+advance]?.v,0,'default advance is zero in XLSX');
@@ -96,6 +110,8 @@ const checkPaymentBorders=(sheetXml:string,stylesXml:string,advanceRow:number,de
   assert.ok(styleFor(sheetXml,stylesXml,'G'+detailRow)('borderId')>0,'work detail retains borders');
 };
 checkPaymentBorders(xml,strFromU8(styled['xl/styles.xml']),advance,unstarted);
+assert.equal(styleFor(xml,strFromU8(styled['xl/styles.xml']),'H'+leaf)('fillId'),styleFor(xml,strFromU8(styled['xl/styles.xml']),'G'+leaf)('fillId'),'formula percent has the normal item color');
+assert.equal(styleFor(xml,strFromU8(styled['xl/styles.xml']),'H'+unstarted)('fillId'),styleFor(xml,strFromU8(styled['xl/styles.xml']),'D'+unstarted)('fillId'),'room percent retains editable highlight');
 const extraDetails=Array.from({length:47-advance},(_,i):{room:TeamPaymentOptions['rooms'][number];row:TeamPaymentOptions['children'][number]}=>{
   const roomId='QA-EXTRA-'+i,subItemId='QA-SUB-'+i;
   return {
