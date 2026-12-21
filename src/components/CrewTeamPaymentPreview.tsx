@@ -3,7 +3,6 @@ import { QuickEditGridModal, type QuickGridColumn, type QuickGridRow } from './Q
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { buildTeamPaymentForm, type TeamPaymentOptions } from '../utils/teamPaymentForm';
 import { teamRateVietnamDate } from '../utils/projectTeamRates';
-import { Check, X } from 'lucide-react';
 import { getNumberFormatPreset, useFormatSettings } from '../utils/numberUtils';
 import { isAdvancePeriod, commitPaymentCell, commitPaymentCells, parsePaymentCell, type TeamPaymentCell, type TeamAdvanceDraft } from '../utils/teamPaymentAdvance';
 
@@ -33,6 +32,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
   };
   const [date,setDate] = useState(teamRateVietnamDate);
   const [quickOpen,setQuickOpen]=useState(false);
+  const [entryNotice,setEntryNotice]=useState(false);
   const [cellEdit,setCellEdit]=useState<{cell:TeamPaymentCell;raw:string;error:boolean}|null>(null);
   const cellEditing=Boolean(cellEdit);
   useEffect(()=>{
@@ -42,16 +42,21 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
   const activePeriod=advanceDraft.period;
   const cellValues=advanceDraft.cells?.[activePeriod];
   const beginCell=(cell:TeamPaymentCell,value:string|number)=>{
+    setEntryNotice(false);
     const raw=typeof value==='number'&&(cell.type==='qty'||cell.type==='percent')
       ? new Intl.NumberFormat(locale,{maximumFractionDigits:2,useGrouping:false}).format(cell.type==='percent'?value*100:value)
       : String(value);
     setCellEdit({cell,raw,error:false});
   };
-  const saveCell=()=>{
+  const saveCell=(blur=false)=>{
     if(!cellEdit)return;
     const {cell,raw}=cellEdit;
     const result=parsePaymentCell(raw,cell.type,preset);
-    if(!result.ok){setCellEdit({...cellEdit,error:true});return;}
+    if(!result.ok){
+      if(blur){setCellEdit(null);setEntryNotice(true);}
+      else setCellEdit({...cellEdit,error:true});
+      return;
+    }
     onAdvanceDraftChange(commitPaymentCell(advanceDraft,cell,result.value));
     setCellEdit(null);
   };
@@ -116,7 +121,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
         }})),
   ];
   const saveQuick=(rows:QuickGridRow[],dirty:Set<string>)=>{
-    const live=new Map(quickRows.map(row=>[row.__rowKey,row]));
+    const live=new Map<string,QuickGridRow>(quickRows.map(row=>[row.__rowKey,row] as const));
     const changes=rows.flatMap(row=>Object.entries(row.cells as Record<string,TeamPaymentCell>).flatMap(([col,cell])=>{
       if(!dirty.has(row.__rowKey+'::'+col))return [];
       const current=live.get(row.__rowKey)?.cells as Record<string,TeamPaymentCell>|undefined;
@@ -156,6 +161,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
     </div>
     {loading && <p role="status" className="text-[12px] text-slate-600">Đang tải đơn giá hiện hành…</p>}
     {error && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">Chưa đọc được đơn giá từ máy chủ. Các ô giá đang để trống. Bấm Tải lại giá để thử lại.</p>}
+    {entryNotice&&!cellEdit&&<p role="alert" className="text-[12px] text-rose-700">Giá trị không hợp lệ, đã giữ số cũ.</p>}
     {cellEdit?.error && <p role="alert" className="text-[12px] text-rose-700">{cellEdit.cell.type==='percent'?'Nhập tỷ lệ từ 0 đến 100%.':cellEdit.cell.type==='text'?'Nhập tối đa 240 ký tự.':'Số không hợp lệ. Kiểm tra dấu phân cách và giá trị.'}</p>}
     <div data-hnl-payment-scroll className="max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white" tabIndex={0} aria-label="Bảng Thanh toán chi tiết, cuộn ngang để xem đủ cột">
       <table className="w-full min-w-[900px] border-collapse text-left text-[12px] sm:text-[13px]" data-hnl-team-payment-preview-table="true">
@@ -180,15 +186,15 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
                 const isEditing=Boolean(editable&&cellEdit?.cell.key===editable.key);
                 const style=`${cell} ${c>=3?'whitespace-nowrap text-right tabular-nums':''} ${editable?'bg-amber-50':''} ${kind==='detail'&&c===1?'pl-5 text-slate-700':''}`;
                 const title=kind==='summaryInput'?'Đã ứng kỳ trước (VNĐ)':String(report.rows[report.headerRow-1][c]);
-                const content=editable&&isEditing&&cellEdit ? <div className="flex min-w-[126px] items-center gap-1">
+                const content=editable&&isEditing&&cellEdit ? <div className="flex min-w-[110px] items-center">
                   <input autoFocus data-hnl-payment-edit-input aria-label={'Sửa '+title} aria-invalid={cellEdit.error}
                     className={`h-9 min-w-0 w-full rounded-lg border px-2 text-base ${compactCellEditing?'':'sm:text-[13px]'} ${cellEdit.error?'border-rose-500':'border-indigo-300'}`}
+                    enterKeyHint="done"
                     inputMode={editable.type==='text'?'text':editable.type==='qty'||editable.type==='percent'?'decimal':'numeric'}
                     maxLength={editable.type==='text'?240:30} value={cellEdit.raw}
                     onChange={e=>setCellEdit({...cellEdit,raw:e.target.value,error:false})}
-                    onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();saveCell();} if(e.key==='Escape'){e.stopPropagation();setCellEdit(null);}}}/>
-                  <button type="button" aria-label="Lưu ô" title="Lưu" data-hnl-inline-edit-action="save" className="h-9 w-8 shrink-0" onClick={saveCell}><Check aria-hidden="true"/></button>
-                  <button type="button" aria-label="Hủy sửa ô" title="Hủy" data-hnl-inline-edit-action="cancel" className="h-9 w-8 shrink-0" onClick={()=>setCellEdit(null)}><X aria-hidden="true"/></button>
+                    onBlur={()=>saveCell(true)}
+                    onKeyDown={e=>{if(e.nativeEvent.isComposing)return;if(e.key==='Enter'){e.preventDefault();saveCell();} if(e.key==='Escape'){e.stopPropagation();setCellEdit(null);}}}/>
                 </div> : editable ? <button type="button" data-hnl-payment-cell={columns[c]+(i+1)} disabled={Boolean(cellEdit)}
                   aria-label={title+': '+(value===''?'Trống':cellText(value,c))}
                   title="Nhấp đúp để sửa" onDoubleClick={()=>beginCell(editable,value)}

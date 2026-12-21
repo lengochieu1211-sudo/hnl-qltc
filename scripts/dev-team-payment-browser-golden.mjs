@@ -350,7 +350,6 @@ try{
   const advanceButton=advanceCell.locator('[data-hnl-payment-cell]');
   const paymentCell=grid.locator('[data-hnl-payment-preview-kind="summaryFinal"] [data-hnl-payment-preview-col="G"]');
   const editor=preview.locator('[data-hnl-payment-edit-input]');
-  const save=preview.getByRole('button',{name:'Lưu ô',exact:true});
   const dialog=page.locator('[data-hnl-team-statistics-dialog]');
   const undoTitle='Hoàn tác thao tác trước (Ctrl + Z)';
   const redoTitle='Khôi phục thao tác (Ctrl + Y)';
@@ -364,7 +363,7 @@ try{
   pass('Single desktop click does not open cell editor',await editor.count(),0);
   await advanceButton.dblclick();
   await editor.fill('250.000');
-  await save.click();
+  await editor.press('Enter');
   pass('Confirmed advance changes preview and payment due',[await advanceCell.innerText(),await paymentCell.innerText()],['250.000','2.000.000']);
   pass('System undo is enabled after saving payment draft',await anyUndoEnabled(),true);
   await advanceButton.focus();
@@ -385,10 +384,16 @@ try{
   pass('Payment displays grouped currency using the selected preset',[await advanceCell.innerText(),await paymentCell.innerText()],['250,000','2,000,000']);
   await advanceButton.dblclick();
   await editor.fill('250.500');
-  await save.click();
+  await editor.press('Enter');
   pass('Decimal amount is not reinterpreted as grouped whole VND',await editor.getAttribute('aria-invalid'),'true');
   await editor.press('Escape');
   pass('Cancel preserves prior amount',await advanceCell.innerText(),'250,000');
+  await advanceButton.dblclick();
+  await editor.fill('260,000');
+  await editor.evaluate(el=>el.blur());
+  pass('Blur commits a valid payment input without extra buttons',await advanceCell.innerText(),'260,000');
+  await advanceButton.focus();
+  await page.keyboard.press('Control+z');
   await page.evaluate(()=>{localStorage.setItem('app_number_format_preset','dot_comma');window.dispatchEvent(new Event('app_settings_changed'));});
   await page.screenshot({path:dir+'/team-payment-preview-desktop.png'});
   await page.setViewportSize({width:393,height:852});
@@ -403,8 +408,6 @@ try{
   await page.setViewportSize({width:393,height:380});
   const tabRail=page.locator('[data-hnl-pc-deep-tabs="crew-team-detail"]');
   await tabRail.waitFor({state:'hidden'});
-  const saveInline=preview.getByRole('button',{name:'Lưu ô',exact:true});
-  const cancelInline=preview.getByRole('button',{name:'Hủy sửa ô',exact:true});
   await page.waitForFunction(()=>{
     const row=document.querySelector('[data-hnl-payment-edit-input]')?.parentElement;
     const frame=document.querySelector('[data-hnl-payment-keyboard-frame="true"]');
@@ -416,10 +419,11 @@ try{
   });
   pass('Phone keeps editor in the original yellow cell when keyboard shrinks viewport',
     await advanceCell.locator('[data-hnl-payment-edit-input]').count(),1);
-  pass('Phone keyboard focus keeps both commit and cancel inside visible screen',await Promise.all([saveInline,cancelInline].map(locator=>locator.evaluate(el=>{
-    const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight&&r.left>=0&&r.right<=innerWidth;
-  }))),[true,true]);
-  await cancelInline.click();
+  pass('Phone inline editor uses keyboard Done without duplicate actions',
+    [await editor.getAttribute('enterkeyhint'),await preview.getByRole('button',{name:/Lưu ô|Hủy sửa ô/}).count()],['done',0]);
+  await editor.fill('250.000');
+  await editor.press('Enter');
+  await editor.waitFor({state:'hidden'});
   await page.setViewportSize({width:393,height:852});
   await tabRail.waitFor({state:'visible'});
   await page.screenshot({path:dir+'/team-payment-preview-phone.png'});
@@ -471,7 +475,7 @@ try{
    const put=async (col,value)=>{
     await button(col).dblclick();
     await page.locator('[data-hnl-payment-edit-input]').fill(value);
-    await page.getByRole('button',{name:'Lưu ô',exact:true}).click();
+    await page.locator('[data-hnl-payment-edit-input]').press('Enter');
    };
    const rowExtra=find('PHÁT SINH KHÁC')+1;
    await put('F'+active,'130.000');
