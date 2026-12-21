@@ -2009,9 +2009,41 @@ namespace QLTCAnPhu
                         hi.SmoothingMode = SmoothingMode.AntiAlias;
                         hi.PixelOffsetMode = PixelOffsetMode.Half;
                         float inset = Math.Max(1.65F, 1.65F * scale);
-                        using (var tile = TileShape(inset, inset, Width - 2F * inset, Height - 2F * inset, 8.1F * scale))
-                        using (var outline = new Pen(border, Math.Max(1F, scale)))
-                            hi.DrawPath(outline, tile);
+                        var tileBounds = new RectangleF(inset,inset,Width - 2F * inset,Height - 2F * inset);
+                        using (var tile = TileShape(tileBounds.X,tileBounds.Y,tileBounds.Width,tileBounds.Height,8.1F * scale))
+                        {
+                            if (!contrast)
+                            {
+                                Color upper = colors.IsDark ? Color.FromArgb(79, 98, 129) : Color.FromArgb(252, 254, 255);
+                                Color lower = colors.IsDark ? Color.FromArgb(31, 42, 63) : Color.FromArgb(220, 233, 248);
+                                if (active)
+                                {
+                                    upper = colors.IsDark ? Color.FromArgb(98, 123, 160) : Color.FromArgb(252, 254, 255);
+                                    lower = colors.IsDark ? Color.FromArgb(40, 60, 94) : Color.FromArgb(202, 222, 249);
+                                }
+                                using (var glass = new LinearGradientBrush(tileBounds, upper, lower, LinearGradientMode.Vertical))
+                                {
+                                    glass.InterpolationColors = new ColorBlend
+                                    {
+                                        Colors = new[] { upper, upper, lower },
+                                        Positions = new[] { 0F, 0.16F, 1F }
+                                    };
+                                    hi.FillPath(glass, tile);
+                                }
+                                // Thin highlight on the inside of the glass, not a raised outer frame.
+                                float shineInset = inset + Math.Max(1.3F,scale * 1.3F);
+                                var highlightBounds = new RectangleF(shineInset,shineInset,Width - 2F * shineInset,Height - 2F * shineInset);
+                                using (var highlight = new LinearGradientBrush(highlightBounds,
+                                    Color.FromArgb(colors.IsDark ? 130 : 230,Color.White),
+                                    Color.FromArgb(5,Color.White), LinearGradientMode.Vertical))
+                                using (var reflection = new Pen(highlight,Math.Max(0.9F,scale * 0.9F)))
+                                using (var highlightPath = TileShape(highlightBounds.X,highlightBounds.Y,highlightBounds.Width,highlightBounds.Height,6.6F * scale))
+                                    hi.DrawPath(reflection,highlightPath);
+                                if (!active) border = colors.IsDark ? Color.FromArgb(117,138,171) : Color.FromArgb(163,184,214);
+                            }
+                            using (var outline = new Pen(border,Math.Max(0.9F,scale * 0.9F)))
+                                hi.DrawPath(outline,tile);
+                        }
                         float dot = Math.Max(3.25F, 3.6F * scale);
                         float gap = Math.Max(5F, (float)Math.Round(6.7F * scale));
                         float centerX = (float)Math.Floor(Width / 2F) + (Width % 2 == 0 ? 0F : 0.5F);
