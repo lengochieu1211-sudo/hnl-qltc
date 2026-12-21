@@ -45,7 +45,7 @@ try{
  const floor={id:'F-QA',floorName:'Tầng QA',imageUrl:'',uploadedAt:'2026-12-21'};
  const room=(id,qty,status)=>({id,floorId:floor.id,floorName:floor.floorName,roomName:id,workCategory:category.title,workCategoryId:category.id,teamId:team.id,assignedTeam:team.name,workVolume:qty,volumeUnit:'m²',x:10,y:10,width:10,height:10,frameStatus:status,boardStatus:'Chưa làm',subItems:[{id:'SUB-'+id,name:'Lắp khung',category:category.title,workCategoryId:category.id,status,inspectionStatus:'Chưa nghiệm thu',teamId:team.id,assignedTeam:team.name,workVolume:qty,volumeUnit:'m²'}]});
  const equipment={id:'QA-EQUIPMENT-ISSUE',type:'out',itemKind:'equipment',materialName:'Áo công nhân ngắn tay',unit:'Cái',quantity:33,sourceTeamId:team.id,date:'2026-12-15',location:'Kho QA',handler:'QA'};
- const payload={inventory:[equipment],materialNorms:[],workVolumes:[category],floorPlans:[floor],defects:[],roomProgressList:[room('QA-R101',12,'Đang làm'),room('QA-R102',8,'Đã hoàn thành'),room('QA-R103',50,'Chưa làm')],checklist:[],crewRecords:[],teams:[team]};
+ const payload={inventory:[{...equipment,id:'QA-EQUIPMENT-RECEIPT',type:'in',date:'2026-12-14',sourceTeamId:undefined},equipment],materialNorms:[],workVolumes:[category],floorPlans:[floor],defects:[],roomProgressList:[room('QA-R101',12,'Đang làm'),room('QA-R102',8,'Đã hoàn thành'),room('QA-R103',50,'Chưa làm')],checklist:[],crewRecords:[],teams:[team]};
  await page.evaluate(async({pid,payload})=>{
    const {saveProjectToCloud,auth,FIREBASE_EMULATOR_ENABLED}=await import('/src/lib/firebaseBase.ts');
    if(!FIREBASE_EMULATOR_ENABLED||auth.app.options.projectId!=='demo-hnl-qltc-dev')throw Error('NOT_EMULATOR');
@@ -222,10 +222,12 @@ try{
     await grid.locator('[data-hnl-payment-preview-kind="summaryInput"] [data-hnl-payment-preview-col="G"]').innerText(),
     await grid.locator('[data-hnl-payment-preview-kind="summaryFinal"] [data-hnl-payment-preview-col="G"]').innerText(),
     await preview.locator('input, select, textarea').count()],['0%','0','2.250.000',1]);
+  pass('Compact payment title',await preview.getByRole('heading',{name:'Phiếu tạm ứng',exact:true}).count(),1);
+  pass('Draft lifetime and Excel period are disclosed',await preview.getByText('Mặc định 0, chỉ lưu trong phiên. Excel lấy số của kỳ này.',{exact:true}).count(),1);
   const period=preview.getByLabel('Kỳ thanh toán');
   await period.fill('2026-12-15');
   await preview.getByRole('button',{name:'Sửa số đã ứng'}).click();
-  const advanceInput=preview.getByLabel('Tổng đã ứng kỳ trước (VNĐ)');
+  const advanceInput=preview.getByLabel('Đã ứng kỳ trước (VNĐ)');
   await advanceInput.fill('250.000');
   await preview.getByRole('button',{name:'Lưu số đã ứng'}).click();
   const advanceCell=grid.locator('[data-hnl-payment-preview-kind="summaryInput"] [data-hnl-payment-preview-col="G"]');
