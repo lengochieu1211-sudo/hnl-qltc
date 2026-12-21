@@ -1426,8 +1426,12 @@ namespace QLTCAnPhu
                 rootLayout.RowStyles[0].Height = CaptionHeight;
                 toolbarPanel.Visible = true;
                 if (brandLogo != null) brandLogo.Visible = true;
-                brandLabel.Visible = true;
+                brandLabel.Visible = false;
                 releaseLabel.Visible = false;
+                toolbarPanel.Paint += PaintIntegratedCaption;
+                Rectangle work = Screen.FromHandle(Handle).WorkingArea;
+                if (WindowState == FormWindowState.Normal && (Width > work.Width || Height > work.Height))
+                    Bounds = new Rectangle(work.Left, work.Top, Math.Min(Width, work.Width), Math.Min(Height, work.Height));
                 syncButton.Visible = reloadButton.Visible = moreButton.Visible = true;
                 compactButton.Visible = false;
                 foreach (Control captionSurface in new Control[] { toolbarPanel, navPanel, brandLabel, brandLogo })
@@ -1472,6 +1476,8 @@ namespace QLTCAnPhu
                 m.Result = IntPtr.Zero;
                 return;
             }
+            if ((m.Msg == 0x00A0 || m.Msg == ncLeave || m.Msg == 0x0005 || m.Msg == 0x0086) && toolbarPanel != null)
+                toolbarPanel.Invalidate();
             if (m.Msg == hit || m.Msg == ncLeave)
             {
                 IntPtr dwmResult;
@@ -1509,6 +1515,61 @@ namespace QLTCAnPhu
                 var margin = new CaptionMargins { Top = CaptionHeight };
                 DwmExtendFrameIntoClientArea(Handle, ref margin);
                 PositionToolbarActions();
+            }
+        }
+
+        private void PaintIntegratedCaption(object sender, PaintEventArgs e)
+        {
+            if (!integratedCaption || navPanel == null) return;
+            Color text = theme == null ? Color.FromArgb(31, 45, 64) : theme.Text;
+            var titleBounds = new Rectangle(CaptionScale(42), 0,
+                Math.Max(0, navPanel.Left - CaptionScale(54)), CaptionHeight);
+            using (var titleFont = new Font("Segoe UI", 9.5F, FontStyle.Bold, GraphicsUnit.Point))
+                TextRenderer.DrawText(e.Graphics, Program.GetAppDisplayName(), titleFont, titleBounds, text,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
+                    TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            
+            // DWM normally paints its caption glyphs, but the extended frame can
+            // leave them invisible. Paint matching glyphs in the exact OS hit
+            // band; WM_NCHITTEST and the system commands remain the native path.
+            Rectangle screenBand = ScreenCaptionButtons();
+            if (screenBand.IsEmpty) return;
+            Rectangle band = toolbarPanel.RectangleToClient(screenBand);
+            Point pointer = toolbarPanel.PointToClient(Control.MousePosition);
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            for (int b = 0; b < 3; b++)
+            {
+                int left = band.Left + b * band.Width / 3;
+                int right = band.Left + (b + 1) * band.Width / 3;
+                var region = Rectangle.FromLTRB(left, Math.Max(0, band.Top), right, band.Bottom);
+                if (region.Width < 8 || region.Height < 8) continue;
+                bool over = region.Contains(pointer);
+                Color ink = b == 2 && over ? Color.White : text;
+                if (over)
+                {
+                    Color hover = b == 2 ? Color.FromArgb(196, 43, 28)
+                        : theme == null ? Color.FromArgb(228, 233, 239) : theme.SurfaceAlt;
+                    using (var brush = new SolidBrush(hover)) e.Graphics.FillRectangle(brush, region);
+                }
+                int cx = region.Left + region.Width / 2, cy = region.Top + region.Height / 2;
+                int radius = Math.Max(4, CaptionScale(4));
+                using (var pen = new Pen(ink, Math.Max(1, CaptionScale(1))))
+                {
+                    if (b == 0) e.Graphics.DrawLine(pen, cx - radius, cy + 2, cx + radius, cy + 2);
+                    else if (b == 2)
+                    {
+                        e.Graphics.DrawLine(pen, cx - radius, cy - radius, cx + radius, cy + radius);
+                        e.Graphics.DrawLine(pen, cx + radius, cy - radius, cx - radius, cy + radius);
+                    }
+                    else if (WindowState == FormWindowState.Maximized)
+                    {
+                        e.Graphics.DrawLines(pen, new[] { new Point(cx - radius + 2, cy - radius + 1),
+                            new Point(cx - radius + 2, cy - radius - 2), new Point(cx + radius + 2, cy - radius - 2),
+                            new Point(cx + radius + 2, cy + radius - 2), new Point(cx + radius, cy + radius - 2) });
+                        e.Graphics.DrawRectangle(pen, cx - radius, cy - radius + 1, radius * 2, radius * 2);
+                    }
+                    else e.Graphics.DrawRectangle(pen, cx - radius, cy - radius, radius * 2, radius * 2);
+                }
             }
         }
 
