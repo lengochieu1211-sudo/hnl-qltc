@@ -362,6 +362,7 @@ try{
   pass('Leaving payment removes modal shared controls',await outerHistory.count(),0);
   await tab.click();
   pass('Returning to payment keeps its draft and history',await undo.isEnabled(),true);
+  await item.getByText('125.000',{exact:true}).waitFor({timeout:30000});
   await page.evaluate(()=>{localStorage.setItem('app_number_format_preset','comma_dot');window.dispatchEvent(new Event('app_settings_changed'));});
   pass('Payment displays grouped currency using the selected preset',[await advanceCell.innerText(),await paymentCell.innerText()],['250,000','2,000,000']);
   await advanceButton.dblclick();
