@@ -1,0 +1,44 @@
+name: DEV approved create-only stock balance recovery
+on:
+  push:
+    branches: [repair/dev-create-missing-stock-balances-20261221]
+    paths: ['.github/workflows/qa-dev-approved-create-balances.yml']
+permissions:
+  contents: read
+concurrency:
+  group: hnl-qltc-approved-stock-repair-20261221
+  cancel-in-progress: false
+jobs:
+  recover:
+    if: github.repository == 'lengochieu1211-sudo/hnl-qltc' && github.ref == 'refs/heads/repair/dev-create-missing-stock-balances-20261221'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact DEV guard and synthetic tests
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 'f69a4251caa4a422e78c26ee0b72b78f03c45db7'
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = 'f69a4251caa4a422e78c26ee0b72b78f03c45db7'
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = '99f75db9dfaac9695b27a9df9a6cf4cf015f093b'
+          test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/qa-dev-approved-create-balances.yml' 'scripts/qa-dev-approved-create-balances.mjs' | LC_ALL=C sort)"
+          node --experimental-strip-types scripts/qa-dev-approved-create-balances.mjs --self-test
+      - name: Transactional approved create-only recovery with exact digest
+        env:
+          FIREBASE_DEV_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_HNL_QLTC_DEV }}
+          APPROVED_REPAIR: CREATE_46_ONLY
+        run: node --experimental-strip-types scripts/qa-dev-approved-create-balances.mjs
+      - name: Retain encrypted receipt and post-repair audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sealed-dev-stock-repair
+          path: sealed-stock-audit.txt
+          retention-days: 3
+          if-no-files-found: ignore
