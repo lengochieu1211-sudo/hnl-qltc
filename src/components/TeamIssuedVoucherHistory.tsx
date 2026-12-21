@@ -19,7 +19,8 @@ export function TeamIssuedVoucherHistory({ kind, rowKey, unit, vouchers, issuedL
   const voucherAttrs = (voucherId: string) => ({ [`data-hnl-team-${kind}-voucher`]: voucherId });
   if (vouchers.length === 0) return <>{issuedLabel ?? '—'}</>;
 
-  if (vouchers.length === 1) {
+  // Materials always show the history disclosure, even with one exact voucher.
+  if (kind === 'equipment' && vouchers.length === 1) {
     const { id, date } = vouchers[0];
     const label = `Xem phiếu xuất gốc · ${formatDateDDMMYYYY(date)}`;
     return (

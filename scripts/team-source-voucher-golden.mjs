@@ -12,6 +12,7 @@ assert.match(crew, /<TeamIssuedVoucherHistory kind="material" rowKey=\{line\.mat
 assert.match(crew, /<TeamIssuedVoucherHistory kind="equipment" rowKey=\{line\.equipmentKey\}/);
 assert.match(history, /data-hnl-team-\$\{kind\}-voucher\x60/);
 assert.match(history, /onOpen\(voucher\.id\)/);
+assert.match(history, /if \(kind === 'equipment' && vouchers\.length === 1\)/, 'material rows disclose even one voucher, equipment direct link is preserved');
 assert.match(crew, /disabled=\{!roleResolved \|\| !onOpenWarehouseVoucher\}/, 'unresolved roles cannot navigate');
 assert.match(app, /setWarehouseVoucherFocus\(\{ id: voucherId, projectId: activeProjectId, token: \+\+warehouseVoucherFocusSequenceRef\.current \}\)/, 'source navigation project scoped with unique token');
 assert.match(warehouse, /focusVoucher\.projectId !== currentProjectId/, 'cross-project request blocked');

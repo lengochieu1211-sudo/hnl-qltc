@@ -78,7 +78,8 @@ assert.match(crew, /voucherReturnRequest\.projectId !== projectId/, 'never resto
 assert.match(crew, /onVoucherReturnRestored\?\.\(voucherReturnRequest\.token\)/, 'consume App-held return request once');
 assert.match(warehouse, /hasEditAccess && onUpdateInventory && \(!item\.warehouseTransferId \|\| canAmendTransfer\(item\)\)/, 'original voucher Edit RBAC and transfer guard unchanged');
 assert.match(warehouse, /readOnly compactViewerButton/, 'receipt photos retain read-only viewer unless using separate authorized attachment workflow');
-assert.match(issueHistory, /if \(vouchers\.length === 1\)[\s\S]*?onOpen\(id\)/, 'single voucher directly clickable in both reports');
+assert.match(issueHistory, /if \(kind === 'equipment' && vouchers\.length === 1\)[\s\S]*?onOpen\(id\)/, 'single equipment voucher remains directly clickable');
+assert.match(issueHistory, /<details[\s\S]*?<summary className="hnl-native-disclosure[\s\S]*?onOpen\(voucher\.id\)/, 'material disclosure keeps exact source voucher navigation');
 assert.match(warehouse, /initialVoucherId=\{singleVoucherExportId \|\| undefined\}/, 'exact voucher export preset forwarded');
 assert.doesNotMatch(warehouse, /data-hnl-journal-open-voucher=\{item\.id\}/, 'journal omits redundant read-only voucher button; use existing Edit action');
 assert.match(detail, /role="dialog" aria-modal="true"/, 'read-only modal is accessible');

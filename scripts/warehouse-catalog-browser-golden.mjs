@@ -209,12 +209,18 @@ for(const size of [{width:1280,height:800},{width:393,height:852}]) for(const da
  assert.equal(await materialTable.locator('thead tr th').first().innerText(),'STT');
  assert.deepEqual(await materialTable.locator('tbody [data-hnl-stt="row"]').allTextContents(),['1']);
  assert(await materialTable.evaluate(el=>[...el.tBodies[0].rows].every(row=>row.cells.length===el.tHead.rows[0].cells.length)),label+': material STT alignment');
- // One voucher is one click: no nested <details> must be opened first.
- assert.equal(await page.locator('[data-hnl-team-material-voucher-details]').count(),0,label+': single material voucher has extra disclosure');
- const materialVoucher=page.locator('[data-hnl-team-material-voucher="FLOW-OUT-MAT-001"]');
+ // A single material voucher uses the same history disclosure as a list.
+ const materialHistory=materialTable.locator('[data-hnl-team-material-voucher-details]');
+ const materialSummary=materialHistory.locator('summary.hnl-native-disclosure');
+ const materialVoucher=materialHistory.locator('[data-hnl-team-material-voucher="FLOW-OUT-MAT-001"]');
+ await materialSummary.waitFor({state:'visible'});
+ assert.equal(await materialHistory.count(),1,label+': single material voucher is missing its disclosure');
+ assert.equal(await materialHistory.evaluate(el=>el.open),false,label+': material disclosure should initially be closed');
+ assert.match((await materialSummary.innerText()).trim(),/^\d[\d.,]*\s+Tấm · Xem 1 phiếu$/u,label+': show amount, unit and one voucher');
+ assert.equal(await materialVoucher.isVisible(),false,label+': physical voucher link must wait for expansion');
+ await materialSummary.click();
  await materialVoucher.waitFor({state:'visible'});
- assert.match((await materialVoucher.innerText()).trim(),/^\d[\d.,]*\s+\S+/u,label+': clickable label is issued amount and unit');
- assert.match(await materialVoucher.getAttribute('aria-label'),/Xem phiếu xuất gốc · 17[\/-]11[\/-]2026$/);
+ assert.match(await materialVoucher.innerText(),/Xem phiếu xuất gốc/);
  await materialVoucher.click();
  await page.locator('[data-hnl-fixture-active-tab="warehouse"]').waitFor({state:'visible'});
  const directMaterial=page.locator('[data-hnl-warehouse-direct-voucher="true"]');
@@ -226,7 +232,8 @@ for(const size of [{width:1280,height:800},{width:393,height:852}]) for(const da
  await page.locator('[data-hnl-fixture-active-tab="crew"]').waitFor({state:'visible'});
  await modal.waitFor({state:'visible',timeout:15000});
  assert.equal(await page.getByRole('button',{name:/Vật tư đối chiếu/}).getAttribute('aria-pressed'),'true',label+': material tab did not restore');
- assert.equal(await page.locator('[data-hnl-team-material-voucher="FLOW-OUT-MAT-001"]').count(),1,label+': material direct link was not restored');
+ await materialVoucher.waitFor({state:'visible'});
+ assert.equal(await materialHistory.evaluate(el=>el.open),true,label+': single material disclosure did not restore expanded');
  // Revisiting Warehouse normally must never retain the temporary voucher-ID search.
  // Fixture-only tab navigation is programmatic: the intentionally retained Crew
  // modal overlays these artificial tabs; voucher and Back actions still use real clicks.
@@ -311,6 +318,7 @@ for(const [label,size] of [['desktop-editor',{width:1280,height:800}],['phone-ed
  await page.locator('#crew-subtab-navigation button').last().click();
  await page.locator('[title="Bấm để xem chi tiết thống kê căn & defect"]').first().click();
  await page.getByRole('button',{name:/Vật tư đối chiếu/}).click();
+ await page.locator('[data-hnl-team-material-voucher-details] summary').click();
  await page.locator('[data-hnl-team-material-voucher="FLOW-OUT-MAT-001"]').click();
  await page.locator('[data-hnl-fixture-active-tab="warehouse"]').waitFor({state:'visible'});
  const editor=page.locator('[data-hnl-original-voucher-editor="FLOW-OUT-MAT-001"]');
