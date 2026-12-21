@@ -84,15 +84,16 @@ try{
     buttons.length===2&&buttons.every(b=>b.height>=44&&b.x>=0&&b.right<=width+1)&&Math.abs(buttons[0].y-buttons[1].y)<=1
     &&header.width>=44&&header.height>=44&&header.y>=0&&header.y+44<footer.y,true);
    if(width<1000)pass('Mobile equal width at '+width,Math.abs(buttons[0].width-buttons[1].width)<=1,true);
-   const headerY=header.y;
-   const scroll=await body.evaluate(el=>{
-    const before=el.style.maxHeight;
-    el.style.maxHeight='45px';el.scrollTop=el.scrollHeight;
-    return {scrolled:el.scrollTop,before};
+   // Set the scroll fixture height before measuring: the whole modal is
+   // centered, so resizing its body moves the header, scrolling does not.
+   const originalMaxHeight=await body.evaluate(el=>{
+    const before=el.style.maxHeight;el.style.maxHeight='45px';el.scrollTop=0;return before;
    });
-   assert(scroll.scrolled>0,'fixture needs a scrollable team report');
+   const headerY=(await close.boundingBox()).y;
+   const scrolled=await body.evaluate(el=>{el.scrollTop=el.scrollHeight;return el.scrollTop;});
+   assert(scrolled>0,'fixture needs a scrollable team report');
    pass('Header close stays fixed during content scroll at '+width,Math.abs((await close.boundingBox()).y-headerY)<=1,true);
-   await body.evaluate((el,value)=>{el.scrollTop=0;el.style.maxHeight=value;},scroll.before);
+   await body.evaluate((el,value)=>{el.scrollTop=0;el.style.maxHeight=value;},originalMaxHeight);
    await page.screenshot({path:dir+'/team-actions-'+width+'.png'});
   }
   await page.setViewportSize({width:1440,height:900});
