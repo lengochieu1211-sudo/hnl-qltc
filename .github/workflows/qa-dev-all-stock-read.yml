@@ -1,0 +1,38 @@
+name: DEV all warehouse balances read-only audit
+on:
+  push:
+    branches: [qa/dev-all-stock-read-20261221]
+    paths:
+      - '.github/workflows/qa-dev-all-stock-read.yml'
+permissions:
+  contents: read
+jobs:
+  dev-stock-audit:
+    if: github.repository == 'lengochieu1211-sudo/hnl-qltc' && github.ref == 'refs/heads/qa/dev-all-stock-read-20261221'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact DEV source unchanged
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin dev
+          test "$(git rev-parse FETCH_HEAD)" = 'f69a4251caa4a422e78c26ee0b72b78f03c45db7'
+          git diff --exit-code FETCH_HEAD HEAD -- src firebase.json firestore.rules package.json package-lock.json
+      - name: Read warehouse collections at consistent DEV snapshot
+        env:
+          FIREBASE_DEV_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_HNL_QLTC_DEV }}
+        run: node --experimental-strip-types scripts/qa-dev-all-stock-read.mjs
+      - name: Retain encrypted audit result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sealed-dev-stock-audit
+          path: sealed-stock-audit.txt
+          retention-days: 3
+          if-no-files-found: ignore
