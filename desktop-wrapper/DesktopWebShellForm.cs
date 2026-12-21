@@ -1606,6 +1606,65 @@ namespace QLTCAnPhu
             private bool menuOpen;
             private Program.DesktopUiTheme palette;
 
+            // White RGBA glyph masks with alpha coverage pre-rendered at 12x,
+            // packaged inline so both the portable EXE and installer are self-contained.
+            private static readonly int[] PngSizes = { 42, 53, 63, 74, 84, 105, 126 };
+            private static readonly string[] PngMasks =
+            {
+                // 42px
+                "iVBORw0KGgoAAAANSUhEUgAAACoAAAAqCAYAAADFw8lbAAAA10lEQVR42u2XOwrCQBRFT0RII67B1saF2Fq5CRu3FVsXYmNrtiA2EuHaPNAuHxPNyL0wMMyPw7x57yaZJFLQhERkUIMa1KAGNei4NP1w/xJYR/8InAcjldS17SRVeqmKMYZoWYuvpxyYAzdgAZwiIoeY3wAPYAVcgFmDM6/Avc8bzSWVcXNbSfvoF29rihjbx5omKuPsWoZkkunvQp9UMv20PGX+ZxqZM33vaQz1+PtOti7lqU5tytegzlSnNs5lZxp96JNKpp+WJzuTQQ1qUIMa1KD/DfoEIjtlCrt3FzkAAAAASUVORK5CYII=",
+                // 53px
+                "iVBORw0KGgoAAAANSUhEUgAAADUAAAA1CAYAAADh5qNwAAACJElEQVR42u2XwUsVURTGf4pgFIaUIYJa0kLaRRFRUltJdBcokUF/QZa0Ctq2knZtWrSTAjeiZK1sU1iiSCgitIiUICqJpDBMT4u+gWF4SHfedB8+zgfDmbkz9975vXfume/WmBnVplqqUA7lUA7lUA7lUA7lUA7lUA6VUStwHmipBqhOYBpYBV4CH4EJQUZVTUGbxFZgAThc4t574DSwHguqrgyIg8B3YA24mwJ6AjwHLgM9wDFgGLij8/0B8yTjh8nMQo9LZrZtf3Vfbau6fpN6rs7M3ql9Tm1jFqZtzRf0jrU5107Sb1OxUfFD6rnfwBed1ytu5FjznTHS76FSrxlYUts8cBHo1fEUGADO6P5bxVngZ8BcnzRfRQpFrypdKe2oxL/eayV9ErillEvrF3A9JlCR/1SiE0A/cETfq9HMOtuTUO79HCqCoyhX7cAVoA34LBeyXNjoORxFucc1M9vMOIctM7tZ1ByxC8VZ4NUuad+nz0P09Dsgg9oc0GcJeADcENAOMAg8lukdk5W6LairwDk5ihHgx/9OvyEL1yP1XdT1TGbMxOhu6Ppequ9QDEO7ol86RA0phwHQlMmSdsVvivtSFmslRvpNAUdlav9ViYl9BpwCjgPjSrvulPGdUhyRkc21n4pdKA4Bc9osZvUVOJlrU1jhj+86cKFEhXsBdBUBVGnv1wJ0yPCuFTmwG1qHciiHciiHciiHciiHciiHiqA/659zhdFrXP4AAAAASUVORK5CYII=",
+                // 63px
+                "iVBORw0KGgoAAAANSUhEUgAAAD8AAAA/CAYAAABXXxDfAAABlElEQVR42u2ZsUrDUBSGv4rF3c1NFHTwMUREiO+gUKijU6lPo7sPYEXER+gkVKHiJl06V0p7XI5wKS5Nm9wb8/9wSXIuIfnIyTn3TxpmRl21QY0leMELXvCCF7zgBS94wQte8IIXvOCrp80SrnEI7ABfwFtdnnwGDHy8BPtZMvRmVsS4MrOZ/a2ZzxN7NAr4gLkPvAJbfjwF3oEDoOmxb+AIGFb5nT8BLhzqAbgFWgH4B3AMfAK7wDOw5/Mt4Aa4BM5yXHsK3AFPMdJ+28wmQTp3Pd4LYu2Fc9rBXM9jXcuvid9HLga1upwaA+dB2o883gdOfb8DPAZp3wnO7/t2BNyvkPbjvAC1LnhFpP0QuAbmftx00F/wuc8Po+d9gX00M7PBQoEaeJz/2ucrs7xt6C+t4NXnU1BpNSKlJ1++BU6k7USxwClU+2grwnVa2mW1qgVOytIuq3VYYFnaFCztslrVAidpaStT8FJI+3gWOBV7GcMCp+jqSlveytIKXvCCF7zgBS94wQte8IIXvOAFL3jBV0U/Tb4pqtK629QAAAAASUVORK5CYII=",
+                // 74px
+                "iVBORw0KGgoAAAANSUhEUgAAAEoAAABKCAYAAAAc0MJxAAADAUlEQVR42u2aT0iUQRiHn7UVWfRgSTcRK6I2okPkoYKKJII6dahbQRAZdcvoVhSeg05SUZcuQR08FP0hghSsQOkQUUrkitQprKAVCXWnw77iOBgr7rh9tr8fLN/OO7Oz7z7fzPvNvLMp5xxSadUIgUAJlEAJlEAJlCRQAiVQAiVQAiVQkkAJlEAJlEAJlCRQSQVVD3QCg0Ae+AX0A2eAuqSDSlXouGoj8BRY/5f6d8Ah4Gs1g1oLvAWaS7T7CLQBE9U69a4EkCaBR8ATYNqzZ21q/tcjKg1cAvZY+TNwCqgFvgMNZh8HdgPDVm4DeoGMlUeBdfa+B2gs068+oCu4IUuTcy7Gq8PN10OzZwN71wKfvRW0aTT7oIujjhi/MdbUawnKk3ZtCOzjC3w2tNUGfcT27Z/GqJs2bULnRoCCZz8WfGcGOOKVJ4Af9r45gl+j5luinnppiy+1wIwXh3q92AXwDOi2dp3ATq/ugcEE2FKmP1NALkp8qtDyYB/wYhGj9zewA3hfrcuDl8DFEm2mgdNJhVTJLcw14LA3HX0NAHuBu9rCzNc229IUgCFbkSdeKf01UWkWgRKoBCu9gnzNApvt5n6imMMSKE+7gOuWafA1DJwHHuupByeAOyVu6AVbp1UtqK0U8+ul8ukFoN12ACsClL8pLkcf7HofOOrZX9vImQLOAge9uj5b3QNsAlbF3hTHSty1OOdyEZJsOesv7ZzLe/Yh51zG+74a59wrr37GOddkdW+C/lqSlLjrAFoj9PPFrqspHm/Nqof5ibyCjTh/mTN7wjPm2VvNt8Sso8Yi9ZPxckm+mhZoG9ryQR9RfVuuw4Wl6idzGc+cN0onLQYNeHGo34OVB9YY4NvABi92RTlcSPJT7zJw1StPA88pZk/bg5HTDZyr1uVBvY2g7CLi2nbgW7Xu9SaAAyW2KiPA/uWGtFLyUXXASeA4xaRfimLC7x5wgwodwStxpzSLQAmUQAmUQEkCJVACJVACJVACJQmUQAmUQAmUQEkCJVDLoT+d/5hXDplNrwAAAABJRU5ErkJggg==",
+                // 84px
+                "iVBORw0KGgoAAAANSUhEUgAAAFQAAABUCAYAAAAcaxDBAAACFElEQVR42u2aMUoDQRhGvwTBJjeI2AhB8CxeQLBKYWGKSCpPIAQkKWwsUgm5gE0OsoUEbIK5QRotdm1mYRw2GsismT95DwK7M7tD8pjd+cfPRlEUgng0UYBQhCIUEIpQhAJCEYpQQChCEYpQQChCEQoIRShCAaEIRSggdC+FtiU9SMokfblP5traVoU2dvSfI1eSniW11vSvJN1ImiJ0M5kvGzwduaRra1L/W2hb0tsvM7Nqpp5LWloRelTTuKeetE9J7+64F8jMJT1KmrjzrqSBN3tb7p57d34m6TjSd1xJWkT/5UVRxP6Mip/MvL4s6BtW3D8Mrsm8vlkRl1Hs39+sYWb2g7YP77gT9E0qxgjbOmvGikHffWfq0EOpQxeSxkHbiXc8D/q6FWOEbfM1Y8VgHPs9WseidCdpFCxKJa+SLrzzQfCYd702/56S29QXJcom41vPpdsB5Rtcm7trzcjc1aI0dTug1R8z09wuaZd7+fLx70m69EqjuXtnPlmbmSkIpWwChCIUoYBQhK4vu5LLpKyWTclmUhaFJp1JWROa/B9X/iNT2pa6MimzmdK21JlJmcyUtqXOTKovMqXDqkOrMqVtqTOTGstgphRjUSqJmUntRaa092WTtXdo8pmUxUUp6UzKcgSSZCZFpsQjj1CEAkIRilBAKEIRCghFKEIRCghFKEIBoQhFKCAUoQgFhCLUDN+ob88ZtHBCOgAAAABJRU5ErkJggg==",
+                // 105px
+                "iVBORw0KGgoAAAANSUhEUgAAAGkAAABpCAYAAAA5gg06AAAClUlEQVR42u2bv2oVQRhHT2JsRSJW4tpZiQgil7RWVgFfQBDtbPIAWpkiL2CnTV5ASGVlmXCRQBCr26lYSSSkvZqxGeGyzmqi+3f2HAjk3vvtktmT7Hwz+8tSCAHpN8teAiWJkpQkShIlKUmUJEpSkihJSaIkUZKSREmiJCWJkkRJShIlKUmUJEpSkihJlKQkUdIoWen5z3cHWAduAheAY+A9sAO8G4ukpZ7+f9Jt4AUw+UPNFHgC7CupfR4AL4Hzp6idA4+BbSW1xzrw+oxz5QlwP94CldQwl4AZsPoPx34DrgOHdnfNslEh6CuwFeefrfi6zGo83r+k/+Ai8DQ2BL/4AdwDvsfXH4GidNwH4G5JzGXgLXCjVPsJuLbQtb4BzjU4pn1gEzhq/OqFEJr+Wg4h7IbfmS3UFCHNpOKck4r6YqFmFppnN46v0WvYxu3uFrCWeP/LwvdF4vOj2GZXtd+p3+Ci4vxNsRbH546D20LNcwDsJd6/UppPUvNY1WJ2Ej8nMS+lzt8Ue3F8Ng5jbxz6tE56HkWmWvBXwGfgKvAoiiqzCTyzBXcxO/rF7CHwMG7znIWTeFyWgvrY3e3ECz4/Zf081me7b9fXFnw7rj+mf6mbxrqsd8D7Niel8KHfACSJOw5KEiUpSZQkSsqMlZGNd5DrrrGskwYdthyDpMGHLXOXlEXYMmdJ2Tyfyrm72yCTsGWXGYe6aTszMYpwZN10EbbMPhxZN12ELQ1HSnuSDkiHI+umi7Bl9uFIGwfXSfmELV3MupjtlGzClrl3d1mELcfQgg8+bDm23J0P/cTbnZJESaIkJYmSRElKEiWJkpQkSlKSKEmUpCRRkihJSaIkJYmSRElKEiWJkpQkShIlKUnq4yfuN6NoxbxmrAAAAABJRU5ErkJggg==",
+                // 126px
+                "iVBORw0KGgoAAAANSUhEUgAAAH4AAAB+CAYAAADiI6WIAAADRUlEQVR42u2cPU9TURiAHwzIwsBCOkBjUicXg25shsmJn6DRkLiWgcRBJx3cdHXR+A8cmQhbRxIXJwfTOhAWBhas4Tr0Krel5zbQ0NPb8zxJh9P70XCe+56ve17msixD0uOWVaB4UbwoXhQvihfFi+JF8aJ4UbwoXhQvihfFi+JF8aJ4UbwoXhQvihfFi+IVL4oXxYviRfGieFG8KF4UL4oXxYviJRLzM/Dg3gceAPX8uzZwCHwDzlU8W+KXgCbwAlgLnNMBPgIfgFNV9zNXwX93tgl8KRE+7AF4Cuyru7p9/BNg7wrSyc/dy6+VCkb8Zi5w4ZrXd4HHRn61xC8B368Y6aFm/559fnWa+uYI6UfA1/xzNKLZbxrv8SN+EdgAVga+PwCOCw/nz4D4c+Al8B74U5ip7ADvAg92B7hTmOqtAI8m/HcfAy3gLFrNZ1kW6/Mwy7JONpxG4bz1LMxuyf13S65bL5zXyOLQyesgSv3HivhF4AewGhiE3S6UnwGfAs37WiHSh61RdIDakGPPgc+F8u8xBo3j8Au4GyPyY/XxGwHpACcD5XrgvFaJdPJjrcCx+ojfnBSreV04uJPZFt/Km7lhLA+U2yWtRtmS83xJNLVH/OYkm/pWSuLPgK2A/AWgUSgfBu5Ry0fvIXYC/fvgPRsR+/etWCN7p3OJTueqsnL3CngzYgGnVegCaiXnvgbeuoDjkq2DuynmlN6r1e4Y9+jm9/DdfMWmc/vA9jXld/NrfTNXsaa+iBsxEhX/r89v4tar5MQXuyo3WyYoXhIY3IniRfGieFG8KF4UL/+ZtwpGBsZMLhApfjgzvyTsyt1lkngJZB/fTzLZuEZ8f6Qnk42r+Is+PamtXTb1PZoklo07rdurb5oD4m7fNls2UqbqNGTjmi07YaYpG9ds2QlyMlCOmY1rtqykIb4sW/amWR4ox8zGNVt2gkxLNq7Zsk7n0hM/LSSXjav4Hi7ZJkpy2biKvyCpbFyb+ssksRFD8eE+v4lbr5JlZjdbKj7hJ1oUL4oXxYviRfGieFG8KF4UL4oXxYviRfGieFG8KF4UL4oXxYviRfGieFG84kXxonhRvCheFC+KF8WL4kXxonhRvMTgL2WVb628MmeRAAAAAElFTkSuQmCC",
+            };
+            private static readonly Bitmap[] PngCache = new Bitmap[PngSizes.Length];
+
+            private static void DrawPngGlyph(Graphics graphics, Rectangle bounds, Color ink)
+            {
+                int size = Math.Min(bounds.Width, bounds.Height);
+                int index = 0;
+                while (index < PngSizes.Length - 1 && PngSizes[index] < size) index++;
+                var bitmap = PngCache[index];
+                if (bitmap == null)
+                {
+                    using (var stream = new MemoryStream(Convert.FromBase64String(PngMasks[index]), false))
+                    using (var decoded = new Bitmap(stream))
+                        PngCache[index] = bitmap = new Bitmap(decoded);
+                }
+
+                var destination = new Rectangle(bounds.X + (bounds.Width - size) / 2,
+                    bounds.Y + (bounds.Height - size) / 2, size, size);
+                var state = graphics.Save();
+                try
+                {
+                    graphics.InterpolationMode = size == bitmap.Width
+                        ? InterpolationMode.NearestNeighbor : InterpolationMode.HighQualityBicubic;
+                    graphics.PixelOffsetMode = PixelOffsetMode.Half;
+                    using (var attributes = new ImageAttributes())
+                    {
+                        var matrix = new ColorMatrix();
+                        matrix.Matrix00 = ink.R / 255F;
+                        matrix.Matrix11 = ink.G / 255F;
+                        matrix.Matrix22 = ink.B / 255F;
+                        matrix.Matrix33 = ink.A / 255F;
+                        attributes.SetColorMatrix(matrix, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
+                        attributes.SetWrapMode(WrapMode.TileFlipXY);
+                        graphics.DrawImage(bitmap, destination, 0, 0, bitmap.Width, bitmap.Height,
+                            GraphicsUnit.Pixel, attributes);
+                    }
+                }
+                finally { graphics.Restore(state); }
+            }
+
             internal void SetTheme(Program.DesktopUiTheme value) { palette = value; Invalidate(); }
             internal void SetMenuOpen(bool value) { menuOpen = value; Invalidate(); }
 
@@ -1719,27 +1778,7 @@ namespace QLTCAnPhu
                 using (var outline = new Pen(border, Math.Max(1F, scale)))
                     g.DrawPath(outline, tile);
 
-                // Continuous rails with round knobs on a 20-unit glyph grid.
-                // Match the approved 42px light/dark preview without a raster asset.
-                var saved = g.Save();
-                g.TranslateTransform(Width / 2F - 10F * scale, Height / 2F - 10F * scale);
-                g.ScaleTransform(scale, scale);
-                using (var glyph = new Pen(ink, 2.2F))
-                using (var knockout = new SolidBrush(fill))
-                using (var knobs = new SolidBrush(ink))
-                {
-                    glyph.StartCap = glyph.EndCap = LineCap.Round;
-                    g.DrawLine(glyph, 0F, 5F, 20F, 5F);
-                    g.DrawLine(glyph, 0F, 15F, 20F, 15F);
-
-                    g.FillEllipse(knockout, 1.3F, 0.3F, 9.4F, 9.4F);
-                    g.FillEllipse(knockout, 9.3F, 10.3F, 9.4F, 9.4F);
-                    g.FillEllipse(knobs, 2.5F, 1.5F, 7F, 7F);
-                    g.FillEllipse(knobs, 10.5F, 11.5F, 7F, 7F);
-                    g.FillEllipse(knockout, 4.55F, 3.55F, 2.9F, 2.9F);
-                    g.FillEllipse(knockout, 12.55F, 13.55F, 2.9F, 2.9F);
-                }
-                g.Restore(saved);
+                DrawPngGlyph(g, ClientRectangle, ink);
                 if (Focused && ShowFocusCues)
                 {
                     using (var focus = TileShape(3F, 3F, Width - 6F, Height - 6F, 6F * scale))
