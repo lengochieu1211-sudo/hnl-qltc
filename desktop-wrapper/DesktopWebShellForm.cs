@@ -37,6 +37,8 @@ namespace QLTCAnPhu
         private readonly DesktopLocalStore localStore;
         private readonly FloatingToolsButton floatingToolsButton;
         private FloatingToolsMenuFilter floatingToolsMenuFilter;
+        private int? toolsDismissMessageTime;
+        private bool floatingPointerProbeStarted;
         private bool toolsOnLeft;
         private double toolsVerticalRatio;
         private Point toolsDragStart;
@@ -433,7 +435,7 @@ namespace QLTCAnPhu
                                         PositionFloatingTools();
                                         if (!VerifyFloatingToolsLayout()) WriteWebViewSmokeMarker("FAIL|FLOATING_TOOLS_LAYOUT");
                                         else if (!VerifyFloatingToolsToggle()) WriteWebViewSmokeMarker("FAIL|FLOATING_TOOLS_TOGGLE");
-                                        else WriteWebViewSmokeMarker("READY|" + Program.GetReleaseTag() + "|FLOATING_TOOLS_OK|FLOATING_TOGGLE_OK");
+                                        else StartFloatingPointerProbe();
                                     }
                                     else WriteWebViewSmokeMarker("READY|" + Program.GetReleaseTag());
                                 }
@@ -682,6 +684,14 @@ namespace QLTCAnPhu
                 menu.Items.Insert(1, new ToolStripMenuItem("Tải lại", null, delegate { ConfirmNativeReload(); }));
                 menu.Items.Insert(2, new ToolStripSeparator());
                 menu.Items.Add("Về vị trí mặc định", null, delegate { ResetFloatingTools(); });
+                menu.Closing += delegate(object sender, ToolStripDropDownClosingEventArgs e)
+                {
+                    // Native menu tracking may close first, then dispatch the same
+                    // press to the opener. Do not reopen on that press's release.
+                    if (e.CloseReason == ToolStripDropDownCloseReason.AppClicked &&
+                        floatingToolsButton != null && floatingToolsButton.HitTools(Control.MousePosition))
+                        toolsDismissMessageTime = GetMessageTime();
+                };
                 menu.Opened += delegate { if (floatingToolsButton != null) floatingToolsButton.SetMenuOpen(true); };
                 menu.Closed += delegate { if (floatingToolsButton != null) floatingToolsButton.SetMenuOpen(false); };
             }
@@ -1020,8 +1030,28 @@ namespace QLTCAnPhu
         {
             if (owner == floatingToolsButton)
             {
-                var direction = toolsOnLeft ? ToolStripDropDownDirection.BelowRight : ToolStripDropDownDirection.BelowLeft;
-                menu.Show(owner, new Point(toolsOnLeft ? 0 : owner.Width, owner.Height + 3), direction);
+                Rectangle anchor = owner.RectangleToScreen(owner.ClientRectangle);
+                Rectangle work = Screen.FromRectangle(anchor).WorkingArea;
+                Size preferred = menu.GetPreferredSize(Size.Empty);
+                const int gap = 4;
+                int below = work.Bottom - anchor.Bottom;
+                int above = anchor.Top - work.Top;
+                int x = toolsOnLeft ? anchor.Left : anchor.Right - preferred.Width;
+                int y;
+                if (below >= preferred.Height + gap)
+                    y = anchor.Bottom + gap;
+                else if (above >= preferred.Height + gap)
+                    y = anchor.Top - gap - preferred.Height;
+                else
+                {
+                    // On very short screens prefer placing the menu alongside the
+                    // button; clamping below may cover the opener itself.
+                    x = toolsOnLeft ? anchor.Right + gap : anchor.Left - preferred.Width - gap;
+                    y = anchor.Top;
+                }
+                x = ClampTools(x, work.Left, Math.Max(work.Left, work.Right - preferred.Width));
+                y = ClampTools(y, work.Top, Math.Max(work.Top, work.Bottom - preferred.Height));
+                menu.Show(new Point(x, y));
             }
             else menu.Show(owner, new Point(0, owner.Height + 2));
         }
@@ -1032,6 +1062,15 @@ namespace QLTCAnPhu
             floatingToolsMenuFilter = new FloatingToolsMenuFilter(button, delegate { return moreMenu; });
             Application.AddMessageFilter(floatingToolsMenuFilter);
             chromeToolTip.SetToolTip(button, "Công cụ • Bấm để mở, kéo để đổi vị trí");
+            button.ConsumeDismissPress = delegate
+            {
+                bool nativeDismissedThisPress = toolsDismissMessageTime == GetMessageTime();
+                toolsDismissMessageTime = null;
+                if (nativeDismissedThisPress) return true;
+                if (moreMenu == null || !moreMenu.Visible) return false;
+                moreMenu.Close(ToolStripDropDownCloseReason.CloseCalled);
+                return true;
+            };
             button.Click += delegate { ShowMoreMenu(button); };
             button.BeginPointer = delegate(Point screen)
             {
@@ -1170,6 +1209,84 @@ namespace QLTCAnPhu
             var down = Message.Create(floatingToolsButton.Handle, 0x0201, IntPtr.Zero, IntPtr.Zero);
             bool consumed = floatingToolsMenuFilter.PreFilterMessage(ref down);
             return consumed && !moreMenu.Visible;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern int GetMessageTime();
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+
+        [DllImport("user32.dll")]
+        private static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extraInfo);
+
+        private void StartFloatingPointerProbe()
+        {
+            // Smoke-only: dispatch real mouse down/up through Windows, with one
+            // separate click per timer tick so double-click cannot hide a failure.
+            if (floatingPointerProbeStarted) return;
+            floatingPointerProbeStarted = true;
+            Point oldCursor = Cursor.Position;
+            var timer = new System.Windows.Forms.Timer { Interval = 520 };
+            int step = 0;
+            Action<string> finish = delegate(string marker)
+            {
+                timer.Stop();
+                timer.Dispose();
+                Cursor.Position = oldCursor;
+                PositionFloatingTools();
+                WriteWebViewSmokeMarker(marker);
+            };
+            Activate();
+            timer.Tick += delegate
+            {
+                try
+                {
+                    if (IsDisposed || Disposing) { timer.Dispose(); return; }
+                    if (step > 0)
+                    {
+                        bool expectedOpen = (step % 2) == 1;
+                        bool open = moreMenu != null && moreMenu.Visible;
+                        if (open != expectedOpen)
+                        {
+                            finish("FAIL|FLOATING_SINGLE_CLICK_STEP_" + step);
+                            return;
+                        }
+                        if (open && moreMenu.Bounds.IntersectsWith(floatingToolsButton.RectangleToScreen(floatingToolsButton.ClientRectangle)))
+                        {
+                            finish("FAIL|FLOATING_MENU_COVERS_OPENER");
+                            return;
+                        }
+                    }
+                    if (step == 4)
+                    {
+                        finish("READY|" + Program.GetReleaseTag() + "|FLOATING_TOOLS_OK|FLOATING_TOGGLE_OK|FLOATING_MOUSE_OK");
+                        return;
+                    }
+                    if (step == 2) floatingToolsButton.Top = FloatingToolsArea().Bottom;
+                    IntPtr foreground = GetForegroundWindow();
+                    if (foreground != Handle && GetAncestor(foreground, 3) != Handle)
+                    {
+                        finish("FAIL|FLOATING_MOUSE_FOREGROUND");
+                        return;
+                    }
+                    Cursor.Position = floatingToolsButton.PointToScreen(new Point(
+                        floatingToolsButton.Width / 2, floatingToolsButton.Height / 2));
+                    if (!floatingToolsButton.HitTools(Cursor.Position))
+                    {
+                        finish("FAIL|FLOATING_MOUSE_CURSOR");
+                        return;
+                    }
+                    mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+                    mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+                    step++;
+                }
+                catch (Exception ex) { finish("FAIL|FLOATING_MOUSE_" + ex.GetType().Name); }
+            };
+            timer.Start();
         }
 
         private void SetCompactChrome(bool compact)
@@ -1598,6 +1715,7 @@ namespace QLTCAnPhu
 
         private sealed class FloatingToolsButton : Button
         {
+            internal Func<bool> ConsumeDismissPress;
             internal Action<Point> BeginPointer;
             internal Action<Point> MovePointer;
             internal Func<Point, bool, bool> EndPointer;
@@ -1724,6 +1842,7 @@ namespace QLTCAnPhu
             protected override void OnMouseDown(MouseEventArgs e)
             {
                 if (e.Button != MouseButtons.Left) { base.OnMouseDown(e); return; }
+                if (ConsumeDismissPress != null && ConsumeDismissPress()) return;
                 Focus();
                 pointerDown = true;
                 if (BeginPointer != null) BeginPointer(MousePosition);
@@ -1747,6 +1866,13 @@ namespace QLTCAnPhu
                 Capture = false;
                 bool click = EndPointer != null && EndPointer(screen, true);
                 if (click && inside) OnClick(EventArgs.Empty);
+            }
+
+            internal bool HitTools(Point screen)
+            {
+                if (!Visible || !IsHandleCreated) return false;
+                Point client = PointToClient(screen);
+                return ClientRectangle.Contains(client) && (Region == null || Region.IsVisible(client));
             }
 
             protected override void OnMouseCaptureChanged(EventArgs e)
