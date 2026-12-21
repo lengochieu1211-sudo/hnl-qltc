@@ -36,6 +36,7 @@ namespace QLTCAnPhu
         private readonly ToolTip chromeToolTip;
         private readonly DesktopLocalStore localStore;
         private readonly FloatingToolsButton floatingToolsButton;
+        private FloatingToolsMenuFilter floatingToolsMenuFilter;
         private bool toolsOnLeft;
         private double toolsVerticalRatio;
         private Point toolsDragStart;
@@ -370,6 +371,7 @@ namespace QLTCAnPhu
                 localStore.Dispose();
                 trayIcon.Visible = false;
                 trayIcon.Dispose();
+                if (floatingToolsMenuFilter != null) Application.RemoveMessageFilter(floatingToolsMenuFilter);
                 if (syncMenu != null) syncMenu.Dispose();
                 if (moreMenu != null) moreMenu.Dispose();
                 chromeToolTip.Dispose();
@@ -430,7 +432,8 @@ namespace QLTCAnPhu
                                     {
                                         PositionFloatingTools();
                                         if (!VerifyFloatingToolsLayout()) WriteWebViewSmokeMarker("FAIL|FLOATING_TOOLS_LAYOUT");
-                                        else WriteWebViewSmokeMarker("READY|" + Program.GetReleaseTag() + "|FLOATING_TOOLS_OK");
+                                        else if (!VerifyFloatingToolsToggle()) WriteWebViewSmokeMarker("FAIL|FLOATING_TOOLS_TOGGLE");
+                                        else WriteWebViewSmokeMarker("READY|" + Program.GetReleaseTag() + "|FLOATING_TOOLS_OK|FLOATING_TOGGLE_OK");
                                     }
                                     else WriteWebViewSmokeMarker("READY|" + Program.GetReleaseTag());
                                 }
@@ -679,6 +682,8 @@ namespace QLTCAnPhu
                 menu.Items.Insert(1, new ToolStripMenuItem("Tải lại", null, delegate { ConfirmNativeReload(); }));
                 menu.Items.Insert(2, new ToolStripSeparator());
                 menu.Items.Add("Về vị trí mặc định", null, delegate { ResetFloatingTools(); });
+                menu.Opened += delegate { if (floatingToolsButton != null) floatingToolsButton.SetMenuOpen(true); };
+                menu.Closed += delegate { if (floatingToolsButton != null) floatingToolsButton.SetMenuOpen(false); };
             }
             else
             {
@@ -922,6 +927,12 @@ namespace QLTCAnPhu
                 moreMenu = BuildMoreMenu();
             }
 
+            if (owner == floatingToolsButton && moreMenu.Visible)
+            {
+                moreMenu.Close(ToolStripDropDownCloseReason.CloseCalled);
+                return;
+            }
+
             try
             {
                 ShowNativeToolsMenu(moreMenu, owner);
@@ -1018,6 +1029,8 @@ namespace QLTCAnPhu
         private void WireFloatingTools()
         {
             var button = floatingToolsButton;
+            floatingToolsMenuFilter = new FloatingToolsMenuFilter(button, delegate { return moreMenu; });
+            Application.AddMessageFilter(floatingToolsMenuFilter);
             chromeToolTip.SetToolTip(button, "Công cụ • Bấm để mở, kéo để đổi vị trí");
             button.Click += delegate { ShowMoreMenu(button); };
             button.BeginPointer = delegate(Point screen)
@@ -1142,6 +1155,21 @@ namespace QLTCAnPhu
                 button.Right < contentHost.ClientSize.Width &&
                 button.Region != null && !button.Region.IsVisible(0, 0) &&
                 button.Region.IsVisible(button.Width / 2, button.Height / 2);
+        }
+
+        private bool VerifyFloatingToolsToggle()
+        {
+            // CI only: exercise the real native menu and the same opener message
+            // filter Windows uses on a second click. No web navigation or reload.
+            floatingToolsButton.PerformClick();
+            if (moreMenu == null || !moreMenu.Visible) return false;
+            floatingToolsButton.PerformClick();
+            if (moreMenu.Visible) return false;
+            floatingToolsButton.PerformClick();
+            if (!moreMenu.Visible) return false;
+            var down = Message.Create(floatingToolsButton.Handle, 0x0201, IntPtr.Zero, IntPtr.Zero);
+            bool consumed = floatingToolsMenuFilter.PreFilterMessage(ref down);
+            return consumed && !moreMenu.Visible;
         }
 
         private void SetCompactChrome(bool compact)
@@ -1504,6 +1532,7 @@ namespace QLTCAnPhu
         private void ApplyTheme()
         {
             Program.DesktopUiTheme.ApplyToForm(this, theme);
+            if (floatingToolsButton != null) floatingToolsButton.SetTheme(theme);
         }
 
         private static void OpenFolder(string path)
@@ -1534,12 +1563,77 @@ namespace QLTCAnPhu
         }
 
 
+        private sealed class FloatingToolsMenuFilter : IMessageFilter
+        {
+            private readonly Control owner;
+            private readonly Func<ContextMenuStrip> getMenu;
+            internal FloatingToolsMenuFilter(Control owner, Func<ContextMenuStrip> getMenu)
+            {
+                this.owner = owner;
+                this.getMenu = getMenu;
+            }
+
+            public bool PreFilterMessage(ref Message m)
+            {
+                const int MouseDown = 0x0201, MouseDoubleClick = 0x0203;
+                if ((m.Msg != MouseDown && m.Msg != MouseDoubleClick) ||
+                    owner.IsDisposed || !owner.IsHandleCreated || !owner.Visible) return false;
+                var menu = getMenu();
+                if (menu == null || menu.IsDisposed || !menu.Visible) return false;
+                if (m.HWnd != owner.Handle)
+                {
+                    // A native menu can temporarily own mouse input even when the
+                    // pointer is back over the opener. Leave menu items untouched.
+                    Point screen = Control.MousePosition;
+                    Point client = owner.PointToClient(screen);
+                    if (menu.Bounds.Contains(screen) || !owner.ClientRectangle.Contains(client) ||
+                        (owner.Region != null && !owner.Region.IsVisible(client))) return false;
+                }
+                // Consume the opener press before automatic outside-click handling.
+                // Its following MouseUp must not turn into a new toggle/open.
+                menu.Close(ToolStripDropDownCloseReason.CloseCalled);
+                return true;
+            }
+        }
+
         private sealed class FloatingToolsButton : Button
         {
             internal Action<Point> BeginPointer;
             internal Action<Point> MovePointer;
             internal Func<Point, bool, bool> EndPointer;
             private bool pointerDown;
+            private bool hover;
+            private bool menuOpen;
+            private Program.DesktopUiTheme palette;
+
+            internal void SetTheme(Program.DesktopUiTheme value) { palette = value; Invalidate(); }
+            internal void SetMenuOpen(bool value) { menuOpen = value; Invalidate(); }
+
+            protected override void OnMouseEnter(EventArgs e)
+            {
+                hover = true;
+                Invalidate();
+                base.OnMouseEnter(e);
+            }
+
+            protected override void OnMouseLeave(EventArgs e)
+            {
+                hover = false;
+                Invalidate();
+                base.OnMouseLeave(e);
+            }
+
+            private static GraphicsPath TileShape(float x, float y, float w, float h, float radius)
+            {
+                float d = Math.Min(radius * 2F, Math.Min(w, h));
+                var path = new GraphicsPath();
+                path.AddArc(x, y, d, d, 180, 90);
+                path.AddArc(x + w - d, y, d, d, 270, 90);
+                path.AddArc(x + w - d, y + h - d, d, d, 0, 90);
+                path.AddArc(x, y + h - d, d, d, 90, 90);
+                path.CloseFigure();
+                return path;
+            }
 
             internal FloatingToolsButton()
             {
@@ -1558,9 +1652,8 @@ namespace QLTCAnPhu
             {
                 if (Width > 1 && Height > 1)
                 {
-                    using (var path = new GraphicsPath())
+                    using (var path = TileShape(0, 0, Width, Height, Math.Min(Width, Height) / 4.2F))
                     {
-                        path.AddEllipse(0, 0, Width, Height);
                         Region old = Region;
                         Region = new Region(path);
                         if (old != null) old.Dispose();
@@ -1610,28 +1703,45 @@ namespace QLTCAnPhu
             protected override void OnPaint(PaintEventArgs e)
             {
                 var g = e.Graphics;
+                if (Width < 4 || Height < 4) return;
+                var colors = palette ?? Program.DesktopUiTheme.ReadFromSystem();
                 bool contrast = SystemInformation.HighContrast;
-                Color fill = contrast ? SystemColors.Highlight : Color.FromArgb(22, 79, 199);
-                Color ink = contrast ? SystemColors.HighlightText : Color.White;
+                bool active = hover || menuOpen;
+                Color fill = contrast ? (active ? SystemColors.Highlight : SystemColors.Window)
+                    : active ? colors.SurfaceAlt : colors.Surface;
+                Color ink = contrast ? (active ? SystemColors.HighlightText : SystemColors.WindowText)
+                    : active ? (colors.IsDark ? colors.Text : colors.Primary) : colors.TextMuted;
+                Color border = contrast ? ink : active ? colors.Primary : colors.Border;
+                float scale = Math.Min(Width, Height) / 42F;
                 g.Clear(fill);
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                float cx = Width * 0.5F, cy = Height * 0.5F;
-                float step = Math.Min(Width, Height) / 7F;
-                using (var pen = new Pen(ink, Math.Max(1.4F, step * 0.30F)))
-                using (var knob = new SolidBrush(ink))
+                using (var tile = TileShape(0.75F, 0.75F, Width - 1.5F, Height - 1.5F, 9.3F * scale))
+                using (var outline = new Pen(border, Math.Max(1F, scale)))
+                    g.DrawPath(outline, tile);
+
+                // Two offset slider rails, aligned on a 20px glyph grid. Thin
+                // round strokes and open rails keep the control legible at 100%.
+                var saved = g.Save();
+                g.TranslateTransform(Width / 2F - 10F * scale, Height / 2F - 10F * scale);
+                g.ScaleTransform(scale, scale);
+                using (var glyph = new Pen(ink, 1.6F))
                 {
-                    for (int i = -1; i <= 1; i++)
-                    {
-                        float y = cy + step * i;
-                        float x = cx + (i == 0 ? step * 0.65F : -step * 0.60F);
-                        g.DrawLine(pen, cx - step * 1.55F, y, cx + step * 1.55F, y);
-                        float radius = step * 0.40F;
-                        g.FillEllipse(knob, x - radius, y - radius, radius * 2, radius * 2);
-                    }
-                    if (Focused && ShowFocusCues)
+                    glyph.StartCap = glyph.EndCap = LineCap.Round;
+                    g.DrawLine(glyph, 2F, 6F, 6.4F, 6F);
+                    g.DrawLine(glyph, 10.4F, 6F, 18F, 6F);
+                    g.DrawLine(glyph, 8.4F, 3.4F, 8.4F, 8.6F);
+                    g.DrawLine(glyph, 2F, 14F, 10.1F, 14F);
+                    g.DrawLine(glyph, 14.1F, 14F, 18F, 14F);
+                    g.DrawLine(glyph, 12.1F, 11.4F, 12.1F, 16.6F);
+                }
+                g.Restore(saved);
+                if (Focused && ShowFocusCues)
+                {
+                    using (var focus = TileShape(3F, 3F, Width - 6F, Height - 6F, 6F * scale))
+                    using (var pen = new Pen(border, Math.Max(1F, scale)))
                     {
                         pen.DashStyle = DashStyle.Dot;
-                        g.DrawEllipse(pen, 4, 4, Math.Max(1, Width - 9), Math.Max(1, Height - 9));
+                        g.DrawPath(pen, focus);
                     }
                 }
             }
