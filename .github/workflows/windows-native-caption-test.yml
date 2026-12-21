@@ -28,6 +28,7 @@ on:
       - 'scripts/windows-webview2-runtime-golden.ps1'
       - 'scripts/windows-installer-golden.mjs'
       - 'scripts/windows-installer-runtime-golden.ps1'
+      - 'scripts/warehouse-transfer-amend-golden.mjs'
       - '.github/workflows/windows-exe-dev.yml'
 
 permissions:
