@@ -3,7 +3,8 @@ import { buildTeamPaymentForm, type TeamPaymentOptions } from '../utils/teamPaym
 import { teamRateVietnamDate } from '../utils/projectTeamRates';
 
 type Props = Omit<TeamPaymentOptions, 'exportDate' | 'unitRates'> & {
-  loadRates: (date: string) => Promise<ReadonlyMap<string, number>>;
+  loadRates: () => Promise<ReadonlyMap<string, number>>;
+  refreshKey?: number;
 };
 const qty = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
 const money = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 });
@@ -15,7 +16,7 @@ const cellText = (value: string|number, column: number) => {
   return (column===0 || (column>=5 && column!==7) ? money : qty).format(value);
 };
 
-export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, projectName, loadRates }: Props) {
+export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, projectName, loadRates, refreshKey }: Props) {
   const [date,setDate] = useState(teamRateVietnamDate);
   const [retry,setRetry] = useState(0);
   const [prices,setPrices] = useState<ReadonlyMap<string, number>>();
@@ -26,13 +27,13 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
   useEffect(()=>{
     let valid = true;
     setPrices(undefined); setError(false); setLoading(true);
-    void loadRef.current(date).then(data=>{
+    void loadRef.current().then(data=>{
       if(valid){setPrices(data);setLoading(false);}
     }).catch(()=>{
       if(valid){setPrices(undefined);setError(true);setLoading(false);}
     });
     return ()=>{valid=false;};
-  },[date,retry]);
+  },[date,retry,refreshKey]);
 
   const report = useMemo(() => {
     try {
@@ -48,13 +49,14 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
       <div>
         <h3 className="text-sm font-bold text-slate-900">Phiếu xác định giá trị tạm ứng</h3>
         <p className="mt-0.5">{team.name} · {date.split('-').reverse().join('/')} · Chỉ xem</p>
-        <p className="mt-1 text-[12px] text-slate-600">Cùng phạm vi và cách tính với sheet Thanh Toán. Ô vàng nhập tay vẫn để trống; dùng nút Tải Excel để điền.</p>
+        <p className="mt-1 text-[12px] text-slate-600">Khối lượng được giao; căn chưa thi công tính 0%. Đây là bảng tạm tính, không phải khối lượng nghiệm thu. Ô vàng chỉnh trong Excel.</p>
       </div>
       <button type="button" disabled={loading} onClick={()=>{setDate(teamRateVietnamDate());setRetry(n=>n+1);}}
-        className="min-h-9 rounded-lg border border-indigo-200 bg-white px-3 text-[12px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50">Cập nhật giá</button>
+        className="min-h-11 rounded-lg border border-indigo-200 bg-white px-3 text-[12px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50">Tải lại giá</button>
     </div>
-    {loading && <p role="status" className="text-[12px] text-slate-600">Đang tải đơn giá đang áp dụng…</p>}
-    {error && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">Chưa đọc được đơn giá từ máy chủ. Các ô giá đang để trống. Bấm Cập nhật giá để thử lại.</p>}
+    {loading && <p role="status" className="text-[12px] text-slate-600">Đang tải đơn giá hiện hành…</p>}
+    {error && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">Chưa đọc được đơn giá từ máy chủ. Các ô giá đang để trống. Bấm Tải lại giá để thử lại.</p>}
+    <p className="text-[12px] text-slate-600 lg:hidden">Vuốt ngang bảng để xem đơn giá và thành tiền.</p>
     <div className="max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white" tabIndex={0} aria-label="Bảng Thanh toán chi tiết, cuộn ngang để xem đủ cột">
       <table className="w-full min-w-[900px] border-collapse text-left text-[12px] sm:text-[13px]" data-hnl-team-payment-preview-table="true">
         <thead className="bg-slate-100 font-bold text-slate-900">

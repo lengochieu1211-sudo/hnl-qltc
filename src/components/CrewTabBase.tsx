@@ -138,7 +138,8 @@ interface CrewTabProps {
   onDeleteMultipleCrewRecords?: (ids: string[]) => void;
   onCopyCrewRecordsFromDate: (sourceDate: string, targetDate: string) => void;
   onOpenTeamRateSheet?: () => void;
-  loadTeamPaymentRates?: (date: string) => Promise<ReadonlyMap<string, number>>;
+  loadTeamPaymentRates?: () => Promise<ReadonlyMap<string, number>>;
+  teamRateRefreshKey?: number;
   onOpenExportPdf?: () => void;
   onExportExcel?: () => void;
   /** Open a current-project source voucher by immutable ID; navigation only. */
@@ -272,6 +273,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
   onCopyCrewRecordsFromDate,
   onOpenTeamRateSheet,
   loadTeamPaymentRates,
+  teamRateRefreshKey,
   onOpenExportPdf,
   onExportExcel,
   onOpenWarehouseVoucher,
@@ -396,6 +398,22 @@ export const CrewTab: React.FC<CrewTabProps> = ({
   useEffect(() => {
     if (!canReadTeamPayment && detailModalTab === 'payment') setDetailModalTab('rooms');
   }, [canReadTeamPayment, detailModalTab]);
+  // Preserve the active payment tab on narrow screens and orientation changes
+  // without moving the vertically scrolling modal or other voucher tabs.
+  useEffect(() => {
+    if (!selectedTeamForDetail || detailModalTab !== 'payment') return;
+    const alignPaymentTab = () => {
+      const tab = document.querySelector<HTMLElement>('[data-hnl-crew-payment-tab]');
+      const rail = tab?.parentElement;
+      if (!tab || !rail) return;
+      const t = tab.getBoundingClientRect(), r = rail.getBoundingClientRect();
+      if (t.right > r.right) rail.scrollLeft += t.right-r.right+12;
+      else if (t.left < r.left) rail.scrollLeft -= r.left-t.left+12;
+    };
+    const frame = requestAnimationFrame(alignPaymentTab);
+    window.addEventListener('resize',alignPaymentTab);
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('resize',alignPaymentTab); };
+  }, [selectedTeamForDetail,detailModalTab]);
   const [defectFilter, setDefectFilter] = useState<'all' | 'open' | 'resolved'>('all');
   const [teamFloorSortOrder, setTeamFloorSortOrder] = useState<TeamSortOrder>('asc');
   const [teamDefectSortBy, setTeamDefectSortBy] = useState<'floor' | 'room' | 'status' | 'due'>('floor');
@@ -1641,7 +1659,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
     if (teamName && paymentExportDate && roleResolved && userRole === 'ADMIN' && loadTeamPaymentRates
         && teams.filter(t=>isTeamMatch(teamName,t)).length === 1) {
       try {
-        paymentUnitRates = await loadTeamPaymentRates(paymentExportDate);
+        paymentUnitRates = await loadTeamPaymentRates();
       } catch (error) {
         if (error instanceof DOMException && error.name === 'AbortError') return;
         if (!await confirmAsync('Chưa tải được bảng giá dự án. Xuất Excel với cột Đơn giá để trống?', {
@@ -4009,14 +4027,14 @@ export const CrewTab: React.FC<CrewTabProps> = ({
               </div>
 
               {/* Modal Body */}
-              <div data-hnl-crew-team-modal-body="true" className="p-4 overflow-y-auto flex-1 space-y-3">
+              <div data-hnl-crew-team-modal-body="true" className="min-h-0 min-w-0 p-3 sm:p-4 overflow-y-auto flex-1 space-y-3">
                 {detailModalTab === 'payment' && canReadTeamPayment && loadTeamPaymentRates && (
                   teams.filter(item=>isTeamMatch(team.name,item)).length === 1 ? (
                     <React.Suspense fallback={<p role="status" className="text-[13px] text-slate-600">Đang mở bảng Thanh toán…</p>}>
                       <LazyCrewTeamPaymentPreview key={JSON.stringify([projectId,team.id,currentUserUid])}
                         team={team} teams={teams} rooms={structureScopedRooms}
                         main={stat.teamRoomDetails || []} children={stat.teamSubItemDetails || []}
-                        projectName={projectName || 'Công Trình'} loadRates={loadTeamPaymentRates} />
+                        projectName={projectName || 'Công Trình'} loadRates={loadTeamPaymentRates} refreshKey={teamRateRefreshKey} />
                     </React.Suspense>
                   ) : <p role="alert" className="text-[13px] text-amber-800">Tên đội chưa xác định được duy nhất. Kiểm tra danh mục đội trước khi xem hoặc tải bảng Thanh toán.</p>
                 )}
