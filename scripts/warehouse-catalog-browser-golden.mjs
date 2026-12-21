@@ -236,7 +236,7 @@ for(const size of [{width:1280,height:800},{width:393,height:852}]) for(const da
  await materialSummary.click();
  assert.equal(await materialTable.isVisible(),false,label+': replaced table with a separate history page');
  await materialVoucher.waitFor({state:'visible'});
- assert.match(await materialVoucher.innerText(),/Xem phiếu xuất gốc/);
+ assert.equal((await materialVoucher.innerText()).trim(),'Xem phiếu gốc');
  assert.match(await materialHistory.innerText(),/\d[\d.,]* Tấm/u,label+': exact voucher detail still includes its unit');
  await materialVoucher.click();
  await page.locator('[data-hnl-fixture-active-tab="warehouse"]').waitFor({state:'visible'});
