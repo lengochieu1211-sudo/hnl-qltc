@@ -100,7 +100,7 @@ const CrewPhotoCount: React.FC<{ projectId?: string; recordId: string }> = ({ pr
 };
 
 /** Ephemeral UI snapshot for exact return from an issued warehouse voucher. No Firestore write. */
-type TeamHistorySelection = { projectId: string; teamId: string; kind: 'material' | 'equipment'; rowKey: string; tableScrollTop: number };
+type TeamHistorySelection = { projectId: string; teamId: string; kind: 'material' | 'equipment'; rowKey: string; tableScrollTop: number; expandedDate?: string };
 export interface CrewVoucherOrigin {
   projectId: string;
   teamId: string;
@@ -3696,6 +3696,8 @@ export const CrewTab: React.FC<CrewTabProps> = ({
             description={name + ' · ' + team.name + (unit ? ' · ' + unit : '')}>
             <TeamIssuedVoucherHistory kind={activeTeamHistory.kind} unit={unit} vouchers={vouchers}
               issuedQty={material?.issuedQty ?? equipment?.issuedQty ?? 0}
+              expandedDate={activeTeamHistory.expandedDate}
+              onChangeExpandedDate={date=>setTeamHistory(current=>current ? {...current,expandedDate:date} : current)}
               disabled={!roleResolved || !onOpenWarehouseVoucher} onOpen={openTeamWarehouseVoucher} />
           </SettingsFeatureSheet>;
         }

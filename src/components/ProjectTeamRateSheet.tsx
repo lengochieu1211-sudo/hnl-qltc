@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Banknote, Search } from 'lucide-react';
+import { Banknote, Check, Edit3, Search, X } from 'lucide-react';
 import type { FloorPlan, RoomProgressItem, WorkVolume } from '../types';
 import { getProjectTeamRateItems } from '../utils/teamUtils';
 import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
@@ -19,6 +19,8 @@ const PAGE_SIZE = 25;
 const control = 'min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 text-[13px] text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500';
 const secondary = 'inline-flex min-h-11 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 px-3 text-[13px] font-semibold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50';
 const primary = 'inline-flex min-h-11 items-center justify-center rounded-lg bg-indigo-600 px-3 text-[13px] font-semibold text-white hover:bg-indigo-700 disabled:opacity-50';
+const editIcon = 'inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-indigo-700 transition-colors hover:bg-indigo-50 hover:text-indigo-800 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-indigo-600 sm:min-h-8 sm:min-w-8';
+
 
 export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, rooms, workVolumes, onClose, restoreInline = false }: Props) {
   const [versions, setVersions] = useState<TeamRateVersion[] | null>(null);
@@ -176,9 +178,11 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
                 <input autoFocus inputMode="numeric" aria-label="Đơn giá (VNĐ)" className={`${control} block`} value={value} onChange={e=>setValue(e.target.value)} maxLength={13} disabled={busy}/>
               </label>
               <div className="flex flex-wrap gap-2 @min-[540px]:flex-nowrap @min-[540px]:whitespace-nowrap">
-                <button disabled={busy} type="submit" className={primary}>{busy?'Đang lưu…':'Lưu đơn giá'}</button>
-                {latest.get(edit.key)?.rate && <button disabled={busy} type="button" className={secondary} onClick={()=>void submit(true)}>Ngừng áp giá</button>}
-                <button disabled={busy} type="button" className={secondary} onClick={()=>{setEdit(null);setMessage(null);}}>Hủy</button>
+                <button disabled={busy} type="submit" aria-label="Lưu đơn giá" title="Lưu đơn giá" aria-busy={busy}
+                  data-hnl-rate-edit-commit className={primary}><Check className="h-4 w-4" aria-hidden="true"/></button>
+                {latest.get(edit.key)?.rate?.amount != null && <button disabled={busy} type="button" className={secondary} onClick={()=>void submit(true)}>Ngừng áp giá</button>}
+                <button disabled={busy} type="button" aria-label="Hủy" title="Hủy" data-hnl-rate-edit-cancel className={secondary}
+                  onClick={()=>{setEdit(null);setMessage(null);}}><X className="h-4 w-4" aria-hidden="true"/></button>
               </div>
             </div>
           </form>}
@@ -199,18 +203,20 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
               <tbody className="divide-y divide-slate-100">{filtered.slice((visiblePage-1)*PAGE_SIZE,visiblePage*PAGE_SIZE).map(item=>{
                 const match=latest.get(item.key);
                 const rate=match?.rate;
-                return <tr key={item.key} className="grid grid-cols-[minmax(0,1fr)_auto] items-center px-1 py-1 sm:table-row">
-                  <td className="col-start-1 row-start-1 min-w-0 break-words px-3 pt-1 text-[12px] text-slate-700 sm:py-2 sm:text-[13px]">{item.workCategoryName}</td>
-                  <td className="col-start-1 row-start-2 min-w-0 break-words px-3 font-semibold text-slate-900 sm:py-2">{item.name}</td>
-                  <td className="col-start-2 row-start-2 max-w-[110px] break-words px-3 text-right text-slate-700 sm:max-w-none sm:py-2 sm:text-left">{item.unit}</td>
-                  <td className="col-start-1 row-start-3 min-w-0 break-words px-3 py-2 tabular-nums text-slate-700 sm:text-right">{rate?.amount == null?'—':money.format(rate.amount)}<span className="sm:hidden"> VNĐ</span>
+                return <tr key={item.key} className="grid grid-cols-[minmax(0,1fr)_auto] items-center px-1 py-0.5 sm:table-row">
+                  <td className="col-start-1 row-start-1 min-w-0 break-words px-3 pt-1 text-[12px] text-slate-700 sm:py-1 sm:text-[13px]">{item.workCategoryName}</td>
+                  <td className="col-start-1 row-start-2 min-w-0 break-words px-3 font-semibold text-slate-900 sm:py-1">{item.name}</td>
+                  <td className="col-start-2 row-start-2 max-w-[110px] break-words px-3 text-right text-slate-700 sm:max-w-none sm:py-1 sm:text-left">{item.unit}</td>
+                  <td className="col-start-1 row-start-3 min-w-0 break-words px-3 py-1 tabular-nums text-slate-700 sm:text-right">{rate?.amount == null?'—':money.format(rate.amount)}<span className="sm:hidden"> VNĐ</span>
                     {match?.conflict ? <span className="block text-[12px] text-rose-700">Trùng mã giá – chưa áp dụng</span> :
                       !item.stageRefs.length ? <span className="block text-[12px] text-amber-700">Thiếu ID công việc</span> :
                       rate && rate.kind!=='current' ? <span className="block text-[12px] text-amber-700">Giá cũ</span> :
                       match?.shared ? <span className="block text-[12px] text-slate-600">Dùng chung mã giá</span> : null}
                   </td>
-                  <td className="col-start-2 row-start-3 px-3 py-2 text-right"><button type="button" disabled={busy||Boolean(edit)||!item.stageRefs.length||Boolean(match?.conflict)} className={secondary}
-                    aria-label={`Nhập giá ${item.workCategoryName} / ${item.name} (${item.unit})`} onClick={()=>startEdit(item)}>{rate && rate.kind!=='current'?'Cập nhật giá cũ':rate?.amount==null?'Nhập giá':'Sửa giá'}</button></td>
+                  <td className="col-start-2 row-start-3 px-3 py-0.5 text-right"><button type="button" disabled={busy||Boolean(edit)||!item.stageRefs.length||Boolean(match?.conflict)} className={editIcon}
+                    aria-label={`Nhập giá ${item.workCategoryName} / ${item.name} (${item.unit})`}
+                    title={rate && rate.kind!=='current'?'Cập nhật giá cũ':rate?.amount==null?'Nhập giá':'Sửa giá'} data-hnl-rate-edit-action
+                    onClick={()=>startEdit(item)}><Edit3 className="h-3.5 w-3.5" aria-hidden="true"/></button></td>
                 </tr>;
               })}</tbody>
             </table>
