@@ -70,6 +70,28 @@ try{
  pass('Cloud room fixture persisted',(await get(docPath('rooms','QA-R103')))?.roomName,'QA-R103');
  await page.evaluate(id=>{sessionStorage.setItem('active_project_id',id);localStorage.setItem('active_project_id',id)},pid);await page.reload();
  await page.waitForFunction(id=>sessionStorage.getItem('active_project_id')===id,pid,{timeout:60000});
+ if(process.env.HNL_QA_TEST_HEADER_RENAME==='1'){
+  await page.setViewportSize({width:320,height:750});
+  const header=page.locator('[data-hnl-global-header]');
+  const name=header.locator('[data-hnl-project-name-display]');
+  await name.getByText('QA Isolated Team Payment',{exact:true}).waitFor({timeout:60000});
+  const editor=header.locator('[data-hnl-project-name-editor]');
+  const input=editor.getByRole('textbox',{name:'Tên dự án'});
+  const save=editor.getByRole('button',{name:'Lưu tên dự án'});
+  const cancel=editor.getByRole('button',{name:'Hủy đổi tên dự án'});
+  await name.click();await input.fill('QA Draft - do not save');
+  await input.evaluate(el=>el.blur());
+  pass('Mobile project name never saves on blur',await input.inputValue(),'QA Draft - do not save');
+  pass('Both mobile name actions stay within small viewport',
+    await Promise.all([save,cancel].map(locator=>locator.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&el.offsetWidth>=34}))),[true,true]);
+  await cancel.click();await name.getByText('QA Isolated Team Payment',{exact:true}).waitFor();
+  await name.click();await input.fill('QA Renamed Synthetic');
+  await save.click();await name.getByText('QA Renamed Synthetic',{exact:true}).waitFor();
+  pass('Only explicit save applies the current project name',await name.getByText('QA Renamed Synthetic',{exact:true}).count(),1);
+  await name.click();await input.fill('QA Isolated Team Payment');await save.click();
+  await name.getByText('QA Isolated Team Payment',{exact:true}).waitFor();
+  await page.setViewportSize({width:1440,height:900});
+ }
  await page.locator('[data-hnl-nav-surface="desktop"] [data-hnl-nav-tab="crew"]').click({timeout:90000});
  const directory=page.locator('#crew-subtab-navigation button').nth(1);
  await directory.click({timeout:90000});

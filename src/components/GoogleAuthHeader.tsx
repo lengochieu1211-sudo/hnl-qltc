@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   CloudCheck, 
   FileSpreadsheet, 
@@ -8,7 +8,9 @@ import {
   Folder,
   Cloud,
   Bell,
-  Shield
+  Shield,
+  Check,
+  X
 } from 'lucide-react';
 import { APP_VERSION } from '../config/appVersion';
 import { BUILD_METADATA } from '../config/buildMetadata';
@@ -69,6 +71,7 @@ export const GoogleAuthHeader: React.FC<GoogleAuthHeaderProps> = ({
   const [syncResult, setSyncResult] = useState<{ url?: string; message?: string } | null>(null);
   const [isEditingProject, setIsEditingProject] = useState(false);
   const [tempProjectName, setTempProjectName] = useState(projectName);
+  const projectEditScope=useRef<{id?:string;name:string}|null>(null);
 
   useFormatSettings();
   const isSuperAdmin = isSuperAdminEmail(authStatus.email);
@@ -80,8 +83,10 @@ export const GoogleAuthHeader: React.FC<GoogleAuthHeaderProps> = ({
   };
 
   useEffect(() => {
-    if (userRole !== 'ADMIN' && isEditingProject) setIsEditingProject(false);
-  }, [userRole, isEditingProject]);
+    if (isEditingProject&&(userRole!=='ADMIN'||projectEditScope.current?.id!==projectId||projectEditScope.current?.name!==projectName)){
+      projectEditScope.current=null;setIsEditingProject(false);
+    }
+  }, [userRole,isEditingProject,projectId,projectName]);
 
   // Keep the edit draft aligned with the project currently shown in the header.
   // Without this, the component can keep the initial fallback ('Dự án chưa đặt tên')
@@ -100,6 +105,15 @@ export const GoogleAuthHeader: React.FC<GoogleAuthHeaderProps> = ({
     return unsubscribe;
   }, []);
 
+  const cancelProjectName=()=>{
+    projectEditScope.current=null;setIsEditingProject(false);
+  };
+  const commitProjectName=()=>{
+    const scope=projectEditScope.current,nextName=tempProjectName.trim();
+    if(!scope||scope.id!==projectId||scope.name!==projectName||userRole!=='ADMIN'||!nextName)return;
+    cancelProjectName();
+    if(nextName!==projectName)setProjectName(nextName);
+  };
   const handleTriggerSync = async () => {
     if (!authStatus.authenticated) {
       onOpenSecurity?.();
@@ -144,30 +158,29 @@ export const GoogleAuthHeader: React.FC<GoogleAuthHeaderProps> = ({
                     </span>
                   )}
                   {isEditingProject ? (
-                    <input
-                      type="text"
-                      value={tempProjectName}
-                      onChange={(e) => setTempProjectName(e.target.value)}
-                      onBlur={() => {
-                        const nextName = tempProjectName.trim();
-                        if (nextName && nextName !== projectName) setProjectName(nextName);
-                        setIsEditingProject(false);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          const nextName = tempProjectName.trim();
-                          if (nextName && nextName !== projectName) setProjectName(nextName);
-                          setIsEditingProject(false);
-                        }
-                      }}
-                      className="bg-slate-800 text-white text-xs font-semibold px-2 py-0.5 rounded border border-blue-500 outline-none"
-                      autoFocus
-                    />
+                    <div data-hnl-project-name-editor className="flex min-w-0 flex-1 basis-full items-center gap-1 sm:basis-auto">
+                      <input type="text" aria-label="Tên dự án" value={tempProjectName}
+                        onChange={e=>setTempProjectName(e.target.value)}
+                        onBlur={e=>{
+                          if(window.matchMedia('(min-width: 1024px)').matches&&!e.currentTarget.parentElement?.contains(e.relatedTarget as Node|null))commitProjectName();
+                        }}
+                        onKeyDown={e=>{
+                          if(e.nativeEvent.isComposing)return;
+                          if(e.key==='Enter'){e.preventDefault();commitProjectName();}
+                          else if(e.key==='Escape'){e.stopPropagation();cancelProjectName();}
+                        }}
+                        className="h-9 min-w-0 flex-1 rounded-lg border border-blue-400 bg-slate-800 px-2 text-[16px] font-semibold text-white outline-none sm:text-[13px]" autoFocus />
+                      <button type="button" aria-label="Lưu tên dự án" title="Lưu" disabled={!tempProjectName.trim()}
+                        onClick={commitProjectName} className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-white disabled:opacity-40 lg:hidden"><Check aria-hidden="true" className="h-4 w-4"/></button>
+                      <button type="button" aria-label="Hủy đổi tên dự án" title="Hủy"
+                        onClick={cancelProjectName} className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-700 text-white lg:hidden"><X aria-hidden="true" className="h-4 w-4"/></button>
+                    </div>
                   ) : (
-                    <h1 
+                    <h1 data-hnl-project-name-display
                       onClick={() => {
                         if (userRole === 'ADMIN') {
                           // Snapshot the visible/current project name at the exact moment edit starts.
+                          projectEditScope.current={id:projectId,name:projectName};
                           setTempProjectName(projectName);
                           setIsEditingProject(true);
                         }
