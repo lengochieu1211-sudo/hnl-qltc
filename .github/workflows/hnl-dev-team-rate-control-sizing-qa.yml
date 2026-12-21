@@ -14,6 +14,7 @@ jobs:
     env:
       DEV_AUTO_TEST_ENV: isolated-emulator
       HNL_QA_TEST_PROJECT_RATES: '1'
+      HNL_QA_RATE_SIZING_DIRECT_FIXTURE: '1'
       HNL_QA_TEST_TEAM_ACTIONS: '1'
       HNL_QA_TEST_WEB_PAYMENT: '1'
       VITE_APP_ENV: DEV
