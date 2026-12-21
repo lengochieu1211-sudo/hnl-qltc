@@ -209,6 +209,12 @@ for(const size of [{width:1280,height:800},{width:393,height:852}]) for(const da
  assert.equal(await materialTable.locator('thead tr th').first().innerText(),'STT');
  assert.deepEqual(await materialTable.locator('tbody [data-hnl-stt="row"]').allTextContents(),['1']);
  assert(await materialTable.evaluate(el=>[...el.tBodies[0].rows].every(row=>row.cells.length===el.tHead.rows[0].cells.length)),label+': material STT alignment');
+ const materialHeaders=await materialTable.locator('thead th').allTextContents();
+ assert.deepEqual(materialHeaders.slice(0,3),['STT','Vật tư','ĐVT'],label+': standalone unit column next to the material');
+ const materialCells=materialTable.locator('tbody tr').first().locator('td');
+ assert.equal((await materialCells.nth(2).innerText()).trim(),'Tấm',label+': original material unit shown in its own column');
+ assert.doesNotMatch(await materialCells.nth(1).innerText(),/· Tấm/u,label+': no unit suffix after the category');
+ for(const column of [3,4,6]) assert.match((await materialCells.nth(column).innerText()).trim(),/^(?:[+-]?\d[\d.,]*|Chưa xác định)$/u,label+': material quantity without repeated unit');
  // A single material voucher uses the same history disclosure as a list.
  const materialHistory=materialTable.locator('[data-hnl-team-material-voucher-details]');
  const materialSummary=materialHistory.locator('summary.hnl-native-disclosure');
@@ -216,11 +222,12 @@ for(const size of [{width:1280,height:800},{width:393,height:852}]) for(const da
  await materialSummary.waitFor({state:'visible'});
  assert.equal(await materialHistory.count(),1,label+': single material voucher is missing its disclosure');
  assert.equal(await materialHistory.evaluate(el=>el.open),false,label+': material disclosure should initially be closed');
- assert.match((await materialSummary.innerText()).trim(),/^\d[\d.,]*\s+Tấm · Xem 1 phiếu$/u,label+': show amount, unit and one voucher');
+ assert.match((await materialSummary.innerText()).trim(),/^\d[\d.,]* · Xem 1 phiếu$/u,label+': show amount and one voucher without a repeated unit');
  assert.equal(await materialVoucher.isVisible(),false,label+': physical voucher link must wait for expansion');
  await materialSummary.click();
  await materialVoucher.waitFor({state:'visible'});
  assert.match(await materialVoucher.innerText(),/Xem phiếu xuất gốc/);
+ assert.match(await materialHistory.innerText(),/\d[\d.,]* Tấm/u,label+': exact voucher detail still includes its unit');
  await materialVoucher.click();
  await page.locator('[data-hnl-fixture-active-tab="warehouse"]').waitFor({state:'visible'});
  const directMaterial=page.locator('[data-hnl-warehouse-direct-voucher="true"]');

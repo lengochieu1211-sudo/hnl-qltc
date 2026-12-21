@@ -4315,6 +4315,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                             <tr>
                               <TableRowNumberHeader tone="soft" />
                               <th className="p-2 text-left">Vật tư</th>
+                              <th scope="col" className="p-2 text-center whitespace-nowrap">ĐVT</th>
                               <th className="p-2 text-right">Nhu cầu theo KL giao</th>
                               <th className="p-2 text-right">Nhu cầu theo KL thực hiện</th>
                               <th className="p-2 text-right">Đã xuất cho đội</th>
@@ -4326,7 +4327,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                             {displayedMaterials.map((line, index) => {
                               const over = line.varianceQty > 0.01;
                               const under = line.varianceQty < -0.01;
-                              const issuedLabel = `${formatDecimal(line.issuedQty)} ${line.unit}`;
+                              const issuedLabel = `${formatDecimal(line.issuedQty)}`;
                               const matchedVouchers = line.issuedQty > 0 && roleResolved && onOpenWarehouseVoucher
                                 ? [...new Set(line.voucherIds ?? [])].flatMap(id => {
                                     const voucher = structureScopedInventory.find(item => item.id === id && item.type === 'out'
@@ -4339,18 +4340,19 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                                   <TableRowNumberCell index={index} />
                                   <td className="p-2">
                                     <div className="font-extrabold text-slate-900">{line.materialName}</div>
-                                    <div className="text-[10px] text-slate-500">{line.category} · {line.unit}</div>
+                                    <div className="text-[10px] text-slate-500">{line.category}</div>
                                     {line.integrityWarning && <div role="alert" className="mt-1 text-[10px] font-semibold text-rose-700">⚠ {line.integrityWarning}</div>}
                                   </td>
-                                  <td className="p-2 text-right font-semibold">{line.integrityWarning ? 'Chưa xác định' : `${formatDecimal(line.expectedAssignedQty)} ${line.unit}`}</td>
-                                  <td className="p-2 text-right font-extrabold text-indigo-700">{line.integrityWarning ? 'Chưa xác định' : `${formatDecimal(line.expectedConstructedQty)} ${line.unit}`}</td>
+                                  <td className="p-2 text-center text-slate-600">{line.unit || '—'}</td>
+                                  <td className="p-2 text-right font-semibold">{line.integrityWarning ? 'Chưa xác định' : formatDecimal(line.expectedAssignedQty)}</td>
+                                  <td className="p-2 text-right font-extrabold text-indigo-700">{line.integrityWarning ? 'Chưa xác định' : formatDecimal(line.expectedConstructedQty)}</td>
                                   <td className="p-2 text-right font-extrabold text-cyan-700">
                                     <TeamIssuedVoucherHistory kind="material" rowKey={line.materialKey} unit={line.unit}
                                       issuedLabel={issuedLabel} vouchers={matchedVouchers}
                                       disabled={!roleResolved || !onOpenWarehouseVoucher} onOpen={openTeamWarehouseVoucher} />
                                   </td>
                                   <td className={`p-2 text-right font-extrabold ${over ? 'text-rose-700' : under ? 'text-amber-700' : 'text-emerald-700'}`}>
-                                    {line.integrityWarning ? 'Chưa xác định' : `${line.varianceQty > 0 ? '+' : ''}${formatDecimal(line.varianceQty)} ${line.unit}`}
+                                    {line.integrityWarning ? 'Chưa xác định' : `${line.varianceQty > 0 ? '+' : ''}${formatDecimal(line.varianceQty)}`}
                                   </td>
                                   <td className="p-2 text-right">
                                     {line.issuedVsConstructedPercent !== undefined ? `${line.issuedVsConstructedPercent}%` : '—'}
