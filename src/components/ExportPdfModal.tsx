@@ -35,6 +35,19 @@ const escapeHtml = (value: unknown): string => String(value ?? '')
   .replace(/"/g, '&quot;')
   .replace(/'/g, '&#39;');
 
+// Four right angles identify rectangular highlights saved as a closed point path.
+const isReportRectangle = (points: ReadonlyArray<{x: number; y: number}>): boolean => {
+  const corners = points.length === 5 && points[0].x === points[4].x && points[0].y === points[4].y
+    ? points.slice(0, 4) : points;
+  if (corners.length !== 4 || new Set(corners.map(({x,y}) => `${x},${y}`)).size !== 4) return false;
+  return corners.every((p, i) => {
+    const a = corners[(i + 3) % 4], b = corners[(i + 1) % 4];
+    const ax = a.x - p.x, ay = a.y - p.y, bx = b.x - p.x, by = b.y - p.y;
+    const length = Math.hypot(ax, ay) * Math.hypot(bx, by);
+    return Number.isFinite(length) && length > 0 && Math.abs(ax * bx + ay * by) <= length * 1e-8;
+  });
+};
+
 const getCrewShiftSummary = (record: CrewRecord): string => {
   const { morning, afternoon, evening } = getCrewShiftCounts(record);
   return [morning > 0 ? `Sáng ${morning}` : '', afternoon > 0 ? `Chiều ${afternoon}` : '', evening > 0 ? `Tối ${evening}` : ''].filter(Boolean).join(' · ') || '—';
@@ -1006,7 +1019,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
                     </p>
 
                     ${fp.imageUrl ? `
-                      <div style="position: relative; width: 100%; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; background: #ffffff; margin-bottom: 8px; font-size: 0; line-height: 0;">
+                      <div style="position: relative; width: 100%; border: 1px solid #cbd5e1; border-radius: 0; overflow: hidden; background: #ffffff; margin-bottom: 8px; font-size: 0; line-height: 0;">
                         <img src="${fp.imageUrl}" style="width: 100%; height: auto; display: block; margin: 0 auto; vertical-align: top;" />
 
                         <svg style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible;" viewBox="0 0 100 100" preserveAspectRatio="none">
@@ -1017,9 +1030,10 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
                               if (r.isPolyline) {
                                 return `<polyline points="${ptsStr}" fill="none" stroke="${borderColor}" stroke-width="${Math.max(0.1, pdfHighlightBorderWidth * 1.35)}" stroke-linecap="round" stroke-linejoin="round" opacity="${Math.max(0.35, pdfHighlightOpacity / 100)}" />`;
                               }
+                              if (isReportRectangle(r.points)) return `<polygon points="${ptsStr}" fill="${bgCol}" fill-opacity="${pdfHighlightOpacity / 100}" stroke="${borderColor}" stroke-width="${pdfHighlightBorderWidth}" stroke-linejoin="miter" stroke-miterlimit="2" data-hnl-report-room-polygon="true" />`;
                               return `<polygon points="${ptsStr}" fill="${bgCol}" fill-opacity="${pdfHighlightOpacity / 100}" stroke="${borderColor}" stroke-width="${pdfHighlightBorderWidth}" stroke-linejoin="round" />`;
                             }
-                            return `<rect x="${r.x}" y="${r.y}" width="${r.width || 15}" height="${r.height || 15}" fill="${bgCol}" fill-opacity="${pdfHighlightOpacity / 100}" stroke="${borderColor}" stroke-width="${pdfHighlightBorderWidth}" stroke-linejoin="round" rx="0.5" />`;
+                            return `<rect x="${r.x}" y="${r.y}" width="${r.width || 15}" height="${r.height || 15}" fill="${bgCol}" fill-opacity="${pdfHighlightOpacity / 100}" stroke="${borderColor}" stroke-width="${pdfHighlightBorderWidth}" stroke-linejoin="miter" rx="0" ry="0" data-hnl-report-room-rect="true" />`;
                           }).join('')}
 
                           <!-- Room marker labels - user adjustable in PDF export settings. -->

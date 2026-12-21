@@ -1,0 +1,49 @@
+name: PROD report highlight rectangle candidate
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - src/components/ExportPdfModal.tsx
+      - scripts/prod-highlight-rectangle-browser.mjs
+      - scripts/fixtures/prod-highlight-rectangle/**
+      - .github/workflows/prod-highlight-rectangle-candidate.yml
+permissions:
+  contents: read
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Assert isolated source scope
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$PR_BASE" = '99f75db9dfaac9695b27a9df9a6cf4cf015f093b'
+          test "$(git rev-parse HEAD^)" = "$PR_BASE"
+          EXPECTED="$(printf '%s\n' '.github/workflows/prod-highlight-rectangle-candidate.yml' 'scripts/fixtures/prod-highlight-rectangle/data.ts' 'scripts/fixtures/prod-highlight-rectangle/index.html' 'scripts/fixtures/prod-highlight-rectangle/main.tsx' 'scripts/prod-highlight-rectangle-browser.mjs' 'src/components/ExportPdfModal.tsx' | LC_ALL=C sort)"
+          test "$(git diff --name-only "$PR_BASE" HEAD | LC_ALL=C sort)" = "$EXPECTED"
+      - run: npm ci
+      - name: Real report flow in Chromium, only local fixtures
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/hnl-playwright" --no-save --package-lock=false playwright@1.55.0
+          if [ ! -e node_modules/playwright ]; then ln -s "$RUNNER_TEMP/hnl-playwright/node_modules/playwright" node_modules/playwright; fi
+          "$RUNNER_TEMP/hnl-playwright/node_modules/.bin/playwright" install --with-deps chromium
+          node scripts/prod-highlight-rectangle-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prod-highlight-rectangle-fixture
+          path: runtime-evidence/prod-highlight-rectangle/
+          if-no-files-found: ignore
