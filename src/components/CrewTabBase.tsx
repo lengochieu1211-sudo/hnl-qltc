@@ -411,6 +411,42 @@ export const CrewTab: React.FC<CrewTabProps> = ({
     if (!canReadTeamPayment && detailModalTab === 'payment') setDetailModalTab('rooms');
   }, [canReadTeamPayment, detailModalTab]);
   const activeHistoryKey=isActive&&detailModalTab==='payment'&&selectedTeamForDetail?paymentDraftKey(selectedTeamForDetail.id):'';
+  const teamStatisticsDialogRef=useRef<HTMLDivElement|null>(null);
+  const [paymentKeyboardViewport,setPaymentKeyboardViewport]=useState<{height:number;top:number}|null>(null);
+  useEffect(()=>{
+    if(!paymentCellEditing||!activeHistoryKey){setPaymentKeyboardViewport(null);return;}
+    const viewport=window.visualViewport;
+    const media=window.matchMedia('(max-width: 639px), (hover: none) and (pointer: coarse) and (max-width: 900px)');
+    const measure=()=>{
+      const height=Math.floor(viewport?.height||window.innerHeight);
+      const top=Math.round(viewport?.offsetTop||0);
+      setPaymentKeyboardViewport(previous=>!media.matches?null:previous?.height===height&&previous.top===top?previous:{height,top});
+    };
+    measure(); window.addEventListener('resize',measure);
+    viewport?.addEventListener('resize',measure);viewport?.addEventListener('scroll',measure);
+    return ()=>{
+      window.removeEventListener('resize',measure);
+      viewport?.removeEventListener('resize',measure);viewport?.removeEventListener('scroll',measure);
+    };
+  },[paymentCellEditing,activeHistoryKey]);
+  const paymentKeyboardFrame=paymentCellEditing&&activeHistoryKey?paymentKeyboardViewport:null;
+  useEffect(()=>{
+    if(!paymentKeyboardFrame)return;
+    const frame=requestAnimationFrame(()=>{
+      const dialog=teamStatisticsDialogRef.current;
+      const input=dialog?.querySelector<HTMLInputElement>('[data-hnl-payment-edit-input]');
+      const body=dialog?.querySelector<HTMLElement>('[data-hnl-crew-team-modal-body]');
+      const edited=input?.parentElement;
+      const rail=input?.closest<HTMLElement>('[data-hnl-payment-scroll]');
+      if(!edited||!body||!rail)return;
+      const cell=edited.getBoundingClientRect(), area=body.getBoundingClientRect(), table=rail.getBoundingClientRect();
+      if(cell.bottom+10>area.bottom)body.scrollTop+=cell.bottom+10-area.bottom;
+      else if(cell.top-10<area.top)body.scrollTop+=cell.top-10-area.top;
+      if(cell.right+8>table.right)rail.scrollLeft+=cell.right+8-table.right;
+      else if(cell.left-8<table.left)rail.scrollLeft+=cell.left-8-table.left;
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[paymentKeyboardFrame]);
   useEffect(()=>{
     onPaymentHistoryScope?.(activeHistoryKey?{key:activeHistoryKey,editing:paymentCellEditing}:null);
     return ()=>onPaymentHistoryScope?.(null);
@@ -3835,14 +3871,17 @@ export const CrewTab: React.FC<CrewTabProps> = ({
         return (
           <div
             className={`fixed inset-y-0 right-0 ${crewModalRailInsetClass} z-50 hnl-ios-safe-modal flex items-center justify-center px-2 py-2 sm:p-4 bg-slate-900/70 backdrop-blur-md`}
-            style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top))', paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
+            style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top))', paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))',
+              ...(paymentKeyboardFrame?{top:paymentKeyboardFrame.top,height:paymentKeyboardFrame.height,bottom:'auto'}:{}) }}
           >
-            <div 
+            <div ref={teamStatisticsDialogRef}
+              style={paymentKeyboardFrame?{maxHeight:Math.max(80,paymentKeyboardFrame.height-24)}:undefined}
+              data-hnl-payment-keyboard-frame={paymentKeyboardFrame?'true':undefined}
               data-hnl-team-statistics-dialog className="hnl-ios-safe-dialog bg-slate-50 rounded-2xl shadow-2xl w-full sm:max-w-3xl lg:max-w-[1180px] xl:max-w-[1280px] overflow-hidden flex flex-col max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] border border-slate-200 animate-in fade-in zoom-in-95 duration-200"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Header */}
-              <div className="bg-slate-900 p-3 sm:p-4 text-white flex justify-between items-start gap-3 border-b border-slate-800">
+              <div style={paymentKeyboardFrame?{display:'none'}:undefined} className="bg-slate-900 p-3 sm:p-4 text-white flex justify-between items-start gap-3 border-b border-slate-800">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2 pr-1">
                     <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 uppercase tracking-wider">
@@ -3899,7 +3938,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
               </div>
 
               {/* KPI Summary Strip */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 p-3 bg-white border-b border-slate-200 text-xs">
+              <div style={paymentKeyboardFrame?{display:'none'}:undefined} className="grid grid-cols-2 lg:grid-cols-4 gap-2 p-3 bg-white border-b border-slate-200 text-xs">
                 <button type="button" onClick={() => setDetailModalTab('rooms')} className="bg-indigo-50/80 border border-indigo-100 p-2 rounded-xl text-center hover:bg-indigo-100/80 transition cursor-pointer" title="Xem các Căn / Phòng đội đang làm">
                   <div className="text-[10px] font-bold text-indigo-500 uppercase tracking-wider">Căn / Phòng & Tầng</div>
                   <div className="text-sm sm:text-base font-black text-indigo-900 mt-0.5 flex items-center justify-center gap-1">
@@ -4005,7 +4044,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
               </div>
 
               {/* Modal Tabs */}
-              <div data-hnl-pc-deep-tabs="crew-team-detail" role="group" aria-label="Chi tiết đội thi công" className="flex border-b border-slate-200 bg-white px-3 pt-2 gap-1 overflow-x-auto shrink-0">
+              <div data-hnl-pc-deep-tabs="crew-team-detail" style={paymentKeyboardFrame?{display:'none'}:undefined} role="group" aria-label="Chi tiết đội thi công" className="flex border-b border-slate-200 bg-white px-3 pt-2 gap-1 overflow-x-auto shrink-0">
                 <button
                   onClick={() => setDetailModalTab('rooms')}
                   aria-pressed={detailModalTab === 'rooms'}
@@ -4096,7 +4135,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                         team={team} teams={teams} rooms={structureScopedRooms}
                         main={stat.teamRoomDetails || []} children={stat.teamSubItemDetails || []}
                         projectName={projectName || 'Công Trình'} loadRates={loadTeamPaymentRates} refreshKey={teamRateRefreshKey}
-                        onEditingChange={setPaymentCellEditing}
+                        onEditingChange={setPaymentCellEditing} compactCellEditing={Boolean(paymentKeyboardFrame)}
                         advanceDraft={teamAdvanceDrafts?.get(paymentDraftKey(team.id)) ?? {period:teamRateVietnamDate(),amounts:{}}}
                         onAdvanceDraftChange={draft=>{const key=paymentDraftKey(team.id);if(key)onTeamAdvanceDraftChange?.(key,draft);}} />
                     </React.Suspense>
@@ -4709,7 +4748,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
               </div>
 
               {/* Only the two task actions belong below the scrollable body. */}
-              <div data-hnl-team-statistics-actions="true"
+              <div data-hnl-team-statistics-actions="true" style={paymentKeyboardFrame?{display:'none'}:undefined}
                 className={`grid shrink-0 ${onOpenTeamRateSheet ? 'grid-cols-2' : 'grid-cols-1'} gap-2 border-t border-slate-200 bg-white p-3 sm:flex sm:items-center sm:justify-end`}>
                 {onOpenTeamRateSheet && (
                   <button type="button" data-hnl-open-project-team-rates="team" onClick={onOpenTeamRateSheet}

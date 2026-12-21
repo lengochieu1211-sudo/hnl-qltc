@@ -9,12 +9,13 @@ type Props = Omit<TeamPaymentOptions, 'exportDate' | 'unitRates'> & {
   loadRates: () => Promise<ReadonlyMap<string, number>>;
   refreshKey?: number;
   onEditingChange?: (editing:boolean)=>void;
+  compactCellEditing?: boolean;
   advanceDraft: TeamAdvanceDraft;
   onAdvanceDraftChange: (draft: TeamAdvanceDraft) => void;
 };
 const columns = ['A','B','C','D','E','F','G','H','I'] as const;
 
-export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, projectName, loadRates, refreshKey, onEditingChange, advanceDraft, onAdvanceDraftChange }: Props) {
+export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, projectName, loadRates, refreshKey, onEditingChange, compactCellEditing, advanceDraft, onAdvanceDraftChange }: Props) {
   useFormatSettings();
   const preset=getNumberFormatPreset();
   const locale=preset==='comma_dot'?'en-US':'vi-VN';
@@ -79,7 +80,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
   const formulaValues = useMemo(() => new Map(report?.formulas.map(f=>[f.cell,f.value] as const) ?? []),[report]);
   if(!report) return <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[13px] text-rose-800">Có hạng mục thiếu hoặc trùng mã. Kiểm tra dữ liệu trước khi xem hoặc tải bảng Thanh toán.</p>;
   return <section data-hnl-team-payment-preview="true" aria-label="Xem trước bảng Thanh toán" className="min-w-0 space-y-2.5 text-[13px]">
-    <div data-hnl-payment-toolbar className="space-y-2.5 lg:flex lg:flex-wrap lg:items-end lg:justify-between lg:gap-x-4 lg:gap-y-2 lg:space-y-0 lg:rounded-xl lg:border lg:border-indigo-100 lg:bg-indigo-50 lg:p-3">
+    <div data-hnl-payment-toolbar style={compactCellEditing?{display:'none'}:undefined} className="space-y-2.5 lg:flex lg:flex-wrap lg:items-end lg:justify-between lg:gap-x-4 lg:gap-y-2 lg:space-y-0 lg:rounded-xl lg:border lg:border-indigo-100 lg:bg-indigo-50 lg:p-3">
     <div data-hnl-payment-heading className="flex min-w-0 flex-wrap items-start justify-between gap-2 rounded-xl border border-indigo-100 bg-indigo-50 p-3 text-slate-800 lg:flex-nowrap lg:items-end lg:gap-3 lg:border-0 lg:bg-transparent lg:p-0">
       <div className="min-w-0">
         <h3 className="text-sm font-bold text-slate-900">Phiếu tạm ứng</h3>
@@ -98,7 +99,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
     {loading && <p role="status" className="text-[12px] text-slate-600">Đang tải đơn giá hiện hành…</p>}
     {error && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">Chưa đọc được đơn giá từ máy chủ. Các ô giá đang để trống. Bấm Tải lại giá để thử lại.</p>}
     {cellEdit?.error && <p role="alert" className="text-[12px] text-rose-700">{cellEdit.cell.type==='percent'?'Nhập tỷ lệ từ 0 đến 100%.':cellEdit.cell.type==='text'?'Nhập tối đa 240 ký tự.':'Số không hợp lệ. Kiểm tra dấu phân cách và giá trị.'}</p>}
-    <div className="max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white" tabIndex={0} aria-label="Bảng Thanh toán chi tiết, cuộn ngang để xem đủ cột">
+    <div data-hnl-payment-scroll className="max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white" tabIndex={0} aria-label="Bảng Thanh toán chi tiết, cuộn ngang để xem đủ cột">
       <table className="w-full min-w-[900px] border-collapse text-left text-[12px] sm:text-[13px]" data-hnl-team-payment-preview-table="true">
         <thead className="bg-slate-100 font-bold text-slate-900">
           <tr>{report.rows[report.headerRow-1].slice(0,9).map((value,i)=>
@@ -123,7 +124,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
                 const title=kind==='summaryInput'?'Đã ứng kỳ trước (VNĐ)':String(report.rows[report.headerRow-1][c]);
                 const content=editable&&isEditing&&cellEdit ? <div className="flex min-w-[126px] items-center gap-1">
                   <input autoFocus data-hnl-payment-edit-input aria-label={'Sửa '+title} aria-invalid={cellEdit.error}
-                    className={`h-9 min-w-0 w-full rounded-lg border px-2 text-[13px] ${cellEdit.error?'border-rose-500':'border-indigo-300'}`}
+                    className={`h-9 min-w-0 w-full rounded-lg border px-2 text-base ${compactCellEditing?'':'sm:text-[13px]'} ${cellEdit.error?'border-rose-500':'border-indigo-300'}`}
                     inputMode={editable.type==='text'?'text':editable.type==='qty'||editable.type==='percent'?'decimal':'numeric'}
                     maxLength={editable.type==='text'?240:30} value={cellEdit.raw}
                     onChange={e=>setCellEdit({...cellEdit,raw:e.target.value,error:false})}
