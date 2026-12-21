@@ -35,28 +35,37 @@ export function buildTeamPaymentForm(opts:TeamPaymentOptions){
   let r=push('meta',['Công trình: '+opts.projectName],25);merge(r,0,8);
   r=push('meta',['Hạng mục: Theo chi tiết công việc của đội'],23);merge(r,0,8);
   r=push('meta',['Đội thi công: '+opts.team.name+(opts.team.leader&&opts.team.leader!==opts.team.name?' – '+opts.team.leader:'')],25);merge(r,0,8);
-  r=push('note',['KL theo nhóm '+basisLabel[basis]+' trong phạm vi lọc. '+(basis==='started'?'Dòng chưa thi công giữ KL giao để theo dõi, không tính giá trị lũy kế khi tỷ lệ = 0%. ':'')+'Ô vàng: kiểm tra KL, nhập KL kỳ này, đơn giá đội, tỷ lệ và đã ứng kỳ trước (0 nếu không có).'],basis==='started'?45:31);merge(r,0,8);
+  r=push('note',['KL theo nhóm '+basisLabel[basis]+' trong phạm vi lọc. '+(basis==='started'?'Căn chưa thi công giữ KL giao, mặc định 0% và không tính giá trị. Căn khác lấy % của hạng mục, có thể sửa riêng. ':'')+'Ô vàng: kiểm tra KL, nhập KL kỳ này, đơn giá đội, tỷ lệ và đã ứng kỳ trước (0 nếu không có).'],basis==='started'?45:31);merge(r,0,8);
   const headerRow=push('header',['STT','Mô tả','ĐVT','Khối lượng kỳ này','Khối lượng lũy kế','Đơn giá (VNĐ)','Thành tiền (VNĐ)','%','Thanh toán (VNĐ)'],38);
   const start=headerRow+1;
   for(const [gi,g] of groups.entries()){
     const groupRow=push('group',[roman(gi+1),g.name,g.parentUnit],Math.max(25,14+Math.ceil(g.name.length/50)*11));
     const groupStart=rows.length+1;
     for(const [ii,item] of g.items.entries()){
-      const itemRow=push('item',[ii+1,item.name,item.unit,'','','','',item.defaultRate,'','PAY'],Math.max(24,14+Math.ceil(item.name.length/50)*11));
+      const defaultRate=item.details.some(d=>!d.notStarted)?0.9:0;
+      const itemRow=push('item',[ii+1,item.name,item.unit,'','','','',defaultRate,'','PAY'],Math.max(24,14+Math.ceil(item.name.length/50)*11));
       const first=rows.length+1;
-      for(const d of item.details)push('detail',['',d.label,item.unit,'',d.quantity??''],Math.max(21,11+Math.ceil(d.label.length/50)*11));
+      for(const d of item.details){
+        const detail=push('detail',['',d.label,item.unit,'',d.quantity??'','','',d.notStarted?0:''],Math.max(21,11+Math.ceil(d.label.length/50)*11));
+        if(!d.notStarted)f('H'+detail,'IF(ISNUMBER(H'+itemRow+'),H'+itemRow+',"")',defaultRate);
+        const zero=d.notStarted||d.quantity===0;
+        f('G'+detail,detailAmountFormula(detail,itemRow,d.notStarted),zero?0:'');
+        f('I'+detail,paidFormula(detail),zero?0:'');
+      }
       const last=rows.length;
       const count=item.details.length;
       const known=item.details.every(d=>d.quantity!==null);
       const total=known?item.details.reduce((s,d)=>s+(d.quantity??0),0):'';
       f('D'+itemRow,'IF(COUNT(D'+first+':D'+last+')=0,"",SUM(D'+first+':D'+last+'))');
       f('E'+itemRow,'IF(AND(COUNT(E'+first+':E'+last+')='+count+',COUNTIF(E'+first+':E'+last+',"<0")=0),SUM(E'+first+':E'+last+'),"")',total);
-      const initiallyZero=item.defaultRate===0||total===0;
-      f('G'+itemRow,amountFormula(itemRow,item.defaultRate===0),initiallyZero?0:'');
-      f('I'+itemRow,paidFormula(itemRow),initiallyZero?0:'');
+      const initiallyZero=item.details.every(d=>d.notStarted||d.quantity===0);
+      for(const col of ['G','I']){
+        const range=col+first+':'+col+last;
+        f(col+itemRow,'IF(COUNT('+range+')='+count+',SUM('+range+'),"")',initiallyZero?0:'');
+      }
     }
     const groupEnd=rows.length;
-    const knownZero=g.items.every(i=>i.defaultRate===0||i.details.every(d=>d.quantity===0));
+    const knownZero=g.items.every(i=>i.details.every(d=>d.notStarted||d.quantity===0));
     f('G'+groupRow,subtotalFormula('G',groupStart,groupEnd),knownZero?0:'');
     f('I'+groupRow,subtotalFormula('I',groupStart,groupEnd),knownZero?0:'');
   }
@@ -72,7 +81,7 @@ export function buildTeamPaymentForm(opts:TeamPaymentOptions){
   f('G'+extrasGroup,subtotalFormula('G',extrasGroup+1,end),0);
   f('I'+extrasGroup,subtotalFormula('I',extrasGroup+1,end),0);
   const totalFormula=(c:string)=>subtotalFormula(c,start,end);
-  const allZero=groups.every(g=>g.items.every(i=>i.defaultRate===0||i.details.every(d=>d.quantity===0)));
+  const allZero=groups.every(g=>g.items.every(i=>i.details.every(d=>d.notStarted||d.quantity===0)));
   const total=push('total',['','TỔNG GIÁ TRỊ','','','','','','',''],26);
   f('G'+total,totalFormula('G'),allZero?0:'');f('I'+total,totalFormula('I'),allZero?0:'');
   push('spacer',[],11);
@@ -99,10 +108,12 @@ function subtotalFormula(c:string,start:number,end:number){
   const marker='J'+start+':J'+end, amounts=c+start+':'+c+end;
   return 'IF(SUMPRODUCT(--('+marker+'="PAY"),--ISNUMBER('+amounts+'))=COUNTIF('+marker+',"PAY"),SUMIF('+marker+',"PAY",'+amounts+'),"")';
 }
-function amountFormula(r:number,notStarted:boolean){
-  const normal='IF(AND(ISNUMBER(E'+r+'),E'+r+'=0,F'+r+'=""),0,IF(AND(ISNUMBER(E'+r+'),E'+r+'>=0,ISNUMBER(F'+r+'),F'+r+'>=0),E'+r+'*F'+r+',""))';
-  // Assigned quantities on unstarted rows are informational. Do not treat
-  // them as work performed or retained payment, even if a price is entered.
-  return notStarted?'IF(AND(ISNUMBER(H'+r+'),H'+r+'=0),0,'+normal+')':normal;
+function detailAmountFormula(r:number,itemRow:number,notStarted:boolean){
+  const price='F'+itemRow;
+  const normal='IF(AND(ISNUMBER(E'+r+'),E'+r+'=0,'+price+'=""),0,IF(AND(ISNUMBER(E'+r+'),E'+r+'>=0,ISNUMBER('+price+'),'+price+'>=0),E'+r+'*'+price+',""))';
+  // A room explicitly at 0% before work starts stays visible but contributes
+  // no performed value or retained payment. Clearing the explicit override
+  // cannot accidentally inherit the rate from the item.
+  return notStarted?'IF(AND(ISNUMBER(H'+r+'),H'+r+'=0),0,IF(AND(ISNUMBER(H'+r+'),H'+r+'>0,H'+r+'<=1),'+normal+',""))':normal;
 }
 function paidFormula(r:number){return 'IF(AND(ISNUMBER(G'+r+'),ISNUMBER(H'+r+'),H'+r+'>=0,H'+r+'<=1),G'+r+'*H'+r+',"")';}

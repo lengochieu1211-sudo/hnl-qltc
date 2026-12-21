@@ -22,11 +22,11 @@ assert.deepEqual(buildTeamPaymentGroups({...input,rooms:[],main:[],children:[]})
 const legacy={...input,rooms:[room('R3',{teamId:undefined,assignedTeam:'A'})],main:[main('R3')],children:[],teams:[t,{...other,leader:'A'}]};
 assert.deepEqual(buildTeamPaymentGroups(legacy),[]);
 const startedInput={...input,basis:'started',children:[child('R1','S1',40,{status:'Đang làm'}),child('R2','S2',20,{status:'Đã hoàn thành'}),child('R2','S7',500,{status:'Chưa làm'})]};
-assert.deepEqual(buildTeamPaymentGroups(startedInput)[0].items.map(i=>[i.defaultRate,i.details.map(d=>d.quantity)]),[[0.9,[40,20]],[0,[500]],[0.9,[100]]]);
-assert.deepEqual(buildTeamPaymentGroups({...startedInput,main:[],children:[child('R1','S1',40,{status:'Chưa làm'})]})[0].items.map(i=>[i.name,i.defaultRate,i.details[0].quantity]),[['Lắp khung (Chưa thi công)',0,40]]);
+assert.deepEqual(buildTeamPaymentGroups(startedInput)[0].items.map(i=>i.details.map(d=>[d.quantity,d.notStarted])),[[[40,false],[20,false],[500,true]],[[100,false]]]);
+assert.deepEqual(buildTeamPaymentGroups({...startedInput,main:[],children:[child('R1','S1',40,{status:'Chưa làm'})]})[0].items.map(i=>[i.name,i.details[0].label,i.details[0].quantity,i.details[0].notStarted]),[['Lắp khung','Tầng 1 / R1 (Chưa thi công)',40,true]]);
 const direct={...input,basis:'started',children:[],main:[main('R3',{constructedVolume:0,inspectedVolume:0,frameStatus:'Đang làm',boardStatus:'Chưa làm'})]};
 assert.equal(buildTeamPaymentGroups(direct)[0].items[0].details[0].quantity,100);
-assert.deepEqual(buildTeamPaymentGroups({...direct,main:[main('R3',{workCategoryId:'CAT-OTHER',workCategoryName:'Vách',constructedVolume:0,inspectedVolume:0,frameStatus:'Đang làm'})]})[0].items.map(i=>[i.defaultRate,i.details[0].quantity]),[[0,100]]);
-assert.deepEqual(buildTeamPaymentGroups({...startedInput,main:[],children:[child('R1','S1',null,{status:'Chưa làm'})]})[0].items.map(i=>[i.defaultRate,i.details[0].quantity]),[[0,null]]);
-assert.deepEqual(buildTeamPaymentGroups({...startedInput,main:[],children:[child('R1','S1',40,{status:undefined})]})[0].items.map(i=>i.defaultRate),[0]);
-console.log('Team payment model: 16 assertions PASS (including separate 0% rows, same-item mixed progress, missing status/qty, team/category/unit and legacy ambiguity).');
+assert.deepEqual(buildTeamPaymentGroups({...direct,main:[main('R3',{workCategoryId:'CAT-OTHER',workCategoryName:'Vách',constructedVolume:0,inspectedVolume:0,frameStatus:'Đang làm'})]})[0].items.map(i=>[i.details[0].notStarted,i.details[0].quantity]),[[true,100]]);
+assert.deepEqual(buildTeamPaymentGroups({...startedInput,main:[],children:[child('R1','S1',null,{status:'Chưa làm'})]})[0].items.map(i=>[i.details[0].notStarted,i.details[0].quantity]),[[true,null]]);
+assert.deepEqual(buildTeamPaymentGroups({...startedInput,main:[],children:[child('R1','S1',40,{status:undefined})]})[0].items.map(i=>i.details[0].notStarted),[true]);
+console.log('Team payment model: 16 assertions PASS (one item with mixed progress room rows, missing status/qty, team/category/unit and legacy ambiguity).');

@@ -2,8 +2,8 @@ import type { RoomProgressItem, TeamInfo, TeamRoomDetail } from '../types';
 import type { TeamSubItemDetail } from './teamUtils';
 
 export type PaymentBasis = 'inspected' | 'constructed' | 'assigned' | 'started';
-export type PaymentDetail = { label:string; quantity:number|null };
-export type PaymentItem = { name:string; unit:string; details:PaymentDetail[]; defaultRate:number };
+export type PaymentDetail = { label:string; quantity:number|null; notStarted:boolean };
+export type PaymentItem = { name:string; unit:string; details:PaymentDetail[] };
 export type PaymentGroup = { name:string; parentUnit:string; items:PaymentItem[] };
 type Inputs = {
   team:TeamInfo; teams:TeamInfo[]; rooms:RoomProgressItem[];
@@ -43,12 +43,13 @@ export function buildTeamPaymentGroups(input:Inputs):PaymentGroup[] {
       groupEntry={group:{name:clean(d.workCategoryName)||'Hạng mục chưa rõ tên',parentUnit,items:[]},items:new Map()};
       groups.set(parentKey,groupEntry);
     }
-    // Keep work that has not started separate, even when the category, label
-    // and unit match: a shared payment rate would charge the wrong rooms.
-    const key=JSON.stringify([itemKind,nameKey(itemName),nameKey(unit),notStarted]);
+    // One item per category/name/unit. Progress and payment eligibility are
+    // tracked per room, not by duplicating item rows.
+    const key=JSON.stringify([itemKind,nameKey(itemName),nameKey(unit)]);
     let item=groupEntry.items.get(key);
-    if(!item){item={name:(clean(itemName)||'Hạng mục chưa rõ tên')+(notStarted?' (Chưa thi công)':''),unit,details:[],defaultRate:notStarted?0:0.9};groupEntry.items.set(key,item);groupEntry.group.items.push(item);}
-    item.details.push({label:[clean(d.floorName),clean(d.roomName)].filter(Boolean).join(' / ')||'Phòng / Khu vực',quantity:unit?quantity:null});
+    if(!item){item={name:clean(itemName)||'Hạng mục chưa rõ tên',unit,details:[]};groupEntry.items.set(key,item);groupEntry.group.items.push(item);}
+    const roomLabel=[clean(d.floorName),clean(d.roomName)].filter(Boolean).join(' / ')||'Phòng / Khu vực';
+    item.details.push({label:roomLabel+(notStarted?' (Chưa thi công)':''),quantity:unit?quantity:null,notStarted});
   };
   const childKeys=new Set<string>();
   const childScope=new Set<string>();

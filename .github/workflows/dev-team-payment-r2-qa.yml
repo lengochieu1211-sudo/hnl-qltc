@@ -1,4 +1,4 @@
-name: DEV Team Payment R2 isolated verification
+name: DEV Team Payment R3 isolated verification
 on:
   push:
     branches: [qa/dev-team-payment-r2-20261221]

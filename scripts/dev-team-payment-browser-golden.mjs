@@ -46,11 +46,20 @@ try{
    if(!FIREBASE_EMULATOR_ENABLED||auth.app.options.projectId!=='demo-hnl-qltc-dev')throw Error('NOT_EMULATOR');
    await saveProjectToCloud({id:pid,name:'QA Isolated Team Payment',payload});
  },{pid,payload});
+ pass('Cloud team fixture persisted',(await get(docPath('teams',team.id)))?.name,team.name);
+ pass('Cloud room fixture persisted',(await get(docPath('rooms','QA-R103')))?.roomName,'QA-R103');
  await page.evaluate(id=>{sessionStorage.setItem('active_project_id',id);localStorage.setItem('active_project_id',id)},pid);await page.reload();
+ await page.waitForFunction(id=>sessionStorage.getItem('active_project_id')===id,pid,{timeout:60000});
  await page.locator('[data-hnl-nav-surface="desktop"] [data-hnl-nav-tab="crew"]').click({timeout:90000});
- await page.locator('#crew-subtab-navigation button').nth(1).click({timeout:90000});
- await page.getByText(team.name,{exact:true}).first().waitFor({timeout:90000});
- await page.locator('[data-hnl-team-statistics-action] button').first().click({timeout:60000});
+ const directory=page.locator('#crew-subtab-navigation button').nth(1);
+ await directory.click({timeout:90000});
+ const action=page.locator('[data-hnl-team-statistics-action] button');
+ for(let i=0;i<30&&!(await action.count());i++){
+   if(await directory.isVisible()&&await directory.getAttribute('aria-pressed')!=='true')await directory.click();
+   await wait(1000);
+ }
+ assert(await action.count()===1,'Expected exactly one synthetic team card. UI '+(await page.locator('body').innerText()).slice(0,2000));
+ await action.first().click({timeout:30000});
  await page.locator('[data-hnl-team-statistics-excel]').waitFor({timeout:60000});
  await page.screenshot({path:dir+'/team-statistics.png'});
  const downloadPromise=page.waitForEvent('download',{timeout:60000});
@@ -62,12 +71,14 @@ try{
  pass('Ten worksheets and last payment',[wb.SheetNames.length,wb.SheetNames.at(-1)],[10,'Thanh Toán']);
  const ws=wb.Sheets['Thanh Toán'];
  const find=(value)=>Number(Object.keys(ws).find(k=>/^B\d+$/.test(k)&&ws[k].v===value)?.slice(1));
- const active=find('Lắp khung'),pending=find('Lắp khung (Chưa thi công)');
- assert(active>0&&pending>0,'Expected independent item rate rows, got '+JSON.stringify(XLSX.utils.sheet_to_json(ws,{header:1})));
- pass('Started plus completed quantities and default rate',[ws['E'+active].v,ws['H'+active].v],[20,0.9]);
+ const active=find('Lắp khung'),pending=find('Tầng QA / QA-R103 (Chưa thi công)');
+ assert(active>0&&pending>0,'Expected one item and room-level 0% row, got '+JSON.stringify(XLSX.utils.sheet_to_json(ws,{header:1})));
+ pass('One item total assigned quantity and default rate',[ws['E'+active].v,ws['H'+active].v],[70,0.9]);
+ pass('Exactly one item heading',Object.keys(ws).filter(k=>/^B\d+$/.test(k)&&ws[k].v==='Lắp khung').length,1);
+ pass('Active room rate linked',[ws['H'+(active+1)].v,ws['H'+(active+2)].v],[0.9,0.9]);
  pass('Not started assigned quantity zero rate and zero amounts',[ws['E'+pending].v,ws['H'+pending].v,ws['G'+pending].v,ws['I'+pending].v],[50,0,0,0]);
- pass('No copied contract prices',[ws['F'+active]?.v||'',ws['F'+pending]?.v||''],['','']);
+ pass('No copied contract prices',ws['F'+active]?.v||'','');
  assert(ws['G'+pending].f&&ws['I'+pending].f);
  report.status='PASS';
-}catch(e){report.status='FAIL';report.error=String(e?.stack||e);if(page)await page.screenshot({path:dir+'/failure.png'}).catch(()=>{});throw e}
+}catch(e){report.status='FAIL';report.error=String(e?.stack||e);if(page)console.log('SYNTHETIC_UI_DIAGNOSTIC '+(await page.locator('body').innerText().catch(()=>'' )).slice(0,2500));if(page)await page.screenshot({path:dir+'/failure.png'}).catch(()=>{});throw e}
 finally{fs.writeFileSync(dir+'/report.json',JSON.stringify(report,null,2));if(browser)await browser.close();if(server)server.kill('SIGTERM')}
