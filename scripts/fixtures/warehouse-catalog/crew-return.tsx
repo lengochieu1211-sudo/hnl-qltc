@@ -22,13 +22,19 @@ const forbidden=()=>{throw new Error('Fixture is read-only: no stock or crew wri
 
 function ReturnFixture(){
  const mobile=window.innerWidth<500;
- const editorMode=new URLSearchParams(window.location.search).get('editor')==='1';
+ const params=new URLSearchParams(window.location.search);
+ const editorMode=params.get('editor')==='1';
+ const multi=params.get('multi')==='1';
  // An editor may revise an existing OUT voucher only against real positive stock.
  // These IN rows belong to the fixture, not Firestore/PROD; VIEWER tests are unchanged.
  const [rows,setRows]=React.useState<InventoryItem[]>(() => editorMode ? [
    ...inventory,
    {id:'FLOW-IN-MAT-STOCK',itemKind:'material',type:'in',materialId:'MAT-RETURN',materialName:'Tấm thạch cao Golden Return',unit:'Tấm',quantity:100,date:'2026-11-16',location:'Kho',handler:'Nhập thử'},
    {id:'FLOW-IN-EQUIP-STOCK',itemKind:'equipment',type:'in',materialName:'Máy bắn vít Golden Return',unit:'Cái',quantity:5,date:'2026-11-16',location:'Kho',handler:'Nhập thử'},
+ ] : multi ? [
+   ...inventory,
+   {...inventory[0],id:'FLOW-OUT-MAT-SECOND',quantity:3,date:'2026-11-19',handler:'Người giao mẫu',notes:'Ghi chú thử'},
+   {...inventory[0],id:'FLOW-OUT-MAT-OTHER-TEAM',sourceTeamId:'OTHER-TEAM',quantity:4},
  ] : inventory);
  const [savedCount,setSavedCount]=React.useState(0);
  const updateVoucher=(id:string,changes:Omit<InventoryItem,'id'>)=>{
