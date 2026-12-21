@@ -265,6 +265,6 @@ jobs:
             HNL-QLTC-Windows-DEV.exe
             HNL-QLTC-DEV-Setup.exe
             icon-golden-evidence/**
-            webview2-runtime-evidence/native-titlebar.png
+            webview2-runtime-evidence/classic-more-ellipsis.png
           if-no-files-found: error
           retention-days: 30
