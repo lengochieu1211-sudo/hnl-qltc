@@ -33,6 +33,7 @@ function ReturnFixture(){
    {id:'FLOW-IN-EQUIP-STOCK',itemKind:'equipment',type:'in',materialName:'Máy bắn vít Golden Return',unit:'Cái',quantity:5,date:'2026-11-16',location:'Kho',handler:'Nhập thử'},
  ] : multi ? [
    ...inventory,
+   {...inventory[1],id:'FLOW-OUT-EQUIP-SECOND',quantity:1,date:'2026-11-20'},
    {...inventory[0],id:'FLOW-OUT-MAT-SECOND',quantity:3,date:'2026-11-19',handler:'Người giao mẫu',notes:'Ghi chú thử'},
    {...inventory[0],id:'FLOW-OUT-MAT-OTHER-TEAM',sourceTeamId:'OTHER-TEAM',quantity:4},
  ] : inventory);

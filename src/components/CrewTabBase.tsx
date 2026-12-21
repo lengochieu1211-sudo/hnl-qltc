@@ -4384,9 +4384,9 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                       </div>
                     ) : (
                       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white" data-hnl-team-equipment-table="true">
-                        <table className="w-full min-w-[540px] text-xs text-left">
+                        <table className="w-full min-w-[360px] text-xs text-left">
                           <thead className="bg-slate-100 text-slate-700">
-                            <tr><TableRowNumberHeader tone="soft" /><th className="p-2">Thiết bị</th><th className="p-2">Đơn vị</th><th className="p-2 text-right">Tổng đã cấp</th><th className="p-2 text-right">Số phiếu</th><th className="p-2">Lịch sử phiếu xuất</th></tr>
+                            <tr><TableRowNumberHeader tone="soft" /><th className="p-2">Thiết bị</th><th className="p-2">Đơn vị</th><th className="p-2 text-right">Tổng đã cấp</th></tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
                             {selectedTeamEquipmentIssues.map((line, index) => (
@@ -4394,11 +4394,9 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                                 <TableRowNumberCell index={index} middle />
                                 <td className="p-2 font-extrabold text-slate-900">{line.equipmentName}</td>
                                 <td className="p-2 text-slate-600">{line.unit}</td>
-                                <td className="p-2 text-right font-extrabold text-blue-700">{formatDecimal(line.issuedQty)}</td>
-                                <td className="p-2 text-right text-slate-700">{line.voucherCount}</td>
-                                <td className="p-2">
+                                <td className="p-2 text-right font-extrabold text-blue-700">
                                   <TeamIssuedVoucherHistory kind="equipment" rowKey={line.equipmentKey} unit={line.unit}
-                                    vouchers={line.vouchers} disabled={!roleResolved || !onOpenWarehouseVoucher}
+                                    issuedLabel={formatDecimal(line.issuedQty)} vouchers={line.vouchers} disabled={!roleResolved || !onOpenWarehouseVoucher}
                                     onOpen={openTeamWarehouseVoucher} />
                                 </td>
                               </tr>

@@ -264,12 +264,14 @@ for(const size of [{width:1280,height:800},{width:393,height:852}]) for(const da
  const equipmentTable=modal.locator('[data-hnl-team-equipment-table] table');
  assert.equal(await equipmentTable.locator('tbody [data-hnl-stt="row"]').first().evaluate(el=>getComputedStyle(el).verticalAlign),'middle',label+': only equipment STT vertical center');
  await assertHeaderTone(equipmentTable,label);if(dark)await assertDarkReadable(equipmentTable.locator('thead th'),label+' crew equipment');
- assert.equal(await equipmentTable.locator('thead tr th').first().innerText(),'STT');
+ assert.deepEqual(await equipmentTable.locator('thead tr th').allTextContents(),['STT','Thiết bị','Đơn vị','Tổng đã cấp'],label+': remove count and history columns');
  assert.deepEqual(await equipmentTable.locator('tbody [data-hnl-stt="row"]').allTextContents(),['1']);
  assert(await equipmentTable.evaluate(el=>[...el.tBodies[0].rows].every(row=>row.cells.length===el.tHead.rows[0].cells.length)),label+': equipment STT alignment');
  assert.equal(await page.locator('[data-hnl-team-equipment-voucher-details]').count(),0,label+': single equipment voucher has extra disclosure');
  const equipmentVoucher=page.locator('[data-hnl-team-equipment-voucher="FLOW-OUT-EQUIP-002"]');
- await equipmentVoucher.waitFor({state:'visible'});await equipmentVoucher.click();
+ await equipmentVoucher.waitFor({state:'visible'});
+ assert.equal((await equipmentVoucher.innerText()).trim(),'2',label+': single equipment voucher shows only its issued quantity');
+ await equipmentVoucher.click();
  await page.locator('[data-hnl-fixture-active-tab="warehouse"]').waitFor({state:'visible'});
  const directEquipment=page.locator('[data-hnl-warehouse-direct-voucher="true"]');
  await directEquipment.waitFor({state:'visible',timeout:15000});
@@ -312,6 +314,21 @@ for (const size of [{width:1280,height:800},{width:393,height:852}]) {
  assert.equal(await history.evaluate(el=>el.open),true,label+': history did not restore expanded');
  assert.equal(await page.locator('[data-hnl-fixture-saved-count="true"]').textContent(),'0');
  checks.push({viewport:label,flow:'material-history-exact-voucher-and-expanded-back',result:'PASS'});
+ await page.locator('[data-hnl-crew-equipment-tab="true"]').click();
+ const equipmentHistory=page.locator('[data-hnl-team-equipment-voucher-details]');
+ const equipmentQuantity=equipmentHistory.locator('summary');
+ const secondEquipment=equipmentHistory.locator('[data-hnl-team-equipment-voucher="FLOW-OUT-EQUIP-SECOND"]');
+ assert.equal((await equipmentQuantity.innerText()).trim(),'3',label+': multi-voucher equipment shows only total issued');
+ assert.equal(await secondEquipment.isVisible(),false,label+': equipment history starts closed');
+ await equipmentQuantity.click();
+ await secondEquipment.click();
+ const equipmentDetail=page.locator('[data-hnl-warehouse-direct-voucher="true"]');
+ await equipmentDetail.locator('[data-hnl-warehouse-direct-voucher-id="FLOW-OUT-EQUIP-SECOND"]').waitFor({state:'visible'});
+ await equipmentDetail.locator('[data-hnl-context-back-button="true"]').click();
+ await secondEquipment.waitFor({state:'visible'});
+ assert.equal(await equipmentHistory.evaluate(el=>el.open),true,label+': equipment history restored after Back');
+ assert.equal(await page.locator('[data-hnl-fixture-saved-count="true"]').textContent(),'0');
+ checks.push({viewport:label,flow:'equipment-quantity-exact-voucher-and-expanded-back',result:'PASS'});
  await ctx.close();
 }
 
