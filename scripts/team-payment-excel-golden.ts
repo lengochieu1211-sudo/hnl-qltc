@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import * as XLSX from 'xlsx';
+import {unzipSync,strFromU8} from 'fflate';
+import {appendTeamPaymentSheet,serializeTeamPaymentWorkbook,TEAM_PAYMENT_SHEET} from '../src/utils/teamPaymentExcel';
+import {buildTeamPaymentForm} from '../src/utils/teamPaymentForm';
+import type {TeamPaymentOptions} from '../src/utils/teamPaymentForm';
+
+const t={id:'qa-team',name:'Đội thử',leader:'Đội trưởng',defaultCount:2};
+const fixture={
+  team:t,teams:[t],projectName:'Công trình QA',exportDate:'2026-12-21',
+  rooms:[{id:'R1',roomName:'P101',teamId:t.id,subItems:[{id:'S1',workCategoryId:'CAT-A'}]},{id:'R2',roomName:'P102',teamId:t.id,subItems:[{id:'S2',workCategoryId:'CAT-A'}]}],
+  main:[],
+  children:[
+    {roomId:'R1',roomName:'P101',floorId:'F',floorName:'Tầng 1',teamId:t.id,teamName:t.name,workCategoryId:'CAT-A',workCategoryName:'Trần thạch cao',parentUnit:'m²',subItemId:'S1',name:'Khung',quantity:12,unit:'m²',status:'Đã hoàn thành',inspectionStatus:'Đạt nghiệm thu',targetDate:''},
+    {roomId:'R2',roomName:'P102',floorId:'F',floorName:'Tầng 1',teamId:t.id,teamName:t.name,workCategoryId:'CAT-A',workCategoryName:'Trần thạch cao',parentUnit:'m²',subItemId:'S2',name:'Khung',quantity:8,unit:'m²',status:'Đã hoàn thành',inspectionStatus:'Đạt nghiệm thu',targetDate:''},
+    {roomId:'R2',roomName:'P102',floorId:'F',floorName:'Tầng 1',teamId:t.id,teamName:t.name,workCategoryId:'CAT-A',workCategoryName:'Trần thạch cao',parentUnit:'m²',subItemId:'S4',name:'Khung',quantity:50,unit:'m²',status:'Chưa làm',inspectionStatus:'Chưa nghiệm thu',targetDate:''},
+    {roomId:'R2',roomName:'=1+1',floorId:'F',floorName:'Tầng 1',teamId:t.id,teamName:t.name,workCategoryId:'CAT-A',workCategoryName:'Trần thạch cao',parentUnit:'m²',subItemId:'S3',name:'Khung',quantity:99,unit:'m',status:'Đã hoàn thành',inspectionStatus:'Chưa nghiệm thu',targetDate:''}
+  ],
+} as unknown as TeamPaymentOptions;
+const form=buildTeamPaymentForm(fixture);
+const find=(value:string)=>form.rows.findIndex(r=>r.includes(value))+1;
+const leaf=form.kinds.indexOf('item')+1;
+const unstarted=find('Khung (Chưa thi công)');
+const other=form.kinds.lastIndexOf('item')+1;
+const advance=find('TỔNG GIÁ TRỊ ĐÃ ỨNG KỲ TRƯỚC:');
+const final=find('GIÁ TRỊ ĐƯỢC THANH TOÁN KỲ NÀY');
+const gross=find('TỔNG GIÁ TRỊ');
+const wb=XLSX.utils.book_new();
+for(let i=1;i<=9;i++){
+  const ws=XLSX.utils.aoa_to_sheet([['Original',i],['Formula',i*2]]);
+  ws.B2.f='B1*2';ws.B2.z='#,##0.00';
+  XLSX.utils.book_append_sheet(wb,ws,'Original '+i);
+}
+const layout=appendTeamPaymentSheet(wb,fixture);
+assert.equal(wb.SheetNames.length,10);
+assert.equal(wb.SheetNames[9],TEAM_PAYMENT_SHEET);
+const ws=wb.Sheets[TEAM_PAYMENT_SHEET];
+assert.equal(ws['E'+leaf].v,20);
+assert.match(ws['E'+leaf].f||'',/COUNTIF.*SUM/);
+assert.equal(ws['E'+other].v,99);
+assert.equal(ws['F'+leaf].v,'');
+assert.equal(ws['H'+leaf].v,0.9);
+assert.equal(ws['E'+unstarted].v,50);
+assert.equal(ws['H'+unstarted].v,0);
+assert.equal(ws['G'+unstarted].v,0);
+assert.equal(ws['I'+unstarted].v,0);
+assert.equal(ws['F'+advance]?.v,'');
+assert.equal(ws['G'+advance]?.v,'');
+assert.equal(ws['G'+final].v,'');
+assert.match(ws['G'+final].f||'',/ROUND\(G\d+,-3\)/);
+assert.match(ws['G'+gross].f||'',/SUMIF\(J/);
+assert.equal(ws['G'+gross].v,'');
+assert.equal(ws['I'+other].v,'');
+assert.equal(ws['!cols']?.[9].hidden,true);
+assert.equal(ws['B'+(other+1)].f,undefined);
+assert.match(String(ws['B'+(other+1)].v),/=1\+1/);
+const unstyled=unzipSync(new Uint8Array(XLSX.write(wb,{bookType:'xlsx',type:'array'})));
+const bytes=serializeTeamPaymentWorkbook(wb,layout);
+const styled=unzipSync(bytes);
+for(let i=1;i<=9;i++)assert.deepEqual(unstyled['xl/worksheets/sheet'+i+'.xml'],styled['xl/worksheets/sheet'+i+'.xml']);
+const xml=strFromU8(styled['xl/worksheets/sheet10.xml']);
+assert.match(xml,/showGridLines="0"/);
+assert.match(xml,/fitToPage="1"/);
+assert.match(xml,/orientation="portrait"/);
+assert.match(xml,/hidden="true"|hidden="1"/);
+assert.match(xml,/r="G\d+" s="\d+"/);
+const reloaded=XLSX.read(bytes,{type:'array',cellFormula:true,cellStyles:true});
+assert.equal(reloaded.SheetNames[9],TEAM_PAYMENT_SHEET);
+assert.equal(reloaded.Sheets[TEAM_PAYMENT_SHEET]['E'+leaf].v,20);
+assert.match(reloaded.Sheets[TEAM_PAYMENT_SHEET]['G'+final].f||'',/ROUND/);
+assert.equal(reloaded.Sheets['Original 1'].B2.f,'B1*2');
+console.log('Team payment XLSX round-trip, formulas, actual sheet style and 9 original sheet XML checks PASS');

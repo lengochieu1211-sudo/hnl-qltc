@@ -11,7 +11,8 @@ import { computeTeamEquipmentIssues, computeUnassignedTeamEquipmentIssues } from
 import { calculateStockSummary, resolveNormMaterialId } from './inventoryUtils';
 import { createWarehouseDisplayNames } from './warehouseDisplayName';
 import { formatDateDDMMYYYY, formatDateTime, toLocalDateInputValue } from './dateFormatter';
-import { saveWorkbookFile } from './fileExport';
+import { saveWorkbookFile, saveBlobToDownloads } from './fileExport';
+import { appendTeamPaymentSheet, serializeTeamPaymentWorkbook } from './teamPaymentExcel';
 import { getCrewShiftCounts } from './crewUtils';
 import type { WorkVolumeTeamFilter } from './workVolumeTeamScope';
 import { computeWorkVolumeDetailBreakdown } from './workVolumeComputation';
@@ -1409,8 +1410,19 @@ export function exportTeamStatisticsToExcel(params: {
 
     const safeProj = projectNameStr.replace(/[^a-zA-Z0-9_ -]/g, '');
     const safeTeam = team.name.replace(/[^a-zA-Z0-9_ -]/g, '');
-    return saveWorkbookFile(wb, `ThongKeDoiThiCong_${safeProj}_${safeTeam}_${Date.now()}.xlsx`);
-    return;
+    const fileName = `ThongKeDoiThiCong_${safeProj}_${safeTeam}_${Date.now()}.xlsx`;
+    if (targetTeams.length !== 1) return saveWorkbookFile(wb, fileName);
+    // Payment uses the same selected team and existing structure-scoped room data.
+    // Never export project contract prices as team rates.
+    const payment = appendTeamPaymentSheet(wb, {
+      team, teams: params.teams, rooms: params.roomProgressList,
+      main: stat.teamRoomDetails || [], children: stat.teamSubItemDetails || [],
+      projectName: projectNameStr, exportDate: toLocalDateInputValue(new Date()),
+    });
+    const bytes = serializeTeamPaymentWorkbook(wb, payment);
+    return saveBlobToDownloads(new Blob([Uint8Array.from(bytes)], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    }), fileName);
   }
 
   // Multi-team report: preserve six existing views and add two equipment read-only sheets,

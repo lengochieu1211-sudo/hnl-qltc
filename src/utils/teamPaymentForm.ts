@@ -1,0 +1,108 @@
+import type { RoomProgressItem, TeamInfo, TeamRoomDetail } from '../types';
+import type { TeamSubItemDetail } from './teamUtils';
+import {buildTeamPaymentGroups,type PaymentBasis} from './teamPaymentModel.ts';
+import type {PaymentRowKind} from './teamPaymentXlsxStyle';
+
+export type TeamPaymentOptions={
+  team:TeamInfo; teams:TeamInfo[]; rooms:RoomProgressItem[];
+  main:TeamRoomDetail[]; children:TeamSubItemDetail[]; projectName:string;
+  exportDate:string; basis?:PaymentBasis;
+};
+const roman=(n:number)=>{if(n>3999)return String(n);const pairs:[number,string][]=[[1000,'M'],[900,'CM'],[500,'D'],[400,'CD'],[100,'C'],[90,'XC'],[50,'L'],[40,'XL'],[10,'X'],[9,'IX'],[5,'V'],[4,'IV'],[1,'I']];let s='';for(const [v,r] of pairs)while(n>=v){s+=r;n-=v;}return s;};
+const basisLabel={inspected:'đã hoàn thành và đạt nghiệm thu',constructed:'đã hoàn thành',assigned:'được giao',started:'được giao (chưa thi công/chưa xác nhận: 0%)'};
+type CellValue=string|number;
+type Formula={cell:string;formula:string;value:number|string};
+const serialDate=(date:string)=>{
+  const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if(!m)throw new Error('Ngày xuất Thanh Toán không hợp lệ.');
+  const epoch=Date.UTC(+m[1],+m[2]-1,+m[3]);const check=new Date(epoch);
+  if(check.toISOString().slice(0,10)!==date)throw new Error('Ngày xuất Thanh Toán không hợp lệ.');
+  return epoch/86400000+25569;
+};
+
+/** Attach one independent nine-column payment form to an existing single-team workbook. */
+export function buildTeamPaymentForm(opts:TeamPaymentOptions){
+  const basis=opts.basis||'started';
+  const groups=buildTeamPaymentGroups({...opts,basis});
+  const rows:CellValue[][]=[],kinds:PaymentRowKind[]=[],heights:number[]=[],merges:Array<{s:{r:number;c:number};e:{r:number;c:number}}>=[],formulas:Formula[]=[];
+  const push=(kind:PaymentRowKind,cells:CellValue[],height=22)=>{
+    rows.push([...cells,...Array(Math.max(0,10-cells.length)).fill('')]);kinds.push(kind);heights.push(height);return rows.length;
+  };
+  const merge=(r:number,a:number,b:number)=>merges.push({s:{r:r-1,c:a},e:{r:r-1,c:b}});
+  const f=(cell:string,formula:string,value:number|string='')=>formulas.push({cell,formula,value});
+  const title=push('title',['PHIẾU XÁC ĐỊNH GIÁ TRỊ TẠM ỨNG'],33);merge(title,0,8);
+  const date=push('date',['','Đợt:','','Ngày:',serialDate(opts.exportDate)],24);merge(date,4,5);
+  let r=push('meta',['Công trình: '+opts.projectName],25);merge(r,0,8);
+  r=push('meta',['Hạng mục: Theo chi tiết công việc của đội'],23);merge(r,0,8);
+  r=push('meta',['Đội thi công: '+opts.team.name+(opts.team.leader&&opts.team.leader!==opts.team.name?' – '+opts.team.leader:'')],25);merge(r,0,8);
+  r=push('note',['KL theo nhóm '+basisLabel[basis]+' trong phạm vi lọc. '+(basis==='started'?'Dòng chưa thi công giữ KL giao để theo dõi, không tính giá trị lũy kế khi tỷ lệ = 0%. ':'')+'Ô vàng: kiểm tra KL, nhập KL kỳ này, đơn giá đội, tỷ lệ và đã ứng kỳ trước (0 nếu không có).'],basis==='started'?45:31);merge(r,0,8);
+  const headerRow=push('header',['STT','Mô tả','ĐVT','Khối lượng kỳ này','Khối lượng lũy kế','Đơn giá (VNĐ)','Thành tiền (VNĐ)','%','Thanh toán (VNĐ)'],38);
+  const start=headerRow+1;
+  for(const [gi,g] of groups.entries()){
+    const groupRow=push('group',[roman(gi+1),g.name,g.parentUnit],Math.max(25,14+Math.ceil(g.name.length/50)*11));
+    const groupStart=rows.length+1;
+    for(const [ii,item] of g.items.entries()){
+      const itemRow=push('item',[ii+1,item.name,item.unit,'','','','',item.defaultRate,'','PAY'],Math.max(24,14+Math.ceil(item.name.length/50)*11));
+      const first=rows.length+1;
+      for(const d of item.details)push('detail',['',d.label,item.unit,'',d.quantity??''],Math.max(21,11+Math.ceil(d.label.length/50)*11));
+      const last=rows.length;
+      const count=item.details.length;
+      const known=item.details.every(d=>d.quantity!==null);
+      const total=known?item.details.reduce((s,d)=>s+(d.quantity??0),0):'';
+      f('D'+itemRow,'IF(COUNT(D'+first+':D'+last+')=0,"",SUM(D'+first+':D'+last+'))');
+      f('E'+itemRow,'IF(AND(COUNT(E'+first+':E'+last+')='+count+',COUNTIF(E'+first+':E'+last+',"<0")=0),SUM(E'+first+':E'+last+'),"")',total);
+      const initiallyZero=item.defaultRate===0||total===0;
+      f('G'+itemRow,amountFormula(itemRow,item.defaultRate===0),initiallyZero?0:'');
+      f('I'+itemRow,paidFormula(itemRow),initiallyZero?0:'');
+    }
+    const groupEnd=rows.length;
+    const knownZero=g.items.every(i=>i.defaultRate===0||i.details.every(d=>d.quantity===0));
+    f('G'+groupRow,subtotalFormula('G',groupStart,groupEnd),knownZero?0:'');
+    f('I'+groupRow,subtotalFormula('I',groupStart,groupEnd),knownZero?0:'');
+  }
+  if(!groups.length){r=push('note',['Chưa có khối lượng đủ định danh cho đội trong phạm vi xuất.']);merge(r,0,8);}
+  const extrasGroup=push('group',[roman(groups.length+1),'PHÁT SINH KHÁC']);
+  for(let i=1;i<=4;i++){
+    const row=push('extra',[i,'','','','','','',1,'','PAY'],25);
+    f('E'+row,'IF(ISNUMBER(D'+row+'),D'+row+',"")');
+    f('G'+row,'IF(AND(B'+row+'="",C'+row+'="",D'+row+'="",E'+row+'="",F'+row+'=""),0,IF(AND(B'+row+'<>"",C'+row+'<>"",ISNUMBER(E'+row+'),E'+row+'>=0,ISNUMBER(F'+row+'),F'+row+'>=0),E'+row+'*F'+row+',""))',0);
+    f('I'+row,paidFormula(row),0);
+  }
+  const end=rows.length;
+  f('G'+extrasGroup,subtotalFormula('G',extrasGroup+1,end),0);
+  f('I'+extrasGroup,subtotalFormula('I',extrasGroup+1,end),0);
+  const totalFormula=(c:string)=>subtotalFormula(c,start,end);
+  const allZero=groups.every(g=>g.items.every(i=>i.defaultRate===0||i.details.every(d=>d.quantity===0)));
+  const total=push('total',['','TỔNG GIÁ TRỊ','','','','','','',''],26);
+  f('G'+total,totalFormula('G'),allZero?0:'');f('I'+total,totalFormula('I'),allZero?0:'');
+  push('spacer',[],11);
+  const advance=push('summaryInput',['','TỔNG GIÁ TRỊ ĐÃ ỨNG KỲ TRƯỚC:'],25);merge(advance,1,5);
+  const cumulative=push('summary',['','GIÁ TRỊ LŨY KẾ'],25);merge(cumulative,1,5);
+  f('G'+cumulative,'IF(ISNUMBER(G'+total+'),G'+total+',"")',allZero?0:'');
+  const retained=push('summary',['','GIÁ TRỊ GIỮ LẠI'],25);merge(retained,1,5);
+  f('G'+retained,'IF(AND(ISNUMBER(G'+total+'),ISNUMBER(I'+total+')),G'+total+'-I'+total+',"")',allZero?0:'');
+  const due=push('summary',['','TỔNG GIÁ TRỊ THỰC HIỆN ĐẾN KỲ NÀY'],25);merge(due,1,5);
+  f('G'+due,'IF(AND(ISNUMBER(I'+total+'),ISNUMBER(G'+advance+'),G'+advance+'>=0),I'+total+'-G'+advance+',"")');
+  const final=push('summaryFinal',['','GIÁ TRỊ ĐƯỢC THANH TOÁN KỲ NÀY'],28);merge(final,1,5);
+  f('G'+final,'IF(ISNUMBER(G'+due+'),ROUND(G'+due+',-3),"")');
+  const check=push('note',[''],28);merge(check,0,8);
+  f('A'+check,'IF(NOT(ISNUMBER(I'+total+')),"Cần điền đủ khối lượng, đơn giá và tỷ lệ hợp lệ.",IF(OR(NOT(ISNUMBER(G'+advance+')),G'+advance+'<0),"Cần nhập giá trị đã ứng kỳ trước (0 nếu chưa ứng).",IF(G'+due+'<0,"Đã ứng vượt giá trị lũy kế; kiểm tra trước khi thanh toán.","")))',allZero?'Cần nhập giá trị đã ứng kỳ trước (0 nếu chưa ứng).':'Cần điền đủ khối lượng, đơn giá và tỷ lệ hợp lệ.');
+  const signed=push('meta',['','','','','','Ngày','',serialDate(opts.exportDate)],24);merge(signed,7,8);
+  const signature=push('signature',['ĐỘI THI CÔNG','','KẾ TOÁN','','GIÁM SÁT','','','GIÁM ĐỐC'],26);
+  merge(signature,0,1);merge(signature,2,3);merge(signature,4,6);merge(signature,7,8);
+  push('spacer',[],70);
+  const signatureNames=push('signature',[opts.team.leader||opts.team.name,'','','','','','',''],24);
+  merge(signatureNames,0,1);merge(signatureNames,2,3);merge(signatureNames,4,6);merge(signatureNames,7,8);
+  return {rows,kinds,heights,merges,formulas,headerRow,signatureDateRow:signed};
+}
+function subtotalFormula(c:string,start:number,end:number){
+  const marker='J'+start+':J'+end, amounts=c+start+':'+c+end;
+  return 'IF(SUMPRODUCT(--('+marker+'="PAY"),--ISNUMBER('+amounts+'))=COUNTIF('+marker+',"PAY"),SUMIF('+marker+',"PAY",'+amounts+'),"")';
+}
+function amountFormula(r:number,notStarted:boolean){
+  const normal='IF(AND(ISNUMBER(E'+r+'),E'+r+'=0,F'+r+'=""),0,IF(AND(ISNUMBER(E'+r+'),E'+r+'>=0,ISNUMBER(F'+r+'),F'+r+'>=0),E'+r+'*F'+r+',""))';
+  // Assigned quantities on unstarted rows are informational. Do not treat
+  // them as work performed or retained payment, even if a price is entered.
+  return notStarted?'IF(AND(ISNUMBER(H'+r+'),H'+r+'=0),0,'+normal+')':normal;
+}
+function paidFormula(r:number){return 'IF(AND(ISNUMBER(G'+r+'),ISNUMBER(H'+r+'),H'+r+'>=0,H'+r+'<=1),G'+r+'*H'+r+',"")';}

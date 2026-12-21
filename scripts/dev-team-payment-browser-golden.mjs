@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {spawn} from 'node:child_process';
+import {chromium} from 'playwright';
+import * as XLSX from 'xlsx';
+const project='demo-hnl-qltc-dev',pid='qa-isolated-team-payment-project',web='http://127.0.0.1:4179';
+assert.equal(process.env.DEV_AUTO_TEST_ENV,'isolated-emulator');
+assert.equal(process.env.VITE_APP_ENV,'DEV');
+assert.equal(process.env.VITE_USE_FIREBASE_EMULATORS,'true');
+assert.equal(process.env.VITE_FIREBASE_EMULATOR_PROJECT_ID,project);
+const env={...process.env,VITE_APP_ENV:'DEV',VITE_USE_FIREBASE_EMULATORS:'true',VITE_FIREBASE_EMULATOR_PROJECT_ID:project,VITE_FIREBASE_EMULATOR_HOST:'127.0.0.1',VITE_RUNTIME_BACKEND:'firebase-only'};
+for(const k of Object.keys(env)) if(/^VITE_(FIREBASE_API_KEY|FIREBASE_AUTH_DOMAIN|FIREBASE_APP_ID|R2_GATEWAY_URL|HNL_AI_GATEWAY_URL)$/.test(k)) delete env[k];
+const root='http://127.0.0.1:8080/v1/projects/'+project+'/databases/(default)/documents';
+const headers={Authorization:'Bearer owner','Content-Type':'application/json'};
+const encode=v=>v===null?{nullValue:null}:typeof v==='string'?{stringValue:v}:typeof v==='boolean'?{booleanValue:v}:Number.isInteger(v)?{integerValue:String(v)}:{doubleValue:v};
+const decode=v=>v? v.integerValue!==undefined?Number(v.integerValue):v.doubleValue??v.stringValue??v.booleanValue??null:null;
+const docPath=(c,id)=>'projects/'+pid+'/'+c+'/'+id;
+async function seed(path,data){const res=await fetch(root+'/'+path,{method:'PATCH',headers,body:JSON.stringify({fields:Object.fromEntries(Object.entries(data).map(([k,v])=>[k,encode(v)]))})});assert(res.ok,'Fixture seed failed '+path+' '+res.status+' '+await res.text())}
+async function get(path){const res=await fetch(root+'/'+path,{headers});if(res.status===404)return null;assert(res.ok,'fixture read '+res.status);const j=await res.json();return Object.fromEntries(Object.entries(j.fields||{}).map(([k,v])=>[k,decode(v)]))}
+async function ledger(){const r=await fetch(root+'/projects/'+pid+'/inventory?pageSize=100',{headers});assert(r.ok);const j=await r.json();assert(!j.nextPageToken);return (j.documents||[]).map(d=>Object.fromEntries(Object.entries(d.fields||{}).map(([k,v])=>[k,decode(v)])))}
+const dir='runtime-evidence/dev-team-payment';fs.mkdirSync(dir,{recursive:true});
+const report={status:'PENDING',project,checks:[]};
+function pass(name,got,want){assert.deepEqual(got,want,name);report.checks.push(name);console.log('PASS '+name)}
+let server,browser,page;const dialogs=[];
+
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+try{
+ server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','4179','--strictPort'],{env,stdio:'ignore'});
+ let up=false;for(let i=0;i<120;i++){try{if((await fetch(web)).ok){up=true;break}}catch{}await wait(250)}assert(up,'Vite startup');
+ browser=await chromium.launch();const context=await browser.newContext({viewport:{width:1440,height:900}});
+ await context.route('**/*',r=>{try{const h=new URL(r.request().url()).hostname;return ['localhost','127.0.0.1'].includes(h)?r.continue():r.abort()}catch{return r.abort()}});
+ page=await context.newPage();page.on('dialog',async d=>{dialogs.push(d.message());await d.accept()});
+ await page.goto(web);await page.locator('[data-hnl-dev-test-role="ADMIN"]').click({timeout:60000});
+ await page.locator('[data-hnl-auth-gate="signed-out"]').waitFor({state:'hidden',timeout:60000});
+ const who=await page.evaluate(async()=>{const {auth,FIREBASE_EMULATOR_ENABLED,FIREBASE_EMULATOR_PROJECT_ID}=await import('/src/lib/firebaseBase.ts');return {uid:auth.currentUser?.uid,email:auth.currentUser?.email,project:auth.app.options.projectId,emulator:FIREBASE_EMULATOR_ENABLED,envProject:FIREBASE_EMULATOR_PROJECT_ID}});
+ assert(who.uid);assert.equal(who.email,'admin@hnl.test');assert.equal(who.project,project);assert.equal(who.envProject,project);assert(who.emulator);
+ const uid=who.uid;await seed('projects/'+pid,{id:pid,name:'QA Isolated Team Payment',ownerUid:uid,ownerEmail:who.email,createdAt:Date.now(),updatedAt:Date.now()});
+
+ const team={id:'TEAM-QA-PAY',name:'Đội QA Thanh Toán',leader:'QA',defaultCount:2};
+ const category={id:'CAT-QA',workCategoryId:'CAT-QA',title:'Trần QA',floor:'Tầng QA',floorId:'F-QA',category:'Trần',unit:'m²',planned:70,actual:0,unitPrice:987654,status:'Đang thi công'};
+ const floor={id:'F-QA',floorName:'Tầng QA',imageUrl:'',uploadedAt:'2026-12-21'};
+ const room=(id,qty,status)=>({id,floorId:floor.id,floorName:floor.floorName,roomName:id,workCategory:category.title,workCategoryId:category.id,teamId:team.id,assignedTeam:team.name,workVolume:qty,volumeUnit:'m²',x:10,y:10,width:10,height:10,frameStatus:status,boardStatus:'Chưa làm',subItems:[{id:'SUB-'+id,name:'Lắp khung',category:category.title,workCategoryId:category.id,status,inspectionStatus:'Chưa nghiệm thu',teamId:team.id,assignedTeam:team.name,workVolume:qty,volumeUnit:'m²'}]});
+ const payload={inventory:[],materialNorms:[],workVolumes:[category],floorPlans:[floor],defects:[],roomProgressList:[room('QA-R101',12,'Đang làm'),room('QA-R102',8,'Đã hoàn thành'),room('QA-R103',50,'Chưa làm')],checklist:[],crewRecords:[],teams:[team]};
+ await page.evaluate(async({pid,payload})=>{
+   const {saveProjectToCloud,auth,FIREBASE_EMULATOR_ENABLED}=await import('/src/lib/firebaseBase.ts');
+   if(!FIREBASE_EMULATOR_ENABLED||auth.app.options.projectId!=='demo-hnl-qltc-dev')throw Error('NOT_EMULATOR');
+   await saveProjectToCloud({id:pid,name:'QA Isolated Team Payment',payload});
+ },{pid,payload});
+ await page.evaluate(id=>{sessionStorage.setItem('active_project_id',id);localStorage.setItem('active_project_id',id)},pid);await page.reload();
+ await page.locator('[data-hnl-nav-surface="desktop"] [data-hnl-nav-tab="crew"]').click({timeout:90000});
+ await page.locator('#crew-subtab-navigation button').nth(1).click({timeout:90000});
+ await page.getByText(team.name,{exact:true}).first().waitFor({timeout:90000});
+ await page.locator('[data-hnl-team-statistics-action] button').first().click({timeout:60000});
+ await page.locator('[data-hnl-team-statistics-excel]').waitFor({timeout:60000});
+ await page.screenshot({path:dir+'/team-statistics.png'});
+ const downloadPromise=page.waitForEvent('download',{timeout:60000});
+ await page.locator('[data-hnl-team-statistics-excel]').click();
+ const download=await downloadPromise;
+ const out=dir+'/team-payment.xlsx';await download.saveAs(out);
+ assert(fs.statSync(out).size>2000);
+ const wb=XLSX.read(fs.readFileSync(out),{type:'buffer',cellFormula:true,cellStyles:true});
+ pass('Ten worksheets and last payment',[wb.SheetNames.length,wb.SheetNames.at(-1)],[10,'Thanh Toán']);
+ const ws=wb.Sheets['Thanh Toán'];
+ const find=(value)=>Number(Object.keys(ws).find(k=>/^B\d+$/.test(k)&&ws[k].v===value)?.slice(1));
+ const active=find('Lắp khung'),pending=find('Lắp khung (Chưa thi công)');
+ assert(active>0&&pending>0,'Expected independent item rate rows, got '+JSON.stringify(XLSX.utils.sheet_to_json(ws,{header:1})));
+ pass('Started plus completed quantities and default rate',[ws['E'+active].v,ws['H'+active].v],[20,0.9]);
+ pass('Not started assigned quantity zero rate and zero amounts',[ws['E'+pending].v,ws['H'+pending].v,ws['G'+pending].v,ws['I'+pending].v],[50,0,0,0]);
+ pass('No copied contract prices',[ws['F'+active]?.v||'',ws['F'+pending]?.v||''],['','']);
+ assert(ws['G'+pending].f&&ws['I'+pending].f);
+ report.status='PASS';
+}catch(e){report.status='FAIL';report.error=String(e?.stack||e);if(page)await page.screenshot({path:dir+'/failure.png'}).catch(()=>{});throw e}
+finally{fs.writeFileSync(dir+'/report.json',JSON.stringify(report,null,2));if(browser)await browser.close();if(server)server.kill('SIGTERM')}
