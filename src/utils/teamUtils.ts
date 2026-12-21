@@ -1,7 +1,7 @@
 import { TeamInfo, RoomProgressItem, DefectItem, CrewRecord, FloorPlan, TeamRoomDetail, RoomSubItem, WorkVolume } from '../types';
 import { normalizeUnit } from './unitUtils';
 import { getCrewShiftCounts } from './crewUtils';
-import type { TeamRateItem } from './projectTeamRates';
+import { makeTeamRateStageRef, type TeamRateItem } from './projectTeamRates';
 import { isActiveRecord, canonicalWorkCategoryId, getCanonicalRoomCategoryEntries, resolveAuthoritativeWorkVolumeRef, resolveWorkVolumeRef } from './linkageIntegrity';
 
 /**
@@ -137,6 +137,7 @@ export function getProjectTeamRateItems(rooms: RoomProgressItem[], workVolumes: 
       allSubItems.map(sub=>({
         workCategoryId:category.id, workCategoryName:category.name, name:sub.name,
         unit:normalizeUnit(sub.volumeUnit)||normalizeUnit(category.unit),
+        stageRef:makeTeamRateStageRef(room.id,sub.id),
       }))));
 }
 

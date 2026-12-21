@@ -138,7 +138,8 @@ interface CrewTabProps {
   onDeleteMultipleCrewRecords?: (ids: string[]) => void;
   onCopyCrewRecordsFromDate: (sourceDate: string, targetDate: string) => void;
   onOpenTeamRateSheet?: () => void;
-  loadTeamPaymentRates?: (date: string) => Promise<ReadonlyMap<string, number>>;
+  loadTeamPaymentRates?: () => Promise<ReadonlyMap<string, number>>;
+  teamRateRefreshKey?: number;
   onOpenExportPdf?: () => void;
   onExportExcel?: () => void;
   /** Open a current-project source voucher by immutable ID; navigation only. */
@@ -272,6 +273,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
   onCopyCrewRecordsFromDate,
   onOpenTeamRateSheet,
   loadTeamPaymentRates,
+  teamRateRefreshKey,
   onOpenExportPdf,
   onExportExcel,
   onOpenWarehouseVoucher,
@@ -1641,7 +1643,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
     if (teamName && paymentExportDate && roleResolved && userRole === 'ADMIN' && loadTeamPaymentRates
         && teams.filter(t=>isTeamMatch(teamName,t)).length === 1) {
       try {
-        paymentUnitRates = await loadTeamPaymentRates(paymentExportDate);
+        paymentUnitRates = await loadTeamPaymentRates();
       } catch (error) {
         if (error instanceof DOMException && error.name === 'AbortError') return;
         if (!await confirmAsync('Chưa tải được bảng giá dự án. Xuất Excel với cột Đơn giá để trống?', {
@@ -4016,7 +4018,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                       <LazyCrewTeamPaymentPreview key={JSON.stringify([projectId,team.id,currentUserUid])}
                         team={team} teams={teams} rooms={structureScopedRooms}
                         main={stat.teamRoomDetails || []} children={stat.teamSubItemDetails || []}
-                        projectName={projectName || 'Công Trình'} loadRates={loadTeamPaymentRates} />
+                        projectName={projectName || 'Công Trình'} loadRates={loadTeamPaymentRates} refreshKey={teamRateRefreshKey} />
                     </React.Suspense>
                   ) : <p role="alert" className="text-[13px] text-amber-800">Tên đội chưa xác định được duy nhất. Kiểm tra danh mục đội trước khi xem hoặc tải bảng Thanh toán.</p>
                 )}
