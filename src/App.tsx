@@ -8452,6 +8452,13 @@ function AuthenticatedApp() {
     ? JSON.stringify([activeProjectId,teamRateUid]) : '';
   teamRateAccessRef.current = teamRateScope;
   const openTeamRateSheet = teamRateScope ? () => setTeamRateSheetScope(teamRateScope) : undefined;
+  const renderTeamRateRestore = teamRateScope ? () => (
+    <React.Suspense fallback={<p role="status" className="text-xs">Đang mở khôi phục đơn giá…</p>}>
+      <ProjectTeamRateSheet key={teamRateScope} projectId={activeProjectId} uid={teamRateUid} projectName={projectName}
+        rooms={roomProgressList} floorPlans={floorPlans} workVolumes={computedWorkVolumes} restoreInline
+        onClose={()=>undefined} />
+    </React.Suspense>
+  ) : undefined;
   const loadTeamPaymentRates = teamRateScope ? async () => {
     const scopeStillActive = () => teamRateAccessRef.current === teamRateScope
       && activeProjectIdRef.current === activeProjectId && getCurrentRealFirebaseUser()?.uid === teamRateUid;
@@ -8565,6 +8572,7 @@ function AuthenticatedApp() {
             onClose={() => setIsProjectManagerOpen(false)} 
             activeProjectId={activeProjectId}
             buildCanonicalActiveBackupSnapshot={buildFirebaseOnlyCanonicalBackupSnapshot}
+            renderTeamRateRestore={renderTeamRateRestore}
             initialTab={projectManagerInitialTab}
             userRole={currentUserRole}
             autoSyncEnabled={autoSyncEnabled}
@@ -9196,6 +9204,7 @@ function AuthenticatedApp() {
                   onClose={() => undefined}
                   activeProjectId={activeProjectId}
                   buildCanonicalActiveBackupSnapshot={buildFirebaseOnlyCanonicalBackupSnapshot}
+                  renderTeamRateRestore={renderTeamRateRestore}
                   initialTab="sync"
                   userRole={currentUserRole}
                   autoSyncEnabled={autoSyncEnabled}

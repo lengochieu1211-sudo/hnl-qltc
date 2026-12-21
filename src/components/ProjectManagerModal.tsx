@@ -86,6 +86,7 @@ interface ProjectManagerModalProps {
   handleExportAllJson?: () => void;
   handleImportAllJson?: (e: React.ChangeEvent<HTMLInputElement>) => void;
   fullAppData?: any;
+  renderTeamRateRestore?: () => React.ReactNode;
   buildCanonicalActiveBackupSnapshot?: (projectId: string) => Promise<Record<string, any>>;
   onRestoreData?: (
     data: any,
@@ -128,6 +129,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
   onRequestLocalAllFilePermission,
   fullAppData,
   buildCanonicalActiveBackupSnapshot,
+  renderTeamRateRestore,
   onRestoreData,
   autosaveVersions = [],
   onRestoreAutoSaveVersion,
@@ -148,6 +150,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
   const orderSyncError=Boolean(warehouseOrderSync?.cloudError||warehouseOrderSync?.saveError);
   const orderWaiting=Boolean(warehouseOrderSync?.pendingCount);
   const canBackup = canManageBackups(effectiveRole);
+  const [showRateRestore, setShowRateRestore] = useState(false);
   const hasDriveBackend = !FIREBASE_ONLY_RUNTIME && Boolean(onDriveSyncUpAll && onDriveSyncDownAll);
 
   const [projects, setProjects] = useState<ProjectInfo[]>(getProjectsList);
@@ -3477,6 +3480,14 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                     <input type="file" accept=".json" className="hidden" onChange={handleImportJsonForScope} />
                   </label>
                 </div>
+
+                {renderTeamRateRestore && <details className="text-xs text-slate-700"
+                  onToggle={e=>{if(e.currentTarget.open)setShowRateRestore(true);}}>
+                  <summary className="hnl-native-disclosure cursor-pointer py-2 font-semibold" data-hnl-open-rate-restore-from-project-backup>
+                    Khôi phục đơn giá thiếu từ JSON
+                  </summary>
+                  {showRateRestore && renderTeamRateRestore()}
+                </details>}
 
                 <div className="group pt-2 border-t border-slate-100">
                   <div className="select-none flex items-center justify-between text-[11px] font-bold text-slate-700">
