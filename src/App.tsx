@@ -684,6 +684,7 @@ function AuthenticatedApp() {
   const [isExportPdfOpen, setIsExportPdfOpen] = useState(false);
   const [teamRateSheetScope, setTeamRateSheetScope] = useState('');
   const [teamRateRefreshKey,setTeamRateRefreshKey] = useState(0);
+  const [teamAdvanceDrafts,setTeamAdvanceDrafts] = useState<ReadonlyMap<string,import('./utils/teamPaymentAdvance').TeamAdvanceDraft>>(()=>new Map());
   const teamRateAccessRef = useRef('');
   useEffect(() => { setTeamRateSheetScope(''); }, [activeProjectId]);
   const [isMaterialNormOpen, setIsMaterialNormOpen] = useState(false);
@@ -8952,6 +8953,8 @@ function AuthenticatedApp() {
               onOpenTeamRateSheet={openTeamRateSheet}
               loadTeamPaymentRates={loadTeamPaymentRates}
               teamRateRefreshKey={teamRateRefreshKey}
+              teamAdvanceDrafts={teamAdvanceDrafts}
+              onTeamAdvanceDraftChange={(key,draft)=>setTeamAdvanceDrafts(previous=>new Map(previous).set(key,draft))}
               projectName={projectName}
               projectLocation={projectLocation}
               contractorName={contractorName}
