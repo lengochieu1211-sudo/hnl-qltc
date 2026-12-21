@@ -89,7 +89,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
     <div data-hnl-payment-heading className="flex min-w-0 flex-wrap items-start justify-between gap-2 rounded-xl border border-indigo-100 bg-indigo-50 p-3 text-slate-800 lg:flex-nowrap lg:items-end lg:gap-3 lg:border-0 lg:bg-transparent lg:p-0">
       <div className="min-w-0">
         <h3 className="text-sm font-bold text-slate-900">Phiếu tạm ứng</h3>
-        <p className="mt-0.5">{team.name} · {date.split('-').reverse().join('/')} · Tạm tính</p>
+        <p className="mt-0.5">{team.name} · Tạm tính</p>
       </div>
       <button type="button" disabled={loading} onClick={()=>{setDate(teamRateVietnamDate());setRetry(n=>n+1);}}
         className="min-h-11 shrink-0 whitespace-nowrap rounded-lg border border-indigo-200 bg-white px-3 text-[12px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50">Tải lại giá</button>

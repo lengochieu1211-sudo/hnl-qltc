@@ -309,6 +309,8 @@ try{
     await grid.locator('[data-hnl-payment-preview-kind="summaryFinal"] [data-hnl-payment-preview-col="G"]').innerText(),
     await preview.locator('input, select, textarea').count()],['0%','0','2.250.000',1]);
   pass('Compact payment title',await preview.getByRole('heading',{name:'Phiếu tạm ứng',exact:true}).count(),1);
+  pass('Preview shows only one date control and no repeated date by team name',
+    [(await preview.locator('[data-hnl-payment-heading] p').innerText()).includes('/'),await preview.locator('input[type="date"]').count()],[false,1]);
   pass('Remove the explanatory line while keeping the provisional label',
     [await preview.getByText(/Căn chưa thi công: 0%|Không dùng để nghiệm thu|Ô vàng sửa trong Excel/).count(),await preview.getByText(/· Tạm tính$/).count()],[0,1]);
   pass('Redundant draft and swipe notes are removed',await preview.getByText(/Mặc định 0, chỉ lưu trong phiên|Vuốt ngang bảng để xem đơn giá/).count(),0);
