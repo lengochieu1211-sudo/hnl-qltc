@@ -89,10 +89,10 @@ const checkPaymentBorders=(sheetXml:string,stylesXml:string,advanceRow:number,de
   assert.ok(styleFor(sheetXml,stylesXml,'G'+detailRow)('borderId')>0,'work detail retains borders');
 };
 checkPaymentBorders(xml,strFromU8(styled['xl/styles.xml']),advance,unstarted);
-const extraDetails=Array.from({length:47-advance},(_,i)=>{
+const extraDetails=Array.from({length:47-advance},(_,i):{room:TeamPaymentOptions['rooms'][number];row:TeamPaymentOptions['children'][number]}=>{
   const roomId='QA-EXTRA-'+i,subItemId='QA-SUB-'+i;
   return {
-    room:{...fixture.rooms[0],id:roomId,roomName:roomId,subItems:[{id:subItemId,workCategoryId:'CAT-A'}]},
+    room:{...fixture.rooms[0],id:roomId,roomName:roomId,subItems:[{id:subItemId,workCategoryId:'CAT-A',name:'Khung',status:'Đã hoàn thành'}]},
     row:{...fixture.children[0],roomId,roomName:roomId,subItemId,floorName:i===0?'Tầng 10':'Tầng 2'},
   };
 });
