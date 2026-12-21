@@ -1,4 +1,5 @@
 import { collection, doc, documentId, getDocsFromServer, limit, orderBy, query, runTransaction, serverTimestamp, startAfter, Timestamp, type QueryDocumentSnapshot } from 'firebase/firestore';
+import { planTeamRateRestore, rateRestoreFingerprint } from '../utils/projectTeamRateBackup';
 import { db, getCurrentRealFirebaseUser } from './firebaseBase';
 import { isTeamUnitRate, isTeamRateStageRef, MAX_TEAM_RATE_REFS, teamRateKey,
   type TeamRateVersion, type EligibleTeamRateItem } from '../utils/projectTeamRates';
@@ -63,5 +64,30 @@ export async function saveProjectTeamRate(projectId:string,uid:string,item:Eligi
     tx.set(ref,{kind:'current',categoryId:item.workCategoryId,childName:item.name,
       originChildName:current?.originChildName??item.name,unit:current?.unit??item.unit.trim(),amount,stageRefs,
       revision:(current?.revision??0)+1,updatedAt:serverTimestamp(),updatedByUid:uid});
+  });
+}
+
+// Explicit, create-only JSON restore. Existing rates, including zero and disabled, are never updated.
+export async function restoreMissingProjectTeamRate(projectId:string,uid:string,items:readonly EligibleTeamRateItem[],
+  backup:readonly TeamRateVersion[],approved:string,recordId:string){
+  assertIdentity(projectId,uid);
+  const live=await readProjectTeamRates(projectId,uid);
+  const row=planTeamRateRestore(backup,live,items).find(r=>r.record.id===recordId);
+  if(!row || row.status!=='missing' || !row.item || rateRestoreFingerprint(row)!==approved)
+    throw new Error('Bảng giá đã thay đổi hoặc ID không còn an toàn. Kiểm tra lại bản đối chiếu.');
+  const item=row.item, record=row.record, stageRefs=record.stageRefs!;
+  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([item.key,[...item.stageRefs].sort()[0]])));
+  const canonicalId='current-'+Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+  const ref=doc(db,'projects',projectId,'team_payment_rates',record.id);
+  const canonical=doc(db,'projects',projectId,'team_payment_rates',canonicalId);
+  await runTransaction(db,async tx=>{
+    assertIdentity(projectId,uid);
+    const existing=await tx.get(ref);
+    const other=canonicalId===record.id?existing:await tx.get(canonical);
+    if(existing.exists() || other.exists()) throw new Error('Mã giá đã tồn tại. Không ghi đè.');
+    assertIdentity(projectId,uid);
+    tx.set(ref,{kind:'current',categoryId:item.workCategoryId,childName:item.name,
+      originChildName:record.originChildName!,unit:record.unit,amount:record.amount,stageRefs,
+      revision:1,updatedAt:serverTimestamp(),updatedByUid:uid});
   });
 }

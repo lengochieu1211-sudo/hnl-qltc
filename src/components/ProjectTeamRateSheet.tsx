@@ -4,7 +4,9 @@ import type { FloorPlan, RoomProgressItem, WorkVolume } from '../types';
 import { getProjectTeamRateItems } from '../utils/teamUtils';
 import { collectTeamRateItems, isTeamUnitRate, resolveTeamRateItems,
   type EligibleTeamRateItem, type TeamRateVersion } from '../utils/projectTeamRates';
-import { saveProjectTeamRate, readProjectTeamRates } from '../lib/projectTeamRateStore';
+import { planTeamRateRestore, rateRestoreFingerprint, readTeamRateBackup } from '../utils/projectTeamRateBackup';
+import { decryptBackupData, isEncryptedBackup } from '../utils/cryptoUtils';
+import { restoreMissingProjectTeamRate, saveProjectTeamRate, readProjectTeamRates } from '../lib/projectTeamRateStore';
 import { SettingsFeatureSheet } from './SettingsFeatureSheet';
 
 type Props = {
@@ -29,6 +31,16 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
   const writing = useRef(false);
   const [message, setMessage] = useState<{ text:string; error?:boolean } | null>(null);
 
+  const [backup, setBackup] = useState<TeamRateVersion[] | null>(null);
+  const [encrypted, setEncrypted] = useState<Parameters<typeof decryptBackupData>[0] | null>(null);
+  const [password, setPassword] = useState('');
+  const [backupPage, setBackupPage] = useState(1);
+  const [backupOpen, setBackupOpen] = useState(false);
+  useEffect(()=>{setBackup(null);setEncrypted(null);setPassword('');setBackupOpen(false);setBackupPage(1);},[projectId,uid]);
+  const identity=useRef({projectId,uid});
+  identity.current={projectId,uid};
+  const isSameIdentity=()=>identity.current.projectId===projectId && identity.current.uid===uid;
+
   const items = useMemo(() => collectTeamRateItems(getProjectTeamRateItems(rooms,workVolumes,floorPlans)),
     [floorPlans,rooms,workVolumes]);
   const resolved = useMemo(() => resolveTeamRateItems(versions ?? [],items), [versions,items]);
@@ -46,6 +58,44 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
     void readProjectTeamRates(projectId,uid).then(rows=>{ if(!disposed) setVersions(rows); }).catch(()=>{ if(!disposed) setLoadError(true); });
     return ()=>{ disposed = true; };
   },[projectId,uid,reload]);
+
+  const preview=useMemo(()=>backup && versions ? planTeamRateRestore(backup,versions,items) : [],[backup,versions,items]);
+  const compareBackup=async (raw:unknown) => {
+    const records=readTeamRateBackup(raw,projectId);
+    const fresh=await readProjectTeamRates(projectId,uid);
+    if(!isSameIdentity()) throw new Error('Dự án hoặc tài khoản đã thay đổi.');
+    setVersions(fresh);setBackup(records);setBackupPage(1);
+  };
+  const loadBackup=async(file?:File)=>{
+    if(!file || writing.current || edit) return;
+    writing.current=true;setBusy(true);setMessage(null);setBackup(null);setEncrypted(null);setPassword('');
+    try{
+      const raw:unknown=JSON.parse(await file.text());
+      if(!isSameIdentity()) return;
+      if(isEncryptedBackup(raw)){setEncrypted(raw);return;}
+      await compareBackup(raw);
+    }catch(error){setMessage({text:error instanceof Error?error.message:'Không đọc được JSON.',error:true});}
+    finally{writing.current=false;setBusy(false);}
+  };
+  const unlockBackup=async()=>{
+    if(!encrypted||!password||writing.current||edit) return;
+    writing.current=true;setBusy(true);setMessage(null);
+    try{await compareBackup(await decryptBackupData(encrypted,password));setEncrypted(null);}
+    catch(error){setMessage({text:error instanceof Error?error.message:'Không giải mã được JSON.',error:true});}
+    finally{setPassword('');writing.current=false;setBusy(false);}
+  };
+  const restorePrice=async (row:typeof preview[number])=>{
+    if(!backup||row.status!=='missing'||writing.current||edit) return;
+    if(!window.confirm('Khôi phục đúng giá thiếu này? Không ghi đè đơn giá đã có.')) return;
+    writing.current=true;setBusy(true);setMessage(null);
+    try{
+      await restoreMissingProjectTeamRate(projectId,uid,items,backup,rateRestoreFingerprint(row),row.record.id);
+      setMessage({text:'Đã khôi phục giá thiếu; các giá hiện hành giữ nguyên.'});
+    }catch(error){setMessage({text:error instanceof Error && !('code' in error)?error.message:'Chưa khôi phục được. Kiểm tra quyền và kết nối.',error:true});}
+    finally{setReload(k=>k+1);writing.current=false;setBusy(false);}
+  };
+  const priceLabel=(r?:TeamRateVersion)=>!r?'Chưa có':r.amount===null?'Ngừng áp giá':money.format(r.amount)+' VNĐ';
+  const statusLabel={missing:'Thiếu giá – có thể khôi phục',same:'Trùng giá – giữ nguyên',keep:'Khác giá – giữ hiện tại',unsafe:'Chưa xác định duy nhất ID – kiểm tra thủ công'};
 
   const startEdit = (item: EligibleTeamRateItem) => {
     const version = latest.get(item.key)?.rate;
@@ -90,6 +140,36 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
         </div>
       ) : versions === null ? <p role="status" className="text-[13px] text-slate-600">Đang tải bảng giá…</p> : (
         <>
+          <section className="rounded-xl border border-slate-200 p-3 text-[13px]" data-hnl-rate-backup-panel>
+            <button type="button" className={secondary} disabled={busy||Boolean(edit)} onClick={()=>{setBackupOpen(v=>!v);setBackup(null);setEncrypted(null);setPassword('');setMessage(null);}}>
+              {backupOpen?'Đóng đối chiếu JSON':'Đối chiếu JSON'}
+            </button>
+            {backupOpen && <div className="mt-3 space-y-2">
+              <p className="text-slate-600">Chọn bản sao JSON của đúng dự án. Chỉ phục hồi từng giá thiếu có ID khớp; giá hiện tại (kể cả 0 hoặc ngừng áp giá) không bị ghi đè.</p>
+              <label className="block text-slate-700 font-medium">Tệp sao lưu JSON
+                <input aria-label="Tệp sao lưu JSON" type="file" accept=".json,application/json" disabled={busy||Boolean(edit)} className="mt-1 block w-full min-w-0 text-[13px]" onChange={e=>{const f=e.target.files?.[0];e.target.value='';void loadBackup(f);}}/>
+              </label>
+              {encrypted && <form className="flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();void unlockBackup();}}>
+                <label className="min-w-0 flex-1">Mật khẩu tệp<input aria-label="Mật khẩu tệp" type="password" className={control} value={password} onChange={e=>setPassword(e.target.value)} disabled={busy}/></label>
+                <button className={secondary} disabled={busy||!password} type="submit">Giải mã để đối chiếu</button>
+              </form>}
+              {backup && <>
+                <p role="status" className="break-words text-slate-700" data-hnl-rate-backup-count>{preview.length} giá trong tệp · {preview.filter(r=>r.status==='missing').length} thiếu · {preview.filter(r=>r.status==='same'||r.status==='keep').length} giữ nguyên · {preview.filter(r=>r.status==='unsafe').length} cần kiểm tra</p>
+                <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200" data-hnl-rate-backup-preview>
+                  {preview.slice((backupPage-1)*PAGE_SIZE,backupPage*PAGE_SIZE).map(row=><li key={row.record.id} className="grid min-w-0 gap-1 p-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center" data-hnl-rate-backup-status={row.status}>
+                    <div className="min-w-0 break-words"><span className="font-semibold">{row.item?.workCategoryName??row.record.categoryId} / {row.item?.name??row.record.childName}</span> · {row.record.unit}</div>
+                    <div className="min-w-0 break-words"><p>Trong tệp: {priceLabel(row.record)}</p><p>Hiện tại: {row.status==='unsafe'&&!row.existing?'Chưa xác định':priceLabel(row.existing)}</p><p className={row.status==='unsafe'?'text-amber-800':'text-slate-600'}>{statusLabel[row.status]}</p></div>
+                    {row.status==='missing'&&<button type="button" className={primary} disabled={busy||Boolean(edit)} onClick={()=>void restorePrice(row)}>Khôi phục giá thiếu</button>}
+                  </li>)}
+                </ul>
+                {preview.length>PAGE_SIZE&&<div className="flex items-center justify-end gap-2">
+                  <button type="button" className={secondary} disabled={backupPage===1} onClick={()=>setBackupPage(p=>p-1)}>Trước</button>
+                  <span>Trang {backupPage}/{Math.ceil(preview.length/PAGE_SIZE)}</span>
+                  <button type="button" className={secondary} disabled={backupPage*PAGE_SIZE>=preview.length} onClick={()=>setBackupPage(p=>p+1)}>Sau</button>
+                </div>}
+              </>}
+            </div>}
+          </section>
           {resolved.unmatched.length>0 && <details className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-[13px] text-amber-900">
             <summary className="cursor-pointer font-medium">{resolved.unmatched.length} giá cũ chưa xác định được hạng mục hiện tại</summary>
             <ul className="mt-2 space-y-1 break-words">{resolved.unmatched.map(r=><li key={r.id}>{r.categoryId} / {r.childName} · {r.unit}: {r.amount===null?'Ngừng áp giá':money.format(r.amount)+' VNĐ'}</li>)}</ul>

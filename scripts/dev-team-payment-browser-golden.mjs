@@ -5,6 +5,7 @@ import {chromium} from 'playwright';
 import * as XLSX from 'xlsx';
 const testProjectRates=process.env.HNL_QA_TEST_PROJECT_RATES==='1';
 const testTeamActions=process.env.HNL_QA_TEST_TEAM_ACTIONS==='1';
+const testRateBackup=process.env.HNL_QA_TEST_RATE_BACKUP==='1';
 const testWebPayment=process.env.HNL_QA_TEST_WEB_PAYMENT==='1';
 const project='demo-hnl-qltc-dev',pid='qa-isolated-team-payment-project',web='http://127.0.0.1:4179';
 assert.equal(process.env.DEV_AUTO_TEST_ENV,'isolated-emulator');
@@ -275,6 +276,54 @@ try{
   await renamed.getByText('125.000',{exact:false}).waitFor({timeout:60000});
   pass('Renamed child price remains visible in actual rate sheet',await renamed.count(),1);
   await page.screenshot({path:dir+'/project-rate-renamed.png'});
+  if(testRateBackup){
+    const rateSheet=page.locator('[data-hnl-settings-sheet="project-team-rates"]');
+    await rateSheet.getByRole('button',{name:'Đóng Đơn giá thi công'}).click();
+    await page.getByText('Trung tâm đồng bộ & sao lưu',{exact:true}).click({timeout:30000});
+    await page.getByRole('button',{name:/Xuất bản sao JSON/}).click({timeout:30000});
+    const scope=page.locator('[data-hnl-viewport-overlay="json-export-scope"]');
+    await scope.getByRole('button',{name:/Dự án hiện tại/}).click();
+    const downloadPromise=page.waitForEvent('download',{timeout:90000});
+    await scope.getByRole('button',{name:'Xuất JSON',exact:true}).click();
+    const actualDownload=await downloadPromise;
+    const jsonPath=dir+'/team-rate-backup.json';await actualDownload.saveAs(jsonPath);
+    const data=JSON.parse(fs.readFileSync(jsonPath,'utf8'));
+    const records=data.teamPaymentRateBackup.projects.find(p=>p.projectId===pid).records;
+    pass('Actual main project JSON exports exactly one stable price',[data.teamPaymentRateBackup.schemaVersion,records.length,records[0].amount,records[0].stageRefs.length],[1,1,125000,3]);
+    const ratePath=docPath('team_payment_rates',records[0].id);
+    const before=await get(ratePath);
+    await page.reload();
+    await page.locator('[data-hnl-nav-surface="desktop"] [data-hnl-nav-tab="config"]').click({timeout:90000});
+    await page.locator('[data-hnl-open-project-team-rates="settings"]').click({timeout:30000});
+    const panel=page.locator('[data-hnl-rate-backup-panel]');
+    await panel.getByRole('button',{name:'Đối chiếu JSON',exact:true}).click({timeout:30000});
+    const file=panel.getByLabel('Tệp sao lưu JSON');
+    const choose=async value=>file.setInputFiles({name:'backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))});
+    await choose(data);
+    await panel.locator('[data-hnl-rate-backup-status="same"]').waitFor({timeout:30000});
+    pass('Equal existing price is never restored',await panel.getByRole('button',{name:'Khôi phục giá thiếu'}).count(),0);
+    const different=structuredClone(data);different.teamPaymentRateBackup.projects[0].records[0].amount=999;
+    await choose(different);
+    await panel.locator('[data-hnl-rate-backup-status="keep"]').waitFor({timeout:30000});
+    pass('Different backup price never overwrites current price',await get(ratePath),before);
+    await page.setViewportSize({width:320,height:720});
+    await panel.locator('[data-hnl-rate-backup-status="keep"]').scrollIntoViewIfNeeded();
+    pass('Rate comparison fits 320px',await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+    await page.screenshot({path:dir+'/rate-backup-compare-phone.png'});
+    await page.setViewportSize({width:1440,height:900});
+    // Synthetic isolated emulator only: simulate a lost price document.
+    const deleted=await fetch(root+'/'+ratePath,{method:'DELETE',headers});assert(deleted.ok);
+    await choose(data);
+    await panel.locator('[data-hnl-rate-backup-status="missing"]').waitFor({timeout:30000});
+    pass('Preview creates no document',await get(ratePath),null);
+    await panel.getByRole('button',{name:'Khôi phục giá thiếu'}).click();
+    await panel.locator('[data-hnl-rate-backup-status="same"]').waitFor({timeout:30000});
+    const restored=await get(ratePath);
+    pass('Explicit restore recreates original ID, price, current child name, revision one',
+      [restored.amount,restored.childName,restored.revision],[125000,'Lắp khung trần mới',1]);
+    pass('Second restore is unavailable',await panel.getByRole('button',{name:'Khôi phục giá thiếu'}).count(),0);
+    await page.screenshot({path:dir+'/rate-backup-compare-desktop.png'});
+  }
  }
  assert(ws['G'+pending].f&&ws['I'+pending].f);
  report.status='PASS';
