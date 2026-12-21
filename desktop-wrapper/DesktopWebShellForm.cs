@@ -456,7 +456,7 @@ namespace QLTCAnPhu
                                         PositionFloatingTools();
                                         if (integratedCaption)
                                         {
-                                            if (!VerifyCaptionLayout()) WriteWebViewSmokeMarker("FAIL|NATIVE_CAPTION_LAYOUT");
+                                            if (!VerifyCaptionLayout()) WriteWebViewSmokeMarker("FAIL|NATIVE_CAPTION_LAYOUT|" + captionProbeDetails);
                                             else StartFloatingPointerProbe();
                                         }
                                         else if (Environment.GetEnvironmentVariable("HNL_QLTC_REQUIRE_CAPTION_PROBE") == "1")
@@ -1489,21 +1489,29 @@ namespace QLTCAnPhu
             }
         }
 
+        private string captionProbeDetails;
+
         private bool VerifyCaptionLayout()
         {
             Rectangle sys = ReadCaptionButtonBounds();
             Point origin = PointToScreen(Point.Empty);
             int systemLeft = Left + sys.Left;
             Rectangle appActions = navPanel.RectangleToScreen(navPanel.ClientRectangle);
-            if (sys.Width <= 0 || !toolbarPanel.Visible || floatingToolsButton.Visible ||
-                !syncButton.Visible || !reloadButton.Visible || !moreButton.Visible || compactButton.Visible ||
-                appActions.Right >= systemLeft || appActions.Top < origin.Y ||
-                contentHost.Top != rootLayout.GetRowHeights()[0] || contentHost.Top > CaptionScale(42)) return false;
             int x = Left + sys.Left + sys.Width * 5 / 6;
             int y = Top + sys.Top + sys.Height / 2;
             int packed = (x & 65535) | ((y & 65535) << 16);
             IntPtr result;
-            return DwmDefWindowProc(Handle, 0x0084, IntPtr.Zero, (IntPtr)packed, out result) && result == (IntPtr)20;
+            bool dwmHit = DwmDefWindowProc(Handle, 0x0084, IntPtr.Zero, (IntPtr)packed, out result);
+            captionProbeDetails = "TITLE=" + toolbarPanel.Visible + "|FLOATING=" + floatingToolsButton.Visible +
+                "|BUTTONS=" + syncButton.Visible + "," + reloadButton.Visible + "," + moreButton.Visible + "," + compactButton.Visible +
+                "|ROW=" + rootLayout.GetRowHeights()[0] + "|CONTENT=" + contentHost.Top + "|DPI=" + GetDpiForWindow(Handle) +
+                "|SYSTEM=" + sys + "|SYSLEFT=" + systemLeft + "|ACTIONS=" + appActions +
+                "|ORIGIN=" + origin + "|DWM_HIT=" + dwmHit + "|HT=" + result;
+            return sys.Width > 0 && toolbarPanel.Visible && !floatingToolsButton.Visible &&
+                syncButton.Visible && reloadButton.Visible && moreButton.Visible && !compactButton.Visible &&
+                appActions.Right < systemLeft && appActions.Top >= origin.Y &&
+                contentHost.Top == rootLayout.GetRowHeights()[0] && contentHost.Top <= CaptionScale(42) &&
+                dwmHit && result == (IntPtr)20;
         }
 
         private void StartFloatingPointerProbe()
@@ -1578,7 +1586,7 @@ namespace QLTCAnPhu
                         PositionFloatingTools();
                         if (integratedCaption)
                         {
-                            if (!VerifyCaptionLayout()) { finish("FAIL|NATIVE_CAPTION_LAYOUT_AFTER_CLICK"); return; }
+                            if (!VerifyCaptionLayout()) { finish("FAIL|NATIVE_CAPTION_LAYOUT_AFTER_CLICK|" + captionProbeDetails); return; }
                             finish("READY|" + Program.GetReleaseTag() + "|NATIVE_CAPTION_OK|NATIVE_CAPTION_MOUSE_OK");
                         }
                         else
