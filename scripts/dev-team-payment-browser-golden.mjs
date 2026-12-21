@@ -393,7 +393,9 @@ try{
     const frame=document.querySelector('[data-hnl-payment-keyboard-frame="true"]');
     if(!row||!frame)return false;
     const a=row.getBoundingClientRect(), b=frame.getBoundingClientRect();
-    return a.top>=b.top&&a.bottom<=b.bottom&&a.right<=b.right+1&&a.left>=b.left-1;
+    const clip=window.visualViewport, top=Math.max(b.top,clip?.offsetTop||0);
+    const bottom=Math.min(b.bottom,(clip?.offsetTop||0)+(clip?.height||innerHeight),innerHeight);
+    return a.top>=top&&a.bottom<=bottom&&a.right<=Math.min(b.right+1,innerWidth)&&a.left>=Math.max(b.left-1,0);
   });
   pass('Phone keeps editor in the original yellow cell when keyboard shrinks viewport',
     await advanceCell.locator('[data-hnl-payment-edit-input]').count(),1);
