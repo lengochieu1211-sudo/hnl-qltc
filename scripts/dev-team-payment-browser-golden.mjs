@@ -380,12 +380,20 @@ try{
   pass('Phone payment header stays stacked without overflow',await paymentToolbarLayout(),{oneRow:false,stacked:true,fit:true});
   pass('Phone payment period text is 13px, including date segments',await dateFont(),['13px','13px']);
   pass('Phone payment header stays stacked without overflow',await paymentToolbarLayout(),{oneRow:false,stacked:true,fit:true});
+
+  const overview=dialog.locator('[data-hnl-payment-overview-toggle]');
+  const kpis=dialog.locator('[data-hnl-team-kpi-strip]');
+  pass('Phone payment starts with team overview collapsed',[await overview.getAttribute('aria-expanded'),await kpis.isVisible()],['false',false]);
+  await overview.click();
+  pass('Opening overview shows all four original figures',await kpis.locator('button:visible').count(),4);
+  await overview.click();
   await advanceButton.evaluate(el=>el.dispatchEvent(new PointerEvent('click',{bubbles:true,pointerType:'touch',detail:1})));
 
   pass('Touch opens yellow-cell editor once',await editor.count(),1);
   await page.setViewportSize({width:393,height:380});
   const tabRail=page.locator('[data-hnl-pc-deep-tabs="crew-team-detail"]');
   await tabRail.waitFor({state:'hidden'});
+  pass('When keyboard opens, collapsed overview control also stays out of the editor',await overview.count(),0);
   const saveInline=preview.getByRole('button',{name:'Lưu ô',exact:true});
   const cancelInline=preview.getByRole('button',{name:'Hủy sửa ô',exact:true});
   await page.waitForFunction(()=>{

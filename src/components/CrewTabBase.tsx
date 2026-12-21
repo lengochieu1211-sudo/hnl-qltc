@@ -405,6 +405,10 @@ export const CrewTab: React.FC<CrewTabProps> = ({
   const [selectedTeamForDetail, setSelectedTeamForDetail] = useState<TeamInfo | null>(null);
   const [detailModalTab, setDetailModalTab] = useState<CrewVoucherOrigin['tab'] | 'payment'>('rooms');
   const [paymentCellEditing,setPaymentCellEditing]=useState(false);
+  const [paymentOverviewOpen,setPaymentOverviewOpen]=useState(false);
+  const paymentOverviewId=React.useId();
+  const paymentTeamId=selectedTeamForDetail?.id;
+  useEffect(()=>{setPaymentOverviewOpen(false);},[detailModalTab,paymentTeamId]);
   const canReadTeamPayment = roleResolved && userRole === 'ADMIN' && Boolean(loadTeamPaymentRates);
   const paymentDraftKey = (teamId:string) => canReadTeamPayment && projectId && currentUserUid ? JSON.stringify([projectId,currentUserUid,teamId]) : '';
   useEffect(() => {
@@ -3937,8 +3941,18 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                 </button>
               </div>
 
+
               {/* KPI Summary Strip */}
-              <div style={paymentKeyboardFrame?{display:'none'}:undefined} className="grid grid-cols-2 lg:grid-cols-4 gap-2 p-3 bg-white border-b border-slate-200 text-xs">
+              {detailModalTab==='payment'&&!paymentKeyboardFrame&&<button type="button" data-hnl-payment-overview-toggle
+                aria-expanded={paymentOverviewOpen} aria-controls={paymentOverviewId}
+                onClick={()=>setPaymentOverviewOpen(open=>!open)}
+                className="flex min-h-9 w-full shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 text-left text-[13px] font-semibold text-slate-700 sm:hidden">
+                <span>Tổng quan đội</span>
+                <ChevronDown className="hnl-disclosure-chevron h-4 w-4" data-open={paymentOverviewOpen} aria-hidden="true"/>
+              </button>}
+              <div id={paymentOverviewId} data-hnl-team-kpi-strip
+                style={paymentKeyboardFrame?{display:'none'}:undefined}
+                className={`${detailModalTab==='payment'&&!paymentOverviewOpen?'hidden sm:grid':'grid'} grid-cols-2 lg:grid-cols-4 gap-2 p-3 bg-white border-b border-slate-200 text-xs`}>
                 <button type="button" onClick={() => setDetailModalTab('rooms')} className="bg-indigo-50/80 border border-indigo-100 p-2 rounded-xl text-center hover:bg-indigo-100/80 transition cursor-pointer" title="Xem các Căn / Phòng đội đang làm">
                   <div className="text-[10px] font-bold text-indigo-500 uppercase tracking-wider">Căn / Phòng & Tầng</div>
                   <div className="text-sm sm:text-base font-black text-indigo-900 mt-0.5 flex items-center justify-center gap-1">
