@@ -60,6 +60,7 @@ import { ShareEntityMenu } from './ShareEntityMenu';
 import { CrewReportShareModal } from './CrewReportShareModal';
 import { computeTeamMaterialReconciliation } from '../utils/teamMaterialReconciliation';
 import { computeTeamEquipmentIssues } from '../utils/teamEquipmentIssues';
+import { TeamIssuedVoucherHistory } from './TeamIssuedVoucherHistory';
 import { useProjectEquipmentLabels } from '../hooks/useProjectEquipmentLabels';
 import { createWarehouseDisplayNames } from '../utils/warehouseDisplayName';
 import {
@@ -4265,7 +4266,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                                     const voucher = structureScopedInventory.find(item => item.id === id && item.type === 'out'
                                       && item.deletedAt == null && item.sourceTeamId === team.id);
                                     return voucher ? [voucher] : [];
-                                  })
+                                  }).sort((a, b) => compareDateValues(b.date, a.date) || a.id.localeCompare(b.id))
                                 : [];
                               return (
                                 <tr key={line.materialKey} className="hover:bg-slate-50">
@@ -4278,36 +4279,9 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                                   <td className="p-2 text-right font-semibold">{line.integrityWarning ? 'Chưa xác định' : `${formatDecimal(line.expectedAssignedQty)} ${line.unit}`}</td>
                                   <td className="p-2 text-right font-extrabold text-indigo-700">{line.integrityWarning ? 'Chưa xác định' : `${formatDecimal(line.expectedConstructedQty)} ${line.unit}`}</td>
                                   <td className="p-2 text-right font-extrabold text-cyan-700">
-                                    {matchedVouchers.length === 0 ? issuedLabel : matchedVouchers.length === 1 ? (() => {
-                                      const {id} = matchedVouchers[0];
-                                      return <button type="button"
-                                        data-hnl-team-material-voucher={id}
-                                        aria-label={`${issuedLabel} · Mở phiếu xuất kho ${id}`}
-                                        disabled={!roleResolved || !onOpenWarehouseVoucher}
-                                        onClick={() => openTeamWarehouseVoucher(id)}
-                                        className="min-h-9 max-w-full rounded-lg border border-cyan-200 bg-cyan-50 px-2 py-1.5 font-bold text-cyan-800 hover:bg-cyan-100">
-                                        {issuedLabel}
-                                      </button>;
-                                    })() : (
-                                      <details data-hnl-team-material-voucher-details={line.materialKey} className="text-left text-[11px] font-normal text-slate-600">
-                                        <summary className="hnl-native-disclosure min-h-9 cursor-pointer rounded-lg border border-cyan-200 bg-cyan-50 px-2 py-1.5 text-right font-bold text-cyan-800">
-                                          {issuedLabel} · {matchedVouchers.length} phiếu
-                                        </summary>
-                                        <div className="mt-1 space-y-1">
-                                          {matchedVouchers.map(voucher => {
-                                            const {id} = voucher;
-                                            return <button type="button" key={id}
-                                              data-hnl-team-material-voucher={id}
-                                              disabled={!roleResolved || !onOpenWarehouseVoucher}
-                                              onClick={() => openTeamWarehouseVoucher(id)}
-                                              className="block w-full rounded-md border border-cyan-200 bg-cyan-50 p-1.5 text-left font-semibold text-cyan-800 hover:bg-cyan-100 disabled:opacity-60"
-                                              title={`Mở phiếu xuất kho ${id}`}>
-                                              {formatDateDDMMYYYY(voucher.date)} · {formatDecimal(voucher.quantity)} {voucher.unit} · {id}
-                                            </button>;
-                                          })}
-                                        </div>
-                                      </details>
-                                    )}
+                                    <TeamIssuedVoucherHistory kind="material" rowKey={line.materialKey} unit={line.unit}
+                                      issuedLabel={issuedLabel} vouchers={matchedVouchers}
+                                      disabled={!roleResolved || !onOpenWarehouseVoucher} onOpen={openTeamWarehouseVoucher} />
                                   </td>
                                   <td className={`p-2 text-right font-extrabold ${over ? 'text-rose-700' : under ? 'text-amber-700' : 'text-emerald-700'}`}>
                                     {line.integrityWarning ? 'Chưa xác định' : `${line.varianceQty > 0 ? '+' : ''}${formatDecimal(line.varianceQty)} ${line.unit}`}
@@ -4355,32 +4329,9 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                                 <td className="p-2 text-right font-extrabold text-blue-700">{formatDecimal(line.issuedQty)}</td>
                                 <td className="p-2 text-right text-slate-700">{line.voucherCount}</td>
                                 <td className="p-2">
-                                  {line.voucherCount === 1 && line.vouchers.length === 1 ? (
-                                    <button type="button" data-hnl-team-equipment-voucher={line.vouchers[0].id}
-                                      disabled={!roleResolved || !onOpenWarehouseVoucher}
-                                      onClick={() => openTeamWarehouseVoucher(line.vouchers[0].id)}
-                                      className="min-h-9 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-left text-[11px] font-bold text-blue-700 hover:bg-blue-100 disabled:opacity-60">
-                                      Xem phiếu xuất gốc · {formatDateDDMMYYYY(line.vouchers[0].date)}
-                                    </button>
-                                  ) : <details data-hnl-team-equipment-voucher-details={line.equipmentKey} className="text-[11px] text-slate-600">
-                                    <summary className="hnl-native-disclosure cursor-pointer font-bold text-blue-700">Xem {line.voucherCount} phiếu</summary>
-                                    <div className="mt-2 space-y-1">
-                                      {line.vouchers.map((voucher) => (
-                                        <div key={voucher.id} className="rounded-lg border border-slate-100 bg-slate-50 p-2 break-words">
-                                          <strong>{formatDateDDMMYYYY(voucher.date)}</strong> · {formatDecimal(voucher.quantity)} {line.unit}
-                                          {voucher.handler && <span> · {voucher.handler}</span>}
-                                          {voucher.notes && <div className="mt-0.5 text-slate-500">{voucher.notes}</div>}
-                                          <div className="mt-0.5 text-[10px] text-slate-500 select-text" title={voucher.id}>Mã phiếu: {voucher.id}</div>
-                                          <button type="button" data-hnl-team-equipment-voucher={voucher.id}
-                                            disabled={!roleResolved || !onOpenWarehouseVoucher}
-                                            onClick={() => openTeamWarehouseVoucher(voucher.id)}
-                                            className="mt-1 min-h-8 rounded-md border border-blue-200 bg-blue-50 px-2 font-bold text-blue-700 hover:bg-blue-100 disabled:opacity-60">
-                                            Xem phiếu xuất gốc
-                                          </button>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  </details>}
+                                  <TeamIssuedVoucherHistory kind="equipment" rowKey={line.equipmentKey} unit={line.unit}
+                                    vouchers={line.vouchers} disabled={!roleResolved || !onOpenWarehouseVoucher}
+                                    onOpen={openTeamWarehouseVoucher} />
                                 </td>
                               </tr>
                             ))}

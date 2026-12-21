@@ -214,7 +214,7 @@ for(const size of [{width:1280,height:800},{width:393,height:852}]) for(const da
  const materialVoucher=page.locator('[data-hnl-team-material-voucher="FLOW-OUT-MAT-001"]');
  await materialVoucher.waitFor({state:'visible'});
  assert.match((await materialVoucher.innerText()).trim(),/^\d[\d.,]*\s+\S+/u,label+': clickable label is issued amount and unit');
- assert.match(await materialVoucher.getAttribute('aria-label'),/Mở phiếu xuất kho FLOW-OUT-MAT-001$/);
+ assert.match(await materialVoucher.getAttribute('aria-label'),/Xem phiếu xuất gốc · 17[\/-]11[\/-]2026$/);
  await materialVoucher.click();
  await page.locator('[data-hnl-fixture-active-tab="warehouse"]').waitFor({state:'visible'});
  const directMaterial=page.locator('[data-hnl-warehouse-direct-voucher="true"]');
@@ -271,6 +271,32 @@ for(const size of [{width:1280,height:800},{width:393,height:852}]) for(const da
  assert.equal(await warehouseSearch.inputValue(),'',label+': equipment voucher ID leaked into Warehouse Search after header Back');
  checks.push({viewport:label,flow:'crew-material-equipment-voucher-return-with-no-stale-search',result:'PASS'});
  await page.screenshot({path:`runtime-evidence/catalog-click-${label}.png`}).catch(()=>{});
+ await ctx.close();
+}
+
+// Multiple material vouchers use the equipment history cards. Back restores the expanded row.
+for (const size of [{width:1280,height:800},{width:393,height:852}]) {
+ const label='crew-multi-'+size.width;
+ const ctx=await browser.newContext({viewport:size,locale:'vi-VN',hasTouch:size.width<500});
+ const page=await ctx.newPage();page.on('pageerror',e=>errors.push(label+': '+e.message));
+ await page.goto(url.replace('/index.html','/crew-return.html?multi=1'),{waitUntil:'domcontentloaded'});
+ await page.locator('#crew-subtab-navigation button').last().click();
+ await page.locator('[title="Bấm để xem chi tiết thống kê căn & defect"]').first().click();
+ await page.getByRole('button',{name:/Vật tư đối chiếu/}).click();
+ const history=page.locator('[data-hnl-team-material-voucher-details]');
+ await history.locator('summary').click();
+ assert.match(await history.locator('summary').innerText(),/10 Tấm · Xem 2 phiếu/);
+ assert.deepEqual(await history.locator('[data-hnl-team-material-voucher]').evaluateAll(list=>list.map(el=>el.getAttribute('data-hnl-team-material-voucher'))),['FLOW-OUT-MAT-SECOND','FLOW-OUT-MAT-001']);
+ const second=history.locator('[data-hnl-team-material-voucher="FLOW-OUT-MAT-SECOND"]');
+ assert.match(await second.locator('..').innerText(),/Người giao mẫu[\s\S]*Ghi chú thử[\s\S]*Mã phiếu: FLOW-OUT-MAT-SECOND/);
+ await second.click();
+ const voucher=page.locator('[data-hnl-warehouse-direct-voucher="true"]');
+ await voucher.locator('[data-hnl-warehouse-direct-voucher-id="FLOW-OUT-MAT-SECOND"]').waitFor({state:'visible'});
+ await voucher.locator('[data-hnl-context-back-button="true"]').click();
+ await second.waitFor({state:'visible'});
+ assert.equal(await history.evaluate(el=>el.open),true,label+': history did not restore expanded');
+ assert.equal(await page.locator('[data-hnl-fixture-saved-count="true"]').textContent(),'0');
+ checks.push({viewport:label,flow:'material-history-exact-voucher-and-expanded-back',result:'PASS'});
  await ctx.close();
 }
 
