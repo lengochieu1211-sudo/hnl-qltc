@@ -114,22 +114,35 @@ try{
   await rateSheet.getByRole('button',{name:/Nhập giá Trần QA \/ Lắp khung/}).click();
   const priceInput=rateSheet.getByRole('textbox',{name:'Đơn giá (VNĐ)'});
   pass('Desktop input uses 13px type',await priceInput.evaluate(el=>getComputedStyle(el).fontSize),'13px');
+  pass('No price application date or future schedule controls',await rateSheet.locator('input[type=date],input[type=checkbox]').count(),0);
+  await priceInput.fill('100000');
+  await rateSheet.getByRole('button',{name:'Lưu đơn giá'}).click();
+  await grid.getByText('100.000',{exact:false}).waitFor({timeout:30000});
+  const readRates=async()=>{
+    const r=await fetch(root+'/projects/'+pid+'/team_payment_rates',{headers});
+    assert(r.ok);return (await r.json()).documents??[];
+  };
+  const first=await readRates();
+  pass('Only one current record created',first.length,1);
+  await rateSheet.getByRole('button',{name:/Nhập giá Trần QA \/ Lắp khung/}).click();
   await priceInput.fill('125000');
   await rateSheet.getByRole('button',{name:'Lưu đơn giá'}).click();
   await grid.getByText('125.000',{exact:false}).waitFor({timeout:30000});
+  const second=await readRates();
+  pass('Overwrite same stable ID, no new history document',[second.length,second[0].name,decode(second[0].fields.revision)],[1,first[0].name,2]);
   await rateSheet.getByRole('button',{name:/Nhập giá Trần QA \/ Lắp khung/}).click();
   const form=rateSheet.locator('form').filter({has:page.getByRole('textbox',{name:'Đơn giá (VNĐ)',exact:true})});
   const formControls=[
-   priceInput,rateSheet.getByLabel('Áp dụng từ ngày'),
+   priceInput,
    form.getByRole('button',{name:'Lưu đơn giá',exact:true}),
    form.getByRole('button',{name:'Ngừng áp giá',exact:true}),
    form.getByRole('button',{name:'Hủy',exact:true}),
   ];
   const formGeometry=async()=>{
-   await formControls[4].click({trial:true});
+   await formControls[3].click({trial:true});
    const boxes=await Promise.all(formControls.map(control=>control.boundingBox()));
    const outer=await form.boundingBox();
-   assert(outer&&boxes.every(Boolean),'the two fields and three actions are visible');
+   assert(outer&&boxes.every(Boolean),'the field and three actions are visible');
    pass('Rate controls stay inside form at '+page.viewportSize().width,
      boxes.every(box=>box.x>=outer.x-1&&box.x+box.width<=outer.x+outer.width+1),true);
    return boxes;
@@ -137,7 +150,7 @@ try{
   for(const width of [1440,800]){
    await page.setViewportSize({width,height:900});
    const boxes=await formGeometry();
-   pass('PC two fields and three actions on one line at '+width,
+   pass('PC price field and three actions on one line at '+width,
      boxes.every((box,i)=>Math.abs(box.y-boxes[0].y)<=1&&(!i||box.x>=boxes[i-1].x+boxes[i-1].width-1)),true);
    await page.screenshot({path:dir+'/project-rate-desktop-'+width+'.png'});
   }
@@ -145,11 +158,11 @@ try{
    await page.setViewportSize({width,height:852});
    const boxes=await formGeometry();
    pass('Phone rate field order preserved and each action below fields at '+width,
-     boxes[1].y>=boxes[0].y+boxes[0].height-1&&boxes.slice(2).every(box=>box.y>=boxes[1].y+boxes[1].height-1&&box.height>=40),true);
+     boxes.slice(1).every(box=>box.y>=boxes[0].y+boxes[0].height-1&&box.height>=44),true);
   }
   await page.setViewportSize({width:393,height:852});
   pass('Phone unit-price input matches the 13px settings typography',await priceInput.evaluate(el=>getComputedStyle(el).fontSize),'13px');
-  for (const label of ['Áp dụng từ ngày','Tìm hạng mục hoặc đơn vị']){
+  for (const label of ['Tìm hạng mục hoặc đơn vị']){
    pass('Phone '+label+' stays consistent at 13px',await rateSheet.getByLabel(label).evaluate(el=>getComputedStyle(el).fontSize),'13px');
   }
   const overflow = await rateSheet.evaluate(el=>el.scrollWidth>el.clientWidth+1);
@@ -185,6 +198,10 @@ try{
   const sizes=await grid.evaluate(el=>({grid:el.scrollWidth, viewport:el.parentElement.clientWidth, outer:document.documentElement.scrollWidth, screen:window.innerWidth}));
   pass('Phone payment table scrolls horizontally without widening the page',sizes.grid>sizes.viewport&&sizes.outer<=sizes.screen+1,true);
   await page.screenshot({path:dir+'/team-payment-preview-phone.png'});
+  await page.setViewportSize({width:320,height:720});
+  const small=await grid.evaluate(el=>({grid:el.scrollWidth,viewport:el.parentElement.clientWidth,outer:document.documentElement.scrollWidth,screen:window.innerWidth}));
+  pass('320px payment preview scrolls inside modal only',small.grid>small.viewport&&small.outer<=small.screen+1,true);
+  await page.screenshot({path:dir+'/team-payment-preview-320.png'});
   await page.setViewportSize({width:1440,height:900});
  }
  const downloadPromise=page.waitForEvent('download',{timeout:60000});
@@ -214,6 +231,24 @@ try{
   const settingsRateSheet=page.locator('[data-hnl-settings-sheet="project-team-rates"]');
   await settingsRateSheet.getByText('125.000',{exact:false}).waitFor({timeout:30000});
   pass('Settings opens the same project rates',await settingsRateSheet.getByRole('heading',{name:'Đơn giá thi công'}).count(),1);
+  await settingsRateSheet.getByRole('button',{name:'Đóng Đơn giá thi công'}).click();
+  // Only synthetic emulator room documents: preserve each child ID and change its name.
+  for(const id of ['QA-R101','QA-R102','QA-R103']){
+    const url=root+'/'+docPath('rooms',id);
+    const existing=await fetch(url,{headers}).then(r=>r.json());
+    const sub=existing.fields.subItems.arrayValue.values[0].mapValue.fields;
+    pass('Rename fixture child ID '+id,sub.id.stringValue,'SUB-'+id);
+    sub.name={stringValue:'Lắp khung trần mới'};
+    const patch=await fetch(url+'?updateMask.fieldPaths=subItems',{method:'PATCH',headers,body:JSON.stringify({fields:{subItems:existing.fields.subItems}})});
+    assert(patch.ok,'Emulator rename patch '+id);
+  }
+  await page.reload();
+  await page.locator('[data-hnl-nav-surface="desktop"] [data-hnl-nav-tab="config"]').click({timeout:90000});
+  await page.locator('[data-hnl-open-project-team-rates="settings"]').click({timeout:30000});
+  const renamed=page.locator('[data-hnl-settings-sheet="project-team-rates"] [data-hnl-project-team-rate-table] tbody tr').filter({hasText:'Lắp khung trần mới'});
+  await renamed.getByText('125.000',{exact:false}).waitFor({timeout:60000});
+  pass('Renamed child price remains visible in actual rate sheet',await renamed.count(),1);
+  await page.screenshot({path:dir+'/project-rate-renamed.png'});
  }
  assert(ws['G'+pending].f&&ws['I'+pending].f);
  report.status='PASS';
