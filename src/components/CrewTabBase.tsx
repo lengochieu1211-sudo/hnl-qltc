@@ -4462,10 +4462,10 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                 {detailModalTab === 'defects' && (
                   <div className="space-y-3">
                     {/* Defect Filter Pills */}
-                    <div className="flex items-center gap-1.5 bg-slate-200/60 p-1 rounded-xl text-xs">
-                      <button
+                    <div data-hnl-team-defect-filters role="group" aria-label="Lọc Defect của đội" className="flex items-center gap-1.5 bg-slate-200/60 p-1 rounded-xl text-xs md:inline-flex md:max-w-full md:flex-wrap">
+                      <button type="button" aria-pressed={defectFilter === 'all'}
                         onClick={() => setDefectFilter('all')}
-                        className={`flex-1 py-1.5 px-2 rounded-lg font-bold transition text-[11px] ${
+                        className={`flex-1 py-1.5 px-2 rounded-lg font-bold transition text-[11px] md:flex-none md:whitespace-nowrap md:px-3 ${
                           defectFilter === 'all'
                             ? 'bg-white text-slate-800 shadow-2xs'
                             : 'text-slate-600 hover:text-slate-900'
@@ -4473,9 +4473,9 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                       >
                         Tất cả ({teamDefects.length})
                       </button>
-                      <button
+                      <button type="button" aria-pressed={defectFilter === 'open'}
                         onClick={() => setDefectFilter('open')}
-                        className={`flex-1 py-1.5 px-2 rounded-lg font-bold transition text-[11px] ${
+                        className={`flex-1 py-1.5 px-2 rounded-lg font-bold transition text-[11px] md:flex-none md:whitespace-nowrap md:px-3 ${
                           defectFilter === 'open'
                             ? 'bg-rose-500 text-white shadow-2xs'
                             : 'text-rose-700 hover:bg-rose-100/50'
@@ -4483,9 +4483,9 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                       >
                         Cần sửa ({openDefectsList.length})
                       </button>
-                      <button
+                      <button type="button" aria-pressed={defectFilter === 'resolved'}
                         onClick={() => setDefectFilter('resolved')}
-                        className={`flex-1 py-1.5 px-2 rounded-lg font-bold transition text-[11px] ${
+                        className={`flex-1 py-1.5 px-2 rounded-lg font-bold transition text-[11px] md:flex-none md:whitespace-nowrap md:px-3 ${
                           defectFilter === 'resolved'
                             ? 'bg-emerald-600 text-white shadow-2xs'
                             : 'text-emerald-700 hover:bg-emerald-100/50'

@@ -143,6 +143,22 @@ try{
    await page.screenshot({path:dir+'/team-actions-'+width+'.png'});
   }
   await page.setViewportSize({width:1440,height:900});
+  await page.getByRole('button',{name:/^Danh sách Defect/}).click();
+  const defectFilters=page.getByRole('group',{name:'Lọc Defect của đội'});
+  for(const width of [1440,393,320]){
+    await page.setViewportSize({width,height:720});
+    const open=defectFilters.getByRole('button',{name:/^Cần sửa/});
+    await open.click({trial:true});
+    const size=await defectFilters.evaluate(el=>({box:el.getBoundingClientRect().width,outer:el.parentElement.getBoundingClientRect().width,buttons:[...el.querySelectorAll('button')].map(b=>b.getBoundingClientRect().width)}));
+    pass('Three Defect filters visible at '+width,size.buttons.length,3);
+    if(width===1440)pass('Desktop Defect filters fit label widths instead of stretching',size.box<=340&&size.outer-size.box>=100&&size.buttons.every(x=>x<=115),true);
+    else pass('Phone Defect filters still share the row at '+width,Math.abs(size.box-size.outer)<=1&&Math.max(...size.buttons)-Math.min(...size.buttons)<=1,true);
+  }
+  await defectFilters.getByRole('button',{name:/^Cần sửa/}).click();
+  pass('Defect scope selection is unchanged',await defectFilters.getByRole('button',{name:/^Cần sửa/}).getAttribute('aria-pressed'),'true');
+  await defectFilters.getByRole('button',{name:/^Tất cả/}).click();
+  await page.setViewportSize({width:1440,height:900});
+  await page.getByRole('button',{name:/^Căn \/ Phòng đang làm/}).click();
  }
 
  if(testProjectRates){
