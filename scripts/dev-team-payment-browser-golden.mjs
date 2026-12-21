@@ -117,9 +117,37 @@ try{
   await priceInput.fill('125000');
   await rateSheet.getByRole('button',{name:'Lưu đơn giá'}).click();
   await grid.getByText('125.000',{exact:false}).waitFor({timeout:30000});
-  await page.screenshot({path:dir+'/project-rate-desktop.png'});
-  await page.setViewportSize({width:393,height:852});
   await rateSheet.getByRole('button',{name:/Nhập giá Trần QA \/ Lắp khung/}).click();
+  const form=rateSheet.locator('form').filter({has:priceInput});
+  const formControls=[
+   priceInput,rateSheet.getByLabel('Áp dụng từ ngày'),
+   form.getByRole('button',{name:'Lưu đơn giá',exact:true}),
+   form.getByRole('button',{name:'Ngừng áp giá',exact:true}),
+   form.getByRole('button',{name:'Hủy',exact:true}),
+  ];
+  const formGeometry=async()=>{
+   await formControls[4].click({trial:true});
+   const boxes=await Promise.all(formControls.map(control=>control.boundingBox()));
+   const outer=await form.boundingBox();
+   assert(outer&&boxes.every(Boolean),'the two fields and three actions are visible');
+   pass('Rate controls stay inside form at '+page.viewportSize().width,
+     boxes.every(box=>box.x>=outer.x-1&&box.x+box.width<=outer.x+outer.width+1),true);
+   return boxes;
+  };
+  for(const width of [1440,800]){
+   await page.setViewportSize({width,height:900});
+   const boxes=await formGeometry();
+   pass('PC two fields and three actions on one line at '+width,
+     boxes.every((box,i)=>Math.abs(box.y-boxes[0].y)<=1&&(!i||box.x>=boxes[i-1].x+boxes[i-1].width-1)),true);
+   await page.screenshot({path:dir+'/project-rate-desktop-'+width+'.png'});
+  }
+  for(const width of [393,320]){
+   await page.setViewportSize({width,height:852});
+   const boxes=await formGeometry();
+   pass('Phone rate field order preserved and each action below fields at '+width,
+     boxes[1].y>=boxes[0].y+boxes[0].height-1&&boxes.slice(2).every(box=>box.y>=boxes[1].y+boxes[1].height-1&&box.height>=40),true);
+  }
+  await page.setViewportSize({width:393,height:852});
   pass('Phone unit-price input matches the 13px settings typography',await priceInput.evaluate(el=>getComputedStyle(el).fontSize),'13px');
   for (const label of ['Áp dụng từ ngày','Tìm hạng mục hoặc đơn vị']){
    pass('Phone '+label+' stays consistent at 13px',await rateSheet.getByLabel(label).evaluate(el=>getComputedStyle(el).fontSize),'13px');

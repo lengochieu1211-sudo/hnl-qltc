@@ -88,20 +88,20 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
         </div>
       ) : versions === null ? <p role="status" className="text-[13px] text-slate-600">Đang tải bảng giá…</p> : (
         <>
-          {edit && <form className="rounded-xl border border-indigo-200 bg-indigo-50 p-3" onSubmit={e=>{e.preventDefault();void submit();}}>
+          {edit && <form className="@container rounded-xl border border-indigo-200 bg-indigo-50 p-3" onSubmit={e=>{e.preventDefault();void submit();}}>
             <p className="mb-2 break-words text-[13px] font-bold text-slate-900">{edit.workCategoryName} / {edit.name} · {edit.unit}</p>
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="grid gap-2 sm:grid-cols-2 @min-[600px]:grid-cols-[minmax(0,1fr)_minmax(150px,0.85fr)_auto] @min-[600px]:items-end">
               <label className="min-w-0 text-[13px] font-medium text-slate-700">Đơn giá (VNĐ)
-                <input autoFocus inputMode="numeric" aria-label="Đơn giá (VNĐ)" className={control} value={value} onChange={e=>setValue(e.target.value)} maxLength={13} disabled={busy}/>
+                <input autoFocus inputMode="numeric" aria-label="Đơn giá (VNĐ)" className={`${control} block`} value={value} onChange={e=>setValue(e.target.value)} maxLength={13} disabled={busy}/>
               </label>
               <label className="min-w-0 text-[13px] font-medium text-slate-700">Áp dụng từ ngày
-                <input type="date" aria-label="Áp dụng từ ngày" min={today} required className={control} value={date} onChange={e=>setDate(e.target.value)} disabled={busy}/>
+                <input type="date" aria-label="Áp dụng từ ngày" min={today} required className={`${control} block`} value={date} onChange={e=>setDate(e.target.value)} disabled={busy}/>
               </label>
-            </div>
-            <div className="mt-2 flex flex-wrap gap-2">
-              <button disabled={busy} type="submit" className={primary}>{busy?'Đang lưu…':'Lưu đơn giá'}</button>
-              {latest.get(edit.key)?.amount != null && <button disabled={busy} type="button" className={secondary} onClick={()=>void submit(true)}>Ngừng áp giá</button>}
-              <button disabled={busy} type="button" className={secondary} onClick={()=>{setEdit(null);setMessage(null);}}>Hủy</button>
+              <div className="flex flex-wrap gap-2 sm:col-span-2 @min-[600px]:col-span-1 @min-[600px]:flex-nowrap @min-[600px]:whitespace-nowrap">
+                <button disabled={busy} type="submit" className={primary}>{busy?'Đang lưu…':'Lưu đơn giá'}</button>
+                {latest.get(edit.key)?.amount != null && <button disabled={busy} type="button" className={secondary} onClick={()=>void submit(true)}>Ngừng áp giá</button>}
+                <button disabled={busy} type="button" className={secondary} onClick={()=>{setEdit(null);setMessage(null);}}>Hủy</button>
+              </div>
             </div>
           </form>}
           <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-center">
