@@ -3481,13 +3481,13 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                   </label>
                 </div>
 
-                {renderTeamRateRestore && <details className="text-xs text-slate-700"
-                  onToggle={e=>{if(e.currentTarget.open)setShowRateRestore(true);}}>
-                  <summary className="hnl-native-disclosure cursor-pointer py-2 font-semibold" data-hnl-open-rate-restore-from-project-backup>
+                {renderTeamRateRestore && <div className="space-y-2 text-xs text-slate-700">
+                  <button type="button" className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left font-semibold hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-indigo-600"
+                    aria-expanded={showRateRestore} onClick={()=>setShowRateRestore(open=>!open)} data-hnl-open-rate-restore-from-project-backup>
                     Khôi phục đơn giá thiếu từ JSON
-                  </summary>
+                  </button>
                   {showRateRestore && renderTeamRateRestore()}
-                </details>}
+                </div>}
 
                 <div className="group pt-2 border-t border-slate-100">
                   <div className="select-none flex items-center justify-between text-[11px] font-bold text-slate-700">
