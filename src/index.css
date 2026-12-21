@@ -1199,3 +1199,34 @@ html [data-hnl-quick-view-bar="true"] select:not([multiple]) option {
     line-height: 1.25;
   }
 }
+
+/* Inline team-price editor: small glyphs, normal hit area on touch. */
+html [data-hnl-rate-editor] [data-hnl-rate-amount] {
+  min-height: 40px;
+  padding-inline: 10px;
+  font-size: 13px;
+}
+html [data-hnl-rate-editor] :is([data-hnl-rate-edit-commit], [data-hnl-rate-edit-cancel]) {
+  width: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+}
+html [data-hnl-rate-editor] :is([data-hnl-rate-edit-commit], [data-hnl-rate-edit-cancel]) > svg.lucide {
+  width: 14px !important;
+  height: 14px !important;
+  flex: none;
+}
+@media (min-width: 768px) and (pointer: fine) {
+  html [data-hnl-rate-editor] [data-hnl-rate-amount] {
+    min-height: 32px;
+    font-size: 12px;
+  }
+  html [data-hnl-rate-editor] :is([data-hnl-rate-edit-commit], [data-hnl-rate-edit-cancel], [data-hnl-rate-edit-stop]) {
+    min-height: 32px;
+  }
+  html [data-hnl-rate-editor] :is([data-hnl-rate-edit-commit], [data-hnl-rate-edit-cancel]) {
+    width: 32px;
+    min-width: 32px;
+  }
+}

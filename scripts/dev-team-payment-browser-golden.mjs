@@ -142,7 +142,18 @@ try{
   pass('Unsaved rate does not offer stop',await rateSheet.getByRole('button',{name:'Ngừng áp giá',exact:true}).count(),0);
   pass('Rate edit confirms and cancels via icons',[await rateSheet.locator('[data-hnl-rate-edit-commit] svg').count(),await rateSheet.locator('[data-hnl-rate-edit-cancel] svg').count()],[1,1]);
   const priceInput=rateSheet.getByRole('textbox',{name:'Đơn giá (VNĐ)'});
-  pass('Desktop input uses 13px type',await priceInput.evaluate(el=>getComputedStyle(el).fontSize),'13px');
+  pass('Desktop amount is 12px type and 32px high',await priceInput.evaluate(el=>[getComputedStyle(el).fontSize,el.offsetHeight]),['12px',32]);
+  const priceIcons=rateSheet.locator(':is([data-hnl-rate-edit-commit], [data-hnl-rate-edit-cancel]) svg');
+  const exactIconSize=()=>priceIcons.evaluateAll(all=>all.map(el=>[Math.round(el.getBoundingClientRect().width),Math.round(el.getBoundingClientRect().height)]));
+  pass('Both editor glyphs are 14px, not oversized',await exactIconSize(),[[14,14],[14,14]]);
+  const html=page.locator('html');
+  const oldIconSize=await html.getAttribute('data-hnl-icon-size');
+  try {
+    await html.evaluate(el=>el.setAttribute('data-hnl-icon-size','large'));
+    pass('Large icon mode does not enlarge the two rate glyphs',await exactIconSize(),[[14,14],[14,14]]);
+  } finally {
+    await html.evaluate((el,v)=>v===null?el.removeAttribute('data-hnl-icon-size'):el.setAttribute('data-hnl-icon-size',v),oldIconSize);
+  }
   pass('No price application date or future schedule controls',await rateSheet.locator('input[type=date],input[type=checkbox]').count(),0);
   await priceInput.fill('100000');
   await rateSheet.getByRole('button',{name:'Lưu đơn giá'}).click();
@@ -190,6 +201,7 @@ try{
      boxes.slice(1).every(box=>box.y>=boxes[0].y+boxes[0].height-1&&box.height>=44),true);
   }
   await page.setViewportSize({width:393,height:852});
+  pass('Phone glyphs are compact while hit targets stay accessible',await exactIconSize(),[[14,14],[14,14]]);
   pass('Phone unit-price input matches the 13px settings typography',await priceInput.evaluate(el=>getComputedStyle(el).fontSize),'13px');
   for (const label of ['Tìm hạng mục hoặc đơn vị']){
    pass('Phone '+label+' stays consistent at 13px',await rateSheet.getByLabel(label).evaluate(el=>getComputedStyle(el).fontSize),'13px');

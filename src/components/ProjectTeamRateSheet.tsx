@@ -171,16 +171,16 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
             <ul className="mt-2 space-y-1 break-words">{resolved.unmatched.map(r=><li key={r.id}>{r.categoryId} / {r.childName} · {r.unit}: {r.amount===null?'Ngừng áp giá':money.format(r.amount)+' VNĐ'}</li>)}</ul>
             <p className="mt-2">Kiểm tra ID và hạng mục trước khi nhập lại. Không tự gán giá theo tên đã đổi.</p>
           </details>}
-          {edit && <form className="@container rounded-xl border border-indigo-200 bg-indigo-50 p-3" onSubmit={e=>{e.preventDefault();void submit();}}>
+          {edit && <form data-hnl-rate-editor className="@container rounded-xl border border-indigo-200 bg-indigo-50 p-3" onSubmit={e=>{e.preventDefault();void submit();}}>
             <p className="mb-2 break-words text-[13px] font-bold text-slate-900">{edit.workCategoryName} / {edit.name} · {edit.unit}</p>
-            <div className="grid gap-2 @min-[540px]:max-w-[640px] @min-[540px]:grid-cols-[minmax(0,1fr)_auto] @min-[540px]:items-end">
+            <div className="grid gap-2 @min-[540px]:grid-cols-[minmax(8rem,12rem)_auto] @min-[540px]:justify-start @min-[540px]:items-end">
               <label className="min-w-0 text-[13px] font-medium text-slate-700">Đơn giá (VNĐ)
-                <input autoFocus inputMode="numeric" aria-label="Đơn giá (VNĐ)" className={`${control} block`} value={value} onChange={e=>setValue(e.target.value)} maxLength={13} disabled={busy}/>
+                <input autoFocus inputMode="numeric" aria-label="Đơn giá (VNĐ)" data-hnl-rate-amount className={`${control} block`} value={value} onChange={e=>setValue(e.target.value)} maxLength={13} disabled={busy}/>
               </label>
               <div className="flex flex-wrap gap-2 @min-[540px]:flex-nowrap @min-[540px]:whitespace-nowrap">
                 <button disabled={busy} type="submit" aria-label="Lưu đơn giá" title="Lưu đơn giá" aria-busy={busy}
                   data-hnl-rate-edit-commit className={primary}><Check className="h-4 w-4" aria-hidden="true"/></button>
-                {latest.get(edit.key)?.rate?.amount != null && <button disabled={busy} type="button" className={secondary} onClick={()=>void submit(true)}>Ngừng áp giá</button>}
+                {latest.get(edit.key)?.rate?.amount != null && <button disabled={busy} type="button" data-hnl-rate-edit-stop className={secondary} onClick={()=>void submit(true)}>Ngừng áp giá</button>}
                 <button disabled={busy} type="button" aria-label="Hủy" title="Hủy" data-hnl-rate-edit-cancel className={secondary}
                   onClick={()=>{setEdit(null);setMessage(null);}}><X className="h-4 w-4" aria-hidden="true"/></button>
               </div>
