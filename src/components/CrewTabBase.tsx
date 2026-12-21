@@ -1,3 +1,4 @@
+import { UndoRedoControls } from './UndoRedoControls';
 import { teamRateVietnamDate } from '../utils/projectTeamRates';
 import type { TeamAdvanceDraft } from '../utils/teamPaymentAdvance';
 import { getCrewTaskDescription } from '../utils/crewTaskDescription';
@@ -145,6 +146,8 @@ interface CrewTabProps {
   loadTeamPaymentRates?: () => Promise<ReadonlyMap<string, number>>;
   teamRateRefreshKey?: number;
   teamAdvanceDrafts?: ReadonlyMap<string,TeamAdvanceDraft>;
+  onPaymentHistoryScope?: (scope:{key:string;editing:boolean}|null)=>void;
+  sharedHistory?: React.ComponentProps<typeof UndoRedoControls>;
   onTeamAdvanceDraftChange?: (key:string,draft:TeamAdvanceDraft)=>void;
   onOpenExportPdf?: () => void;
   onExportExcel?: () => void;
@@ -282,6 +285,8 @@ export const CrewTab: React.FC<CrewTabProps> = ({
   teamRateRefreshKey,
   teamAdvanceDrafts,
   onTeamAdvanceDraftChange,
+  onPaymentHistoryScope,
+  sharedHistory,
   onOpenExportPdf,
   onExportExcel,
   onOpenWarehouseVoucher,
@@ -402,11 +407,17 @@ export const CrewTab: React.FC<CrewTabProps> = ({
   // Team detail & statistics modal state
   const [selectedTeamForDetail, setSelectedTeamForDetail] = useState<TeamInfo | null>(null);
   const [detailModalTab, setDetailModalTab] = useState<CrewVoucherOrigin['tab'] | 'payment'>('rooms');
+  const [paymentCellEditing,setPaymentCellEditing]=useState(false);
   const canReadTeamPayment = roleResolved && userRole === 'ADMIN' && Boolean(loadTeamPaymentRates);
   const paymentDraftKey = (teamId:string) => canReadTeamPayment && projectId && currentUserUid ? JSON.stringify([projectId,currentUserUid,teamId]) : '';
   useEffect(() => {
     if (!canReadTeamPayment && detailModalTab === 'payment') setDetailModalTab('rooms');
   }, [canReadTeamPayment, detailModalTab]);
+  const activeHistoryKey=isActive&&detailModalTab==='payment'&&selectedTeamForDetail?paymentDraftKey(selectedTeamForDetail.id):'';
+  useEffect(()=>{
+    onPaymentHistoryScope?.(activeHistoryKey?{key:activeHistoryKey,editing:paymentCellEditing}:null);
+    return ()=>onPaymentHistoryScope?.(null);
+  },[activeHistoryKey,paymentCellEditing,onPaymentHistoryScope]);
   // Preserve the active payment tab on narrow screens and orientation changes
   // without moving the vertically scrolling modal or other voucher tabs.
   useEffect(() => {
@@ -3878,6 +3889,10 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                   )}
                 </div>
 
+                <div className="flex shrink-0 items-start gap-1.5 sm:gap-2">
+                {activeHistoryKey&&sharedHistory&&<div data-hnl-shared-payment-history className="mt-1.5">
+                  <UndoRedoControls {...sharedHistory} variant="dark"/>
+                </div>}
                 <button
                   type="button"
                   data-hnl-team-statistics-close="true"
@@ -3888,6 +3903,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                 >
                   <X className="h-5 w-5" aria-hidden="true" />
                 </button>
+                </div>
               </div>
 
               {/* KPI Summary Strip */}
@@ -4088,6 +4104,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                         team={team} teams={teams} rooms={structureScopedRooms}
                         main={stat.teamRoomDetails || []} children={stat.teamSubItemDetails || []}
                         projectName={projectName || 'Công Trình'} loadRates={loadTeamPaymentRates} refreshKey={teamRateRefreshKey}
+                        onEditingChange={setPaymentCellEditing}
                         advanceDraft={teamAdvanceDrafts?.get(paymentDraftKey(team.id)) ?? {period:teamRateVietnamDate(),amounts:{}}}
                         onAdvanceDraftChange={draft=>{const key=paymentDraftKey(team.id);if(key)onTeamAdvanceDraftChange?.(key,draft);}} />
                     </React.Suspense>

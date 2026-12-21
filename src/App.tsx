@@ -1,3 +1,4 @@
+import { paymentDraftHistory, replayPaymentCell } from './utils/teamPaymentAdvance';
 import { assertMaterialCatalogDeletionAllowed, localMaterialOrderRows, sameMaterialDeletionTarget } from './lib/materialCatalogDeletion';
 import { materialDeletionError, materialDeletionWarnings } from './utils/materialCatalogDeletion';
 import { mergeMaterialNormUpserts } from './utils/materialNormImportDelta';
@@ -684,6 +685,7 @@ function AuthenticatedApp() {
   const [isExportPdfOpen, setIsExportPdfOpen] = useState(false);
   const [teamRateSheetScope, setTeamRateSheetScope] = useState('');
   const [teamRateRefreshKey,setTeamRateRefreshKey] = useState(0);
+  const [paymentHistoryScope,setPaymentHistoryScope]=useState<{key:string;editing:boolean}|null>(null);
   const [teamAdvanceDrafts,setTeamAdvanceDrafts] = useState<ReadonlyMap<string,import('./utils/teamPaymentAdvance').TeamAdvanceDraft>>(()=>new Map());
   const teamRateAccessRef = useRef('');
   useEffect(() => { setTeamRateSheetScope(''); }, [activeProjectId]);
@@ -4050,8 +4052,31 @@ function AuthenticatedApp() {
     setLastUpdatedAt(now);
     localStorage.setItem(getKey('construction_updated_at', activeProjectIdRef.current), String(now));
   };
-  const handleUndo = () => runScopedHistoryStep('undo');
-  const handleRedo = () => runScopedHistoryStep('redo');
+
+  const currentPaymentUserUid=getCurrentRealFirebaseUser()?.uid || '';
+  const paymentHistoryPrefix=JSON.stringify([activeProjectId,currentPaymentUserUid]).slice(0,-1)+',';
+  const paymentHistoryActive=Boolean(visibleTab==='crew'&&isProjectRoleResolved&&currentUserRole==='ADMIN'&&currentPaymentUserUid
+    &&paymentHistoryScope?.key.startsWith(paymentHistoryPrefix));
+  const activePaymentDraft=paymentHistoryActive&&paymentHistoryScope?teamAdvanceDrafts.get(paymentHistoryScope.key):undefined;
+  const paymentHistory=activePaymentDraft?paymentDraftHistory(activePaymentDraft):null;
+  const canUndoShared=paymentHistoryActive?Boolean(!paymentHistoryScope?.editing&&paymentHistory?.undo.length)
+    :isProjectRoleResolved&&canUseGlobalUndoRedo(currentUserRole)&&past.length>0;
+  const canRedoShared=paymentHistoryActive?Boolean(!paymentHistoryScope?.editing&&paymentHistory?.redo.length)
+    :isProjectRoleResolved&&canUseGlobalUndoRedo(currentUserRole)&&future.length>0;
+  const runSharedHistory = (direction:'undo'|'redo') => {
+    if(!paymentHistoryActive||!paymentHistoryScope){runScopedHistoryStep(direction);return;}
+    // While payment is open, never fall through to project/business history.
+    if(paymentHistoryScope.editing)return;
+    const key=paymentHistoryScope.key;
+    setTeamAdvanceDrafts(previous=>{
+      const draft=previous.get(key);
+      if(!draft)return previous;
+      const next=replayPaymentCell(draft,direction);
+      return next===draft?previous:new Map(previous).set(key,next);
+    });
+  };
+  const handleUndo = () => runSharedHistory('undo');
+  const handleRedo = () => runSharedHistory('redo');
 
   useEffect(() => {
     // Fire-and-forget: cleanup huge images on boot
@@ -4061,7 +4086,7 @@ function AuthenticatedApp() {
   // Keyboard shortcut listener for Undo / Redo
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (isEditableTextTarget(e.target)) return;
+      if (e.defaultPrevented || e.isComposing || isEditableTextTarget(e.target)) return;
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -4077,7 +4102,7 @@ function AuthenticatedApp() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [past, present, future]);
+  }, [past, present, future, paymentHistoryActive, paymentHistoryScope]);
 
   // Create the Cloud project automatically once a real Google account is connected.
   // Without this bootstrap, a new project can get stuck waiting for Cloud snapshots
@@ -8498,8 +8523,8 @@ function AuthenticatedApp() {
           onOpenExportPdf={() => setIsExportPdfOpen(true)}
           onUndo={handleUndo}
           onRedo={handleRedo}
-          canUndo={isProjectRoleResolved && canUseGlobalUndoRedo(currentUserRole) && past.length > 0}
-          canRedo={isProjectRoleResolved && canUseGlobalUndoRedo(currentUserRole) && future.length > 0}
+          canUndo={canUndoShared}
+          canRedo={canRedoShared}
           onOpenProjectManager={handleOpenProjectManager}
           onOpenSecurity={() => setIsSecurityModalOpen(true)}
           dueDateAlertCount={dueDateAlerts.length}
@@ -8671,8 +8696,8 @@ function AuthenticatedApp() {
           notificationCount={dueDateAlerts.length}
           onUndo={handleUndo}
           onRedo={handleRedo}
-          canUndo={isProjectRoleResolved && canUseGlobalUndoRedo(currentUserRole) && past.length > 0}
-          canRedo={isProjectRoleResolved && canUseGlobalUndoRedo(currentUserRole) && future.length > 0}
+          canUndo={canUndoShared}
+          canRedo={canRedoShared}
         />
 
         {/* Tab Content */}
@@ -8767,8 +8792,8 @@ function AuthenticatedApp() {
               onExportExcel={handleExportExcel}
               onUndo={handleUndo}
               onRedo={handleRedo}
-              canUndo={isProjectRoleResolved && canUseGlobalUndoRedo(currentUserRole) && past.length > 0}
-              canRedo={isProjectRoleResolved && canUseGlobalUndoRedo(currentUserRole) && future.length > 0}
+              canUndo={canUndoShared}
+              canRedo={canRedoShared}
               workVolumes={computedWorkVolumes}
               roomProgressList={roomProgressList}
               teams={teams}
@@ -8833,8 +8858,8 @@ function AuthenticatedApp() {
               onExportExcel={handleExportExcel}
               onUndo={handleUndo}
               onRedo={handleRedo}
-              canUndo={isProjectRoleResolved && canUseGlobalUndoRedo(currentUserRole) && past.length > 0}
-              canRedo={isProjectRoleResolved && canUseGlobalUndoRedo(currentUserRole) && future.length > 0}
+              canUndo={canUndoShared}
+              canRedo={canRedoShared}
             />
             </div>
           )}
@@ -8907,8 +8932,8 @@ function AuthenticatedApp() {
               onExportExcel={handleExportExcel}
               onUndo={handleUndo}
               onRedo={handleRedo}
-              canUndo={isProjectRoleResolved && canUseGlobalUndoRedo(currentUserRole) && past.length > 0}
-              canRedo={isProjectRoleResolved && canUseGlobalUndoRedo(currentUserRole) && future.length > 0}
+              canUndo={canUndoShared}
+              canRedo={canRedoShared}
             />
             </div>
           )}
@@ -8931,8 +8956,8 @@ function AuthenticatedApp() {
               onExportExcel={handleExportExcel}
               onUndo={handleUndo}
               onRedo={handleRedo}
-              canUndo={isProjectRoleResolved && canUseGlobalUndoRedo(currentUserRole) && past.length > 0}
-              canRedo={isProjectRoleResolved && canUseGlobalUndoRedo(currentUserRole) && future.length > 0}
+              canUndo={canUndoShared}
+              canRedo={canRedoShared}
             />
           )}
 
@@ -8954,6 +8979,8 @@ function AuthenticatedApp() {
               loadTeamPaymentRates={loadTeamPaymentRates}
               teamRateRefreshKey={teamRateRefreshKey}
               teamAdvanceDrafts={teamAdvanceDrafts}
+              onPaymentHistoryScope={setPaymentHistoryScope}
+              sharedHistory={{onUndo:handleUndo,onRedo:handleRedo,canUndo:canUndoShared,canRedo:canRedoShared}}
               onTeamAdvanceDraftChange={(key,draft)=>setTeamAdvanceDrafts(previous=>new Map(previous).set(key,draft))}
               projectName={projectName}
               projectLocation={projectLocation}

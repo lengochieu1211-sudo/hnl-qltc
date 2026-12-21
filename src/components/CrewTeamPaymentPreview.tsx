@@ -2,19 +2,19 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { buildTeamPaymentForm, type TeamPaymentOptions } from '../utils/teamPaymentForm';
 import { teamRateVietnamDate } from '../utils/projectTeamRates';
 import { Check, X } from 'lucide-react';
-import { UndoRedoControls } from './UndoRedoControls';
 import { getNumberFormatPreset, useFormatSettings } from '../utils/numberUtils';
-import { isAdvancePeriod, commitPaymentCell, paymentDraftHistory, replayPaymentCell, parsePaymentCell, type TeamPaymentCell, type TeamAdvanceDraft } from '../utils/teamPaymentAdvance';
+import { isAdvancePeriod, commitPaymentCell, parsePaymentCell, type TeamPaymentCell, type TeamAdvanceDraft } from '../utils/teamPaymentAdvance';
 
 type Props = Omit<TeamPaymentOptions, 'exportDate' | 'unitRates'> & {
   loadRates: () => Promise<ReadonlyMap<string, number>>;
   refreshKey?: number;
+  onEditingChange?: (editing:boolean)=>void;
   advanceDraft: TeamAdvanceDraft;
   onAdvanceDraftChange: (draft: TeamAdvanceDraft) => void;
 };
 const columns = ['A','B','C','D','E','F','G','H','I'] as const;
 
-export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, projectName, loadRates, refreshKey, advanceDraft, onAdvanceDraftChange }: Props) {
+export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, projectName, loadRates, refreshKey, onEditingChange, advanceDraft, onAdvanceDraftChange }: Props) {
   useFormatSettings();
   const preset=getNumberFormatPreset();
   const locale=preset==='comma_dot'?'en-US':'vi-VN';
@@ -30,6 +30,11 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
   };
   const [date,setDate] = useState(teamRateVietnamDate);
   const [cellEdit,setCellEdit]=useState<{cell:TeamPaymentCell;raw:string;error:boolean}|null>(null);
+  const cellEditing=Boolean(cellEdit);
+  useEffect(()=>{
+    onEditingChange?.(cellEditing);
+    return ()=>onEditingChange?.(false);
+  },[cellEditing,onEditingChange]);
   const activePeriod=advanceDraft.period;
   const cellValues=advanceDraft.cells?.[activePeriod];
   const beginCell=(cell:TeamPaymentCell,value:string|number)=>{
@@ -47,10 +52,6 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
     setCellEdit(null);
   };
   const advanceAmount=advanceDraft.amounts[activePeriod]??0;
-  const history=paymentDraftHistory(advanceDraft);
-  const replay=(direction:'undo'|'redo')=>{
-    if(!cellEdit)onAdvanceDraftChange(replayPaymentCell(advanceDraft,direction));
-  };
   const [retry,setRetry] = useState(0);
   const [prices,setPrices] = useState<ReadonlyMap<string, number>>();
   const [loading,setLoading] = useState(true);
@@ -77,14 +78,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
   },[team,teams,rooms,main,children,projectName,date,prices,advanceDraft.period,advanceAmount,cellValues]);
   const formulaValues = useMemo(() => new Map(report?.formulas.map(f=>[f.cell,f.value] as const) ?? []),[report]);
   if(!report) return <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[13px] text-rose-800">Có hạng mục thiếu hoặc trùng mã. Kiểm tra dữ liệu trước khi xem hoặc tải bảng Thanh toán.</p>;
-  return <section data-hnl-team-payment-preview="true" aria-label="Xem trước bảng Thanh toán" onKeyDown={e=>{
-    if(!(e.ctrlKey||e.metaKey)||e.altKey||e.nativeEvent.isComposing)return;
-    const key=e.key.toLowerCase();
-    if(key!=='z'&&key!=='y')return;
-    e.stopPropagation();
-    if(e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement)return;
-    e.preventDefault();replay(key==='y'||e.shiftKey?'redo':'undo');
-  }} className="min-w-0 space-y-2.5 text-[13px]">
+  return <section data-hnl-team-payment-preview="true" aria-label="Xem trước bảng Thanh toán" className="min-w-0 space-y-2.5 text-[13px]">
     <div data-hnl-payment-toolbar className="space-y-2.5 lg:flex lg:flex-wrap lg:items-end lg:justify-between lg:gap-x-4 lg:gap-y-2 lg:space-y-0 lg:rounded-xl lg:border lg:border-indigo-100 lg:bg-indigo-50 lg:p-3">
     <div data-hnl-payment-heading className="flex min-w-0 flex-wrap items-start justify-between gap-2 rounded-xl border border-indigo-100 bg-indigo-50 p-3 text-slate-800 lg:flex-nowrap lg:items-end lg:gap-3 lg:border-0 lg:bg-transparent lg:p-0">
       <div className="min-w-0">
@@ -99,8 +93,6 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
         <input data-hnl-payment-period className="mt-1 block min-h-10 min-w-0 max-w-full rounded-lg border border-slate-300 px-2 text-[13px]" type="date" value={advanceDraft.period} disabled={Boolean(cellEdit)}
           onChange={e=>{if(isAdvancePeriod(e.target.value))onAdvanceDraftChange({...advanceDraft,period:e.target.value});}}/>
       </label>
-      <UndoRedoControls className="mb-1" canUndo={!cellEdit&&history.undo.length>0} canRedo={!cellEdit&&history.redo.length>0}
-        onUndo={()=>replay('undo')} onRedo={()=>replay('redo')}/>
     </div>
     </div>
     {loading && <p role="status" className="text-[12px] text-slate-600">Đang tải đơn giá hiện hành…</p>}
