@@ -215,9 +215,9 @@ for(const size of [{width:1280,height:800},{width:393,height:852}]) for(const da
  assert.equal((await materialCells.nth(2).innerText()).trim(),'Tấm',label+': original material unit shown in its own column');
  assert.doesNotMatch(await materialCells.nth(1).innerText(),/· Tấm/u,label+': no unit suffix after the category');
  for(const column of [3,4,6]) assert.match((await materialCells.nth(column).innerText()).trim(),/^(?:[+-]?\d[\d.,]*|Chưa xác định)$/u,label+': material quantity without repeated unit');
- // A single material voucher uses the same history disclosure as a list.
- const materialHistory=materialTable.locator('[data-hnl-team-material-voucher-details]');
- const materialSummary=materialHistory.locator('summary.hnl-native-disclosure');
+ // The amount navigates to a separate read-only history screen.
+ const materialHistory=page.locator('[data-hnl-team-issued-history="material"]');
+ const materialSummary=materialTable.locator('[data-hnl-team-material-history-quantity]');
  const materialVoucher=materialHistory.locator('[data-hnl-team-material-voucher="FLOW-OUT-MAT-001"]');
  await materialSummary.waitFor({state:'visible'});
  const qtyFonts=await materialSummary.evaluate(el=>[el,el.closest('td').previousElementSibling].map(node=>{
@@ -229,12 +229,12 @@ for(const size of [{width:1280,height:800},{width:393,height:852}]) for(const da
    assert.equal(await materialSummary.evaluate(el=>getComputedStyle(el).fontSize),'12.5px',label+': accepts desktop table font override');
    await stretch.evaluate(node=>node.remove());
  }
- assert.equal(await materialHistory.count(),1,label+': single material voucher is missing its disclosure');
- assert.equal(await materialHistory.evaluate(el=>el.open),false,label+': material disclosure should initially be closed');
- assert.match((await materialSummary.innerText()).trim(),/^\d[\d.,]*$/u,label+': only the issued quantity is shown');
- assert.match(await materialSummary.getAttribute('aria-label'),/xem phiếu xuất$/u,label+': quantity keeps accessible click label');
- assert.equal(await materialVoucher.isVisible(),false,label+': physical voucher link must wait for expansion');
+ assert.equal(await materialHistory.isVisible(),false,label+': no history is rendered inline');
+ assert.match((await materialSummary.innerText()).trim(),/^\d[\d.,]*$/u,label+': only quantity is shown');
+ assert.match(await materialSummary.getAttribute('aria-label'),/^Xem phiếu xuất/u,label+': accessible quantity action');
+ assert.equal(await materialSummary.locator('svg').count(),0,label+': no dropdown arrow');
  await materialSummary.click();
+ assert.equal(await materialTable.isVisible(),false,label+': replaced table with a separate history page');
  await materialVoucher.waitFor({state:'visible'});
  assert.match(await materialVoucher.innerText(),/Xem phiếu xuất gốc/);
  assert.match(await materialHistory.innerText(),/\d[\d.,]* Tấm/u,label+': exact voucher detail still includes its unit');
@@ -247,10 +247,10 @@ for(const size of [{width:1280,height:800},{width:393,height:852}]) for(const da
  assert.equal(await page.locator('[data-hnl-context-back-button="true"]').count(),1,label+': Crew voucher has duplicate Back buttons');
  await crewBack.click();
  await page.locator('[data-hnl-fixture-active-tab="crew"]').waitFor({state:'visible'});
+ await materialVoucher.waitFor({state:'visible'});
+ await page.locator('[data-hnl-settings-sheet="team-issued-vouchers"] [data-hnl-sheet-header-back]').click();
  await modal.waitFor({state:'visible',timeout:15000});
  assert.equal(await page.getByRole('button',{name:/Vật tư đối chiếu/}).getAttribute('aria-pressed'),'true',label+': material tab did not restore');
- await materialVoucher.waitFor({state:'visible'});
- assert.equal(await materialHistory.evaluate(el=>el.open),true,label+': single material disclosure did not restore expanded');
  // Revisiting Warehouse normally must never retain the temporary voucher-ID search.
  // Fixture-only tab navigation is programmatic: the intentionally retained Crew
  // modal overlays these artificial tabs; voucher and Back actions still use real clicks.
@@ -276,14 +276,16 @@ for(const size of [{width:1280,height:800},{width:393,height:852}]) for(const da
  assert.deepEqual(await equipmentTable.locator('thead tr th').allTextContents(),['STT','Thiết bị','Đơn vị','Tổng đã cấp'],label+': remove count and history columns');
  assert.deepEqual(await equipmentTable.locator('tbody [data-hnl-stt="row"]').allTextContents(),['1']);
  assert(await equipmentTable.evaluate(el=>[...el.tBodies[0].rows].every(row=>row.cells.length===el.tHead.rows[0].cells.length)),label+': equipment STT alignment');
- assert.equal(await page.locator('[data-hnl-team-equipment-voucher-details]').count(),0,label+': single equipment voucher has extra disclosure');
- const equipmentVoucher=page.locator('[data-hnl-team-equipment-voucher="FLOW-OUT-EQUIP-002"]');
- await equipmentVoucher.waitFor({state:'visible'});
- assert.equal((await equipmentVoucher.innerText()).trim(),'2',label+': single equipment voucher shows only its issued quantity');
- const eqFonts=await equipmentVoucher.evaluate(el=>[el,el.closest('td')].map(node=>{
+ const equipmentAmount=equipmentTable.locator('[data-hnl-team-equipment-history-quantity]');
+ assert.equal((await equipmentAmount.innerText()).trim(),'2',label+': equipment amount shows no extra labels');
+ assert.equal(await equipmentAmount.locator('svg').count(),0,label+': no dropdown arrow');
+ const eqFonts=await equipmentAmount.evaluate(el=>[el,el.closest('td')].map(node=>{
    const css=getComputedStyle(node); return [css.fontSize,css.fontWeight,css.lineHeight];
  }));
- assert.deepEqual(eqFonts[0],eqFonts[1],label+': clickable equipment quantity inherits typography from its cell');
+ assert.deepEqual(eqFonts[0],eqFonts[1],label+': clickable equipment quantity inherits cell typography');
+ await equipmentAmount.click();
+ const equipmentVoucher=page.locator('[data-hnl-team-issued-history="equipment"] [data-hnl-team-equipment-voucher="FLOW-OUT-EQUIP-002"]');
+ await equipmentVoucher.waitFor({state:'visible'});
  await equipmentVoucher.click();
  await page.locator('[data-hnl-fixture-active-tab="warehouse"]').waitFor({state:'visible'});
  const directEquipment=page.locator('[data-hnl-warehouse-direct-voucher="true"]');
@@ -293,9 +295,10 @@ for(const size of [{width:1280,height:800},{width:393,height:852}]) for(const da
  assert.equal(await page.locator('[data-hnl-context-back-button="true"]').count(),1,label+': Equipment voucher has duplicate Back buttons');
  await equipmentBack.click();
  await page.locator('[data-hnl-fixture-active-tab="crew"]').waitFor({state:'visible'});
+ await equipmentVoucher.waitFor({state:'visible'});
+ await page.locator('[data-hnl-settings-sheet="team-issued-vouchers"] [data-hnl-sheet-header-back]').click();
  await modal.waitFor({state:'visible',timeout:15000});
  assert.equal(await page.locator('[data-hnl-crew-equipment-tab="true"]').getAttribute('aria-pressed'),'true',label+': equipment tab did not restore');
- assert.equal(await page.locator('[data-hnl-team-equipment-voucher="FLOW-OUT-EQUIP-002"]').count(),1,label+': equipment direct link was not restored');
  await page.locator('[data-hnl-fixture-open-warehouse="true"]').evaluate(button=>button.click());
  await warehouseSearch.waitFor({state:'visible'});
  assert.equal(await warehouseSearch.inputValue(),'',label+': equipment voucher ID leaked into Warehouse Search after header Back');
@@ -313,23 +316,25 @@ for (const size of [{width:1280,height:800},{width:393,height:852}]) {
  await page.locator('#crew-subtab-navigation button').last().click();
  await page.locator('[title="Bấm để xem chi tiết thống kê căn & defect"]').first().click();
  await page.getByRole('button',{name:/Vật tư đối chiếu/}).click();
- const history=page.locator('[data-hnl-team-material-voucher-details]');
- await history.locator('summary').click();
- assert.equal((await history.locator('summary').innerText()).trim(),'10',label+': multi-voucher summary only shows total quantity');
+ const materialAmount=page.locator('[data-hnl-team-material-history-quantity]');
+ assert.equal((await materialAmount.innerText()).trim(),'10',label+': multiple vouchers still show only total quantity');
+ await materialAmount.click();
+ const history=page.locator('[data-hnl-team-issued-history="material"]');
  assert.deepEqual(await history.locator('[data-hnl-team-material-voucher]').evaluateAll(list=>list.map(el=>el.getAttribute('data-hnl-team-material-voucher'))),['FLOW-OUT-MAT-SECOND','FLOW-OUT-MAT-001']);
  const second=history.locator('[data-hnl-team-material-voucher="FLOW-OUT-MAT-SECOND"]');
- assert.match(await second.locator('..').innerText(),/Người giao mẫu[\s\S]*Ghi chú thử[\s\S]*Mã phiếu: FLOW-OUT-MAT-SECOND/);
+ assert.match(await second.locator('xpath=ancestor::li').innerText(),/Người giao mẫu[\s\S]*Ghi chú thử[\s\S]*Mã phiếu: FLOW-OUT-MAT-SECOND/);
  await second.click();
  const voucher=page.locator('[data-hnl-warehouse-direct-voucher="true"]');
  await voucher.locator('[data-hnl-warehouse-direct-voucher-id="FLOW-OUT-MAT-SECOND"]').waitFor({state:'visible'});
  await voucher.locator('[data-hnl-context-back-button="true"]').click();
  await second.waitFor({state:'visible'});
- assert.equal(await history.evaluate(el=>el.open),true,label+': history did not restore expanded');
+ assert.equal(await history.isVisible(),true,label+': separate history did not restore');
+ await page.locator('[data-hnl-settings-sheet="team-issued-vouchers"] [data-hnl-sheet-header-back]').click();
  assert.equal(await page.locator('[data-hnl-fixture-saved-count="true"]').textContent(),'0');
  checks.push({viewport:label,flow:'material-history-exact-voucher-and-expanded-back',result:'PASS'});
  await page.locator('[data-hnl-crew-equipment-tab="true"]').click();
- const equipmentHistory=page.locator('[data-hnl-team-equipment-voucher-details]');
- const equipmentQuantity=equipmentHistory.locator('summary');
+ const equipmentHistory=page.locator('[data-hnl-team-issued-history="equipment"]');
+ const equipmentQuantity=page.locator('[data-hnl-team-equipment-history-quantity]');
  const secondEquipment=equipmentHistory.locator('[data-hnl-team-equipment-voucher="FLOW-OUT-EQUIP-SECOND"]');
  assert.equal((await equipmentQuantity.innerText()).trim(),'3',label+': multi-voucher equipment shows only total issued');
  assert.equal(await secondEquipment.isVisible(),false,label+': equipment history starts closed');
@@ -339,7 +344,7 @@ for (const size of [{width:1280,height:800},{width:393,height:852}]) {
  await equipmentDetail.locator('[data-hnl-warehouse-direct-voucher-id="FLOW-OUT-EQUIP-SECOND"]').waitFor({state:'visible'});
  await equipmentDetail.locator('[data-hnl-context-back-button="true"]').click();
  await secondEquipment.waitFor({state:'visible'});
- assert.equal(await equipmentHistory.evaluate(el=>el.open),true,label+': equipment history restored after Back');
+ assert.equal(await equipmentHistory.isVisible(),true,label+': equipment history restored after Back');
  assert.equal(await page.locator('[data-hnl-fixture-saved-count="true"]').textContent(),'0');
  checks.push({viewport:label,flow:'equipment-quantity-exact-voucher-and-expanded-back',result:'PASS'});
  await ctx.close();
@@ -356,7 +361,7 @@ for(const [label,size] of [['desktop-editor',{width:1280,height:800}],['phone-ed
  await page.locator('#crew-subtab-navigation button').last().click();
  await page.locator('[title="Bấm để xem chi tiết thống kê căn & defect"]').first().click();
  await page.getByRole('button',{name:/Vật tư đối chiếu/}).click();
- await page.locator('[data-hnl-team-material-voucher-details] summary').click();
+ await page.locator('[data-hnl-team-material-history-quantity]').click();
  await page.locator('[data-hnl-team-material-voucher="FLOW-OUT-MAT-001"]').click();
  await page.locator('[data-hnl-fixture-active-tab="warehouse"]').waitFor({state:'visible'});
  const editor=page.locator('[data-hnl-original-voucher-editor="FLOW-OUT-MAT-001"]');

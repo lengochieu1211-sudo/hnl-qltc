@@ -62,6 +62,7 @@ import { CrewReportShareModal } from './CrewReportShareModal';
 import { computeTeamMaterialReconciliation } from '../utils/teamMaterialReconciliation';
 import { computeTeamEquipmentIssues } from '../utils/teamEquipmentIssues';
 import { TeamIssuedVoucherHistory } from './TeamIssuedVoucherHistory';
+import { SettingsFeatureSheet } from './SettingsFeatureSheet';
 import { useProjectEquipmentLabels } from '../hooks/useProjectEquipmentLabels';
 import { createWarehouseDisplayNames } from '../utils/warehouseDisplayName';
 import {
@@ -99,6 +100,7 @@ const CrewPhotoCount: React.FC<{ projectId?: string; recordId: string }> = ({ pr
 };
 
 /** Ephemeral UI snapshot for exact return from an issued warehouse voucher. No Firestore write. */
+type TeamHistorySelection = { projectId: string; teamId: string; kind: 'material' | 'equipment'; rowKey: string; tableScrollTop: number };
 export interface CrewVoucherOrigin {
   projectId: string;
   teamId: string;
@@ -109,7 +111,7 @@ export interface CrewVoucherOrigin {
   teamDefectSortOrder: 'asc' | 'desc';
   teamMaterialSortBy: 'name' | 'issued' | 'expected' | 'variance';
   teamMaterialSortOrder: 'asc' | 'desc';
-  viewport: { scrollTop: number; openMaterialKeys: string[]; openEquipmentKeys: string[]; pageScrollY: number };
+  viewport: { scrollTop: number; pageScrollY: number; history?: TeamHistorySelection };
 }
 export type CrewVoucherReturnRequest = CrewVoucherOrigin & { token: number };
 
@@ -430,17 +432,28 @@ export const CrewTab: React.FC<CrewTabProps> = ({
   const [teamListSortOrder, setTeamListSortOrder] = useState<TeamSortOrder>('asc');
   const teamReturnViewportRef = useRef<CrewVoucherOrigin['viewport'] | null>(null);
 
+  const [teamHistory, setTeamHistory] = useState<TeamHistorySelection | null>(null);
+  const activeTeamHistory = teamHistory && teamHistory.projectId === projectId
+    && teamHistory.teamId === selectedTeamForDetail?.id && roleResolved ? teamHistory : null;
+  const openTeamHistory = (kind: TeamHistorySelection['kind'], rowKey: string) => {
+    if (!projectId || !selectedTeamForDetail || !roleResolved || !onOpenWarehouseVoucher) return;
+    const tableScrollTop = document.querySelector<HTMLElement>('[data-hnl-crew-team-modal-body]')?.scrollTop || 0;
+    setTeamHistory({ projectId, teamId: selectedTeamForDetail.id, kind, rowKey, tableScrollTop });
+  };
+  const closeTeamHistory = () => {
+    if (!activeTeamHistory) return;
+    teamReturnViewportRef.current = { scrollTop: activeTeamHistory.tableScrollTop, pageScrollY: window.scrollY };
+    setTeamHistory(null);
+  };
+  const readTeamDetailBody = () => document.querySelector<HTMLElement>(
+    '[data-hnl-settings-sheet-scrollbody="team-issued-vouchers"], [data-hnl-crew-team-modal-body]');
   const captureCrewVoucherOrigin = (): CrewVoucherOrigin | null => {
     if (!selectedTeamForDetail || !projectId) return null;
-    const body = document.querySelector<HTMLElement>('[data-hnl-crew-team-modal-body]');
-    const openMaterialKeys = Array.from(body?.querySelectorAll<HTMLDetailsElement>('[data-hnl-team-material-voucher-details]') || [])
-      .filter(detail => detail.open).map(detail => detail.dataset.hnlTeamMaterialVoucherDetails || '').filter(Boolean);
-    const openEquipmentKeys = Array.from(body?.querySelectorAll<HTMLDetailsElement>('[data-hnl-team-equipment-voucher-details]') || [])
-      .filter(detail => detail.open).map(detail => detail.dataset.hnlTeamEquipmentVoucherDetails || '').filter(Boolean);
+    const body = readTeamDetailBody();
     return {
       projectId, teamId: selectedTeamForDetail.id, tab: detailModalTab === 'payment' ? 'rooms' : detailModalTab, activeSubTab,
       defectFilter, teamDefectSortBy, teamDefectSortOrder, teamMaterialSortBy, teamMaterialSortOrder,
-      viewport: { scrollTop: body?.scrollTop || 0, openMaterialKeys, openEquipmentKeys, pageScrollY: window.scrollY },
+      viewport: { scrollTop: body?.scrollTop || 0, pageScrollY: window.scrollY, history: activeTeamHistory ?? undefined },
     };
   };
 
@@ -480,11 +493,13 @@ export const CrewTab: React.FC<CrewTabProps> = ({
       teamReturnViewportRef.current = savedViewport && Number.isFinite(savedViewport.scrollTop)
         ? {
             scrollTop: Math.max(0, savedViewport.scrollTop),
-            openMaterialKeys: Array.isArray(savedViewport.openMaterialKeys) ? savedViewport.openMaterialKeys.filter((key: unknown): key is string => typeof key === 'string') : [],
-            openEquipmentKeys: Array.isArray(savedViewport.openEquipmentKeys) ? savedViewport.openEquipmentKeys.filter((key: unknown): key is string => typeof key === 'string') : [],
+            history: savedViewport.history?.projectId === projectId && savedViewport.history?.teamId === team.id
+              && ['material', 'equipment'].includes(savedViewport.history.kind) && typeof savedViewport.history.rowKey === 'string'
+              && Number.isFinite(savedViewport.history.tableScrollTop) ? savedViewport.history : undefined,
             pageScrollY: Number.isFinite(savedViewport.pageScrollY) ? Math.max(0, savedViewport.pageScrollY) : window.scrollY,
           }
         : null;
+      setTeamHistory(teamReturnViewportRef.current?.history ?? null);
       sessionStorage.removeItem('qlct_crew_detail_return_v1');
     } catch (_) { try { sessionStorage.removeItem('qlct_crew_detail_return_v1'); } catch (_) {} }
   }, [isActive, projectId, teams]);
@@ -508,27 +523,22 @@ export const CrewTab: React.FC<CrewTabProps> = ({
     setTeamMaterialSortBy(voucherReturnRequest.teamMaterialSortBy);
     setTeamMaterialSortOrder(voucherReturnRequest.teamMaterialSortOrder);
     teamReturnViewportRef.current = voucherReturnRequest.viewport;
+    setTeamHistory(voucherReturnRequest.viewport.history ?? null);
     onVoucherReturnRestored?.(voucherReturnRequest.token);
   }, [isActive, roleResolved, voucherReturnRequest, projectId, teams, onVoucherReturnRestored]);
 
   useEffect(() => {
     if (!isActive || !selectedTeamForDetail || !teamReturnViewportRef.current) return;
     const frame = window.requestAnimationFrame(() => {
-      const body = document.querySelector<HTMLElement>('[data-hnl-crew-team-modal-body]');
+      const body = readTeamDetailBody();
       const saved = teamReturnViewportRef.current;
-      if (!body || !saved) return; // Do not consume the snapshot before modal is rendered.
-      const materials = Array.from(body.querySelectorAll<HTMLDetailsElement>('[data-hnl-team-material-voucher-details]'));
-      const equipment = Array.from(body.querySelectorAll<HTMLDetailsElement>('[data-hnl-team-equipment-voucher-details]'));
-      if ((detailModalTab === 'materials' && saved.openMaterialKeys.length > 0 && materials.length === 0)
-        || (detailModalTab === 'equipment' && saved.openEquipmentKeys.length > 0 && equipment.length === 0)) return;
-      for (const detail of materials) detail.open = saved.openMaterialKeys.includes(detail.dataset.hnlTeamMaterialVoucherDetails || '');
-      for (const detail of equipment) detail.open = saved.openEquipmentKeys.includes(detail.dataset.hnlTeamEquipmentVoucherDetails || '');
+      if (!body || !saved) return;
       body.scrollTop = saved.scrollTop;
       window.scrollTo(0, saved.pageScrollY);
       teamReturnViewportRef.current = null;
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [isActive, selectedTeamForDetail, detailModalTab, inventory.length, teams.length]);
+  }, [isActive, selectedTeamForDetail, detailModalTab, teamHistory, inventory.length, teams.length]);
 
   const openTeamWarehouseVoucher = (voucherId: string) => {
     if (!roleResolved || !selectedTeamForDetail || !onOpenWarehouseVoucher) return;
@@ -3665,6 +3675,30 @@ export const CrewTab: React.FC<CrewTabProps> = ({
         const team = selectedTeamForDetail;
         const stat = allTeamStatsMap[team.id];
         if (!stat) return null;
+        const materialVouchers = (line: (typeof selectedTeamMaterialReconciliation)[number]) =>
+          line.issuedQty > 0 && roleResolved && onOpenWarehouseVoucher
+            ? [...new Set(line.voucherIds ?? [])].flatMap(id => {
+              const voucher = structureScopedInventory.find(item => item.id === id && item.type === 'out'
+                && item.deletedAt == null && item.sourceTeamId === team.id);
+              return voucher ? [voucher] : [];
+            }).sort((a, b) => compareDateValues(b.date, a.date) || a.id.localeCompare(b.id)) : [];
+        if (activeTeamHistory) {
+          const material = activeTeamHistory.kind === 'material'
+            ? selectedTeamMaterialReconciliation.find(line => line.materialKey === activeTeamHistory.rowKey) : undefined;
+          const equipment = activeTeamHistory.kind === 'equipment'
+            ? selectedTeamEquipmentIssues.find(line => line.equipmentKey === activeTeamHistory.rowKey) : undefined;
+          const name = material?.materialName ?? equipment?.equipmentName ?? 'Vật tư / thiết bị';
+          const unit = material?.unit ?? equipment?.unit ?? '';
+          const vouchers = material ? materialVouchers(material) : equipment?.vouchers ?? [];
+          return <SettingsFeatureSheet open={isActive} manageBrowserHistory={false} onClose={closeTeamHistory} onHeaderBack={closeTeamHistory}
+            headerBackLabel={activeTeamHistory.kind === 'material' ? 'Vật tư đối chiếu' : 'Thiết bị đã cấp'}
+            sheetKey="team-issued-vouchers" icon={PackageSearch} title="Chi tiết xuất kho"
+            description={name + ' · ' + team.name + (unit ? ' · ' + unit : '')}>
+            <TeamIssuedVoucherHistory kind={activeTeamHistory.kind} unit={unit} vouchers={vouchers}
+              issuedQty={material?.issuedQty ?? equipment?.issuedQty ?? 0}
+              disabled={!roleResolved || !onOpenWarehouseVoucher} onOpen={openTeamWarehouseVoucher} />
+          </SettingsFeatureSheet>;
+        }
 
         const {
           teamRooms,
@@ -4328,13 +4362,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                               const over = line.varianceQty > 0.01;
                               const under = line.varianceQty < -0.01;
                               const issuedLabel = `${formatDecimal(line.issuedQty)}`;
-                              const matchedVouchers = line.issuedQty > 0 && roleResolved && onOpenWarehouseVoucher
-                                ? [...new Set(line.voucherIds ?? [])].flatMap(id => {
-                                    const voucher = structureScopedInventory.find(item => item.id === id && item.type === 'out'
-                                      && item.deletedAt == null && item.sourceTeamId === team.id);
-                                    return voucher ? [voucher] : [];
-                                  }).sort((a, b) => compareDateValues(b.date, a.date) || a.id.localeCompare(b.id))
-                                : [];
+                              const matchedVouchers = materialVouchers(line);
                               return (
                                 <tr key={line.materialKey} className="hover:bg-slate-50">
                                   <TableRowNumberCell index={index} />
@@ -4347,9 +4375,12 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                                   <td className="p-2 text-right font-semibold">{line.integrityWarning ? 'Chưa xác định' : formatDecimal(line.expectedAssignedQty)}</td>
                                   <td className="p-2 text-right font-extrabold text-indigo-700">{line.integrityWarning ? 'Chưa xác định' : formatDecimal(line.expectedConstructedQty)}</td>
                                   <td className="p-2 text-right font-extrabold text-cyan-700">
-                                    <TeamIssuedVoucherHistory kind="material" rowKey={line.materialKey} unit={line.unit}
-                                      issuedLabel={issuedLabel} vouchers={matchedVouchers}
-                                      disabled={!roleResolved || !onOpenWarehouseVoucher} onOpen={openTeamWarehouseVoucher} />
+                                    {matchedVouchers.length > 0 ? (
+                                    <button type="button" data-hnl-team-material-history-quantity={line.materialKey}
+                                      aria-label={`Xem phiếu xuất ${line.materialName} · ${issuedLabel}`}
+                                      className="rounded-sm underline decoration-dotted underline-offset-2 hover:decoration-solid focus-visible:outline-2 focus-visible:outline-indigo-600 [font-size:inherit] [font-weight:inherit] [line-height:inherit]"
+                                      onClick={() => openTeamHistory('material', line.materialKey)}>{issuedLabel}</button>
+                                  ) : issuedLabel}
                                   </td>
                                   <td className={`p-2 text-right font-extrabold ${over ? 'text-rose-700' : under ? 'text-amber-700' : 'text-emerald-700'}`}>
                                     {line.integrityWarning ? 'Chưa xác định' : `${line.varianceQty > 0 ? '+' : ''}${formatDecimal(line.varianceQty)}`}
@@ -4395,9 +4426,12 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                                 <td className="p-2 font-extrabold text-slate-900">{line.equipmentName}</td>
                                 <td className="p-2 text-slate-600">{line.unit}</td>
                                 <td className="p-2 text-right font-extrabold text-blue-700">
-                                  <TeamIssuedVoucherHistory kind="equipment" rowKey={line.equipmentKey} unit={line.unit}
-                                    issuedLabel={formatDecimal(line.issuedQty)} vouchers={line.vouchers} disabled={!roleResolved || !onOpenWarehouseVoucher}
-                                    onOpen={openTeamWarehouseVoucher} />
+                                  {roleResolved && onOpenWarehouseVoucher && line.vouchers.length > 0 ? (
+                                    <button type="button" data-hnl-team-equipment-history-quantity={line.equipmentKey}
+                                      aria-label={`Xem phiếu xuất ${line.equipmentName} · ${formatDecimal(line.issuedQty)}`}
+                                      className="rounded-sm underline decoration-dotted underline-offset-2 hover:decoration-solid focus-visible:outline-2 focus-visible:outline-indigo-600 [font-size:inherit] [font-weight:inherit] [line-height:inherit]"
+                                      onClick={() => openTeamHistory('equipment', line.equipmentKey)}>{formatDecimal(line.issuedQty)}</button>
+                                  ) : formatDecimal(line.issuedQty)}
                                 </td>
                               </tr>
                             ))}

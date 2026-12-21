@@ -1,59 +1,36 @@
 import { formatDateDDMMYYYY } from '../utils/dateFormatter';
 import { formatDecimal } from '../utils/numberUtils';
 import type { InventoryItem } from '../types';
-
-type IssuedVoucher = Pick<InventoryItem, 'id' | 'date' | 'quantity' | 'handler' | 'notes'>;
-
 interface Props {
   kind: 'material' | 'equipment';
-  rowKey: string;
   unit: string;
-  vouchers: readonly IssuedVoucher[];
-  issuedLabel?: string;
+  vouchers: readonly Pick<InventoryItem, 'id' | 'date' | 'quantity' | 'handler' | 'notes'>[];
+  issuedQty: number;
   disabled: boolean;
   onOpen: (id: string) => void;
 }
-
-/** Both team reports use the same history and exact-voucher navigation. */
-export function TeamIssuedVoucherHistory({ kind, rowKey, unit, vouchers, issuedLabel, disabled, onOpen }: Props) {
-  const voucherAttrs = (voucherId: string) => ({ [`data-hnl-team-${kind}-voucher`]: voucherId });
-  if (vouchers.length === 0) return <>{issuedLabel ?? '—'}</>;
-
-  // Materials always show the history disclosure, even with one exact voucher.
-  if (kind === 'equipment' && vouchers.length === 1) {
-    const { id, date } = vouchers[0];
-    const label = `Xem phiếu xuất gốc · ${formatDateDDMMYYYY(date)}`;
-    return (
-      <button type="button" {...voucherAttrs(id)}
-        aria-label={issuedLabel ? `${issuedLabel} · ${label}` : undefined}
-        disabled={disabled} onClick={() => onOpen(id)}
-        className="min-h-9 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-left [font-size:inherit] [font-weight:inherit] [line-height:inherit] text-blue-700 hover:bg-blue-100 disabled:opacity-60">
-        {issuedLabel || label}
-      </button>
-    );
-  }
-
-  return (
-    <details {...{ [`data-hnl-team-${kind}-voucher-details`]: rowKey }} className="text-right">
-      <summary className="hnl-native-disclosure cursor-pointer [font-size:inherit] [font-weight:inherit] [line-height:inherit] text-blue-700"
-        aria-label={issuedLabel ? `${issuedLabel}, xem phiếu xuất` : undefined}>
-        {issuedLabel || `Xem ${vouchers.length} phiếu`}
-      </summary>
-      <div className="mt-2 space-y-1 text-left text-[11px] font-normal text-slate-600">
+export function TeamIssuedVoucherHistory({ kind, unit, vouchers, issuedQty, disabled, onOpen }: Props) {
+  return <section data-hnl-team-issued-history={kind} className="space-y-3 rounded-xl border border-indigo-200 bg-white p-3">
+    <p className="text-xs font-bold text-slate-700">Tổng xuất: {formatDecimal(issuedQty)} {unit} · {vouchers.length} phiếu</p>
+    {vouchers.length === 0 ? <p className="text-xs text-slate-600">Không còn phiếu xuất phù hợp để xem.</p> :
+      <ul className="space-y-2">
         {vouchers.map(voucher => (
-          <div key={voucher.id} className="rounded-lg border border-slate-100 bg-slate-50 p-2 break-words">
-            <strong>{formatDateDDMMYYYY(voucher.date)}</strong> · {formatDecimal(voucher.quantity)} {unit}
-            {voucher.handler && <span> · {voucher.handler}</span>}
-            {voucher.notes && <div className="mt-0.5 text-slate-500">{voucher.notes}</div>}
-            <div className="mt-0.5 text-[10px] text-slate-500 select-text" title={voucher.id}>Mã phiếu: {voucher.id}</div>
-            <button type="button" {...voucherAttrs(voucher.id)}
-              disabled={disabled} onClick={() => onOpen(voucher.id)}
-              className="mt-1 min-h-8 rounded-md border border-blue-200 bg-blue-50 px-2 font-bold text-blue-700 hover:bg-blue-100 disabled:opacity-60">
-              Xem phiếu xuất gốc
-            </button>
-          </div>
+          <li key={voucher.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2 text-xs">
+            <div className="min-w-0 space-y-1 break-words">
+              <p className="font-bold text-slate-800">{formatDateDDMMYYYY(voucher.date)}</p>
+              {voucher.handler && <p className="text-slate-700">{voucher.handler}</p>}
+              {voucher.notes && <p className="text-slate-600">{voucher.notes}</p>}
+              <p className="break-all text-slate-600">Mã phiếu: {voucher.id}</p>
+            </div>
+            <p className="font-bold text-slate-800">{formatDecimal(voucher.quantity)} {unit}</p>
+            <div className="col-span-2 flex justify-end">
+              <button type="button" {...{[`data-hnl-team-${kind}-voucher`]: voucher.id}}
+                disabled={disabled} onClick={() => onOpen(voucher.id)}
+                className="min-h-9 rounded-lg border border-indigo-200 bg-indigo-50 px-3 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100 focus-visible:outline-2 focus-visible:outline-indigo-600 disabled:opacity-50"
+                aria-label={`Xem phiếu gốc ${voucher.id}`}>Xem phiếu gốc</button>
+            </div>
+          </li>
         ))}
-      </div>
-    </details>
-  );
+      </ul>}
+  </section>;
 }

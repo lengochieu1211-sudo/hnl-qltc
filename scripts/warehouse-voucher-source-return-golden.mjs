@@ -44,12 +44,12 @@ assert.match(warehouse, /previous\.projectId !== currentProjectId/, 'cross-proje
 // Crew detail return must persist on mobile remount and restore on PC without writing.
 assert.match(crew, /rememberCrewDetailForReturn\(\);[\s\S]{0,140}onOpenWarehouseVoucher\(voucherId, origin\)/, 'crew UI snapshot sent to App before navigation');
 assert.doesNotMatch(crew.slice(crew.indexOf('const openTeamWarehouseVoucher'), crew.indexOf('const openRoomOnFloorPlan')), /setSelectedTeamForDetail\(null\)/, 'PC team modal stays mounted behind Warehouse for exact Back');
-assert.match(crew, /viewport: \{ scrollTop: body\?\.scrollTop \|\| 0, openMaterialKeys, openEquipmentKeys, pageScrollY: window\.scrollY \}/, 'capture crew body, equipment/material rows and page scroll');
+assert.match(crew, /viewport: \{ scrollTop: body\?\.scrollTop \|\| 0, pageScrollY: window\.scrollY, history: activeTeamHistory \?\? undefined \}/, 'capture exact history and table positions');
 assert.match(crew, /teamMaterialSortBy, teamMaterialSortOrder/, 'persist material sorting');
 assert.match(crew, /data-hnl-crew-team-modal-body="true"/, 'crew scroll restoration target');
 const issueHistory = read('src/components/TeamIssuedVoucherHistory.tsx');
-assert.match(crew, /<TeamIssuedVoucherHistory kind="material" rowKey=\{line\.materialKey\}/, 'crew source material row key');
-assert.match(issueHistory, /data-hnl-team-\$\{kind\}-voucher-details\x60\]: rowKey/, 'crew source history restoration key');
+assert.match(crew, /data-hnl-team-material-history-quantity=\{line\.materialKey\}/, 'material quantity opens scoped history');
+assert.match(crew, /setTeamHistory\(voucherReturnRequest\.viewport\.history \?\? null\)/, 'restore separate history after Warehouse Back');
 assert.match(crew, /tx\.sourceTeamId === selectedTeamForDetail\.id/, 'crew source only for exact team id');
 assert.match(crew, /if \(!saved\?\.restore\) return/, 'no unconditional session restore');
 assert.match(app, /navigateFromLink\('warehouse', 'crew-voucher'\)/, 'typed crew voucher return context');
@@ -78,8 +78,8 @@ assert.match(crew, /voucherReturnRequest\.projectId !== projectId/, 'never resto
 assert.match(crew, /onVoucherReturnRestored\?\.\(voucherReturnRequest\.token\)/, 'consume App-held return request once');
 assert.match(warehouse, /hasEditAccess && onUpdateInventory && \(!item\.warehouseTransferId \|\| canAmendTransfer\(item\)\)/, 'original voucher Edit RBAC and transfer guard unchanged');
 assert.match(warehouse, /readOnly compactViewerButton/, 'receipt photos retain read-only viewer unless using separate authorized attachment workflow');
-assert.match(issueHistory, /if \(kind === 'equipment' && vouchers\.length === 1\)[\s\S]*?onOpen\(id\)/, 'single equipment voucher remains directly clickable');
-assert.match(issueHistory, /<details[\s\S]*?<summary className="hnl-native-disclosure[\s\S]*?onOpen\(voucher\.id\)/, 'material disclosure keeps exact source voucher navigation');
+assert.match(crew, /sheetKey="team-issued-vouchers"/, 'single and multiple vouchers use separate history screen');
+assert.match(issueHistory, /data-hnl-team-issued-history[\s\S]+?onOpen\(voucher\.id\)/, 'history opens the original exact voucher');
 assert.match(warehouse, /initialVoucherId=\{singleVoucherExportId \|\| undefined\}/, 'exact voucher export preset forwarded');
 assert.doesNotMatch(warehouse, /data-hnl-journal-open-voucher=\{item\.id\}/, 'journal omits redundant read-only voucher button; use existing Edit action');
 assert.match(detail, /role="dialog" aria-modal="true"/, 'read-only modal is accessible');
