@@ -1220,12 +1220,19 @@ namespace QLTCAnPhu
         private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
 
         [StructLayout(LayoutKind.Sequential)]
-        private struct FloatingMouseInput
+        private struct FloatingMouseData
         {
-            internal uint Type;
             internal int X, Y;
             internal uint Data, Flags, Time;
             internal UIntPtr ExtraInfo;
+        }
+
+        // INPUT's native union starts on a pointer-aligned boundary.
+        [StructLayout(LayoutKind.Sequential)]
+        private struct FloatingMouseInput
+        {
+            internal uint Type;
+            internal FloatingMouseData Mouse;
         }
 
         [DllImport("user32.dll", SetLastError = true)]
@@ -1246,7 +1253,7 @@ namespace QLTCAnPhu
 
         private static bool SendFloatingMouse(uint flags)
         {
-            var input = new FloatingMouseInput { Flags = flags };
+            var input = new FloatingMouseInput { Mouse = new FloatingMouseData { Flags = flags } };
             return SendInput(1, ref input, Marshal.SizeOf(typeof(FloatingMouseInput))) == 1;
         }
 
