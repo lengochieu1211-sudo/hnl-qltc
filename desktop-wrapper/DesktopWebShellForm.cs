@@ -434,7 +434,6 @@ namespace QLTCAnPhu
                                     {
                                         PositionFloatingTools();
                                         if (!VerifyFloatingToolsLayout()) WriteWebViewSmokeMarker("FAIL|FLOATING_TOOLS_LAYOUT");
-                                        else if (!VerifyFloatingToolsToggle()) WriteWebViewSmokeMarker("FAIL|FLOATING_TOOLS_TOGGLE");
                                         else StartFloatingPointerProbe();
                                     }
                                     else WriteWebViewSmokeMarker("READY|" + Program.GetReleaseTag());
@@ -1137,6 +1136,8 @@ namespace QLTCAnPhu
             floatingToolsButton.Location = new Point(toolsOnLeft ? area.Left : area.Right,
                 area.Top + (int)Math.Round(toolsVerticalRatio * area.Height));
             floatingToolsButton.BringToFront();
+            if (floatingToolsButton.IsHandleCreated)
+                SetWindowPos(floatingToolsButton.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0213);
         }
 
         private string FloatingToolsPreferencePath()
@@ -1234,6 +1235,19 @@ namespace QLTCAnPhu
 
         [DllImport("user32.dll")]
         private static extern IntPtr WindowFromPoint(Point point);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder className, int count);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
+
+        private static string ProbeWindowClass(IntPtr hwnd)
+        {
+            var buffer = new System.Text.StringBuilder(128);
+            return hwnd != IntPtr.Zero && GetClassName(hwnd, buffer, buffer.Capacity) > 0
+                ? buffer.ToString() : "NONE";
+        }
 
         private static bool SendFloatingMouse(uint flags)
         {
@@ -1342,6 +1356,8 @@ namespace QLTCAnPhu
                     }
                     if (step == 4)
                     {
+                        PositionFloatingTools();
+                        if (!VerifyFloatingToolsToggle()) { finish("FAIL|FLOATING_TOOLS_TOGGLE"); return; }
                         finish("READY|" + Program.GetReleaseTag() + "|FLOATING_TOOLS_OK|FLOATING_TOGGLE_OK|FLOATING_MOUSE_OK");
                         return;
                     }
@@ -1354,16 +1370,23 @@ namespace QLTCAnPhu
                         return;
                     }
                     attempts = 0;
-                    Cursor.Position = floatingToolsButton.PointToScreen(new Point(
+                    SetWindowPos(floatingToolsButton.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0213);
+                    Point center = floatingToolsButton.PointToScreen(new Point(
                         floatingToolsButton.Width / 2, floatingToolsButton.Height / 2));
+                    Cursor.Position = center;
                     if (!floatingToolsButton.HitTools(Cursor.Position))
                     {
                         finish("FAIL|FLOATING_MOUSE_CURSOR");
                         return;
                     }
-                    if (WindowFromPoint(Cursor.Position) != floatingToolsButton.Handle)
+                    IntPtr hit = WindowFromPoint(Cursor.Position);
+                    if (hit != floatingToolsButton.Handle)
                     {
-                        finish("FAIL|FLOATING_MOUSE_HIT_TARGET_STEP_" + step);
+                        finish("FAIL|FLOATING_MOUSE_HIT_TARGET_STEP_" + step +
+                            "|HIT=" + ProbeWindowClass(hit) +
+                            "|ROOT=" + ProbeWindowClass(GetAncestor(hit, 2)) +
+                            "|OWN=" + (GetAncestor(hit, 2) == Handle) +
+                            "|AT=" + center.X + "," + center.Y);
                         return;
                     }
                     phase = 1;
