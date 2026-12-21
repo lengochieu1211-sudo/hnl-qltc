@@ -683,6 +683,7 @@ function AuthenticatedApp() {
   const [businessDataSource, setBusinessDataSource] = useState<'cloud' | 'firestore-cache' | 'verified-offline-snapshot' | 'legacy-migration-fallback' | 'empty'>('empty');
   const [isExportPdfOpen, setIsExportPdfOpen] = useState(false);
   const [teamRateSheetScope, setTeamRateSheetScope] = useState('');
+  const [teamRateRefreshKey,setTeamRateRefreshKey] = useState(0);
   const teamRateAccessRef = useRef('');
   useEffect(() => { setTeamRateSheetScope(''); }, [activeProjectId]);
   const [isMaterialNormOpen, setIsMaterialNormOpen] = useState(false);
@@ -8451,16 +8452,17 @@ function AuthenticatedApp() {
     ? JSON.stringify([activeProjectId,teamRateUid]) : '';
   teamRateAccessRef.current = teamRateScope;
   const openTeamRateSheet = teamRateScope ? () => setTeamRateSheetScope(teamRateScope) : undefined;
-  const loadTeamPaymentRates = teamRateScope ? async (date: string) => {
+  const loadTeamPaymentRates = teamRateScope ? async () => {
     const scopeStillActive = () => teamRateAccessRef.current === teamRateScope
       && activeProjectIdRef.current === activeProjectId && getCurrentRealFirebaseUser()?.uid === teamRateUid;
     if (!scopeStillActive()) throw new DOMException('Dự án hoặc quyền truy cập đã đổi', 'AbortError');
     const { readProjectTeamRates } = await import('./lib/projectTeamRateStore');
-    const { selectTeamRates } = await import('./utils/projectTeamRates');
+    const { selectTeamRates,collectTeamRateItems } = await import('./utils/projectTeamRates');
+    const { getProjectTeamRateItems } = await import('./utils/teamUtils');
     if (!scopeStillActive()) throw new DOMException('Dự án hoặc quyền truy cập đã đổi', 'AbortError');
     const rates = await readProjectTeamRates(activeProjectId,teamRateUid);
     if (!scopeStillActive()) throw new DOMException('Dự án hoặc quyền truy cập đã đổi', 'AbortError');
-    return selectTeamRates(rates,date);
+    return selectTeamRates(rates,collectTeamRateItems(getProjectTeamRateItems(roomProgressList,computedWorkVolumes,floorPlans)));
   } : undefined;
 
   return (
@@ -8941,6 +8943,7 @@ function AuthenticatedApp() {
               currentUserUid={getCurrentRealFirebaseUser()?.uid || ''}
               onOpenTeamRateSheet={openTeamRateSheet}
               loadTeamPaymentRates={loadTeamPaymentRates}
+              teamRateRefreshKey={teamRateRefreshKey}
               projectName={projectName}
               projectLocation={projectLocation}
               contractorName={contractorName}
@@ -9326,7 +9329,7 @@ function AuthenticatedApp() {
           <React.Suspense fallback={null}>
             <ProjectTeamRateSheet key={teamRateScope} projectId={activeProjectId} uid={teamRateUid} projectName={projectName}
               rooms={roomProgressList} floorPlans={floorPlans} workVolumes={computedWorkVolumes}
-              onClose={() => setTeamRateSheetScope('')} />
+              onClose={() => {setTeamRateSheetScope('');setTeamRateRefreshKey(k=>k+1);}} />
           </React.Suspense>
         )}
 
