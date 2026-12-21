@@ -4429,8 +4429,9 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                         Chưa có phiếu xuất thiết bị được liên kết chính xác với đội này. Vào Kho → Xuất thiết bị và chọn Đội nhận để thống kê.
                       </div>
                     ) : (
-                      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white" data-hnl-team-equipment-table="true">
-                        <table className="w-full min-w-[360px] text-xs text-left">
+                      <div className="w-full overflow-x-auto rounded-xl border border-slate-200 bg-white md:max-w-lg" data-hnl-team-equipment-table="true">
+                        <table className="w-full table-fixed text-xs text-left">
+                          <colgroup><col className="w-9" /><col /><col className="w-16 md:w-20" /><col className="w-24 md:w-28" /></colgroup>
                           <thead className="bg-slate-100 text-slate-700">
                             <tr><TableRowNumberHeader tone="soft" /><th className="p-2">Thiết bị</th><th className="p-2">Đơn vị</th><th className="p-2 text-right">Tổng đã cấp</th></tr>
                           </thead>
@@ -4438,9 +4439,9 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                             {selectedTeamEquipmentIssues.map((line, index) => (
                               <tr key={line.equipmentKey} className="align-top hover:bg-slate-50">
                                 <TableRowNumberCell index={index} middle />
-                                <td className="p-2 font-extrabold text-slate-900">{line.equipmentName}</td>
-                                <td className="p-2 text-slate-600">{line.unit}</td>
-                                <td className="p-2 text-right font-extrabold text-blue-700">
+                                <td className="p-2 [overflow-wrap:anywhere] font-extrabold text-slate-900">{line.equipmentName}</td>
+                                <td className="p-2 [overflow-wrap:anywhere] text-slate-600">{line.unit}</td>
+                                <td className="p-2 [overflow-wrap:anywhere] text-right font-extrabold text-blue-700">
                                   {roleResolved && onOpenWarehouseVoucher && line.vouchers.length > 0 ? (
                                     <button type="button" data-hnl-team-equipment-history-quantity={line.equipmentKey}
                                       aria-label={`Xem phiếu xuất ${line.equipmentName} · ${formatDecimal(line.issuedQty)}`}

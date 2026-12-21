@@ -44,7 +44,8 @@ try{
  const category={id:'CAT-QA',workCategoryId:'CAT-QA',title:'Trần QA',floor:'Tầng QA',floorId:'F-QA',category:'Trần',unit:'m²',planned:70,actual:0,unitPrice:987654,status:'Đang thi công'};
  const floor={id:'F-QA',floorName:'Tầng QA',imageUrl:'',uploadedAt:'2026-12-21'};
  const room=(id,qty,status)=>({id,floorId:floor.id,floorName:floor.floorName,roomName:id,workCategory:category.title,workCategoryId:category.id,teamId:team.id,assignedTeam:team.name,workVolume:qty,volumeUnit:'m²',x:10,y:10,width:10,height:10,frameStatus:status,boardStatus:'Chưa làm',subItems:[{id:'SUB-'+id,name:'Lắp khung',category:category.title,workCategoryId:category.id,status,inspectionStatus:'Chưa nghiệm thu',teamId:team.id,assignedTeam:team.name,workVolume:qty,volumeUnit:'m²'}]});
- const payload={inventory:[],materialNorms:[],workVolumes:[category],floorPlans:[floor],defects:[],roomProgressList:[room('QA-R101',12,'Đang làm'),room('QA-R102',8,'Đã hoàn thành'),room('QA-R103',50,'Chưa làm')],checklist:[],crewRecords:[],teams:[team]};
+ const equipment={id:'QA-EQUIPMENT-ISSUE',type:'out',itemKind:'equipment',materialName:'Áo công nhân ngắn tay',unit:'Cái',quantity:33,sourceTeamId:team.id,date:'2026-12-15',location:'Kho QA',handler:'QA'};
+ const payload={inventory:[equipment],materialNorms:[],workVolumes:[category],floorPlans:[floor],defects:[],roomProgressList:[room('QA-R101',12,'Đang làm'),room('QA-R102',8,'Đã hoàn thành'),room('QA-R103',50,'Chưa làm')],checklist:[],crewRecords:[],teams:[team]};
  await page.evaluate(async({pid,payload})=>{
    const {saveProjectToCloud,auth,FIREBASE_EMULATOR_ENABLED}=await import('/src/lib/firebaseBase.ts');
    if(!FIREBASE_EMULATOR_ENABLED||auth.app.options.projectId!=='demo-hnl-qltc-dev')throw Error('NOT_EMULATOR');
@@ -66,6 +67,29 @@ try{
  await action.first().click({timeout:30000});
  await page.locator('[data-hnl-team-statistics-excel]').waitFor({timeout:60000});
  await page.screenshot({path:dir+'/team-statistics.png'});
+ if(process.env.HNL_QA_TEST_COMPACT_EQUIPMENT==='1'){
+  await page.locator('[data-hnl-crew-equipment-tab]').click();
+  const reportBox=page.locator('[data-hnl-team-equipment-report]');
+  const tableBox=reportBox.locator('[data-hnl-team-equipment-table]');
+  const quantity=tableBox.getByRole('button',{name:'Xem phiếu xuất Áo công nhân ngắn tay · 33',exact:true});
+  await quantity.waitFor({timeout:30000});
+  for(const width of [1440,393,320]){
+   await page.setViewportSize({width,height:900});
+   await quantity.click({trial:true});
+   const layout=await tableBox.evaluate(el=>({box:el.getBoundingClientRect().width,parent:el.parentElement.getBoundingClientRect().width,scroll:el.scrollWidth,client:el.clientWidth,left:Math.abs(el.getBoundingClientRect().left-el.parentElement.getBoundingClientRect().left)}));
+   pass('Equipment table is left aligned at '+width,layout.left<=1,true);
+   pass('Equipment table fits without horizontal overflow at '+width,layout.scroll<=layout.client+1,true);
+   pass('Equipment table is compact on PC and full width on phones at '+width,width===1440?layout.box<=513&&layout.parent-layout.box>=100:Math.abs(layout.parent-layout.box)<=1,true);
+   await page.screenshot({path:dir+'/team-equipment-compact-'+width+'.png'});
+  }
+  await quantity.click();
+  const history=page.locator('[data-hnl-settings-sheet="team-issued-vouchers"]');
+  await history.getByText('Chi tiết xuất kho',{exact:true}).waitFor({timeout:30000});
+  pass('Equipment quantity still opens matching voucher history',await history.locator('[data-hnl-team-equipment-voucher="QA-EQUIPMENT-ISSUE"]').count()>0,true);
+  await history.locator('[data-hnl-sheet-header-back]').click();
+  await history.waitFor({state:'hidden'});
+  await page.setViewportSize({width:1440,height:900});
+ }
  if(testTeamActions){
   const actions=page.locator('[data-hnl-team-statistics-actions="true"]');
   const close=page.locator('[data-hnl-team-statistics-close="true"]');
