@@ -118,7 +118,7 @@ try{
   await rateSheet.getByRole('button',{name:'Lưu đơn giá'}).click();
   await grid.getByText('125.000',{exact:false}).waitFor({timeout:30000});
   await rateSheet.getByRole('button',{name:/Nhập giá Trần QA \/ Lắp khung/}).click();
-  const form=rateSheet.locator('form').filter({has:priceInput});
+  const form=rateSheet.locator('form').filter({has:page.getByRole('textbox',{name:'Đơn giá (VNĐ)',exact:true})});
   const formControls=[
    priceInput,rateSheet.getByLabel('Áp dụng từ ngày'),
    form.getByRole('button',{name:'Lưu đơn giá',exact:true}),
