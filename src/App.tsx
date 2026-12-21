@@ -236,6 +236,7 @@ const loadWorkVolumeTab = () => import('./components/WorkVolumeTab');
 const loadFloorPlanDefectTab = () => import('./components/FloorPlanDefectTab');
 const loadChecklistTab = () => import('./components/ChecklistTab');
 const loadCrewTab = () => import('./components/CrewTab');
+const ProjectTeamRateSheet = React.lazy(() => import('./components/ProjectTeamRateSheet').then(m => ({ default: m.ProjectTeamRateSheet })));
 const loadGoogleConfigTab = () => import('./components/GoogleConfigTab');
 const loadChatTab = () => import('./features/chat/ChatTab');
 const loadAiAssistantPage = () => import('./features/ai/AiAssistantPage');
@@ -681,6 +682,9 @@ function AuthenticatedApp() {
   // an explicit online Import writes it through the Firestore validation path.
   const [businessDataSource, setBusinessDataSource] = useState<'cloud' | 'firestore-cache' | 'verified-offline-snapshot' | 'legacy-migration-fallback' | 'empty'>('empty');
   const [isExportPdfOpen, setIsExportPdfOpen] = useState(false);
+  const [teamRateSheetScope, setTeamRateSheetScope] = useState('');
+  const teamRateAccessRef = useRef('');
+  useEffect(() => { setTeamRateSheetScope(''); }, [activeProjectId]);
   const [isMaterialNormOpen, setIsMaterialNormOpen] = useState(false);
   const [materialNormInitialTab, setMaterialNormInitialTab] = useState<'material' | 'equipment'>('material');
   const [materialNormInitialTarget, setMaterialNormInitialTarget] = useState<{ name: string; unit: string } | undefined>();
@@ -8441,6 +8445,24 @@ function AuthenticatedApp() {
     }
   };
 
+  const teamRateUid = getCurrentRealFirebaseUser()?.uid || '';
+  const teamRateScope = isProjectRoleResolved && projectRoleAllowed && currentUserRole === 'ADMIN'
+    && projectRoleSource === 'cloud' && teamRateUid && activeProjectId
+    ? JSON.stringify([activeProjectId,teamRateUid]) : '';
+  teamRateAccessRef.current = teamRateScope;
+  const openTeamRateSheet = teamRateScope ? () => setTeamRateSheetScope(teamRateScope) : undefined;
+  const loadTeamPaymentRates = teamRateScope ? async (date: string) => {
+    const scopeStillActive = () => teamRateAccessRef.current === teamRateScope
+      && activeProjectIdRef.current === activeProjectId && getCurrentRealFirebaseUser()?.uid === teamRateUid;
+    if (!scopeStillActive()) throw new DOMException('Dự án hoặc quyền truy cập đã đổi', 'AbortError');
+    const { readProjectTeamRates } = await import('./lib/projectTeamRateStore');
+    const { selectTeamRates } = await import('./utils/projectTeamRates');
+    if (!scopeStillActive()) throw new DOMException('Dự án hoặc quyền truy cập đã đổi', 'AbortError');
+    const rates = await readProjectTeamRates(activeProjectId,teamRateUid);
+    if (!scopeStillActive()) throw new DOMException('Dự án hoặc quyền truy cập đã đổi', 'AbortError');
+    return selectTeamRates(rates,date);
+  } : undefined;
+
   return (
     <div data-hnl-desktop-design={visibleTab !== 'home' ? desktopWorkspaceMode : 'classic'} data-hnl-pc-home-modern={visibleTab === 'home' && desktopWorkspaceMode === 'modern' ? 'true' : 'false'} data-hnl-desktop-native={isDesktopRuntime ? 'true' : 'false'} className={`min-h-screen bg-slate-100 text-slate-900 font-sans selection:bg-blue-200 ${isDesktopRuntime || chromeDesktopSite ? 'pl-[84px]' : 'lg:pl-[84px]'}`}>
       {superAdminUiSettings.festivalEffect !== 'off' && activeTab === 'home' && !isMobileRuntime && !chromeDesktopSite && (
@@ -8917,6 +8939,8 @@ function AuthenticatedApp() {
               userRole={currentUserRole}
               roleResolved={isProjectRoleResolved}
               currentUserUid={getCurrentRealFirebaseUser()?.uid || ''}
+              onOpenTeamRateSheet={openTeamRateSheet}
+              loadTeamPaymentRates={loadTeamPaymentRates}
               projectName={projectName}
               projectLocation={projectLocation}
               contractorName={contractorName}
@@ -9131,6 +9155,7 @@ function AuthenticatedApp() {
               style={{ display: visibleTab === 'config' ? 'contents' : 'none' }}
             >
             <GoogleConfigTab
+              onOpenTeamRateSheet={openTeamRateSheet}
               projectName={projectName}
               setProjectName={handleUpdateProjectName}
               contractorName={contractorName}
@@ -9294,6 +9319,14 @@ function AuthenticatedApp() {
               crewRecords={crewRecords}
               teams={teams}
             />
+          </React.Suspense>
+        )}
+
+        {teamRateScope && teamRateSheetScope === teamRateScope && (
+          <React.Suspense fallback={null}>
+            <ProjectTeamRateSheet key={teamRateScope} projectId={activeProjectId} uid={teamRateUid} projectName={projectName}
+              rooms={roomProgressList} floorPlans={floorPlans} workVolumes={computedWorkVolumes}
+              onClose={() => setTeamRateSheetScope('')} />
           </React.Suspense>
         )}
 

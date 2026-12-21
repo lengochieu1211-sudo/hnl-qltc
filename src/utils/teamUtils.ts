@@ -1,7 +1,8 @@
 import { TeamInfo, RoomProgressItem, DefectItem, CrewRecord, FloorPlan, TeamRoomDetail, RoomSubItem, WorkVolume } from '../types';
 import { normalizeUnit } from './unitUtils';
 import { getCrewShiftCounts } from './crewUtils';
-import { canonicalWorkCategoryId, getCanonicalRoomCategoryEntries, resolveAuthoritativeWorkVolumeRef, resolveWorkVolumeRef } from './linkageIntegrity';
+import type { TeamRateItem } from './projectTeamRates';
+import { isActiveRecord, canonicalWorkCategoryId, getCanonicalRoomCategoryEntries, resolveAuthoritativeWorkVolumeRef, resolveWorkVolumeRef } from './linkageIntegrity';
 
 /**
  * Unified helper to get effective weight or volume of a subitem across the whole system.
@@ -77,13 +78,11 @@ interface TeamCategoryAssignment {
   isMain: boolean;
 }
 
-function getTeamCategoryAssignments(
+function getRoomTeamCategoryInputs(
   room: RoomProgressItem,
-  team: TeamInfo,
-  workVolumes: WorkVolume[] = [],
+  workVolumes: WorkVolume[],
   resolvedFloorName?: string,
-): TeamCategoryAssignment[] {
-  const isMain = isTeamMatch(room.assignedTeam, team, room.teamId);
+) {
   // Legacy Room records often keep only floorId while FloorPlan owns the display name.
   // Name-only legacy work-category references still need the resolved floor name so a
   // valid `Tầng 1` link is not misclassified as floor-mismatch and silently dropped
@@ -124,8 +123,31 @@ function getTeamCategoryAssignments(
         }));
       })();
 
-  return baseCategories.flatMap((category) => {
-    const allSubItems = (room.subItems || []).filter((sub) => belongsToCategory(sub, category.id, category.name));
+  return baseCategories.map(category=>({
+    category,
+    allSubItems: (room.subItems || []).filter(sub=>belongsToCategory(sub, category.id, category.name)),
+  }));
+}
+
+/** Project rate catalog is independent of team assignments and active floor filters. */
+export function getProjectTeamRateItems(rooms: RoomProgressItem[], workVolumes: WorkVolume[], floorPlans: FloorPlan[]): TeamRateItem[] {
+  const floorNames = new Map(floorPlans.filter(isActiveRecord).map(floor=>[floor.id,floor.floorName]));
+  return rooms.filter(isActiveRecord).flatMap(room=>
+    getRoomTeamCategoryInputs(room, workVolumes, floorNames.get(room.floorId)).flatMap(({category,allSubItems})=>
+      allSubItems.map(sub=>({
+        workCategoryId:category.id, workCategoryName:category.name, name:sub.name,
+        unit:normalizeUnit(sub.volumeUnit)||normalizeUnit(category.unit),
+      }))));
+}
+
+function getTeamCategoryAssignments(
+  room: RoomProgressItem,
+  team: TeamInfo,
+  workVolumes: WorkVolume[] = [],
+  resolvedFloorName?: string,
+): TeamCategoryAssignment[] {
+  const isMain = isTeamMatch(room.assignedTeam, team, room.teamId);
+  return getRoomTeamCategoryInputs(room, workVolumes, resolvedFloorName).flatMap(({category,allSubItems})=>{
     const teamSubItems = allSubItems.filter((sub) =>
       isTeamMatch(sub.assignedTeam, team, sub.teamId) || (!sub.assignedTeam && !sub.teamId && isMain),
     );

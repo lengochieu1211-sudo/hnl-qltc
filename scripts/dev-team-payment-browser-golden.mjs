@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import {spawn} from 'node:child_process';
 import {chromium} from 'playwright';
 import * as XLSX from 'xlsx';
+const testProjectRates=process.env.HNL_QA_TEST_PROJECT_RATES==='1';
 const project='demo-hnl-qltc-dev',pid='qa-isolated-team-payment-project',web='http://127.0.0.1:4179';
 assert.equal(process.env.DEV_AUTO_TEST_ENV,'isolated-emulator');
 assert.equal(process.env.VITE_APP_ENV,'DEV');
@@ -62,6 +63,32 @@ try{
  await action.first().click({timeout:30000});
  await page.locator('[data-hnl-team-statistics-excel]').waitFor({timeout:60000});
  await page.screenshot({path:dir+'/team-statistics.png'});
+ if(testProjectRates){
+  await page.locator('[data-hnl-open-project-team-rates="team"]').click();
+  const rateSheet=page.locator('[data-hnl-settings-sheet="project-team-rates"]');
+  const grid=rateSheet.locator('[data-hnl-project-team-rate-table]');
+  await grid.waitFor({timeout:30000});
+  pass('Shared rates table groups item once',await grid.locator('tbody tr').count(),1);
+  await rateSheet.getByRole('button',{name:/Nhập giá Trần QA \/ Lắp khung/}).click();
+  const priceInput=rateSheet.getByRole('textbox',{name:'Đơn giá (VNĐ)'});
+  pass('Desktop input uses 13px type',await priceInput.evaluate(el=>getComputedStyle(el).fontSize),'13px');
+  await priceInput.fill('125000');
+  await rateSheet.getByRole('button',{name:'Lưu đơn giá'}).click();
+  await grid.getByText('125.000',{exact:false}).waitFor({timeout:30000});
+  await page.screenshot({path:dir+'/project-rate-desktop.png'});
+  await page.setViewportSize({width:393,height:852});
+  await rateSheet.getByRole('button',{name:/Nhập giá Trần QA \/ Lắp khung/}).click();
+  pass('Phone editor uses 16px input to avoid unwanted browser zoom',await priceInput.evaluate(el=>getComputedStyle(el).fontSize),'16px');
+  const overflow = await rateSheet.evaluate(el=>el.scrollWidth>el.clientWidth+1);
+  pass('Phone rate sheet does not overflow horizontally',overflow,false);
+  await page.screenshot({path:dir+'/project-rate-phone.png'});
+  await rateSheet.getByRole('button',{name:'Hủy',exact:true}).click();
+  await page.setViewportSize({width:1440,height:900});
+  await rateSheet.getByRole('button',{name:'Đóng Đơn giá thi công'}).click();
+  await rateSheet.waitFor({state:'hidden'});
+  await page.locator('[data-hnl-team-statistics-excel]').waitFor({timeout:30000});
+ }
+
  const downloadPromise=page.waitForEvent('download',{timeout:60000});
  await page.locator('[data-hnl-team-statistics-excel]').click();
  const download=await downloadPromise;
@@ -77,7 +104,19 @@ try{
  pass('Exactly one item heading',Object.keys(ws).filter(k=>/^B\d+$/.test(k)&&ws[k].v==='Lắp khung').length,1);
  pass('Active room rate linked',[ws['H'+(active+1)].v,ws['H'+(active+2)].v],[0.9,0.9]);
  pass('Not started assigned quantity zero rate and zero amounts',[ws['E'+pending].v,ws['H'+pending].v,ws['G'+pending].v,ws['I'+pending].v],[50,0,0,0]);
- pass('No copied contract prices',ws['F'+active]?.v||'','');
+ pass('No copied contract prices; exact optional project rate',ws['F'+active]?.v||'',testProjectRates?125000:'');
+ if(testProjectRates){
+  pass('Price caches real amounts but preserves zero on future room',
+    [ws['G'+active].v,ws['I'+active].v,ws['G'+pending].v],[2500000,2250000,0]);
+  pass('Room price cells remain blank',ws['F'+(active+1)]?.v||'','');
+  await page.locator('[data-hnl-team-statistics-close]').click();
+  const configTab=page.locator('[data-hnl-nav-surface="desktop"] [data-hnl-nav-tab="config"]');
+  await configTab.click({timeout:30000});
+  await page.locator('[data-hnl-open-project-team-rates="settings"]').click({timeout:30000});
+  const settingsRateSheet=page.locator('[data-hnl-settings-sheet="project-team-rates"]');
+  await settingsRateSheet.getByText('125.000',{exact:false}).waitFor({timeout:30000});
+  pass('Settings opens the same project rates',await settingsRateSheet.getByRole('heading',{name:'Đơn giá thi công'}).count(),1);
+ }
  assert(ws['G'+pending].f&&ws['I'+pending].f);
  report.status='PASS';
 }catch(e){report.status='FAIL';report.error=String(e?.stack||e);if(page)console.log('SYNTHETIC_UI_DIAGNOSTIC '+(await page.locator('body').innerText().catch(()=>'' )).slice(0,2500));if(page)await page.screenshot({path:dir+'/failure.png'}).catch(()=>{});throw e}

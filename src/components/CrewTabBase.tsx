@@ -1,3 +1,4 @@
+import { teamRateVietnamDate } from '../utils/projectTeamRates';
 import { getCrewTaskDescription } from '../utils/crewTaskDescription';
 import { TableRowNumberHeader, TableRowNumberCell } from './TableRowNumber';
 import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
@@ -135,6 +136,8 @@ interface CrewTabProps {
   onDeleteCrewRecord: (id: string) => void;
   onDeleteMultipleCrewRecords?: (ids: string[]) => void;
   onCopyCrewRecordsFromDate: (sourceDate: string, targetDate: string) => void;
+  onOpenTeamRateSheet?: () => void;
+  loadTeamPaymentRates?: (date: string) => Promise<ReadonlyMap<string, number>>;
   onOpenExportPdf?: () => void;
   onExportExcel?: () => void;
   /** Open a current-project source voucher by immutable ID; navigation only. */
@@ -265,6 +268,8 @@ export const CrewTab: React.FC<CrewTabProps> = ({
   onDeleteCrewRecord,
   onDeleteMultipleCrewRecords,
   onCopyCrewRecordsFromDate,
+  onOpenTeamRateSheet,
+  loadTeamPaymentRates,
   onOpenExportPdf,
   onExportExcel,
   onOpenWarehouseVoucher,
@@ -1625,6 +1630,19 @@ export const CrewTab: React.FC<CrewTabProps> = ({
 
   const handleExportTeamStats = async (teamName?: string) => {
     const { exportTeamStatisticsToExcel } = await import('../utils/excelExport');
+    const paymentExportDate = teamName ? teamRateVietnamDate() : undefined;
+    let paymentUnitRates: ReadonlyMap<string,number> | undefined;
+    if (teamName && paymentExportDate && roleResolved && userRole === 'ADMIN' && loadTeamPaymentRates
+        && teams.filter(t=>isTeamMatch(teamName,t)).length === 1) {
+      try {
+        paymentUnitRates = await loadTeamPaymentRates(paymentExportDate);
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        if (!await confirmAsync('Chưa tải được bảng giá dự án. Xuất Excel với cột Đơn giá để trống?', {
+          title: 'Không đọc được đơn giá', confirmLabel: 'Xuất không có giá', cancelLabel: 'Hủy',
+        })) return;
+      }
+    }
     const currentProjName = projectName || 'Công Trình';
     exportTeamStatisticsToExcel({
       teams,
@@ -1634,6 +1652,8 @@ export const CrewTab: React.FC<CrewTabProps> = ({
       floorPlans,
       projectName: currentProjName,
       selectedTeamName: teamName,
+      paymentUnitRates,
+      paymentExportDate,
       workVolumes,
       inventory: structureScopedInventory,
       equipmentInventory: inventory,
@@ -4637,6 +4657,12 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                   <FileSpreadsheet className="h-4 w-4 shrink-0" aria-hidden="true" />
                   Excel
                 </button>
+                {onOpenTeamRateSheet && (
+                  <button type="button" data-hnl-open-project-team-rates="team" onClick={onOpenTeamRateSheet}
+                    className="order-first col-span-2 inline-flex min-h-11 items-center justify-center rounded-xl border border-indigo-200 bg-indigo-50 px-3 text-[13px] font-semibold text-indigo-800 hover:bg-indigo-100 sm:order-none">
+                    Đơn giá thi công
+                  </button>
+                )}
                 <button
                   type="button"
                   data-hnl-team-statistics-close="true"

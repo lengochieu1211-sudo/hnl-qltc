@@ -1201,6 +1201,8 @@ export function exportTeamStatisticsToExcel(params: {
   equipmentInventory?: InventoryItem[];
   equipmentMaster?: EquipmentCatalogRecord[];
   materialNorms?: MaterialNorm[];
+  paymentUnitRates?: ReadonlyMap<string, number>;
+  paymentExportDate?: string;
 }) {
   const wb = XLSX.utils.book_new();
   const projectNameStr = params.projectName || 'Cong_Trinh';
@@ -1417,7 +1419,7 @@ export function exportTeamStatisticsToExcel(params: {
     const payment = appendTeamPaymentSheet(wb, {
       team, teams: params.teams, rooms: params.roomProgressList,
       main: stat.teamRoomDetails || [], children: stat.teamSubItemDetails || [],
-      projectName: projectNameStr, exportDate: toLocalDateInputValue(new Date()),
+      projectName: projectNameStr, exportDate: params.paymentExportDate ?? toLocalDateInputValue(new Date()), unitRates: params.paymentUnitRates,
     });
     const bytes = serializeTeamPaymentWorkbook(wb, payment);
     return saveBlobToDownloads(new Blob([Uint8Array.from(bytes)], {

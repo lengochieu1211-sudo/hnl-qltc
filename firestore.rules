@@ -1063,6 +1063,27 @@ service cloud.firestore {
         allow delete: if canAdminOperate(projectId);
       }
 
+      // Shared project payment rates. Revisions are append-only and visible only
+      // to the existing project financial role. Never store them with room data.
+      match /team_payment_rates/{recordId} {
+        function validTeamRate() {
+          let data = request.resource.data;
+          let fields = ['categoryId', 'childName', 'unit', 'amount', 'effectiveAt', 'createdAt', 'createdByUid'];
+          return data.keys().hasAll(fields) && data.keys().hasOnly(fields)
+            && data.categoryId is string && data.categoryId.size() > 0 && data.categoryId.size() <= 160
+            && data.childName is string && data.childName.size() > 0 && data.childName.size() <= 200
+            && data.unit is string && data.unit.size() > 0 && data.unit.size() <= 50
+            && (data.amount == null || (data.amount is int && data.amount >= 0 && data.amount <= 1000000000000))
+            && data.createdByUid == request.auth.uid && data.createdAt == request.time
+            && data.effectiveAt is timestamp
+            && data.effectiveAt + duration.value(1, 'd') > request.time
+            && data.effectiveAt <= request.time + duration.value(366, 'd');
+        }
+        allow get, list: if canAdminOperate(projectId);
+        allow create: if canAdminOperate(projectId) && validTeamRate();
+        allow update, delete: if false;
+      }
+
       // V6.3.0 Firebase-only business lifecycle. VIEWER reads only; EDITOR/ADMIN edit.
       // ENGINEER remains accepted as a temporary legacy alias for deployed member docs.
       // Core business records are soft-delete only and reject stale revision/updatedAt
@@ -1156,7 +1177,7 @@ service cloud.firestore {
       }
 
       match /{collectionName}/{recordId} {
-        allow read: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts' && collectionName != 'warehouse_incoming'
+        allow read: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'team_payment_rates' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts' && collectionName != 'warehouse_incoming'
           && isMember(projectId)
           && (collectionName != 'trash' || canAdminOperate(projectId))
           && (collectionName != 'work_volumes' || !('unitPrice' in resource.data) || isAdmin(projectId));
@@ -1168,7 +1189,7 @@ service cloud.firestore {
         allow create: if (collectionName != 'inventory'
             || !('warehouseTransferId' in request.resource.data)
             || request.resource.data.get('sourceType', '') != 'project-transfer-in')
-          && collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts' && collectionName != 'warehouse_incoming'
+          && collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'team_payment_rates' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts' && collectionName != 'warehouse_incoming'
           && !isLegacyReadOnlyCollection(collectionName)
           && (collectionName != 'floor_plans' || floorGroupIsNotDeleting(projectId))
           && (collectionName != 'work_volumes' || !('unitPrice' in request.resource.data))
@@ -1183,7 +1204,7 @@ service cloud.firestore {
             ))
           )
           && (!isCoreBusinessCollection(collectionName) || coreCreateLifecycleIsValid(recordId));
-        allow update: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts' && collectionName != 'warehouse_incoming'
+        allow update: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'team_payment_rates' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts' && collectionName != 'warehouse_incoming'
           && !isLegacyReadOnlyCollection(collectionName)
           && (collectionName != 'inventory' || !('warehouseTransferId' in resource.data))
           && (collectionName != 'floor_plans' || floorGroupIsNotDeleting(projectId))
@@ -1199,7 +1220,7 @@ service cloud.firestore {
             ))
           )
           && (!isCoreBusinessCollection(collectionName) || (coreIdentityUpdateIsValid(recordId) && lifecycleUpdateIsMonotonic()));
-        allow delete: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts' && collectionName != 'warehouse_incoming'
+        allow delete: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'team_payment_rates' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts' && collectionName != 'warehouse_incoming'
           && canAdminOperate(projectId)
           && (collectionName != 'inventory' || !('warehouseTransferId' in resource.data))
           && !isCoreBusinessCollection(collectionName);

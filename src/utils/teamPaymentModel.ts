@@ -1,10 +1,11 @@
 import type { RoomProgressItem, TeamInfo, TeamRoomDetail } from '../types';
 import type { TeamSubItemDetail } from './teamUtils';
+import { teamRateKey } from './projectTeamRates.ts';
 import { compareFloorValues, naturalCompare } from './sortUtils.ts';
 
 export type PaymentBasis = 'inspected' | 'constructed' | 'assigned' | 'started';
 export type PaymentDetail = { label:string; quantity:number|null; notStarted:boolean };
-export type PaymentItem = { name:string; unit:string; details:PaymentDetail[] };
+export type PaymentItem = { name:string; unit:string; details:PaymentDetail[]; rateKey?:string };
 export type PaymentGroup = { name:string; parentUnit:string; items:PaymentItem[] };
 type Inputs = {
   team:TeamInfo; teams:TeamInfo[]; rooms:RoomProgressItem[];
@@ -48,9 +49,10 @@ export function buildTeamPaymentGroups(input:Inputs):PaymentGroup[] {
     }
     // One item per category/name/unit. Progress and payment eligibility are
     // tracked per room, not by duplicating item rows.
-    const key=JSON.stringify([itemKind,nameKey(itemName),nameKey(unit)]);
+    const rateKey=itemKind==='child'?teamRateKey(d.workCategoryId,itemName,unit):undefined;
+    const key=JSON.stringify([itemKind,rateKey??[nameKey(itemName),nameKey(unit)]]);
     let item=groupEntry.items.get(key);
-    if(!item){item={name:clean(itemName)||'Hạng mục chưa rõ tên',unit,details:[]};groupEntry.items.set(key,item);groupEntry.group.items.push(item);}
+    if(!item){item={name:clean(itemName)||'Hạng mục chưa rõ tên',unit,details:[],rateKey};groupEntry.items.set(key,item);groupEntry.group.items.push(item);}
     const roomLabel=[clean(d.floorName),clean(d.roomName)].filter(Boolean).join(' / ')||'Phòng / Khu vực';
     // Display order applies in every export mode. The 0% override still applies
     // only in the started basis, as before.
