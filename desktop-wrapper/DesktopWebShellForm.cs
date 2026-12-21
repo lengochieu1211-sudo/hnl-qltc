@@ -1107,6 +1107,7 @@ namespace QLTCAnPhu
                 return released && !wasDragging;
             };
             contentHost.ClientSizeChanged += delegate { if (!toolsDragging) PositionFloatingTools(); };
+            LocationChanged += delegate { if (!toolsDragging) PositionFloatingTools(); };
             button.SizeChanged += delegate { if (!toolsDragging) PositionFloatingTools(); };
         }
 
@@ -1122,11 +1123,21 @@ namespace QLTCAnPhu
             int side = Math.Max(6, (int)Math.Round(size.Width * 0.22));
             int right = Math.Max(side, (int)Math.Round(size.Width * 0.55)); // clear the web scrollbar
             int top = Math.Max(6, (int)Math.Round(size.Height * 0.26));
-            int left = Math.Min(side, Math.Max(0, contentHost.ClientSize.Width - size.Width));
-            int y = Math.Min(top, Math.Max(0, contentHost.ClientSize.Height - size.Height));
+            Rectangle visible = contentHost.ClientRectangle;
+            if (contentHost.IsHandleCreated)
+            {
+                Rectangle screen = contentHost.RectangleToScreen(visible);
+                Rectangle usable = Rectangle.Intersect(screen, Screen.FromRectangle(screen).WorkingArea);
+                if (usable.Width >= size.Width && usable.Height >= size.Height)
+                    visible = contentHost.RectangleToClient(usable);
+            }
+            // Maximized shell content can extend into the taskbar on Windows.
+            // Snap and drag only inside the visible monitor work area.
+            int left = visible.Left + Math.Min(side, Math.Max(0, visible.Width - size.Width));
+            int y = visible.Top + Math.Min(top, Math.Max(0, visible.Height - size.Height));
             return Rectangle.FromLTRB(left, y,
-                Math.Max(left, contentHost.ClientSize.Width - size.Width - right),
-                Math.Max(y, contentHost.ClientSize.Height - size.Height - top));
+                Math.Max(left, visible.Right - size.Width - right),
+                Math.Max(y, visible.Bottom - size.Height - top));
         }
 
         private void PositionFloatingTools()
