@@ -516,8 +516,14 @@ for(const size of [{width:1280,height:800},{width:393,height:852}]){
   const sizes=await controls.locator('button').evaluateAll(buttons=>buttons.map(b=>[b.offsetWidth,b.offsetHeight,b.querySelector('svg').getBoundingClientRect().width,b.querySelector('svg').getBoundingClientRect().height]));
   assert.deepEqual(sizes,[[expected,expected,14,14],[expected,expected,14,14]],'Save and Cancel must use compact icons with standard hit areas');
   assert.equal(await controls.locator('input').evaluate(e=>e.offsetHeight),expected,'amount and buttons share one height');
-  const tile=await controls.locator('[data-hnl-inline-edit-action]').evaluateAll(els=>els.map(el=>{const s=getComputedStyle(el,'::before');return [s.width,s.backgroundColor]}));
-  assert.deepEqual(tile,[['26px','rgb(5, 150, 105)'],['26px','rgb(226, 232, 240)']],'same visible save and cancel tiles as the rate editor');
+  const tile=await controls.locator('[data-hnl-inline-edit-action]').evaluateAll(els=>els.map(el=>{
+   const s=getComputedStyle(el,'::before');
+   return [s.width,s.backgroundColor,el.matches(':hover:not(:disabled)')];
+  }));
+  assert.deepEqual(tile.map(([width,color,hover],i)=>[width,color===(i===0
+    ?(hover?'rgb(4, 120, 87)':'rgb(5, 150, 105)')
+    :(hover?'rgb(203, 213, 225)':'rgb(226, 232, 240)'))]),[['26px',true],['26px',true]],
+    'same visible save and cancel tiles as the rate editor, including hover');
  };
  await checkGeometry('quantity',pencil);
  await amount.fill('7');

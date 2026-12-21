@@ -5,6 +5,7 @@ on:
     paths:
       - .github/workflows/hnl-dev-order-inline-layout-qa.yml
       - src/components/WarehouseOrderSheet.tsx
+      - scripts/warehouse-catalog-browser-golden.mjs
 permissions:
   contents: read
 jobs:
