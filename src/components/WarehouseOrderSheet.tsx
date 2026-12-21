@@ -65,24 +65,24 @@ const NumberField:React.FC<{
     onCommit(number,isWarehouseOrderExpression(raw)?raw:undefined);
     finish();
   };
-  const iconButton='inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-indigo-600';
-  return <div className="min-w-[140px]">
-    <div className="flex items-center gap-0.5">
+  const iconButton='inline-flex shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-indigo-600';
+  return <div data-hnl-order-number-field={field}>
+    <div data-hnl-order-number-line>
       {active ? <>
-        <input ref={inputRef} type="text" inputMode="text" autoComplete="off" aria-label={label} aria-invalid={error} value={text}
+        <input ref={inputRef} data-hnl-order-number-input type="text" inputMode="text" size={1} autoComplete="off" aria-label={label} aria-invalid={error} value={text}
           onChange={e=>{setText(e.target.value);setError(false);}}
           onKeyDown={e=>{
             if(e.key==='Enter'){e.preventDefault();save();}
             if(e.key==='Escape'){e.preventDefault();e.stopPropagation();finish();}
           }}
           title="Có thể nhập 12*5, (20+10)/2 hoặc =12*5"
-          className={`h-10 min-w-0 flex-1 rounded-lg border bg-white px-2 text-right text-xs tabular-nums ${error?'border-rose-600 ring-1 ring-rose-300':'border-slate-300'}`}
+          className={`min-w-0 w-full rounded-lg border bg-white px-2 text-right text-xs tabular-nums ${error?'border-rose-600 ring-1 ring-rose-300':'border-slate-300'}`}
           placeholder="—"/>
         <button type="button" aria-label={`Lưu ${label}`} title="Lưu" onClick={save} className={iconButton+' text-emerald-700 hover:bg-emerald-50'}><Check className="h-3.5 w-3.5" aria-hidden="true"/></button>
         <button type="button" aria-label={`Hủy sửa ${label}`} title="Hủy" onClick={finish} className={iconButton+' text-slate-500 hover:bg-slate-100'}><X className="h-3.5 w-3.5" aria-hidden="true"/></button>
       </> : <>
         <span data-hnl-order-number-value={field} title={expression ? `Công thức đã lưu: ${expression}` : undefined}
-          className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-2 text-right text-xs tabular-nums text-slate-700">{display}</span>
+          className={`${editable?'col-span-2':'col-span-3'} min-w-0 flex items-center justify-end truncate rounded-lg border border-slate-200 bg-slate-50 px-2 text-right text-xs tabular-nums text-slate-700`}>{display}</span>
         {editable && <button ref={pencilRef} type="button" aria-label={`Sửa ${label}`} title="Sửa" onClick={start}
           className={iconButton+' text-indigo-700 hover:bg-indigo-50 hover:text-indigo-800'}><Edit3 className="h-3.5 w-3.5" aria-hidden="true"/></button>}
       </>}

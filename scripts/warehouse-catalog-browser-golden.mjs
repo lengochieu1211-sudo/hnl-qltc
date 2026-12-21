@@ -501,12 +501,32 @@ for(const size of [{width:1280,height:800},{width:393,height:852}]){
  assert.equal(await amount.count(),0,'no editable order input before pencil');
  await order.locator('[data-hnl-order-number-value="quantity"]').first().click();
  assert.equal(await commits.innerText(),'0','clicking the readonly quantity must not write');
- await pencil.click();
+ const orderTable=order.locator('[data-hnl-warehouse-order-table]');
+ const dimensions=async(field)=>orderTable.locator('tbody tr').first().evaluate((row,key)=>{
+  const editor=row.querySelector('[data-hnl-order-number-field="'+key+'"]');
+  const cell=editor.closest('td');
+  return [row,cell,editor,row.closest('table')].flatMap(el=>[el.offsetWidth,el.offsetHeight]);
+ },field);
+ const checkGeometry=async(field,editButton)=>{
+  const before=await dimensions(field);
+  await editButton.click();
+  assert.deepEqual(await dimensions(field),before,'opening '+field+' must not resize the row, cell, editor, or table');
+  const controls=orderTable.locator('tbody tr').first().locator('[data-hnl-order-number-field="'+field+'"]');
+  const expected=size.width>=768?32:40;
+  const sizes=await controls.locator('button').evaluateAll(buttons=>buttons.map(b=>[b.offsetWidth,b.offsetHeight,b.querySelector('svg').getBoundingClientRect().width,b.querySelector('svg').getBoundingClientRect().height]));
+  assert.deepEqual(sizes,[[expected,expected,14,14],[expected,expected,14,14]],'Save and Cancel must use compact icons with standard hit areas');
+  assert.equal(await controls.locator('input').evaluate(e=>e.offsetHeight),expected,'amount and buttons share one height');
+ };
+ await checkGeometry('quantity',pencil);
  await amount.fill('7');
  await order.getByPlaceholder('Tìm vật tư, thiết bị…').click();
  assert.equal(await commits.innerText(),'0','blur must not save');
  await order.getByRole('button',{name:'Hủy sửa Số lượng đặt Tấm thạch cao',exact:true}).click();
  assert.equal(await commits.innerText(),'0','Cancel must not save');
+ const massPencil=orderTable.locator('tbody tr').first().locator('[data-hnl-order-number-field="kgPerUnit"] > div > button');
+ await checkGeometry('kgPerUnit',massPencil);
+ await orderTable.locator('tbody tr').first().locator('[data-hnl-order-number-field="kgPerUnit"] input').press('Escape');
+ assert.equal(await commits.innerText(),'0','checking the per-unit field must not save');
  await page.evaluate(()=>{localStorage.setItem('app_number_format_preset','comma_dot');window.dispatchEvent(new Event('app_settings_changed'));});
  await pencil.click();await amount.fill('1234*2');
  await order.getByRole('button',{name:'Lưu Số lượng đặt Tấm thạch cao',exact:true}).click();

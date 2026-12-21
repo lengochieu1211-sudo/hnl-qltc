@@ -1230,3 +1230,32 @@ html [data-hnl-rate-editor] :is([data-hnl-rate-edit-commit], [data-hnl-rate-edit
     min-width: 32px;
   }
 }
+
+/* Warehouse order inline Quantity and kg/unit share a fixed edit footprint. */
+html [data-hnl-order-number-field] {
+  width: 140px;
+  --hnl-order-action-size: 40px;
+}
+html [data-hnl-order-number-line] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(2, var(--hnl-order-action-size));
+  align-items: center;
+  column-gap: 2px;
+}
+html [data-hnl-order-number-line] > :is([data-hnl-order-number-input], [data-hnl-order-number-value], button) {
+  min-height: var(--hnl-order-action-size);
+  height: var(--hnl-order-action-size);
+}
+html [data-hnl-order-number-line] > button {
+  width: var(--hnl-order-action-size);
+  min-width: 0;
+  padding: 0;
+}
+html [data-hnl-order-number-line] > button > svg.lucide {
+  width: 14px !important;
+  height: 14px !important;
+  flex: none;
+}
+@media (min-width: 768px) and (pointer: fine) {
+  html [data-hnl-order-number-field] { --hnl-order-action-size: 32px; }
+}
