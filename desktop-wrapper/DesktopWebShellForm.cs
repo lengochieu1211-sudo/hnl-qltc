@@ -1376,6 +1376,9 @@ namespace QLTCAnPhu
         private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
 
         [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hwnd, out CaptionRect rect);
+
+        [DllImport("user32.dll")]
         private static extern uint GetDpiForWindow(IntPtr hwnd);
 
         [DllImport("user32.dll")]
@@ -1446,6 +1449,15 @@ namespace QLTCAnPhu
             catch (DllNotFoundException) { }
         }
 
+        private Rectangle ScreenCaptionButtons()
+        {
+            CaptionRect window;
+            Rectangle buttons = ReadCaptionButtonBounds();
+            if (buttons.IsEmpty || !GetWindowRect(Handle, out window)) return Rectangle.Empty;
+            buttons.Offset(window.Left, window.Top);
+            return buttons;
+        }
+
         protected override void WndProc(ref Message m)
         {
             const int calc = 0x0083, hit = 0x0084, ncLeave = 0x02A2, dpiChanged = 0x02E0;
@@ -1472,7 +1484,18 @@ namespace QLTCAnPhu
                 {
                     base.WndProc(ref m);
                     int packed = unchecked((int)m.LParam.ToInt64());
-                    Point current = PointToClient(new Point(unchecked((short)(packed & 65535)), unchecked((short)(packed >> 16))));
+                    Point screen = new Point(unchecked((short)(packed & 65535)), unchecked((short)(packed >> 16)));
+                    Rectangle systemRect = ScreenCaptionButtons();
+                    // Preserve any native non-client result. Some DWM sessions
+                    // leave the extended caption's button band as client area;
+                    // map only that measured system band back to the OS hit codes.
+                    if ((m.Result == (IntPtr)1 || m.Result == (IntPtr)2) && systemRect.Contains(screen))
+                    {
+                        int part = Math.Min(2, (screen.X - systemRect.Left) * 3 / systemRect.Width);
+                        m.Result = (IntPtr)(part == 0 ? 8 : part == 1 ? 9 : 20);
+                        return;
+                    }
+                    Point current = PointToClient(screen);
                     if (m.Result == (IntPtr)1 && current.Y >= 0 && current.Y < CaptionHeight &&
                         (navPanel == null || !navPanel.Bounds.Contains(current)))
                         m.Result = (IntPtr)2;
@@ -1491,27 +1514,54 @@ namespace QLTCAnPhu
 
         private string captionProbeDetails;
 
+        private int ProbeCaptionHit(Point screen)
+        {
+            int packed = (screen.X & 65535) | ((screen.Y & 65535) << 16);
+            return SendMessage(Handle, 0x0084, IntPtr.Zero, (IntPtr)packed).ToInt32();
+        }
+
+        private void CaptureCaptionSmokeEvidence()
+        {
+            try
+            {
+                string marker = Environment.GetEnvironmentVariable("HNL_QLTC_WEBVIEW2_SMOKE_FILE");
+                if (string.IsNullOrWhiteSpace(marker) || !FocusFloatingProbeWindow()) return;
+                CaptionRect frame;
+                if (!GetWindowRect(Handle, out frame)) return;
+                var title = new Rectangle(frame.Left, frame.Top, frame.Right - frame.Left, CaptionHeight + CaptionScale(6));
+                title = Rectangle.Intersect(title, Screen.FromHandle(Handle).Bounds);
+                if (title.Width < 200 || title.Height < 16) return;
+                using (var image = new Bitmap(title.Width, title.Height))
+                using (var graphics = Graphics.FromImage(image))
+                {
+                    graphics.CopyFromScreen(title.Location, Point.Empty, title.Size);
+                    image.Save(Path.Combine(Path.GetDirectoryName(marker), "native-titlebar.png"), ImageFormat.Png);
+                }
+            }
+            catch (Exception ex) { Console.WriteLine("Caption screenshot unavailable: " + ex.GetType().Name); }
+        }
+
         private bool VerifyCaptionLayout()
         {
-            Rectangle sys = ReadCaptionButtonBounds();
+            Rectangle sys = ScreenCaptionButtons();
             Point origin = PointToScreen(Point.Empty);
-            int systemLeft = Left + sys.Left;
+            int systemLeft = sys.Left;
             Rectangle appActions = navPanel.RectangleToScreen(navPanel.ClientRectangle);
-            int x = Left + sys.Left + sys.Width * 5 / 6;
-            int y = Top + sys.Top + sys.Height / 2;
-            int packed = (x & 65535) | ((y & 65535) << 16);
-            IntPtr result;
-            bool dwmHit = DwmDefWindowProc(Handle, 0x0084, IntPtr.Zero, (IntPtr)packed, out result);
+            int y = sys.Top + sys.Height / 2;
+            int minimizeHit = ProbeCaptionHit(new Point(sys.Left + sys.Width / 6, y));
+            int maximizeHit = ProbeCaptionHit(new Point(sys.Left + sys.Width / 2, y));
+            int closeHit = ProbeCaptionHit(new Point(sys.Left + sys.Width * 5 / 6, y));
+            int dragHit = ProbeCaptionHit(new Point(origin.X + CaptionScale(260), origin.Y + CaptionScale(15)));
             captionProbeDetails = "TITLE=" + toolbarPanel.Visible + "|FLOATING=" + floatingToolsButton.Visible +
                 "|BUTTONS=" + syncButton.Visible + "," + reloadButton.Visible + "," + moreButton.Visible + "," + compactButton.Visible +
                 "|ROW=" + rootLayout.GetRowHeights()[0] + "|CONTENT=" + contentHost.Top + "|DPI=" + GetDpiForWindow(Handle) +
                 "|SYSTEM=" + sys + "|SYSLEFT=" + systemLeft + "|ACTIONS=" + appActions +
-                "|ORIGIN=" + origin + "|DWM_HIT=" + dwmHit + "|HT=" + result;
+                "|ORIGIN=" + origin + "|HT=" + minimizeHit + "," + maximizeHit + "," + closeHit + "|DRAG=" + dragHit;
             return sys.Width > 0 && toolbarPanel.Visible && !floatingToolsButton.Visible &&
                 syncButton.Visible && reloadButton.Visible && moreButton.Visible && !compactButton.Visible &&
                 appActions.Right < systemLeft && appActions.Top >= origin.Y &&
                 contentHost.Top == rootLayout.GetRowHeights()[0] && contentHost.Top <= CaptionScale(42) &&
-                dwmHit && result == (IntPtr)20;
+                minimizeHit == 8 && maximizeHit == 9 && closeHit == 20 && dragHit == 2;
         }
 
         private void StartFloatingPointerProbe()
@@ -1587,6 +1637,7 @@ namespace QLTCAnPhu
                         if (integratedCaption)
                         {
                             if (!VerifyCaptionLayout()) { finish("FAIL|NATIVE_CAPTION_LAYOUT_AFTER_CLICK|" + captionProbeDetails); return; }
+                            CaptureCaptionSmokeEvidence();
                             finish("READY|" + Program.GetReleaseTag() + "|NATIVE_CAPTION_OK|NATIVE_CAPTION_MOUSE_OK");
                         }
                         else
