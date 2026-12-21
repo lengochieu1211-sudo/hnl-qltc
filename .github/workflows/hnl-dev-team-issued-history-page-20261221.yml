@@ -106,8 +106,8 @@ jobs:
           test "$GITHUB_EVENT_NAME" = push
           test "$GITHUB_REF" = refs/heads/dev
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^1)" = '489d770a7388d677ce2b717cb273a8f2ce64ad64'
-          test "$(git rev-parse HEAD~2)" = "$PREVIOUS_LIVE"
+          test "$(git rev-parse HEAD^1)" = '85ecd21b1c5c6b5d32cf9cfac7547db2e27891fc'
+          test "$(git rev-parse HEAD~3)" = "$PREVIOUS_LIVE"
           test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$GITHUB_SHA"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = 'de27e6bd219a39dfe99bde1c1540e3012fe65e67'
           EXPECTED="$(printf '%s\n' '.github/workflows/hnl-dev-team-issued-history-page-20261221.yml' 'scripts/team-source-voucher-golden.mjs' 'scripts/warehouse-voucher-source-return-golden.mjs' 'src/components/CrewTabBase.tsx' 'src/components/TeamIssuedVoucherHistory.tsx' 'src/components/SettingsFeatureSheet.tsx' 'scripts/warehouse-catalog-browser-golden.mjs' | LC_ALL=C sort)"

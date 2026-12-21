@@ -3690,7 +3690,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
           const name = material?.materialName ?? equipment?.equipmentName ?? 'Vật tư / thiết bị';
           const unit = material?.unit ?? equipment?.unit ?? '';
           const vouchers = material ? materialVouchers(material) : equipment?.vouchers ?? [];
-          return <SettingsFeatureSheet open={isActive} manageBrowserHistory={false} onClose={closeTeamHistory} onHeaderBack={closeTeamHistory}
+          return <SettingsFeatureSheet open={isActive} mounted={isActive} manageBrowserHistory={false} onClose={closeTeamHistory} onHeaderBack={closeTeamHistory}
             headerBackLabel={activeTeamHistory.kind === 'material' ? 'Vật tư đối chiếu' : 'Thiết bị đã cấp'}
             sheetKey="team-issued-vouchers" icon={PackageSearch} title="Chi tiết xuất kho"
             description={name + ' · ' + team.name + (unit ? ' · ' + unit : '')}>
