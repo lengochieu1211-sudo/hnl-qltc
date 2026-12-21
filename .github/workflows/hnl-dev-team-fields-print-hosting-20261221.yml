@@ -95,19 +95,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APPROVED_SOURCE='00c74240b22dd717a3477650a321d624d6e11640'
+          APPROVED_SOURCE='238a50f811c0367bf38e1dc9c02484026a99b064'
           PREVIOUS_LIVE='763c1f5027d8848b2d3a1ab7fb3670f1ea9343f4'
           test "$GITHUB_REPOSITORY" = 'lengochieu1211-sudo/hnl-qltc'
           test "$GITHUB_EVENT_NAME" = push
           test "$GITHUB_REF" = refs/heads/dev
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git rev-parse HEAD^)" = "$APPROVED_SOURCE"
-          test "$(git rev-parse "$APPROVED_SOURCE^{tree}")" = '23ece73dfae2161fcdd50665452b283b83cecd2d'
+          test "$(git rev-parse "$APPROVED_SOURCE^{tree}")" = 'c4b5d10f5d7a668955f31ecc8160f8c98d97c07b'
           test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$GITHUB_SHA"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = 'de27e6bd219a39dfe99bde1c1540e3012fe65e67'
           git merge-base --is-ancestor "$PREVIOUS_LIVE" "$APPROVED_SOURCE"
           test "$(git diff --name-only "$APPROVED_SOURCE" HEAD)" = '.github/workflows/hnl-dev-team-fields-print-hosting-20261221.yml'
-          EXPECTED="$(printf '%s\n' '.github/workflows/hnl-dev-crew-photo-appendix-print-qa.yml' '.github/workflows/hnl-dev-order-inline-layout-qa.yml' '.github/workflows/hnl-dev-team-fields-print-hosting-20261221.yml' '.github/workflows/hnl-dev-team-rate-control-sizing-qa.yml' 'desktop-wrapper/DesktopWebShellForm.cs' 'scripts/crew-photo-appendix-print-golden.mjs' 'scripts/dev-team-payment-browser-golden.mjs' 'scripts/mobile-formula-input-golden.mjs' 'scripts/warehouse-catalog-browser-golden.mjs' 'scripts/windows-webview2-runtime-golden.ps1' 'src/App.tsx' 'src/components/CrewTabBase.tsx' 'src/components/CrewTeamPaymentPreview.tsx' 'src/components/ExportPdfModal.tsx' 'src/components/GoogleConfigTab.tsx' 'src/components/ProjectTeamRateSheet.tsx' 'src/components/WarehouseOrderSheet.tsx' 'src/components/WarehouseTab.tsx' 'src/index.css' 'src/utils/crewPhotoPrintAppendix.ts' 'src/utils/teamPaymentAdvance.ts' | LC_ALL=C sort)"
+          EXPECTED="$(printf '%s\n' '.github/workflows/hnl-dev-crew-photo-appendix-print-qa.yml' '.github/workflows/hnl-dev-order-inline-layout-qa.yml' '.github/workflows/hnl-dev-team-fields-print-hosting-20261221.yml' '.github/workflows/hnl-dev-team-rate-control-sizing-qa.yml' 'desktop-wrapper/DesktopWebShellForm.cs' 'scripts/crew-photo-appendix-print-golden.mjs' 'scripts/dev-team-payment-browser-golden.mjs' 'scripts/mobile-formula-input-golden.mjs' 'scripts/warehouse-catalog-browser-golden.mjs' 'scripts/warehouse-transfer-amend-golden.mjs' 'scripts/windows-webview2-runtime-golden.ps1' 'src/App.tsx' 'src/components/CrewTabBase.tsx' 'src/components/CrewTeamPaymentPreview.tsx' 'src/components/ExportPdfModal.tsx' 'src/components/GoogleConfigTab.tsx' 'src/components/ProjectTeamRateSheet.tsx' 'src/components/WarehouseOrderSheet.tsx' 'src/components/WarehouseTab.tsx' 'src/index.css' 'src/utils/crewPhotoPrintAppendix.ts' 'src/utils/teamPaymentAdvance.ts' | LC_ALL=C sort)"
           test "$(git diff --name-only "$PREVIOUS_LIVE" "$APPROVED_SOURCE" | LC_ALL=C sort)" = "$EXPECTED"
           git diff --exit-code "$PREVIOUS_LIVE" HEAD -- .firebaserc firebase.json firebase.prod.json firestore.rules storage.rules .github/dev-release-approval.json cloudflare/ package.json package-lock.json
           printf '%s\n' 'e7568ce656f8ba42321bc64bda00008c67ae8f6136c94f3709cb0f599c148114  package.json' 'd0e5717381cb0fa63b742031ce2711c2b405528ec57f82f1c3cf230a766c639a  package-lock.json' | sha256sum -c
