@@ -35,6 +35,12 @@ namespace QLTCAnPhu
         private readonly Button compactButton;
         private readonly ToolTip chromeToolTip;
         private readonly DesktopLocalStore localStore;
+        private readonly FloatingToolsButton floatingToolsButton;
+        private bool toolsOnLeft;
+        private double toolsVerticalRatio;
+        private Point toolsDragStart;
+        private Point toolsDragOrigin;
+        private bool toolsDragging;
         private readonly NotifyIcon trayIcon;
         private readonly System.Windows.Forms.Timer maintenanceTimer;
         private Panel downloadNoticePanel;
@@ -237,6 +243,16 @@ namespace QLTCAnPhu
             homeHost.Dock = DockStyle.Fill;
             contentHost.Controls.Add(homeHost);
 
+            // DEV only: no extra strip; overlay just one clipped native button.
+            if (Program.IsDevBuild())
+            {
+                rootLayout.RowStyles[0].Height = 0F;
+                toolbarPanel.Visible = false;
+                floatingToolsButton = new FloatingToolsButton();
+                contentHost.Controls.Add(floatingToolsButton);
+                WireFloatingTools();
+            }
+
             // Download feedback must never sit inside the WebView/content layer because it
             // can cover report dialogs and mobile-style modals. RC2.2.26.10 surfaces
             // completion through the Windows notification area and the persistent
@@ -275,6 +291,11 @@ namespace QLTCAnPhu
             footerPanel.Visible = false;
 
             Program.DesktopPaths.EnsureWorkspace();
+            if (floatingToolsButton != null)
+            {
+                LoadFloatingToolsPosition();
+                PositionFloatingTools();
+            }
             localStore = DesktopLocalStore.TryOpen(Program.DesktopPaths.LocalDatabase);
             RefreshSyncStatus();
 
@@ -301,7 +322,12 @@ namespace QLTCAnPhu
             {
                 if (e.KeyCode == Keys.F11)
                 {
-                    SetCompactChrome(!compactChrome);
+                    if (floatingToolsButton != null)
+                    {
+                        floatingToolsButton.Focus();
+                        ShowMoreMenu(floatingToolsButton);
+                    }
+                    else SetCompactChrome(!compactChrome);
                     e.Handled = true;
                     e.SuppressKeyPress = true;
                 }
@@ -394,7 +420,13 @@ namespace QLTCAnPhu
                         try
                         {
                             if (message.IndexOf("WebView2 sẵn sàng", StringComparison.OrdinalIgnoreCase) >= 0)
-                                WriteWebViewSmokeMarker("READY|" + Program.GetReleaseTag());
+                                string smoke = Environment.GetEnvironmentVariable("HNL_QLTC_WEBVIEW2_SMOKE_FILE");
+                            if (!string.IsNullOrWhiteSpace(smoke) && floatingToolsButton != null)
+                            {
+                                if (!VerifyFloatingToolsLayout()) WriteWebViewSmokeMarker("FAIL|FLOATING_TOOLS_LAYOUT");
+                                else WriteWebViewSmokeMarker("READY|" + Program.GetReleaseTag() + "|FLOATING_TOOLS_OK");
+                            }
+                            else WriteWebViewSmokeMarker("READY|" + Program.GetReleaseTag());
                             if (IsDisposed) return;
                             BeginInvoke((MethodInvoker)delegate
                             {
@@ -637,9 +669,19 @@ namespace QLTCAnPhu
             support.DropDownItems.Add("Mở bằng trình duyệt", null, delegate { Program.OpenHnlQltcExternal(); });
             menu.Items.Add(support);
 
-            var appearance = new ToolStripMenuItem("Giao diện");
-            appearance.DropDownItems.Add("Chế độ gọn (F11)", null, delegate { SetCompactChrome(!compactChrome); });
-            menu.Items.Add(appearance);
+            if (Program.IsDevBuild())
+            {
+                menu.Items.Insert(0, new ToolStripMenuItem("Trạng thái đồng bộ", null, delegate { ShowSyncMenu(); }));
+                menu.Items.Insert(1, new ToolStripMenuItem("Tải lại", null, delegate { ConfirmNativeReload(); }));
+                menu.Items.Insert(2, new ToolStripSeparator());
+                menu.Items.Add("Về vị trí mặc định", null, delegate { ResetFloatingTools(); });
+            }
+            else
+            {
+                var appearance = new ToolStripMenuItem("Giao diện");
+                appearance.DropDownItems.Add("Chế độ gọn (F11)", null, delegate { SetCompactChrome(!compactChrome); });
+                menu.Items.Add(appearance);
+            }
 
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Thoát HNL QLTC", null, delegate { allowClose = true; Close(); });
@@ -878,13 +920,13 @@ namespace QLTCAnPhu
 
             try
             {
-                moreMenu.Show(owner, new Point(0, owner.Height + 2));
+                ShowNativeToolsMenu(moreMenu, owner);
             }
             catch (ObjectDisposedException)
             {
                 if (IsDisposed || Disposing) return;
                 moreMenu = BuildMoreMenu();
-                moreMenu.Show(owner, new Point(0, owner.Height + 2));
+                ShowNativeToolsMenu(moreMenu, owner);
             }
         }
 
@@ -928,7 +970,8 @@ namespace QLTCAnPhu
 
         private void SetNavigationState(bool webActive)
         {
-            // The web app is the primary destination. Native tools stay behind the More menu.
+            // Reassert the overlay above the native WebView/home sibling.
+            PositionFloatingTools();
             ApplyTheme();
         }
 
@@ -956,6 +999,145 @@ namespace QLTCAnPhu
             int x = Math.Max(8, toolbarPanel.ClientSize.Width - preferred - right);
             navPanel.Location = new Point(x, compactChrome ? 2 : 4);
             navPanel.BringToFront();
+        }
+
+        private void ShowNativeToolsMenu(ContextMenuStrip menu, Control owner)
+        {
+            if (owner == floatingToolsButton)
+            {
+                var direction = toolsOnLeft ? ToolStripDropDownDirection.BelowRight : ToolStripDropDownDirection.BelowLeft;
+                menu.Show(owner, new Point(toolsOnLeft ? 0 : owner.Width, owner.Height + 3), direction);
+            }
+            else menu.Show(owner, new Point(0, owner.Height + 2));
+        }
+
+        private void WireFloatingTools()
+        {
+            var button = floatingToolsButton;
+            chromeToolTip.SetToolTip(button, "Công cụ • Bấm để mở, kéo để đổi vị trí");
+            button.Click += delegate { ShowMoreMenu(button); };
+            button.BeginPointer = delegate(Point screen)
+            {
+                toolsDragStart = screen;
+                toolsDragOrigin = button.Location;
+                toolsDragging = false;
+            };
+            button.MovePointer = delegate(Point screen)
+            {
+                int dx = screen.X - toolsDragStart.X;
+                int dy = screen.Y - toolsDragStart.Y;
+                var threshold = SystemInformation.DragSize;
+                if (!toolsDragging && Math.Abs(dx) < Math.Max(3, threshold.Width / 2) &&
+                    Math.Abs(dy) < Math.Max(3, threshold.Height / 2)) return;
+                toolsDragging = true;
+                button.Cursor = Cursors.SizeAll;
+                Rectangle area = FloatingToolsArea();
+                button.Location = new Point(ClampTools(toolsDragOrigin.X + dx, area.Left, area.Right),
+                    ClampTools(toolsDragOrigin.Y + dy, area.Top, area.Bottom));
+            };
+            button.EndPointer = delegate(Point screen, bool released)
+            {
+                bool wasDragging = toolsDragging;
+                toolsDragging = false;
+                button.Cursor = Cursors.Hand;
+                if (released && wasDragging)
+                {
+                    Rectangle area = FloatingToolsArea();
+                    toolsOnLeft = button.Left - area.Left <= area.Right - button.Left;
+                    toolsVerticalRatio = area.Height == 0 ? toolsVerticalRatio :
+                        ClampTools(button.Top - area.Top, 0, area.Height) / (double)area.Height;
+                    SaveFloatingToolsPosition();
+                }
+                PositionFloatingTools();
+                return released && !wasDragging;
+            };
+            contentHost.ClientSizeChanged += delegate { if (!toolsDragging) PositionFloatingTools(); };
+            button.SizeChanged += delegate { if (!toolsDragging) PositionFloatingTools(); };
+        }
+
+        private static int ClampTools(int value, int min, int max)
+        {
+            return Math.Max(min, Math.Min(max, value));
+        }
+
+        private Rectangle FloatingToolsArea()
+        {
+            var size = floatingToolsButton.Size;
+            // Scale against the actual WinForms button size, not a second DPI transform.
+            int side = Math.Max(6, (int)Math.Round(size.Width * 0.22));
+            int right = Math.Max(side, (int)Math.Round(size.Width * 0.55)); // clear the web scrollbar
+            int top = Math.Max(6, (int)Math.Round(size.Height * 0.26));
+            int left = Math.Min(side, Math.Max(0, contentHost.ClientSize.Width - size.Width));
+            int y = Math.Min(top, Math.Max(0, contentHost.ClientSize.Height - size.Height));
+            return Rectangle.FromLTRB(left, y,
+                Math.Max(left, contentHost.ClientSize.Width - size.Width - right),
+                Math.Max(y, contentHost.ClientSize.Height - size.Height - top));
+        }
+
+        private void PositionFloatingTools()
+        {
+            if (floatingToolsButton == null || floatingToolsButton.IsDisposed || toolsDragging) return;
+            Rectangle area = FloatingToolsArea();
+            floatingToolsButton.Location = new Point(toolsOnLeft ? area.Left : area.Right,
+                area.Top + (int)Math.Round(toolsVerticalRatio * area.Height));
+            floatingToolsButton.BringToFront();
+        }
+
+        private string FloatingToolsPreferencePath()
+        {
+            return Path.Combine(Program.DesktopPaths.WorkspaceRoot, "floating-tools-dev.position");
+        }
+
+        private void LoadFloatingToolsPosition()
+        {
+            try
+            {
+                string path = FloatingToolsPreferencePath();
+                var file = new FileInfo(path);
+                if (!file.Exists || file.Length > 32) return;
+                string[] parts = File.ReadAllText(path).Trim().Split('|');
+                int basis;
+                if (parts.Length != 2 || (parts[0] != "L" && parts[0] != "R") ||
+                    !int.TryParse(parts[1], out basis) || basis < 0 || basis > 10000) return;
+                toolsOnLeft = parts[0] == "L";
+                toolsVerticalRatio = basis / 10000.0;
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        private void SaveFloatingToolsPosition()
+        {
+            try
+            {
+                File.WriteAllText(FloatingToolsPreferencePath(), (toolsOnLeft ? "L|" : "R|") +
+                    ((int)Math.Round(toolsVerticalRatio * 10000)).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        private void ResetFloatingTools()
+        {
+            if (floatingToolsButton == null) return;
+            toolsOnLeft = false;
+            toolsVerticalRatio = 0;
+            PositionFloatingTools();
+            SaveFloatingToolsPosition();
+        }
+
+        private bool VerifyFloatingToolsLayout()
+        {
+            var button = floatingToolsButton;
+            if (button == null || !button.Visible || contentHost.Controls.GetChildIndex(button) != 0 ||
+                rootLayout.GetRowHeights()[0] != 0 || toolbarPanel.Visible || webHost.Bounds != contentHost.ClientRectangle)
+                return false;
+            Rectangle area = FloatingToolsArea();
+            return button.Left == (toolsOnLeft ? area.Left : area.Right) &&
+                button.Top >= area.Top && button.Top <= area.Bottom &&
+                button.Right < contentHost.ClientSize.Width &&
+                button.Region != null && !button.Region.IsVisible(0, 0) &&
+                button.Region.IsVisible(button.Width / 2, button.Height / 2);
         }
 
         private void SetCompactChrome(bool compact)
@@ -1096,7 +1278,8 @@ namespace QLTCAnPhu
 
         private void ShowSyncMenu()
         {
-            if (syncButton == null || syncButton.IsDisposed || IsDisposed || Disposing) return;
+            Control owner = floatingToolsButton != null ? (Control)floatingToolsButton : syncButton;
+            if (owner == null || owner.IsDisposed || IsDisposed || Disposing) return;
 
             if (syncMenu == null || syncMenu.IsDisposed)
             {
@@ -1106,14 +1289,14 @@ namespace QLTCAnPhu
             RefreshSyncMenuStatus(syncMenu);
             try
             {
-                syncMenu.Show(syncButton, new Point(0, syncButton.Height + 2));
+                ShowNativeToolsMenu(syncMenu, owner);
             }
             catch (ObjectDisposedException)
             {
                 if (IsDisposed || Disposing) return;
                 syncMenu = BuildSyncMenu();
                 RefreshSyncMenuStatus(syncMenu);
-                syncMenu.Show(syncButton, new Point(0, syncButton.Height + 2));
+                ShowNativeToolsMenu(syncMenu, owner);
             }
         }
 
@@ -1346,6 +1529,109 @@ namespace QLTCAnPhu
             catch { }
         }
 
+
+        private sealed class FloatingToolsButton : Button
+        {
+            internal Action<Point> BeginPointer;
+            internal Action<Point> MovePointer;
+            internal Func<Point, bool, bool> EndPointer;
+            private bool pointerDown;
+
+            internal FloatingToolsButton()
+            {
+                SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
+                FlatStyle = FlatStyle.Flat;
+                FlatAppearance.BorderSize = 0;
+                UseVisualStyleBackColor = false;
+                Size = new Size(42, 42);
+                AccessibleName = "Công cụ";
+                AccessibleDescription = "Bấm để mở menu. Kéo để đổi vị trí.";
+                Cursor = Cursors.Hand;
+                TabStop = true;
+            }
+
+            protected override void OnSizeChanged(EventArgs e)
+            {
+                if (Width > 1 && Height > 1)
+                {
+                    using (var path = new GraphicsPath())
+                    {
+                        path.AddEllipse(0, 0, Width, Height);
+                        Region old = Region;
+                        Region = new Region(path);
+                        if (old != null) old.Dispose();
+                    }
+                }
+                base.OnSizeChanged(e);
+            }
+
+            protected override void OnMouseDown(MouseEventArgs e)
+            {
+                if (e.Button != MouseButtons.Left) { base.OnMouseDown(e); return; }
+                Focus();
+                pointerDown = true;
+                if (BeginPointer != null) BeginPointer(MousePosition);
+                Capture = true;
+            }
+
+            protected override void OnMouseMove(MouseEventArgs e)
+            {
+                if (pointerDown && MovePointer != null) MovePointer(MousePosition);
+                base.OnMouseMove(e);
+            }
+
+            protected override void OnMouseUp(MouseEventArgs e)
+            {
+                if (e.Button != MouseButtons.Left) { base.OnMouseUp(e); return; }
+                if (!pointerDown) return;
+                Point screen = MousePosition;
+                if (MovePointer != null) MovePointer(screen);
+                bool inside = ClientRectangle.Contains(PointToClient(screen));
+                pointerDown = false;
+                Capture = false;
+                bool click = EndPointer != null && EndPointer(screen, true);
+                if (click && inside) OnClick(EventArgs.Empty);
+            }
+
+            protected override void OnMouseCaptureChanged(EventArgs e)
+            {
+                if (pointerDown && !Capture)
+                {
+                    pointerDown = false;
+                    if (EndPointer != null) EndPointer(MousePosition, false);
+                }
+                base.OnMouseCaptureChanged(e);
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var g = e.Graphics;
+                bool contrast = SystemInformation.HighContrast;
+                Color fill = contrast ? SystemColors.Highlight : Color.FromArgb(22, 79, 199);
+                Color ink = contrast ? SystemColors.HighlightText : Color.White;
+                g.Clear(fill);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                float cx = Width * 0.5F, cy = Height * 0.5F;
+                float step = Math.Min(Width, Height) / 7F;
+                using (var pen = new Pen(ink, Math.Max(1.4F, step * 0.30F)))
+                using (var knob = new SolidBrush(ink))
+                {
+                    for (int i = -1; i <= 1; i++)
+                    {
+                        float y = cy + step * i;
+                        float x = cx + (i == 0 ? step * 0.65F : -step * 0.60F);
+                        g.DrawLine(pen, cx - step * 1.55F, y, cx + step * 1.55F, y);
+                        float radius = step * 0.40F;
+                        g.FillEllipse(knob, x - radius, y - radius, radius * 2, radius * 2);
+                    }
+                    if (Focused && ShowFocusCues)
+                    {
+                        pen.DashStyle = DashStyle.Dot;
+                        g.DrawEllipse(pen, 4, 4, Math.Max(1, Width - 9), Math.Max(1, Height - 9));
+                    }
+                }
+            }
+        }
 
         private enum ToolbarGlyph
         {
