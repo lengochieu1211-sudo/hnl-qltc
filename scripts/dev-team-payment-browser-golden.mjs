@@ -409,6 +409,51 @@ try{
   }
  }
  assert(ws['G'+pending].f&&ws['I'+pending].f);
+ if(process.env.HNL_QA_TEST_SETTINGS_TOUCH==='1'){
+  const cdp=await context.newCDPSession(page);
+  await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
+  await page.setViewportSize({width:393,height:740});
+  await page.reload();
+  const settings=page.locator('[data-hnl-settings-surface]');
+  await page.locator('[data-hnl-nav-tab="more"]:visible').click({timeout:60000});
+  await page.locator('[data-hnl-nav-tab="config"]:visible').click({timeout:60000});
+  await settings.waitFor({timeout:60000});
+  const swipe=async(x,start,end)=>{
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y:start}]});
+   for(let i=1;i<=12;i++){
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:Math.round(start+(end-start)*i/12)}]});
+    await wait(20);
+   }
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+   await wait(370);
+  };
+  await page.evaluate(()=>window.scrollTo(0,0));
+  await swipe(140,540,275);
+  pass('Mobile Settings scrolls down from a swipe',await page.evaluate(()=>window.scrollY>50),true);
+  const down=await page.evaluate(()=>window.scrollY);
+  await swipe(140,275,570);
+  pass('Mobile Settings scrolls back up',await page.evaluate(start=>window.scrollY<start-40,down),true);
+  await settings.locator('[data-hnl-open-project-team-rates="settings"]').click();
+  const sheet=page.locator('[data-hnl-settings-sheet="project-team-rates"]');
+  await sheet.locator('[data-hnl-project-team-rate-table]').waitFor({timeout:30000});
+  await page.setViewportSize({width:393,height:420});
+  await sheet.locator('[data-hnl-rate-edit-action]').first().click();
+  await sheet.getByRole('textbox',{name:'Đơn giá (VNĐ)'}).blur();
+  const scroller=sheet.locator('[data-hnl-settings-sheet-scrollbody="project-team-rates"]');
+  await scroller.evaluate(el=>{el.scrollTop=0});
+  const b=await scroller.boundingBox();
+  assert(b&&b.height>110,'Rate sheet scroll body visible');
+  await swipe(Math.round(b.x+b.width-35),Math.round(b.y+b.height-32),Math.round(b.y+38));
+  pass('Opened team rates scroll vertically on touch',await scroller.evaluate(el=>el.scrollTop>10),true);
+  await sheet.getByRole('button',{name:'Hủy',exact:true}).click();
+  await sheet.getByRole('button',{name:'Đóng Đơn giá thi công'}).click();
+  await sheet.waitFor({state:'hidden'});
+  await page.setViewportSize({width:393,height:740});
+  await page.evaluate(()=>window.scrollTo(0,0));
+  await swipe(140,540,275);
+  pass('Mobile Settings still scrolls after closing rates',await page.evaluate(()=>window.scrollY>50),true);
+  await page.screenshot({path:dir+'/settings-touch-after-rate-close.png'});
+ }
  report.status='PASS';
 }catch(e){report.status='FAIL';report.error=String(e?.stack||e);if(page)console.log('SYNTHETIC_UI_DIAGNOSTIC '+(await page.locator('body').innerText().catch(()=>'' )).slice(0,2500));if(page)await page.screenshot({path:dir+'/failure.png'}).catch(()=>{});throw e}
 finally{fs.writeFileSync(dir+'/report.json',JSON.stringify(report,null,2));if(browser)await browser.close();if(server)server.kill('SIGTERM')}
