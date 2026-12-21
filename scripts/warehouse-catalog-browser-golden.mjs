@@ -472,6 +472,45 @@ for (const size of [{width:1280,height:800},{width:393,height:852},{width:360,he
  }
 }
 
+// Browse-only by default. Explicit save is the only operation that changes a draft.
+for(const size of [{width:1280,height:800},{width:393,height:852}]){
+ const ctx=await browser.newContext({viewport:size,locale:'vi-VN',hasTouch:size.width<500});
+ const page=await ctx.newPage();
+ page.on('pageerror',e=>errors.push('order-pencil-'+size.width+': '+e.message));
+ await page.goto(url+'?stt=1&edit-order=1',{waitUntil:'domcontentloaded'});
+ await page.locator('[data-hnl-stt-order-fixture]').click();
+ const order=page.locator('[data-hnl-settings-sheet="warehouse-order"]');
+ const commits=page.locator('[data-hnl-fixture-order-commits]');
+ const amount=order.getByRole('textbox',{name:'Số lượng đặt Tấm thạch cao',exact:true});
+ const pencil=order.getByRole('button',{name:'Sửa Số lượng đặt Tấm thạch cao',exact:true});
+ assert.equal(await amount.count(),0,'no editable order input before pencil');
+ await order.locator('[data-hnl-order-number-value="quantity"]').first().click();
+ assert.equal(await commits.innerText(),'0','clicking the readonly quantity must not write');
+ await pencil.click();
+ await amount.fill('7');
+ await order.getByPlaceholder('Tìm vật tư, thiết bị…').click();
+ assert.equal(await commits.innerText(),'0','blur must not save');
+ await order.getByRole('button',{name:'Hủy sửa Số lượng đặt Tấm thạch cao',exact:true}).click();
+ assert.equal(await commits.innerText(),'0','Cancel must not save');
+ await pencil.click();await amount.fill('3*4');
+ await order.getByRole('button',{name:'Lưu Số lượng đặt Tấm thạch cao',exact:true}).click();
+ assert.equal(await commits.innerText(),'1','explicit Save writes once');
+ assert.equal((await order.locator('[data-hnl-order-number-value="quantity"]').first().innerText()).trim(),'12');
+ await order.getByRole('button',{name:'Thiết bị',exact:true}).click();
+ await order.getByRole('button',{name:'Sửa Số lượng đặt Máy bắn vít',exact:true}).click();
+ const equipment=order.getByRole('textbox',{name:'Số lượng đặt Máy bắn vít',exact:true});
+ await equipment.fill('abc');
+ await order.getByRole('button',{name:'Lưu Số lượng đặt Máy bắn vít',exact:true}).click();
+ await order.getByText('Số/công thức không hợp lệ',{exact:true}).waitFor();
+ assert.equal(await commits.innerText(),'1','invalid input cannot write');
+ await equipment.press('Escape');
+ assert.equal(await equipment.count(),0,'Escape relocks the field without closing sheet');
+ assert.equal(await order.isVisible(),true,'Escape should not close order sheet');
+ assert.equal(await commits.innerText(),'1','Escape must not write');
+ checks.push({viewport:size.width,flow:'order-pencil-readonly-cancel-explicit-save',result:'PASS'});
+ await ctx.close();
+}
+
 // Source-level guard for matching icons; browser equipment editor cannot load
 // Firestore documents in this intentionally projectless UI fixture.
 const equipmentSource=fs.readFileSync('src/components/EquipmentCatalogPanel.tsx','utf8');
