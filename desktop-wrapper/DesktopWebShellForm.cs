@@ -419,17 +419,21 @@ namespace QLTCAnPhu
                     {
                         try
                         {
-                            if (message.IndexOf("WebView2 sẵn sàng", StringComparison.OrdinalIgnoreCase) >= 0)
-                                string smoke = Environment.GetEnvironmentVariable("HNL_QLTC_WEBVIEW2_SMOKE_FILE");
-                            if (!string.IsNullOrWhiteSpace(smoke) && floatingToolsButton != null)
-                            {
-                                if (!VerifyFloatingToolsLayout()) WriteWebViewSmokeMarker("FAIL|FLOATING_TOOLS_LAYOUT");
-                                else WriteWebViewSmokeMarker("READY|" + Program.GetReleaseTag() + "|FLOATING_TOOLS_OK");
-                            }
-                            else WriteWebViewSmokeMarker("READY|" + Program.GetReleaseTag());
+                            bool ready = message.IndexOf("WebView2 sẵn sàng", StringComparison.OrdinalIgnoreCase) >= 0;
                             if (IsDisposed) return;
                             BeginInvoke((MethodInvoker)delegate
                             {
+                                if (ready)
+                                {
+                                    string smoke = Environment.GetEnvironmentVariable("HNL_QLTC_WEBVIEW2_SMOKE_FILE");
+                                    if (!string.IsNullOrWhiteSpace(smoke) && floatingToolsButton != null)
+                                    {
+                                        PositionFloatingTools();
+                                        if (!VerifyFloatingToolsLayout()) WriteWebViewSmokeMarker("FAIL|FLOATING_TOOLS_LAYOUT");
+                                        else WriteWebViewSmokeMarker("READY|" + Program.GetReleaseTag() + "|FLOATING_TOOLS_OK");
+                                    }
+                                    else WriteWebViewSmokeMarker("READY|" + Program.GetReleaseTag());
+                                }
                                 webStatusLabel.Text = message;
                                 RefreshSyncStatus();
                             });
