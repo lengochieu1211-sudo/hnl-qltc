@@ -63,7 +63,9 @@ assert.ok(!tab.slice(tab.indexOf('aria-label="Điều chỉnh phiếu điều ch
 // Transfer correction uses the same compact controls as the Create Warehouse Voucher form.
 // Scope assertions to this modal; do not alter global CSS or other forms.
 assert.ok(tab.includes('data-hnl-pc-v3-form="warehouse"'), 'missing Create Warehouse Voucher reference form');
-assert.ok(tab.includes('lg:grid-cols-6 gap-3 text-xs'), 'create voucher 12px control baseline changed');
+assert.ok(tab.includes('onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col text-xs"') &&
+  tab.includes('data-hnl-form-content-scroll="warehouse"') && tab.includes('grid grid-cols-1 gap-3 lg:grid-cols-6'),
+  'create voucher must retain the 12px form baseline and independent scroll grid');
 const amend = tab.slice(tab.indexOf('data-hnl-warehouse-transfer-amend-form="true"'), tab.indexOf('{/* Delete Inventory Confirmation Modal */}'));
 assert.ok(amend.includes('space-y-3 overflow-y-auto overscroll-contain'), 'amend modal must remain mobile scrollable');
 const amendControls = [...amend.matchAll(/className="(mt-1 w-full rounded-xl border [^"]+)"/g)];
