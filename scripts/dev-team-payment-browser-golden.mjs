@@ -381,8 +381,28 @@ try{
   pass('Phone payment period text is 13px, including date segments',await dateFont(),['13px','13px']);
   pass('Phone payment header stays stacked without overflow',await paymentToolbarLayout(),{oneRow:false,stacked:true,fit:true});
   await advanceButton.evaluate(el=>el.dispatchEvent(new PointerEvent('click',{bubbles:true,pointerType:'touch',detail:1})));
+
   pass('Touch opens yellow-cell editor once',await editor.count(),1);
-  await preview.getByRole('button',{name:'Hủy sửa ô',exact:true}).click();
+  await page.setViewportSize({width:393,height:380});
+  const tabRail=page.locator('[data-hnl-pc-deep-tabs="crew-team-detail"]');
+  await tabRail.waitFor({state:'hidden'});
+  const saveInline=preview.getByRole('button',{name:'Lưu ô',exact:true});
+  const cancelInline=preview.getByRole('button',{name:'Hủy sửa ô',exact:true});
+  await page.waitForFunction(()=>{
+    const row=document.querySelector('[data-hnl-payment-edit-input]')?.parentElement;
+    const frame=document.querySelector('[data-hnl-payment-keyboard-frame="true"]');
+    if(!row||!frame)return false;
+    const a=row.getBoundingClientRect(), b=frame.getBoundingClientRect();
+    return a.top>=b.top&&a.bottom<=b.bottom&&a.right<=b.right+1&&a.left>=b.left-1;
+  });
+  pass('Phone keeps editor in the original yellow cell when keyboard shrinks viewport',
+    await advanceCell.locator('[data-hnl-payment-edit-input]').count(),1);
+  pass('Phone keyboard focus keeps both commit and cancel inside visible screen',await Promise.all([saveInline,cancelInline].map(locator=>locator.evaluate(el=>{
+    const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight&&r.left>=0&&r.right<=innerWidth;
+  }))),[true,true]);
+  await cancelInline.click();
+  await page.setViewportSize({width:393,height:852});
+  await tabRail.waitFor({state:'visible'});
   await page.screenshot({path:dir+'/team-payment-preview-phone.png'});
   await page.setViewportSize({width:320,height:720});
   const closePayment=page.locator('[data-hnl-team-statistics-close]');
