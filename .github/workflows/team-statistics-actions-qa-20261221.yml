@@ -35,6 +35,7 @@ jobs:
           java-version: '21'
       - run: npm ci
       - run: npm run typecheck && npm run lint
+      - run: npm run test:stability
       - run: node --experimental-strip-types scripts/team-payment-model-golden.mjs
       - run: node scripts/ui-return-and-palette-golden.mjs && node --import tsx scripts/quick-edit-excel-golden.ts
       - run: node --import tsx scripts/team-payment-excel-golden.ts && node --import tsx scripts/project-team-rates-golden.ts
