@@ -388,7 +388,14 @@ try{
   await period.fill('2026-12-15');
   await advanceButton.click();
   pass('Single desktop click does not open cell editor',await editor.count(),0);
+  const cellWidth=()=>advanceCell.evaluate(el=>el.getBoundingClientRect().width);
+  const tableWidth=()=>grid.evaluate(el=>el.getBoundingClientRect().width);
+  const beforeEdit=[await cellWidth(),await tableWidth()];
+  const restingFont=await advanceButton.evaluate(el=>getComputedStyle(el).fontSize);
   await advanceButton.dblclick();
+  pass('Desktop payment editor inherits the resting text size',await editor.evaluate(el=>getComputedStyle(el).fontSize),restingFont);
+  await editor.fill('=123.456.789+987.654.321');
+  pass('Desktop payment editor does not expand the column or table after typing',[await cellWidth(),await tableWidth()].every((width,i)=>Math.abs(width-beforeEdit[i])<=1),true);
   await editor.fill('=125.000*2');
   await editor.press('Enter');
   pass('Confirmed advance changes preview and payment due',[await advanceCell.innerText(),await paymentCell.innerText()],['250.000','2.000.000']);

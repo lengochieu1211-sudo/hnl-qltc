@@ -184,23 +184,26 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
 
                 const editable=report.editable.get(columns[c]+(i+1));
                 const isEditing=Boolean(editable&&cellEdit?.cell.key===editable.key);
-                const style=`${cell} ${c===0?'text-center align-middle tabular-nums':c>=3?'whitespace-nowrap text-right tabular-nums':''} ${editable?'bg-amber-50':''} ${kind==='detail'&&c===1?'pl-5 text-slate-700':''}`;
+                const style=`${cell} ${isEditing?'lg:relative':''} ${c===0?'text-center align-middle tabular-nums':c>=3?'whitespace-nowrap text-right tabular-nums':''} ${editable?'bg-amber-50':''} ${kind==='detail'&&c===1?'pl-5 text-slate-700':''}`;
                 const title=kind==='summaryInput'?'Đã ứng kỳ trước (VNĐ)':String(report.rows[report.headerRow-1][c]);
-                const content=editable&&isEditing&&cellEdit ? <div className="flex min-w-[110px] items-center">
+                const displayValue=value===''?'\u00a0':cellText(value,c);
+                const content=editable&&isEditing&&cellEdit ? <>
+                  <span aria-hidden="true" className="invisible hidden min-h-7 w-full min-w-7 content-center px-0.5 lg:block">{displayValue}</span>
+                  <div className={`flex min-w-[110px] items-center lg:absolute lg:inset-y-0 lg:right-2.5 lg:min-w-0 ${kind==='detail'&&c===1?'lg:left-5':'lg:left-2.5'}`}>
                   <input autoFocus data-hnl-payment-edit-input aria-label={'Sửa '+title} aria-invalid={cellEdit.error}
-                    className={`h-9 min-w-0 w-full rounded-lg border px-2 text-base ${compactCellEditing?'':'sm:text-[13px]'} ${cellEdit.error?'border-rose-500':'border-indigo-300'}`}
+                    className={`h-9 min-w-0 w-full rounded-lg border px-2 text-base lg:[font-size:inherit] lg:[line-height:inherit] lg:[font-weight:inherit] ${compactCellEditing?'':'sm:text-[13px]'} ${cellEdit.error?'border-rose-500':'border-indigo-300'}`}
                     enterKeyHint="done"
                     inputMode="text"
                     maxLength={editable.type==='text'?240:160} value={cellEdit.raw}
                     onChange={e=>setCellEdit({...cellEdit,raw:e.target.value,error:false})}
                     onBlur={()=>saveCell(true)}
                     onKeyDown={e=>{if(e.nativeEvent.isComposing)return;if(e.key==='Enter'){e.preventDefault();saveCell();} if(e.key==='Escape'){e.stopPropagation();setCellEdit(null);}}}/>
-                </div> : editable ? <button type="button" data-hnl-payment-cell={columns[c]+(i+1)} disabled={Boolean(cellEdit)}
+                </div></> : editable ? <button type="button" data-hnl-payment-cell={columns[c]+(i+1)} disabled={Boolean(cellEdit)}
                   aria-label={title+': '+(value===''?'Trống':cellText(value,c))}
                   title="Nhấp đúp để sửa" onDoubleClick={()=>beginCell(editable,value)}
                   onClick={e=>{if(e.detail===0||(e.nativeEvent as PointerEvent).pointerType==='touch')beginCell(editable,value);}}
                   className="min-h-7 w-full min-w-7 rounded px-0.5 text-inherit [text-align:inherit] hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500">
-                  {value===''?'\u00a0':cellText(value,c)}
+                  {displayValue}
                 </button> : c===1?value:cellText(value,c);
                 return c===1 ? <th key={columns[c]} scope="row" colSpan={summary?5:1} className={`${style} text-left ${kind==='detail'||kind==='extra'?'font-normal':'font-semibold'}`}>{content}</th>
                   : <td key={columns[c]} data-hnl-payment-preview-col={columns[c]} className={style}>{content}</td>;
