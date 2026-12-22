@@ -1085,3 +1085,102 @@ html [data-hnl-pc-v32-window="room-editor"] [data-hnl-pc-v32-region="room-form"]
   [data-hnl-highlight-context-mode="layers"] [data-hnl-highlight-context-panel] { animation: none; }
 }
 
+
+/* Warehouse order inline Quantity and kg/unit share a fixed edit footprint. */
+html [data-hnl-order-number-field] {
+  width: 140px;
+  --hnl-order-action-size: 40px;
+}
+html [data-hnl-order-number-line] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(2, var(--hnl-order-action-size));
+  align-items: center;
+  column-gap: 2px;
+}
+html [data-hnl-order-number-line] > :is([data-hnl-order-number-input], [data-hnl-order-number-value], button) {
+  min-height: var(--hnl-order-action-size);
+  height: var(--hnl-order-action-size);
+}
+html [data-hnl-order-number-line] > button {
+  width: var(--hnl-order-action-size);
+  min-width: 0;
+  padding: 0;
+}
+html [data-hnl-order-number-line] > button > svg.lucide {
+  width: 14px !important;
+  height: 14px !important;
+  flex: none;
+}
+@media (min-width: 768px) and (pointer: fine) {
+  html [data-hnl-order-number-field] { --hnl-order-action-size: 32px; }
+}
+
+/* Match Khu / Khối: small green check and gray cancel tiles inside stable hit areas. */
+html [data-hnl-rate-editor] [data-hnl-rate-amount] { border-color: #a5b4fc; }
+html [data-hnl-inline-edit-action] {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 0;
+  border-radius: .5rem;
+  padding: 0;
+}
+html [data-hnl-inline-edit-action]::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: 26px;
+  height: 26px;
+  border-radius: .5rem;
+  background: var(--hnl-inline-action-bg);
+  pointer-events: none;
+}
+html [data-hnl-inline-edit-action="save"] { --hnl-inline-action-bg: #059669; color: #fff; }
+html [data-hnl-inline-edit-action="save"]:hover:not(:disabled) { --hnl-inline-action-bg: #047857; }
+html [data-hnl-inline-edit-action="cancel"] { --hnl-inline-action-bg: #e2e8f0; color: #334155; }
+html [data-hnl-inline-edit-action="cancel"]:hover:not(:disabled) { --hnl-inline-action-bg: #cbd5e1; }
+html[data-hnl-theme="dark"] [data-hnl-inline-edit-action="cancel"] { --hnl-inline-action-bg: #334155; color: #e2e8f0; }
+html[data-hnl-theme="dark"] [data-hnl-inline-edit-action="cancel"]:hover:not(:disabled) { --hnl-inline-action-bg: #475569; }
+@media (forced-colors: active) {
+  html [data-hnl-inline-edit-action]::before { background: ButtonFace; border: 1px solid ButtonText; }
+  html [data-hnl-inline-edit-action] { color: ButtonText; }
+}
+
+html [data-hnl-inline-edit-action] > svg.lucide {
+  width: 14px !important;
+  height: 14px !important;
+  flex: none;
+}
+
+/* Match the floor structure filter to its label, not the larger desktop form controls. */
+@media (min-width: 1024px) {
+  html [data-hnl-pc-region="commands"] select[data-hnl-floor-structure-select="true"] {
+    font-size: inherit !important;
+  }
+}
+/* Keep native date text in scale with the adjacent payment value without replacing the picker. */
+html [data-hnl-payment-advance-editor] input[data-hnl-payment-period] {
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+html input[data-hnl-payment-period]::-webkit-datetime-edit {
+  font: inherit;
+  line-height: inherit;
+}
+html input[data-hnl-payment-period]::-webkit-date-and-time-value {
+  font: inherit;
+  line-height: inherit;
+  text-align: start;
+}
+

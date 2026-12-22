@@ -1,3 +1,6 @@
+import { teamRateVietnamDate } from '../utils/projectTeamRates';
+import { isAdvancePeriod, type TeamAdvanceDraft } from '../utils/teamPaymentAdvance';
+import { getCrewTaskDescription } from '../utils/crewTaskDescription';
 import { TableRowNumberHeader, TableRowNumberCell } from './TableRowNumber';
 import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import { DesktopWorkspaceMetrics } from './DesktopWorkspaceMetrics';
@@ -23,10 +26,10 @@ import {
   FileText,
   AlertTriangle,
   CheckCircle2,
-  Settings,
   Download,
   Upload,
   FileSpreadsheet,
+  Banknote,
   BarChart3,
   Home,
   CheckCircle,
@@ -60,6 +63,8 @@ import { ShareEntityMenu } from './ShareEntityMenu';
 import { CrewReportShareModal } from './CrewReportShareModal';
 import { computeTeamMaterialReconciliation } from '../utils/teamMaterialReconciliation';
 import { computeTeamEquipmentIssues } from '../utils/teamEquipmentIssues';
+import { TeamIssuedVoucherHistory } from './TeamIssuedVoucherHistory';
+import { SettingsFeatureSheet } from './SettingsFeatureSheet';
 import { useProjectEquipmentLabels } from '../hooks/useProjectEquipmentLabels';
 import { createWarehouseDisplayNames } from '../utils/warehouseDisplayName';
 import {
@@ -96,6 +101,22 @@ const CrewPhotoCount: React.FC<{ projectId?: string; recordId: string }> = ({ pr
   );
 };
 
+/** Ephemeral UI snapshot for exact return from an issued warehouse voucher. No Firestore write. */
+type TeamHistorySelection = { projectId: string; teamId: string; kind: 'material' | 'equipment'; rowKey: string; tableScrollTop: number; expandedDate?: string };
+export interface CrewVoucherOrigin {
+  projectId: string;
+  teamId: string;
+  tab: 'rooms' | 'materials' | 'equipment' | 'defects' | 'logs';
+  activeSubTab: 'logs' | 'teams';
+  defectFilter: 'all' | 'open' | 'resolved';
+  teamDefectSortBy: 'floor' | 'room' | 'status' | 'due';
+  teamDefectSortOrder: 'asc' | 'desc';
+  teamMaterialSortBy: 'name' | 'issued' | 'expected' | 'variance';
+  teamMaterialSortOrder: 'asc' | 'desc';
+  viewport: { scrollTop: number; pageScrollY: number; history?: TeamHistorySelection };
+}
+export type CrewVoucherReturnRequest = CrewVoucherOrigin & { token: number };
+
 interface CrewTabProps {
   isActive?: boolean;
   quickEditEnabled?: boolean;
@@ -120,8 +141,19 @@ interface CrewTabProps {
   onDeleteCrewRecord: (id: string) => void;
   onDeleteMultipleCrewRecords?: (ids: string[]) => void;
   onCopyCrewRecordsFromDate: (sourceDate: string, targetDate: string) => void;
+  onOpenTeamRateSheet?: () => void;
+  renderTeamRateQuick?: (controls:{tabs:Array<{key:string;label:string}>;activeTab:string;onTabChange:(key:string)=>void;onClose:()=>void})=>React.ReactNode;
+  loadTeamPaymentRates?: () => Promise<ReadonlyMap<string, number>>;
+  teamRateRefreshKey?: number;
+  teamAdvanceDrafts?: ReadonlyMap<string,TeamAdvanceDraft>;
+  onPaymentHistoryScope?: (scope:{key:string;editing:boolean}|null)=>void;
+  onTeamAdvanceDraftChange?: (key:string,draft:TeamAdvanceDraft)=>void;
   onOpenExportPdf?: () => void;
   onExportExcel?: () => void;
+  /** Open a current-project source voucher by immutable ID; navigation only. */
+  onOpenWarehouseVoucher?: (voucherId: string, origin: CrewVoucherOrigin) => void;
+  voucherReturnRequest?: CrewVoucherReturnRequest | null;
+  onVoucherReturnRestored?: (token: number) => void;
   teams?: TeamInfo[];
   onUpdateTeams?: (teams: TeamInfo[], options?: { quickEditUpsertIds: string[] }) => void;
 }
@@ -222,6 +254,7 @@ const getCrewLogFloorLabel = (log: CrewRecord, floorPlans: FloorPlan[]) => {
 
 
 
+const LazyCrewTeamPaymentPreview = React.lazy(() => import('./CrewTeamPaymentPreview').then(m => ({default:m.CrewTeamPaymentPreview})));
 export const CrewTab: React.FC<CrewTabProps> = ({
   isActive = true,
   quickEditEnabled = true,
@@ -246,8 +279,18 @@ export const CrewTab: React.FC<CrewTabProps> = ({
   onDeleteCrewRecord,
   onDeleteMultipleCrewRecords,
   onCopyCrewRecordsFromDate,
+  onOpenTeamRateSheet,
+  renderTeamRateQuick,
+  loadTeamPaymentRates,
+  teamRateRefreshKey,
+  teamAdvanceDrafts,
+  onTeamAdvanceDraftChange,
+  onPaymentHistoryScope,
   onOpenExportPdf,
   onExportExcel,
+  onOpenWarehouseVoucher,
+  voucherReturnRequest = null,
+  onVoucherReturnRestored,
   teams: propTeams,
   onUpdateTeams,
 }) => {
@@ -362,7 +405,81 @@ export const CrewTab: React.FC<CrewTabProps> = ({
 
   // Team detail & statistics modal state
   const [selectedTeamForDetail, setSelectedTeamForDetail] = useState<TeamInfo | null>(null);
-  const [detailModalTab, setDetailModalTab] = useState<'rooms' | 'materials' | 'equipment' | 'defects' | 'logs'>('rooms');
+  const [detailModalTab, setDetailModalTab] = useState<CrewVoucherOrigin['tab'] | 'payment'>('rooms');
+  const [paymentCellEditing,setPaymentCellEditing]=useState(false);
+  const canReadTeamPayment = roleResolved && userRole === 'ADMIN' && Boolean(loadTeamPaymentRates);
+  const paymentDraftKey = (teamId:string) => canReadTeamPayment && projectId && currentUserUid ? JSON.stringify([projectId,currentUserUid,teamId]) : '';
+  useEffect(() => {
+    if (!canReadTeamPayment && detailModalTab === 'payment') setDetailModalTab('rooms');
+  }, [canReadTeamPayment, detailModalTab]);
+  const activeHistoryKey=isActive&&detailModalTab==='payment'&&selectedTeamForDetail?paymentDraftKey(selectedTeamForDetail.id):'';
+  const teamStatisticsDialogRef=useRef<HTMLDivElement|null>(null);
+  const [paymentKeyboardViewport,setPaymentKeyboardViewport]=useState<{height:number;top:number}|null>(null);
+  useEffect(()=>{
+    if(!paymentCellEditing||!activeHistoryKey){setPaymentKeyboardViewport(null);return;}
+    const viewport=window.visualViewport;
+    const media=window.matchMedia('(max-width: 639px), (hover: none) and (pointer: coarse) and (max-width: 900px)');
+    const measure=()=>{
+      const height=Math.floor(viewport?.height||window.innerHeight);
+      const top=Math.round(viewport?.offsetTop||0);
+      setPaymentKeyboardViewport(previous=>!media.matches?null:previous?.height===height&&previous.top===top?previous:{height,top});
+    };
+    measure(); window.addEventListener('resize',measure);
+    viewport?.addEventListener('resize',measure);viewport?.addEventListener('scroll',measure);
+    return ()=>{
+      window.removeEventListener('resize',measure);
+      viewport?.removeEventListener('resize',measure);viewport?.removeEventListener('scroll',measure);
+    };
+  },[paymentCellEditing,activeHistoryKey]);
+  const paymentKeyboardFrame=paymentCellEditing&&activeHistoryKey?paymentKeyboardViewport:null;
+  useEffect(()=>{
+    if(!paymentKeyboardFrame)return;
+    // Chromium and Android WebView may finish native focus panning after the
+    // resize event. Re-align briefly after the layout settles, without touching
+    // the page's scroll or detaching the editor from its cell.
+    const align=()=>{
+      const dialog=teamStatisticsDialogRef.current;
+      const input=dialog?.querySelector<HTMLInputElement>('[data-hnl-payment-edit-input]');
+      const body=dialog?.querySelector<HTMLElement>('[data-hnl-crew-team-modal-body]');
+      const edited=input?.parentElement;
+      const rail=input?.closest<HTMLElement>('[data-hnl-payment-scroll]');
+      if(!edited||!body||!rail)return;
+      const area=body.getBoundingClientRect(), table=rail.getBoundingClientRect();
+      const visible=window.visualViewport, top=visible?.offsetTop??0;
+      const bottom=top+(visible?.height??window.innerHeight);
+      const left=visible?.offsetLeft??0, right=left+(visible?.width??window.innerWidth);
+      const cell=edited.getBoundingClientRect();
+      const availableBottom=Math.min(area.bottom, bottom), availableTop=Math.max(area.top,top);
+      if(cell.bottom+8>availableBottom)body.scrollTop+=Math.ceil(cell.bottom+8-availableBottom);
+      else if(cell.top-8<availableTop)body.scrollTop-=Math.ceil(availableTop-cell.top+8);
+      const availableRight=Math.min(table.right,right),availableLeft=Math.max(table.left,left);
+      if(cell.right+8>availableRight)rail.scrollLeft+=Math.ceil(cell.right+8-availableRight);
+      else if(cell.left-8<availableLeft)rail.scrollLeft-=Math.ceil(availableLeft-cell.left+8);
+    };
+    const frame=requestAnimationFrame(align);
+    const late=[50,120,240].map(ms=>window.setTimeout(align,ms));
+    return ()=>{cancelAnimationFrame(frame); late.forEach(id=>window.clearTimeout(id));};
+  },[paymentKeyboardFrame]);
+  useEffect(()=>{
+    onPaymentHistoryScope?.(activeHistoryKey?{key:activeHistoryKey,editing:paymentCellEditing}:null);
+    return ()=>onPaymentHistoryScope?.(null);
+  },[activeHistoryKey,paymentCellEditing,onPaymentHistoryScope]);
+  // Preserve the active payment tab on narrow screens and orientation changes
+  // without moving the vertically scrolling modal or other voucher tabs.
+  useEffect(() => {
+    if (!selectedTeamForDetail || detailModalTab !== 'payment') return;
+    const alignPaymentTab = () => {
+      const tab = document.querySelector<HTMLElement>('[data-hnl-crew-payment-tab]');
+      const rail = tab?.parentElement;
+      if (!tab || !rail) return;
+      const t = tab.getBoundingClientRect(), r = rail.getBoundingClientRect();
+      if (t.right > r.right) rail.scrollLeft += t.right-r.right+12;
+      else if (t.left < r.left) rail.scrollLeft -= r.left-t.left+12;
+    };
+    const frame = requestAnimationFrame(alignPaymentTab);
+    window.addEventListener('resize',alignPaymentTab);
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('resize',alignPaymentTab); };
+  }, [selectedTeamForDetail,detailModalTab]);
   const [defectFilter, setDefectFilter] = useState<'all' | 'open' | 'resolved'>('all');
   const [teamFloorSortOrder, setTeamFloorSortOrder] = useState<TeamSortOrder>('asc');
   const [teamDefectSortBy, setTeamDefectSortBy] = useState<'floor' | 'room' | 'status' | 'due'>('floor');
@@ -377,16 +494,41 @@ export const CrewTab: React.FC<CrewTabProps> = ({
   const [dailyRecordSortOrder, setDailyRecordSortOrder] = useState<TeamSortOrder>('asc');
   const [teamListSortBy, setTeamListSortBy] = useState<'structure' | 'name' | 'leader' | 'count'>('structure');
   const [teamListSortOrder, setTeamListSortOrder] = useState<TeamSortOrder>('asc');
+  const teamReturnViewportRef = useRef<CrewVoucherOrigin['viewport'] | null>(null);
+
+  const [teamHistory, setTeamHistory] = useState<TeamHistorySelection | null>(null);
+  const activeTeamHistory = teamHistory && teamHistory.projectId === projectId
+    && teamHistory.teamId === selectedTeamForDetail?.id && roleResolved ? teamHistory : null;
+  const openTeamHistory = (kind: TeamHistorySelection['kind'], rowKey: string) => {
+    if (!projectId || !selectedTeamForDetail || !roleResolved || !onOpenWarehouseVoucher) return;
+    const tableScrollTop = document.querySelector<HTMLElement>('[data-hnl-crew-team-modal-body]')?.scrollTop || 0;
+    setTeamHistory({ projectId, teamId: selectedTeamForDetail.id, kind, rowKey, tableScrollTop });
+  };
+  const closeTeamHistory = () => {
+    if (!activeTeamHistory) return;
+    teamReturnViewportRef.current = { scrollTop: activeTeamHistory.tableScrollTop, pageScrollY: window.scrollY };
+    setTeamHistory(null);
+  };
+  const readTeamDetailBody = () => document.querySelector<HTMLElement>(
+    '[data-hnl-settings-sheet-scrollbody="team-issued-vouchers"], [data-hnl-crew-team-modal-body]');
+  const captureCrewVoucherOrigin = (): CrewVoucherOrigin | null => {
+    if (!selectedTeamForDetail || !projectId) return null;
+    const body = readTeamDetailBody();
+    return {
+      projectId, teamId: selectedTeamForDetail.id, tab: detailModalTab === 'payment' ? 'rooms' : detailModalTab, activeSubTab,
+      defectFilter, teamDefectSortBy, teamDefectSortOrder, teamMaterialSortBy, teamMaterialSortOrder,
+      viewport: { scrollTop: body?.scrollTop || 0, pageScrollY: window.scrollY, history: activeTeamHistory ?? undefined },
+    };
+  };
 
   const rememberCrewDetailForReturn = () => {
-    if (!selectedTeamForDetail || !projectId) return;
+    const snapshot = captureCrewVoucherOrigin();
+    if (!snapshot) return;
     try {
       sessionStorage.setItem('qlct_crew_detail_return_v1', JSON.stringify({
-        projectId, teamId: selectedTeamForDetail.id, tab: detailModalTab,
-        defectFilter, teamDefectSortBy, teamDefectSortOrder,
-        createdAt: Date.now(), restore: false,
+        ...snapshot, createdAt: Date.now(), restore: false,
       }));
-    } catch (_) { /* navigation still works when storage is unavailable */ }
+    } catch (_) { /* Navigation still works with App-held snapshot when storage is blocked. */ }
   };
 
   // Mobile unmounts inactive modules. Recreate only the requested, same-project modal.
@@ -404,13 +546,74 @@ export const CrewTab: React.FC<CrewTabProps> = ({
       const team = teams.find((item) => item.id === saved.teamId);
       if (!team) return; // Wait for authorized team data; never synthesize a team.
       setSelectedTeamForDetail(team);
+      if (['logs', 'teams'].includes(saved.activeSubTab)) setActiveSubTab(saved.activeSubTab);
       setDetailModalTab(['rooms', 'materials', 'equipment', 'defects', 'logs'].includes(saved.tab) ? saved.tab : 'rooms');
       setDefectFilter(['all', 'open', 'resolved'].includes(saved.defectFilter) ? saved.defectFilter : 'all');
       if (['floor', 'room', 'status', 'due'].includes(saved.teamDefectSortBy)) setTeamDefectSortBy(saved.teamDefectSortBy);
       if (['asc', 'desc'].includes(saved.teamDefectSortOrder)) setTeamDefectSortOrder(saved.teamDefectSortOrder);
+      if (['name', 'issued', 'expected', 'variance'].includes(saved.teamMaterialSortBy)) setTeamMaterialSortBy(saved.teamMaterialSortBy);
+      if (['asc', 'desc'].includes(saved.teamMaterialSortOrder)) setTeamMaterialSortOrder(saved.teamMaterialSortOrder);
+      const savedViewport = saved.viewport;
+      teamReturnViewportRef.current = savedViewport && Number.isFinite(savedViewport.scrollTop)
+        ? {
+            scrollTop: Math.max(0, savedViewport.scrollTop),
+            history: savedViewport.history?.projectId === projectId && savedViewport.history?.teamId === team.id
+              && ['material', 'equipment'].includes(savedViewport.history.kind) && typeof savedViewport.history.rowKey === 'string'
+              && Number.isFinite(savedViewport.history.tableScrollTop) ? savedViewport.history : undefined,
+            pageScrollY: Number.isFinite(savedViewport.pageScrollY) ? Math.max(0, savedViewport.pageScrollY) : window.scrollY,
+          }
+        : null;
+      setTeamHistory(teamReturnViewportRef.current?.history ?? null);
       sessionStorage.removeItem('qlct_crew_detail_return_v1');
     } catch (_) { try { sessionStorage.removeItem('qlct_crew_detail_return_v1'); } catch (_) {} }
   }, [isActive, projectId, teams]);
+
+  // App owns the return snapshot while a phone unmounts the Crew tab. Do not rely on
+  // sessionStorage (private mode / WebView can block it), and do not refetch Firestore.
+  const handledVoucherReturnRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!isActive || !roleResolved || !voucherReturnRequest
+      || voucherReturnRequest.projectId !== projectId
+      || handledVoucherReturnRef.current === voucherReturnRequest.token) return;
+    const team = teams.find(item => item.id === voucherReturnRequest.teamId && item.deletedAt == null);
+    if (!team) return; // Wait for authorized team state; never resurrect a deleted team.
+    handledVoucherReturnRef.current = voucherReturnRequest.token;
+    setActiveSubTab(voucherReturnRequest.activeSubTab);
+    setSelectedTeamForDetail(team);
+    setDetailModalTab(voucherReturnRequest.tab);
+    setDefectFilter(voucherReturnRequest.defectFilter);
+    setTeamDefectSortBy(voucherReturnRequest.teamDefectSortBy);
+    setTeamDefectSortOrder(voucherReturnRequest.teamDefectSortOrder);
+    setTeamMaterialSortBy(voucherReturnRequest.teamMaterialSortBy);
+    setTeamMaterialSortOrder(voucherReturnRequest.teamMaterialSortOrder);
+    teamReturnViewportRef.current = voucherReturnRequest.viewport;
+    setTeamHistory(voucherReturnRequest.viewport.history ?? null);
+    onVoucherReturnRestored?.(voucherReturnRequest.token);
+  }, [isActive, roleResolved, voucherReturnRequest, projectId, teams, onVoucherReturnRestored]);
+
+  useEffect(() => {
+    if (!isActive || !selectedTeamForDetail || !teamReturnViewportRef.current) return;
+    const frame = window.requestAnimationFrame(() => {
+      const body = readTeamDetailBody();
+      const saved = teamReturnViewportRef.current;
+      if (!body || !saved) return;
+      body.scrollTop = saved.scrollTop;
+      window.scrollTo(0, saved.pageScrollY);
+      teamReturnViewportRef.current = null;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [isActive, selectedTeamForDetail, detailModalTab, teamHistory, inventory.length, teams.length]);
+
+  const openTeamWarehouseVoucher = (voucherId: string) => {
+    if (!roleResolved || !selectedTeamForDetail || !onOpenWarehouseVoucher) return;
+    if (!inventory.some(tx => tx.id === voucherId && tx.type === 'out' && tx.deletedAt == null
+      && tx.sourceTeamId === selectedTeamForDetail.id)) return;
+    const origin = captureCrewVoucherOrigin();
+    if (!origin) return;
+    rememberCrewDetailForReturn();
+    // Keep the existing modal alive on desktop; mobile restores from the App-owned origin.
+    onOpenWarehouseVoucher(voucherId, origin);
+  };
 
   const openRoomOnFloorPlan = (room: RoomProgressItem) => {
     const request = {
@@ -589,7 +792,16 @@ export const CrewTab: React.FC<CrewTabProps> = ({
   const [showCrewReportShare, setShowCrewReportShare] = useState(false);
   const [showQuickEdit, setShowQuickEdit] = useState(false);
   const [showTeamTemplatePicker, setShowTeamTemplatePicker] = useState(false);
-  const [quickEditMode, setQuickEditMode] = useState<'logs' | 'teams'>('logs');
+  const [quickEditMode, setQuickEditMode] = useState<'logs' | 'teams' | 'payment' | 'rates'>('logs');
+  const [quickPaymentTeamId,setQuickPaymentTeamId]=useState('');
+  const [quickPaymentPeriod,setQuickPaymentPeriod]=useState('');
+  useEffect(()=>{
+    setShowQuickEdit(false);setQuickPaymentTeamId('');setQuickPaymentPeriod('');
+  },[projectId,currentUserUid]);
+  useEffect(()=>{
+    if((!canReadTeamPayment&&quickEditMode==='payment')||(!renderTeamRateQuick&&quickEditMode==='rates'))setQuickEditMode('teams');
+  },[canReadTeamPayment,renderTeamRateQuick,quickEditMode]);
+
 
   useEffect(() => {
     if (!isActive) return;
@@ -1535,7 +1747,24 @@ export const CrewTab: React.FC<CrewTabProps> = ({
   };
 
   const handleExportTeamStats = async (teamName?: string) => {
+    const matchingTeams=teamName ? teams.filter(t=>isTeamMatch(teamName,t)) : [];
+    const draftKey=matchingTeams.length===1 ? paymentDraftKey(matchingTeams[0].id) : '';
+    const draft=draftKey ? teamAdvanceDrafts?.get(draftKey) : undefined;
+    const paymentAdvance=draft ? {period:draft.period,amount:draft.amounts[draft.period]} : undefined;
     const { exportTeamStatisticsToExcel } = await import('../utils/excelExport');
+    const paymentExportDate = teamName ? teamRateVietnamDate() : undefined;
+    let paymentUnitRates: ReadonlyMap<string,number> | undefined;
+    if (teamName && paymentExportDate && roleResolved && userRole === 'ADMIN' && loadTeamPaymentRates
+        && teams.filter(t=>isTeamMatch(teamName,t)).length === 1) {
+      try {
+        paymentUnitRates = await loadTeamPaymentRates();
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        if (!await confirmAsync('Chưa tải được bảng giá dự án. Xuất Excel với cột Đơn giá để trống?', {
+          title: 'Không đọc được đơn giá', confirmLabel: 'Xuất không có giá', cancelLabel: 'Hủy',
+        })) return;
+      }
+    }
     const currentProjName = projectName || 'Công Trình';
     exportTeamStatisticsToExcel({
       teams,
@@ -1545,6 +1774,10 @@ export const CrewTab: React.FC<CrewTabProps> = ({
       floorPlans,
       projectName: currentProjName,
       selectedTeamName: teamName,
+      paymentUnitRates,
+      paymentExportDate,
+      paymentAdvance,
+      paymentCellValues:draft?.cells?.[draft.period],
       workVolumes,
       inventory: structureScopedInventory,
       equipmentInventory: inventory,
@@ -2085,6 +2318,34 @@ export const CrewTab: React.FC<CrewTabProps> = ({
     setTeams(nextTeams);
   };
 
+  const quickPaymentTeams=useMemo(()=>teams.filter(team=>!team.deletedAt&&teams.filter(item=>isTeamMatch(team.name,item)).length===1),[teams]);
+  const quickPaymentTeam=quickPaymentTeams.find(team=>team.id===quickPaymentTeamId);
+  const quickPaymentKey=quickPaymentTeam?paymentDraftKey(quickPaymentTeam.id):'';
+  const quickStat=quickPaymentTeam?allTeamStatsMap[quickPaymentTeam.id]:undefined;
+  const quickPaymentDraft=quickPaymentKey?teamAdvanceDrafts?.get(quickPaymentKey):undefined;
+  const quickPeriod=quickPaymentPeriod || quickPaymentDraft?.period || teamRateVietnamDate();
+  const switchDirectoryQuickTab=(key:string)=>{
+    if(key==='teams'){setQuickEditMode('teams');return;}
+    if(key==='rates'&&renderTeamRateQuick&&canReadTeamPayment){setQuickEditMode('rates');return;}
+    if(key!=='payment'||!canReadTeamPayment||!projectId||!currentUserUid)return;
+    if(!quickPaymentTeam&&quickPaymentTeams.length===1)setQuickPaymentTeamId(quickPaymentTeams[0].id);
+    setQuickEditMode('payment');
+  };
+  const quickTabs=canReadTeamPayment&&projectId&&currentUserUid?[{key:'teams',label:'Danh mục đội'},{key:'payment',label:'Thanh toán'},...(renderTeamRateQuick?[{key:'rates',label:'Đơn giá thi công'}]:[])]:undefined;
+  const renderPaymentScope=(locked:boolean)=><div data-hnl-payment-quick-scope className="flex min-w-0 flex-wrap items-center gap-2">
+    <label className="inline-flex min-w-0 items-center gap-1.5 text-xs font-semibold">Đội
+      <select aria-label="Đội" disabled={locked} className="h-9 min-w-0 max-w-[210px] rounded-lg border border-slate-300 bg-white px-2 text-[13px]"
+        value={quickPaymentTeam?.id??''} onChange={e=>{setQuickPaymentTeamId(e.target.value);setQuickPaymentPeriod('');}}>
+        <option value="">Chọn đội</option>
+        {quickPaymentTeams.map(team=><option key={team.id} value={team.id}>{team.name}</option>)}
+      </select>
+    </label>
+    <label className="inline-flex items-center gap-1.5 text-xs font-semibold">Kỳ thanh toán
+      <input type="date" disabled={locked||!quickPaymentTeam} value={quickPeriod} className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-[13px]"
+        onChange={e=>{if(isAdvancePeriod(e.target.value))setQuickPaymentPeriod(e.target.value);}}/>
+    </label>
+    {locked&&<span className="text-[11px] text-slate-600">Lưu hoặc bỏ thay đổi trước khi chuyển đội/kỳ.</span>}
+  </div>;
   const activeQuickRows = quickEditMode === 'logs' ? crewQuickRows : teamQuickRows;
   const activeQuickColumns = quickEditMode === 'logs' ? crewQuickColumns : teamQuickColumns;
 
@@ -2550,14 +2811,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
         // TEAM INFORMATION DIRECTORY SUB-TAB
         <div className="space-y-4">
           <div className="bg-white border border-slate-200 p-4 rounded-xl shadow-sm">
-            <h3 className="text-xs font-bold text-slate-400 tracking-wider uppercase mb-1.5 flex items-center gap-1.5">
-              <Settings className="w-3.5 h-3.5 text-indigo-500" /> {canManageTeamDirectory ? 'Quản lý danh mục các Đội thi công' : 'Danh mục các Đội thi công'}
-            </h3>
-            <p className="text-xs text-slate-500 leading-relaxed">
-              Khai báo thông tin các đội thợ tại đây bao gồm Đội trưởng, Quân số định biên mặc định. Khi ghi nhận nhật ký hằng ngày, chỉ cần chọn tên đội thợ để hệ thống tự động điền các thông tin liên quan, rút ngắn thời gian làm báo cáo hằng ngày.
-            </p>
-
-            <div className="mt-3.5 pt-3 border-t border-slate-100">
+            <div>
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:flex sm:justify-between">
                 {canManageTeamDirectory && (
                   <AddSourceMenu
@@ -2572,11 +2826,11 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                   />
                 )}
 
-                <div className={canManageTeamDirectory ? 'min-w-0 sm:ml-auto' : 'col-span-2 justify-self-end sm:ml-auto'}>
+                <div data-hnl-crew-directory-data className={canManageTeamDirectory ? 'min-w-0 sm:ml-auto' : 'col-span-2 justify-self-end sm:ml-auto'}>
                   <DataManagementMenu
                     fillMobile
                     triggerLabel="Quản lý dữ liệu"
-                    onQuickEdit={quickEditEnabled ? (() => { setQuickEditMode('teams'); setShowQuickEdit(true); }) : undefined}
+                    onQuickEdit={quickEditEnabled ? (() => { setQuickPaymentTeamId(''); setQuickPaymentPeriod(''); setQuickEditMode('teams'); setShowQuickEdit(true); }) : undefined}
                     onExportEdit={() => handleExportTeamsTemplate(false)}
                     onImportFile={canImportTeams ? handleImportExcelTeams : undefined}
                     onDownloadTemplate={() => handleExportTeamsTemplate(true)}
@@ -2733,13 +2987,13 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                     )}
 
                     {/* Quick Stat Pill Widgets */}
-                    <div className="grid grid-cols-3 gap-2 my-2.5 pt-2 border-t border-slate-100 text-xs">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 my-2.5 pt-2 border-t border-slate-100 text-xs">
                       <div 
                         onClick={async () => {
                           setSelectedTeamForDetail(team);
                           setDetailModalTab('rooms');
                         }}
-                        className="bg-indigo-50/70 border border-indigo-100 p-2 rounded-lg cursor-pointer hover:bg-indigo-100/70 transition text-center"
+                        className="col-span-2 sm:col-span-1 min-w-0 bg-indigo-50/70 border border-indigo-100 p-2 rounded-lg cursor-pointer hover:bg-indigo-100/70 transition text-center"
                         title="Xem các Căn / Phòng & khối lượng đội đang phụ trách"
                       >
                         <div className="text-[10px] text-indigo-500 font-bold uppercase tracking-wider">Căn / Phòng & khối lượng</div>
@@ -2749,9 +3003,9 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                             {assignedRooms.length} căn
                           </span>
                           {categoryBreakdown && categoryBreakdown.length > 0 ? (
-                            <div className="text-[9px] text-indigo-950 bg-indigo-100/50 px-1 py-0.5 rounded font-extrabold flex flex-col gap-0.5 mt-0.5 max-w-[120px] text-left truncate">
+                            <div className="w-full min-w-0 text-[10px] text-indigo-950 bg-indigo-100/50 px-2 py-1 rounded font-extrabold flex flex-col gap-1 mt-1 text-left">
                               {categoryBreakdown.map(cb => (
-                                <div key={cb.categoryName} className="truncate">
+                                <div key={cb.categoryName} className="break-words">
                                   {cb.categoryName}: {formatDecimal(cb.assignedVol)} {cb.unit}
                                 </div>
                               ))}
@@ -2864,7 +3118,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                     </div>
 
                     {/* Keep at least 12px below the contact row, even when mt-auto has no spare space. */}
-                    <div className="mt-auto pt-3" data-hnl-team-statistics-action="true">
+                    <div className="mt-auto pt-3" data-hnl-team-statistics-action="true" data-hnl-team-statistics-team-id={team.id}>
                       <button
                         onClick={async () => {
                           setSelectedTeamForDetail(team);
@@ -3539,6 +3793,32 @@ export const CrewTab: React.FC<CrewTabProps> = ({
         const team = selectedTeamForDetail;
         const stat = allTeamStatsMap[team.id];
         if (!stat) return null;
+        const materialVouchers = (line: (typeof selectedTeamMaterialReconciliation)[number]) =>
+          line.issuedQty > 0 && roleResolved && onOpenWarehouseVoucher
+            ? [...new Set(line.voucherIds ?? [])].flatMap(id => {
+              const voucher = structureScopedInventory.find(item => item.id === id && item.type === 'out'
+                && item.deletedAt == null && item.sourceTeamId === team.id);
+              return voucher ? [voucher] : [];
+            }).sort((a, b) => compareDateValues(b.date, a.date) || a.id.localeCompare(b.id)) : [];
+        if (activeTeamHistory) {
+          const material = activeTeamHistory.kind === 'material'
+            ? selectedTeamMaterialReconciliation.find(line => line.materialKey === activeTeamHistory.rowKey) : undefined;
+          const equipment = activeTeamHistory.kind === 'equipment'
+            ? selectedTeamEquipmentIssues.find(line => line.equipmentKey === activeTeamHistory.rowKey) : undefined;
+          const name = material?.materialName ?? equipment?.equipmentName ?? 'Vật tư / thiết bị';
+          const unit = material?.unit ?? equipment?.unit ?? '';
+          const vouchers = material ? materialVouchers(material) : equipment?.vouchers ?? [];
+          return <SettingsFeatureSheet open={isActive} mounted={isActive} manageBrowserHistory={false} onClose={closeTeamHistory} onHeaderBack={closeTeamHistory}
+            headerBackLabel={activeTeamHistory.kind === 'material' ? 'Vật tư đối chiếu' : 'Thiết bị đã cấp'}
+            sheetKey="team-issued-vouchers" icon={PackageSearch} title="Chi tiết xuất kho"
+            description={name + ' · ' + team.name + (unit ? ' · ' + unit : '')}>
+            <TeamIssuedVoucherHistory kind={activeTeamHistory.kind} unit={unit} vouchers={vouchers}
+              issuedQty={material?.issuedQty ?? equipment?.issuedQty ?? 0}
+              expandedDate={activeTeamHistory.expandedDate}
+              onChangeExpandedDate={date=>setTeamHistory(current=>current ? {...current,expandedDate:date} : current)}
+              disabled={!roleResolved || !onOpenWarehouseVoucher} onOpen={openTeamWarehouseVoucher} />
+          </SettingsFeatureSheet>;
+        }
 
         const {
           teamRooms,
@@ -3648,14 +3928,17 @@ export const CrewTab: React.FC<CrewTabProps> = ({
         return (
           <div
             className={`fixed inset-y-0 right-0 ${crewModalRailInsetClass} z-50 hnl-ios-safe-modal flex items-center justify-center px-2 py-2 sm:p-4 bg-slate-900/70 backdrop-blur-md`}
-            style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top))', paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
+            style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top))', paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))',
+              ...(paymentKeyboardFrame?{top:paymentKeyboardFrame.top,height:paymentKeyboardFrame.height,bottom:'auto'}:{}) }}
           >
-            <div 
-              className="hnl-ios-safe-dialog bg-slate-50 rounded-2xl shadow-2xl w-full sm:max-w-3xl lg:max-w-[1180px] xl:max-w-[1280px] overflow-hidden flex flex-col max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] border border-slate-200 animate-in fade-in zoom-in-95 duration-200"
+            <div ref={teamStatisticsDialogRef}
+              style={paymentKeyboardFrame?{maxHeight:Math.max(80,paymentKeyboardFrame.height-24)}:undefined}
+              data-hnl-payment-keyboard-frame={paymentKeyboardFrame?'true':undefined}
+              data-hnl-team-statistics-dialog className="hnl-ios-safe-dialog bg-slate-50 rounded-2xl shadow-2xl w-full sm:max-w-3xl lg:max-w-[1180px] xl:max-w-[1280px] overflow-hidden flex flex-col max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] border border-slate-200 animate-in fade-in zoom-in-95 duration-200"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Header */}
-              <div className="bg-slate-900 p-3 sm:p-4 text-white flex justify-between items-start gap-3 border-b border-slate-800">
+              <div style={paymentKeyboardFrame?{display:'none'}:undefined} className="bg-slate-900 p-3 sm:p-4 text-white flex justify-between items-start gap-3 border-b border-slate-800">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2 pr-1">
                     <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 uppercase tracking-wider">
@@ -3699,17 +3982,20 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                   )}
                 </div>
 
-                <button 
+                <button
+                  type="button"
+                  data-hnl-team-statistics-close="true"
                   onClick={() => setSelectedTeamForDetail(null)}
-                  className="text-slate-400 hover:text-white transition bg-slate-800 hover:bg-slate-700 p-2 rounded-xl shrink-0"
-                  title="Đóng"
+                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-800 text-slate-300 transition hover:bg-slate-700 hover:text-white focus-visible:ring-2 focus-visible:ring-indigo-300"
+                  aria-label="Đóng thống kê đội"
+                  title="Đóng thống kê đội"
                 >
-                  <X className="w-5 h-5" />
+                  <X className="h-5 w-5" aria-hidden="true" />
                 </button>
               </div>
 
               {/* KPI Summary Strip */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 p-3 bg-white border-b border-slate-200 text-xs">
+              <div style={paymentKeyboardFrame?{display:'none'}:undefined} className="grid grid-cols-2 lg:grid-cols-4 gap-2 p-3 bg-white border-b border-slate-200 text-xs">
                 <button type="button" onClick={() => setDetailModalTab('rooms')} className="bg-indigo-50/80 border border-indigo-100 p-2 rounded-xl text-center hover:bg-indigo-100/80 transition cursor-pointer" title="Xem các Căn / Phòng đội đang làm">
                   <div className="text-[10px] font-bold text-indigo-500 uppercase tracking-wider">Căn / Phòng & Tầng</div>
                   <div className="text-sm sm:text-base font-black text-indigo-900 mt-0.5 flex items-center justify-center gap-1">
@@ -3815,7 +4101,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
               </div>
 
               {/* Modal Tabs */}
-              <div data-hnl-pc-deep-tabs="crew-team-detail" role="group" aria-label="Chi tiết đội thi công" className="flex border-b border-slate-200 bg-white px-3 pt-2 gap-1 overflow-x-auto shrink-0">
+              <div data-hnl-pc-deep-tabs="crew-team-detail" style={paymentKeyboardFrame?{display:'none'}:undefined} role="group" aria-label="Chi tiết đội thi công" className="flex border-b border-slate-200 bg-white px-3 pt-2 gap-1 overflow-x-auto shrink-0">
                 <button
                   onClick={() => setDetailModalTab('rooms')}
                   aria-pressed={detailModalTab === 'rooms'}
@@ -3886,10 +4172,33 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                   <Clipboard className="w-3.5 h-3.5" />
                   <span>Lịch sử nhật ký ({teamLogs.length})</span>
                 </button>
+                {canReadTeamPayment && (
+                  <button type="button" data-hnl-crew-payment-tab="true" onClick={() => setDetailModalTab('payment')}
+                    aria-pressed={detailModalTab === 'payment'}
+                    className={`flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-xs font-bold transition ${detailModalTab === 'payment'
+                      ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
+                    <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                    Thanh toán
+                  </button>
+                )}
               </div>
 
               {/* Modal Body */}
-              <div data-hnl-crew-team-modal-body="true" className="p-4 overflow-y-auto flex-1 space-y-3">
+              <div data-hnl-crew-team-modal-body="true" className="min-h-0 min-w-0 p-3 sm:p-4 overflow-y-auto flex-1 space-y-3">
+                {detailModalTab === 'payment' && canReadTeamPayment && loadTeamPaymentRates && (
+                  teams.filter(item=>isTeamMatch(team.name,item)).length === 1 ? (
+                    <React.Suspense fallback={<p role="status" className="text-[13px] text-slate-600">Đang mở bảng Thanh toán…</p>}>
+                      <LazyCrewTeamPaymentPreview key={JSON.stringify([projectId,team.id,currentUserUid])}
+                        team={team} teams={teams} rooms={structureScopedRooms}
+                        main={stat.teamRoomDetails || []} children={stat.teamSubItemDetails || []}
+                        projectName={projectName || 'Công Trình'} loadRates={loadTeamPaymentRates} refreshKey={teamRateRefreshKey}
+                        onEditingChange={setPaymentCellEditing} compactCellEditing={Boolean(paymentKeyboardFrame)}
+                        advanceDraft={teamAdvanceDrafts?.get(paymentDraftKey(team.id)) ?? {period:teamRateVietnamDate(),amounts:{}}}
+                        onAdvanceDraftChange={draft=>{const key=paymentDraftKey(team.id);if(key)onTeamAdvanceDraftChange?.(key,draft);}} />
+                    </React.Suspense>
+                  ) : <p role="alert" className="text-[13px] text-amber-800">Tên đội chưa xác định được duy nhất. Kiểm tra danh mục đội trước khi xem hoặc tải bảng Thanh toán.</p>
+                )}
+
                 {/* SUB TAB 1: ROOMS / APARTMENTS */}
                 {detailModalTab === 'rooms' && (
                   <div>
@@ -4166,6 +4475,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                             <tr>
                               <TableRowNumberHeader tone="soft" />
                               <th className="p-2 text-left">Vật tư</th>
+                              <th scope="col" className="p-2 text-center whitespace-nowrap">ĐVT</th>
                               <th className="p-2 text-right">Nhu cầu theo KL giao</th>
                               <th className="p-2 text-right">Nhu cầu theo KL thực hiện</th>
                               <th className="p-2 text-right">Đã xuất cho đội</th>
@@ -4177,19 +4487,29 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                             {displayedMaterials.map((line, index) => {
                               const over = line.varianceQty > 0.01;
                               const under = line.varianceQty < -0.01;
+                              const issuedLabel = `${formatDecimal(line.issuedQty)}`;
+                              const matchedVouchers = materialVouchers(line);
                               return (
                                 <tr key={line.materialKey} className="hover:bg-slate-50">
                                   <TableRowNumberCell index={index} />
                                   <td className="p-2">
                                     <div className="font-extrabold text-slate-900">{line.materialName}</div>
-                                    <div className="text-[10px] text-slate-500">{line.category} · {line.unit}</div>
+                                    <div className="text-[10px] text-slate-500">{line.category}</div>
                                     {line.integrityWarning && <div role="alert" className="mt-1 text-[10px] font-semibold text-rose-700">⚠ {line.integrityWarning}</div>}
                                   </td>
-                                  <td className="p-2 text-right font-semibold">{line.integrityWarning ? 'Chưa xác định' : `${formatDecimal(line.expectedAssignedQty)} ${line.unit}`}</td>
-                                  <td className="p-2 text-right font-extrabold text-indigo-700">{line.integrityWarning ? 'Chưa xác định' : `${formatDecimal(line.expectedConstructedQty)} ${line.unit}`}</td>
-                                  <td className="p-2 text-right font-extrabold text-cyan-700">{formatDecimal(line.issuedQty)} {line.unit}</td>
+                                  <td className="p-2 text-center text-slate-600">{line.unit || '—'}</td>
+                                  <td className="p-2 text-right font-semibold">{line.integrityWarning ? 'Chưa xác định' : formatDecimal(line.expectedAssignedQty)}</td>
+                                  <td className="p-2 text-right font-extrabold text-indigo-700">{line.integrityWarning ? 'Chưa xác định' : formatDecimal(line.expectedConstructedQty)}</td>
+                                  <td className="p-2 text-right font-extrabold text-cyan-700">
+                                    {matchedVouchers.length > 0 ? (
+                                    <button type="button" data-hnl-team-material-history-quantity={line.materialKey}
+                                      aria-label={`Xem phiếu xuất ${line.materialName} · ${issuedLabel}`}
+                                      className="rounded-sm underline decoration-dotted underline-offset-2 hover:decoration-solid focus-visible:outline-2 focus-visible:outline-indigo-600 [font-size:inherit] [font-weight:inherit] [line-height:inherit]"
+                                      onClick={() => openTeamHistory('material', line.materialKey)}>{issuedLabel}</button>
+                                  ) : issuedLabel}
+                                  </td>
                                   <td className={`p-2 text-right font-extrabold ${over ? 'text-rose-700' : under ? 'text-amber-700' : 'text-emerald-700'}`}>
-                                    {line.integrityWarning ? 'Chưa xác định' : `${line.varianceQty > 0 ? '+' : ''}${formatDecimal(line.varianceQty)} ${line.unit}`}
+                                    {line.integrityWarning ? 'Chưa xác định' : `${line.varianceQty > 0 ? '+' : ''}${formatDecimal(line.varianceQty)}`}
                                   </td>
                                   <td className="p-2 text-right">
                                     {line.issuedVsConstructedPercent !== undefined ? `${line.issuedVsConstructedPercent}%` : '—'}
@@ -4220,33 +4540,25 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                         Chưa có phiếu xuất thiết bị được liên kết chính xác với đội này. Vào Kho → Xuất thiết bị và chọn Đội nhận để thống kê.
                       </div>
                     ) : (
-                      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white" data-hnl-team-equipment-table="true">
-                        <table className="w-full min-w-[540px] text-xs text-left">
+                      <div className="w-full overflow-x-auto rounded-xl border border-slate-200 bg-white md:max-w-lg" data-hnl-team-equipment-table="true">
+                        <table className="w-full table-fixed text-xs text-left">
+                          <colgroup><col className="w-9" /><col /><col className="w-16 md:w-20" /><col className="w-24 md:w-28" /></colgroup>
                           <thead className="bg-slate-100 text-slate-700">
-                            <tr><TableRowNumberHeader tone="soft" /><th className="p-2">Thiết bị</th><th className="p-2">Đơn vị</th><th className="p-2 text-right">Tổng đã cấp</th><th className="p-2 text-right">Số phiếu</th><th className="p-2">Lịch sử phiếu xuất</th></tr>
+                            <tr><TableRowNumberHeader tone="soft" /><th className="p-2">Thiết bị</th><th className="p-2">Đơn vị</th><th className="p-2 text-right">Tổng đã cấp</th></tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
                             {selectedTeamEquipmentIssues.map((line, index) => (
                               <tr key={line.equipmentKey} className="align-top hover:bg-slate-50">
-                                <TableRowNumberCell index={index} />
-                                <td className="p-2 font-extrabold text-slate-900">{line.equipmentName}</td>
-                                <td className="p-2 text-slate-600">{line.unit}</td>
-                                <td className="p-2 text-right font-extrabold text-blue-700">{formatDecimal(line.issuedQty)}</td>
-                                <td className="p-2 text-right text-slate-700">{line.voucherCount}</td>
-                                <td className="p-2">
-                                  <details className="text-[11px] text-slate-600">
-                                    <summary className="cursor-pointer font-bold text-blue-700">Xem {line.voucherCount} phiếu</summary>
-                                    <div className="mt-2 space-y-1">
-                                      {line.vouchers.map((voucher) => (
-                                        <div key={voucher.id} className="rounded-lg border border-slate-100 bg-slate-50 p-2 break-words">
-                                          <strong>{formatDateDDMMYYYY(voucher.date)}</strong> · {formatDecimal(voucher.quantity)} {line.unit}
-                                          {voucher.handler && <span> · {voucher.handler}</span>}
-                                          {voucher.notes && <div className="mt-0.5 text-slate-500">{voucher.notes}</div>}
-                                          <div className="mt-0.5 text-[10px] text-slate-500 select-text" title={voucher.id}>Mã phiếu: {voucher.id}</div>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  </details>
+                                <TableRowNumberCell index={index} middle />
+                                <td className="p-2 [overflow-wrap:anywhere] font-extrabold text-slate-900">{line.equipmentName}</td>
+                                <td className="p-2 [overflow-wrap:anywhere] text-slate-600">{line.unit}</td>
+                                <td className="p-2 [overflow-wrap:anywhere] text-right font-extrabold text-blue-700">
+                                  {roleResolved && onOpenWarehouseVoucher && line.vouchers.length > 0 ? (
+                                    <button type="button" data-hnl-team-equipment-history-quantity={line.equipmentKey}
+                                      aria-label={`Xem phiếu xuất ${line.equipmentName} · ${formatDecimal(line.issuedQty)}`}
+                                      className="rounded-sm underline decoration-dotted underline-offset-2 hover:decoration-solid focus-visible:outline-2 focus-visible:outline-indigo-600 [font-size:inherit] [font-weight:inherit] [line-height:inherit]"
+                                      onClick={() => openTeamHistory('equipment', line.equipmentKey)}>{formatDecimal(line.issuedQty)}</button>
+                                  ) : formatDecimal(line.issuedQty)}
                                 </td>
                               </tr>
                             ))}
@@ -4260,11 +4572,12 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                 {/* SUB TAB 3: DEFECTS */}
                 {detailModalTab === 'defects' && (
                   <div className="space-y-3">
+                    <div data-hnl-team-defect-toolbar className="space-y-3 lg:flex lg:flex-wrap lg:items-center lg:justify-between lg:gap-2 lg:space-y-0">
                     {/* Defect Filter Pills */}
-                    <div className="flex items-center gap-1.5 bg-slate-200/60 p-1 rounded-xl text-xs">
-                      <button
+                    <div data-hnl-team-defect-filters role="group" aria-label="Lọc Defect của đội" className="flex items-center gap-1.5 bg-slate-200/60 p-1 rounded-xl text-xs md:inline-flex md:max-w-full md:flex-wrap">
+                      <button type="button" aria-pressed={defectFilter === 'all'}
                         onClick={() => setDefectFilter('all')}
-                        className={`flex-1 py-1.5 px-2 rounded-lg font-bold transition text-[11px] ${
+                        className={`flex-1 py-1.5 px-2 rounded-lg font-bold transition text-[11px] md:flex-none md:whitespace-nowrap md:px-3 ${
                           defectFilter === 'all'
                             ? 'bg-white text-slate-800 shadow-2xs'
                             : 'text-slate-600 hover:text-slate-900'
@@ -4272,9 +4585,9 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                       >
                         Tất cả ({teamDefects.length})
                       </button>
-                      <button
+                      <button type="button" aria-pressed={defectFilter === 'open'}
                         onClick={() => setDefectFilter('open')}
-                        className={`flex-1 py-1.5 px-2 rounded-lg font-bold transition text-[11px] ${
+                        className={`flex-1 py-1.5 px-2 rounded-lg font-bold transition text-[11px] md:flex-none md:whitespace-nowrap md:px-3 ${
                           defectFilter === 'open'
                             ? 'bg-rose-500 text-white shadow-2xs'
                             : 'text-rose-700 hover:bg-rose-100/50'
@@ -4282,9 +4595,9 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                       >
                         Cần sửa ({openDefectsList.length})
                       </button>
-                      <button
+                      <button type="button" aria-pressed={defectFilter === 'resolved'}
                         onClick={() => setDefectFilter('resolved')}
-                        className={`flex-1 py-1.5 px-2 rounded-lg font-bold transition text-[11px] ${
+                        className={`flex-1 py-1.5 px-2 rounded-lg font-bold transition text-[11px] md:flex-none md:whitespace-nowrap md:px-3 ${
                           defectFilter === 'resolved'
                             ? 'bg-emerald-600 text-white shadow-2xs'
                             : 'text-emerald-700 hover:bg-emerald-100/50'
@@ -4294,7 +4607,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                       </button>
                     </div>
 
-                    <div className="flex justify-end px-1">
+                    <div data-hnl-team-defect-sort className="flex min-w-0 justify-end px-1 empty:hidden lg:px-0">
                       <QuickSortBar
                         itemCount={teamDefects.length}
                         options={[
@@ -4308,6 +4621,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                         onChange={(key, order) => { setTeamDefectSortBy(key as typeof teamDefectSortBy); setTeamDefectSortOrder(order); }}
                         onReset={() => { setTeamDefectSortBy('floor'); setTeamDefectSortOrder('asc'); }}
                       />
+                    </div>
                     </div>
 
                     {displayedDefects.length === 0 ? (
@@ -4426,7 +4740,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                             Lịch sử công nhật đã ghi nhận ({teamLogs.length} lượt / {formatDecimal(totalWorkdays)} công thợ):
                           </div>
                         </div>
-                        <div className="flex justify-end px-1">
+                        <div data-hnl-team-history-sort className="flex justify-end px-1 lg:justify-start">
                           <QuickSortBar
                             itemCount={teamLogs.length}
                             options={[
@@ -4472,7 +4786,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                             </div>
 
                             <div className="text-slate-600 font-medium">
-                              Nhiệm vụ: <span className="text-slate-800">{log.taskDescription}</span>
+                              Nhiệm vụ: <span className="text-slate-800">{getCrewTaskDescription(log)}</span>
                             </div>
 
                             {log.notes && (
@@ -4490,23 +4804,26 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                 )}
               </div>
 
-              {/* Footer */}
-              <div className="bg-white border-t border-slate-200 p-3 grid grid-cols-2 gap-2 sm:flex sm:items-center sm:justify-between shrink-0">
+              {/* Only the two task actions belong below the scrollable body. */}
+              <div data-hnl-team-statistics-actions="true" style={paymentKeyboardFrame?{display:'none'}:undefined}
+                className={`grid shrink-0 ${onOpenTeamRateSheet ? 'grid-cols-2' : 'grid-cols-1'} gap-2 border-t border-slate-200 bg-white p-3 sm:flex sm:items-center sm:justify-end`}>
+                {onOpenTeamRateSheet && (
+                  <button type="button" data-hnl-open-project-team-rates="team" onClick={onOpenTeamRateSheet}
+                    className="inline-flex min-h-11 min-w-0 w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-2 text-center text-[13px] font-bold leading-tight text-white hover:bg-indigo-700 sm:w-auto sm:px-3">
+                    <Banknote className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Đơn giá thi công</span>
+                  </button>
+                )}
                 <button
+                  type="button"
+                  data-hnl-team-statistics-excel="true"
                   onClick={() => handleExportTeamStats(team.name)}
-                  className="w-full sm:w-auto min-h-10 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 transition shadow-2xs active:scale-95 whitespace-nowrap"
+                  className="inline-flex min-h-11 w-full sm:w-28 items-center justify-center gap-1.5 rounded-xl px-2 text-[13px] font-bold text-white disabled:opacity-40 bg-green-600 hover:bg-green-700"
                   title="Tải báo cáo Excel thống kê chi tiết cho đội thi công này"
+                  aria-label="Excel – xuất thống kê đội này"
                 >
-                  <Download className="w-4 h-4 shrink-0" />
-                  <span className="sm:hidden">Xuất Excel</span>
-                  <span className="hidden sm:inline">Xuất Excel Đội Này</span>
-                </button>
-                <button
-                  onClick={() => setSelectedTeamForDetail(null)}
-                  className="w-full sm:w-auto min-h-10 bg-slate-900 hover:bg-slate-800 text-white font-bold py-2 px-3 sm:px-5 rounded-xl text-xs transition whitespace-nowrap"
-                >
-                  <span className="sm:hidden">Đóng</span>
-                  <span className="hidden sm:inline">Đóng thống kê</span>
+                  <FileSpreadsheet className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  Tải Excel
                 </button>
               </div>
             </div>
@@ -4550,8 +4867,22 @@ export const CrewTab: React.FC<CrewTabProps> = ({
       />
       </React.Suspense>}
 
-      {quickEditEnabled && showQuickEdit && <React.Suspense fallback={null}>
-      <LazyQuickEditGridModal
+      {isActive && quickEditEnabled && showQuickEdit && <React.Suspense fallback={null}>
+      {quickEditMode==='rates'&&canReadTeamPayment&&renderTeamRateQuick&&quickTabs ? renderTeamRateQuick({tabs:quickTabs,activeTab:'rates',onTabChange:switchDirectoryQuickTab,onClose:()=>setShowQuickEdit(false)}) : quickEditMode==='payment'&&canReadTeamPayment ? (
+        quickPaymentTeam&&quickStat&&quickPaymentKey&&loadTeamPaymentRates ? <LazyCrewTeamPaymentPreview
+          key={JSON.stringify([quickPaymentKey,quickPeriod])}
+          team={quickPaymentTeam} teams={teams} rooms={structureScopedRooms}
+          main={quickStat.teamRoomDetails||[]} children={quickStat.teamSubItemDetails||[]}
+          projectName={projectName||'Công Trình'} loadRates={loadTeamPaymentRates} refreshKey={teamRateRefreshKey}
+          advanceDraft={{...quickPaymentDraft,amounts:quickPaymentDraft?.amounts??{},period:quickPeriod}}
+          onAdvanceDraftChange={draft=>{if(isActive&&canReadTeamPayment&&quickPaymentKey&&draft.period===quickPeriod)onTeamAdvanceDraftChange?.(quickPaymentKey,draft);}}
+          quickEdit={{tabs:quickTabs,activeTab:'payment',onTabChange:switchDirectoryQuickTab,renderScopeControls:renderPaymentScope,onClose:()=>setShowQuickEdit(false)}}/>
+        : <LazyQuickEditGridModal open title="Bảng chỉnh nhanh" tabs={quickTabs} activeTab="payment" onTabChange={switchDirectoryQuickTab}
+          renderScopeControls={renderPaymentScope} emptyText="Chọn đội để xem bảng Thanh toán."
+          rows={[]} columns={[{key:'label',label:'Hạng mục',type:'text',editable:false}]} canEdit={false} canAddRows={false} canDeleteRows={false}
+          onClose={()=>setShowQuickEdit(false)} onSave={()=>false}/>
+      ) : <LazyQuickEditGridModal
+        tabs={quickEditMode==='teams'?quickTabs:undefined} activeTab={quickEditMode} onTabChange={switchDirectoryQuickTab}
         open={showQuickEdit}
         title={quickEditMode === 'logs' ? 'Bảng chỉnh nhanh · Nhật ký quân số' : 'Bảng chỉnh nhanh · Danh mục đội'}
         subtitle={quickEditMode === 'logs'
@@ -4587,7 +4918,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
         onClose={() => setShowQuickEdit(false)}
         syncGroupColumns={quickEditMode === 'logs' ? ['date', 'teamName', 'morning', 'afternoon', 'evening'] : []}
         onSave={quickEditMode === 'logs' ? saveQuickCrewRows : saveQuickTeamRows}
-      />
+      />}
       </React.Suspense>}
 
       <CrewReportShareModal

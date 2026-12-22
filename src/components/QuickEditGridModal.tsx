@@ -26,6 +26,8 @@ export interface QuickGridColumn {
   width?: number;
   required?: boolean;
   placeholder?: string;
+  wrapReadOnly?: boolean;
+  inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode'];
   /** Allow a numeric cell to keep a safe arithmetic expression while validating/calculating its numeric result. */
   allowExpression?: boolean;
   /** Domain-specific evaluator, shared with DEV. Raw formula remains the stored cell value. */
@@ -59,6 +61,9 @@ interface QuickEditGridModalProps {
   tabs?: Array<{ key: string; label: string }>;
   activeTab?: string;
   onTabChange?: (key: string) => void;
+  requireCanonicalRows?: boolean;
+  mobileKeyboardFriendly?: boolean;
+  renderScopeControls?: (locked: boolean) => React.ReactNode;
 }
 
 interface DraftSnapshot {
@@ -127,6 +132,9 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
   tabs,
   activeTab,
   onTabChange,
+  requireCanonicalRows = false,
+  mobileKeyboardFriendly = false,
+  renderScopeControls,
 }) => {
   const [draftRows, setDraftRows] = useState<QuickGridRow[]>([]);
   const [deletedRows, setDeletedRows] = useState<QuickGridRow[]>([]);
@@ -153,6 +161,8 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
   const lastHydratedRowsRef = useRef<QuickGridRow[] | null>(null);
 
   const hasChanges = dirtyCellKeys.size > 0 || deletedRows.length > 0;
+  const canonicalKeys = useMemo(() => new Set(rows.map(row => row.__rowKey)), [rows]);
+  const staleDirty = requireCanonicalRows && [...dirtyCellKeys].some(key => !canonicalKeys.has(key.split('::')[0]));
   const rowOperationsEnabled = canEdit && ((canAddRows && Boolean(createEmptyRow)) || canDeleteRows);
 
   useEffect(() => {
@@ -265,7 +275,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
 
   const filteredRows = useMemo(() => {
     const q = displaySearchTokens(search);
-    const indexed = draftRows.map((row, index) => ({ row, index }));
+    const indexed = draftRows.map((row, index) => ({ row, index })).filter(({row}) => !requireCanonicalRows || canonicalKeys.has(row.__rowKey));
     const filtered = q.length
       ? indexed.filter(({ row }) => matchesDisplaySearch(q, ...columns.map(column => normalizeCell(row[column.key]))))
       : indexed;
@@ -280,7 +290,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
         return compared || a.index - b.index;
       })
       .map(({ row }) => row);
-  }, [draftRows, columns, search, sortState]);
+  }, [draftRows, columns, search, sortState, requireCanonicalRows, canonicalKeys]);
 
   visibleGridRef.current = { rows: filteredRows, columns };
   const clearTouchTimer = () => {
@@ -470,6 +480,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
   };
 
   const handleClose = async () => {
+    if (saving) return;
     if (hasChanges) {
       const confirmed = await confirmAsync('Có thay đổi chưa lưu trong Bảng chỉnh nhanh. Bỏ thay đổi và đóng?');
       if (!confirmed) return;
@@ -478,7 +489,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
   };
 
   const handleTabChange = async (key: string) => {
-    if (key === activeTab) return;
+    if (saving || key === activeTab) return;
     if (hasChanges) {
       const confirmed = await confirmAsync('Có thay đổi chưa lưu trong bảng hiện tại. Bỏ thay đổi và chuyển bảng?');
       if (!confirmed) return;
@@ -699,7 +710,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
   };
 
   const handleSave = async () => {
-    if (!canEdit || !hasChanges || validation.size > 0) return;
+    if (saving || !canEdit || !hasChanges || validation.size > 0 || staleDirty) return;
     setSaving(true);
     try {
       const result = await onSave(draftRows, dirtyCellKeys, deletedRows);
@@ -788,7 +799,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
             <h2 className="font-black text-slate-900 text-sm sm:text-base">▦ {title}</h2>
             <p className="text-[11px] text-slate-500 mt-0.5">{subtitle || 'Chỉnh trực tiếp theo dạng bảng. Thay đổi chỉ được ghi khi bấm Lưu.'}</p>
           </div>
-          <button type="button" onClick={() => { void handleClose(); }} className="shrink-0 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50">Đóng</button>
+          <button type="button" onClick={() => { void handleClose(); }} disabled={saving} className="shrink-0 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50">Đóng</button>
         </div>
 
         {tabs && tabs.length > 0 && (
@@ -798,6 +809,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
                 key={tab.key}
                 type="button"
                 onClick={() => { void handleTabChange(tab.key); }}
+                disabled={saving}
                 className={`shrink-0 rounded-lg px-3 py-1.5 text-[11px] font-extrabold border transition ${activeTab === tab.key ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}
               >
                 {tab.label}
@@ -807,6 +819,8 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
         )}
 
         <div data-hnl-pc-v32-region="grid-toolbar" className="px-3 sm:px-4 py-2 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center gap-2">
+          {renderScopeControls?.(saving || hasChanges || Boolean(editingCellKey))}
+          {staleDirty && <span role="alert" className="text-xs text-rose-600">Dữ liệu đã đổi phạm vi; bỏ bản nháp trước khi tiếp tục.</span>}
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -924,7 +938,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
                       const error = validation.get(key);
                       const value = row[column.key] as QuickGridCellValue;
                       const cellSelected = spreadsheetSelection && selectedCellKeys.has(key);
-                      const baseClass = `w-full h-8 px-2 border-0 outline-none bg-transparent text-[11px] select-text ${editable ? 'text-slate-900' : 'text-slate-500 cursor-default'}`;
+                      const baseClass = `w-full h-8 px-2 border-0 outline-none bg-transparent ${mobileKeyboardFriendly ? 'text-[13px]' : 'text-[11px]'} select-text ${editable ? 'text-slate-900' : 'text-slate-500 cursor-default'}`;
                       return (
                         <td
                           key={column.key}
@@ -958,7 +972,9 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
                           onPaste={(event) => handlePaste(event, row.__rowKey, column.key)}
                           onFocus={() => { activeCellRef.current = { rowKey: row.__rowKey, columnKey: column.key }; }}
                         >
-                          {column.type === 'select' && editable ? (
+                          {column.wrapReadOnly && !editable ? (
+                            <span className="block min-h-8 px-2 py-1.5 whitespace-normal break-words text-[11px] leading-snug" title={normalizeCell(value)} style={{maxWidth: column.width || 140}}>{normalizeCell(value)}</span>
+                          ) : column.type === 'select' && editable ? (
                             <select
                               value={normalizeCell(value)}
                               disabled={spreadsheetSelection && editingCellKey !== key}
@@ -993,6 +1009,8 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
                           ) : (
                             <input
                               type={column.type === 'date' ? 'date' : column.type === 'number' ? 'number' : 'text'}
+                              inputMode={column.inputMode}
+                              style={mobileKeyboardFriendly && editingCellKey === key && typeof window !== 'undefined' && window.matchMedia('(pointer:coarse)').matches ? {fontSize:16} : undefined}
                               value={normalizeCell(value)}
                               readOnly={!editable || (spreadsheetSelection && editingCellKey !== key)}
                               onBlur={() => setEditingCellKey((current) => current === key ? null : current)}
@@ -1026,7 +1044,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
           {canEdit && (
             <>
               <button type="button" onClick={discard} disabled={!hasChanges} className="h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs font-bold disabled:opacity-40">Bỏ thay đổi</button>
-              <button type="button" onClick={handleSave} disabled={saving || !hasChanges || validation.size > 0} className="h-9 px-4 rounded-lg bg-indigo-600 text-white text-xs font-black disabled:opacity-40">
+              <button type="button" onClick={handleSave} disabled={saving || !hasChanges || validation.size > 0 || staleDirty} className="h-9 px-4 rounded-lg bg-indigo-600 text-white text-xs font-black disabled:opacity-40">
                 {saving ? 'Đang lưu...' : `${saveLabel} (${changedRows})`}
               </button>
             </>

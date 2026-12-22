@@ -822,6 +822,36 @@ service cloud.firestore {
         allow delete: if canAdminOperate(projectId);
       }
 
+      // Shared current project payment rates. Legacy history is read-only.
+      match /team_payment_rates/{recordId} {
+        function validTeamRate() {
+          let data = request.resource.data;
+          let fields = ['kind', 'categoryId', 'childName', 'originChildName', 'unit', 'amount',
+            'stageRefs', 'revision', 'updatedAt', 'updatedByUid'];
+          return recordId.matches('current-[a-f0-9]{64}')
+            && data.keys().hasAll(fields) && data.keys().hasOnly(fields)
+            && data.kind == 'current'
+            && data.categoryId is string && data.categoryId.size() > 0 && data.categoryId.size() <= 160
+            && data.childName is string && data.childName.size() > 0 && data.childName.size() <= 200
+            && data.originChildName is string && data.originChildName.size() > 0 && data.originChildName.size() <= 200
+            && data.unit is string && data.unit.size() > 0 && data.unit.size() <= 50
+            && (data.amount == null || (data.amount is int && data.amount >= 0 && data.amount <= 1000000000000))
+            && data.stageRefs is list && data.stageRefs.size() > 0 && data.stageRefs.size() <= 5000
+            && data.revision is int && data.revision > 0
+            && data.updatedByUid == request.auth.uid && data.updatedAt == request.time;
+        }
+        allow get, list: if canAdminOperate(projectId);
+        allow create: if canAdminOperate(projectId) && validTeamRate() && request.resource.data.revision == 1;
+        allow update: if canAdminOperate(projectId) && validTeamRate()
+          && resource.data.kind == 'current'
+          && request.resource.data.categoryId == resource.data.categoryId
+          && request.resource.data.originChildName == resource.data.originChildName
+          && request.resource.data.unit == resource.data.unit
+          && request.resource.data.stageRefs.hasAll(resource.data.stageRefs)
+          && request.resource.data.revision == resource.data.revision + 1;
+        allow delete: if false;
+      }
+
       // V6.3.0 Firebase-only business lifecycle. VIEWER reads only; EDITOR/ADMIN edit.
       // ENGINEER remains accepted as a temporary legacy alias for deployed member docs.
       // Core business records are soft-delete only and reject stale revision/updatedAt
@@ -840,14 +870,14 @@ service cloud.firestore {
       }
 
       match /{collectionName}/{recordId} {
-        allow read: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts'
+        allow read: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'team_payment_rates' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts'
           && isMember(projectId)
           && (collectionName != 'trash' || canAdminOperate(projectId))
           && (collectionName != 'work_volumes' || !('unitPrice' in resource.data) || isAdmin(projectId));
         // Master project structure is ADMIN-only. EDITOR may create operational records
         // (defect, warehouse transaction, crew log, photo metadata) and may update only
         // explicitly allowed operational fields on rooms/checklist. VIEWER remains read-only.
-        allow create: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts'
+        allow create: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'team_payment_rates' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts'
           && !isLegacyReadOnlyCollection(collectionName)
           && (collectionName != 'floor_plans' || floorGroupIsNotDeleting(projectId))
           && (collectionName != 'work_volumes' || !('unitPrice' in request.resource.data))
@@ -861,7 +891,7 @@ service cloud.firestore {
             ))
           )
           && (!isCoreBusinessCollection(collectionName) || coreCreateLifecycleIsValid(recordId));
-        allow update: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts'
+        allow update: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'team_payment_rates' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts'
           && !isLegacyReadOnlyCollection(collectionName)
           && (collectionName != 'floor_plans' || floorGroupIsNotDeleting(projectId))
           && (collectionName != 'work_volumes' || !('unitPrice' in request.resource.data))
@@ -876,7 +906,7 @@ service cloud.firestore {
             ))
           )
           && (!isCoreBusinessCollection(collectionName) || (coreIdentityUpdateIsValid(recordId) && lifecycleUpdateIsMonotonic()));
-        allow delete: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts'
+        allow delete: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'team_payment_rates' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts'
           && canAdminOperate(projectId)
           && !isCoreBusinessCollection(collectionName);
 

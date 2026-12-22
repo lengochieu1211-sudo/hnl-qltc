@@ -23,6 +23,8 @@ import {
   enableNetwork,
   terminate,
   collection,
+  serverTimestamp,
+  Timestamp,
 } from 'firebase/firestore';
 import {
   getStorage,
@@ -149,6 +151,25 @@ try {
     id: 'WV-RULE-1', projectId: pid, workVolumeId: 'WV-RULE-1', unitPrice: 110000, updatedAt: Date.now(),
   }));
   await expectAllowed('ADMIN reads isolated work-volume financial record', () => getDoc(workVolumeFinancialRef));
+  const teamRateRef = doc(db, 'projects', pid, 'team_payment_rates', 'current-'+'a'.repeat(64));
+  const teamRatePayload = {kind:'current',categoryId:'WV-RULE-1',childName:'Lắp khung',originChildName:'Lắp khung',unit:'m²',amount:125000,
+    stageRefs:['["R1","S1"]'],revision:1,updatedAt:serverTimestamp(),updatedByUid:ownerUid};
+  await expectAllowed('ADMIN creates a current project team rate', () => setDoc(teamRateRef,teamRatePayload));
+  await expectAllowed('ADMIN lists private team rates', () => getDocsFromServer(collection(db,'projects',pid,'team_payment_rates')));
+  await expectAllowed('ADMIN overwrites the same rate ID', () => updateDoc(teamRateRef,{amount:129000,revision:2,updatedAt:serverTimestamp()}));
+  await expectAllowed('ADMIN renames rate display without changing ID', () => updateDoc(teamRateRef,{childName:'Lắp khung mới',revision:3,updatedAt:serverTimestamp()}));
+  await expectDenied('stale rate revision cannot be updated', () => updateDoc(teamRateRef,{amount:129000,revision:3,updatedAt:serverTimestamp()}));
+  await expectDenied('rate category cannot change', () => updateDoc(teamRateRef,{categoryId:'WV-OTHER',revision:4,updatedAt:serverTimestamp()}));
+  await expectDenied('rate unit cannot change', () => updateDoc(teamRateRef,{unit:'m',revision:4,updatedAt:serverTimestamp()}));
+  await expectDenied('rate origin cannot change', () => updateDoc(teamRateRef,{originChildName:'Khác',revision:4,updatedAt:serverTimestamp()}));
+  await expectDenied('rate linked IDs cannot be removed', () => updateDoc(teamRateRef,{stageRefs:['["R2","S2"]'],revision:4,updatedAt:serverTimestamp()}));
+  await expectAllowed('ADMIN clears rate on same ID', () => updateDoc(teamRateRef,{amount:null,revision:4,updatedAt:serverTimestamp()}));
+  await expectDenied('existing rate cannot be deleted', () => deleteDoc(teamRateRef));
+  await expectDenied('negative amount is rejected', () => setDoc(doc(db,'projects',pid,'team_payment_rates','current-'+'b'.repeat(64)),{...teamRatePayload,amount:-1}));
+  await expectDenied('old app cannot append legacy history', () => setDoc(doc(db,'projects',pid,'team_payment_rates','legacy'),{
+    categoryId:'WV-RULE-1',childName:'Lắp khung',unit:'m²',amount:125000,effectiveAt:Timestamp.now(),createdAt:serverTimestamp(),createdByUid:ownerUid}));
+  await expectDenied('rate outside project membership is unreadable', () => getDocsFromServer(collection(db,'projects',pid+'-other','team_payment_rates')));
+
   await expectAllowed('ADMIN restore may sanitize a legacy work-volume price field with deleteField merge', () => setDoc(workVolumeRef, {
     unitPrice: deleteField(), revision: 2, updatedAt: Date.now() + 1,
   }, { merge: true }));
@@ -302,6 +323,14 @@ try {
   await expectDenied('EDITOR cannot hard-delete equipment master', () => deleteDoc(equipmentRef));
   await expectAllowed('EDITOR reads work-volume master definition', () => getDoc(workVolumeRef));
   await expectDenied('EDITOR cannot read isolated work-volume financial record', () => getDoc(workVolumeFinancialRef));
+  await expectDenied('EDITOR cannot read a team rate', () => getDocFromServer(teamRateRef));
+  await expectDenied('EDITOR cannot list team rates', () => getDocsFromServer(collection(db,'projects',pid,'team_payment_rates')));
+  await expectDenied('EDITOR cannot create a team rate', () => setDoc(doc(db,'projects',pid,'team_payment_rates','current-'+'c'.repeat(64)),{...teamRatePayload,updatedByUid:auth.currentUser.uid}));
+  await expectDenied('EDITOR cannot update a team rate', () => updateDoc(teamRateRef,{amount:5,revision:5,updatedAt:serverTimestamp(),updatedByUid:auth.currentUser.uid}));
+  await signIn(viewerEmail);
+  await expectDenied('VIEWER cannot read a team rate', () => getDocFromServer(teamRateRef));
+  await expectDenied('VIEWER cannot list team rates', () => getDocsFromServer(collection(db,'projects',pid,'team_payment_rates')));
+  await signIn(editorEmail);
   await expectDenied('EDITOR cannot create work-volume master definition', () => setDoc(doc(db, 'projects', pid, 'work_volumes', 'WV-RULE-EDITOR'), {
     id: 'WV-RULE-EDITOR', title: 'Editor created', floor: 'Tầng 1', category: 'Trần', unit: 'm²',
     planned: 100, actual: 0, unitPrice: 0, status: 'Chưa thi công', revision: 1, updatedAt: Date.now(), deleted: false, deletedAt: null,

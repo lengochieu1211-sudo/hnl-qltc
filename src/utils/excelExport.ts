@@ -1,3 +1,5 @@
+import type { EquipmentCatalogRecord } from '../lib/equipmentCatalog';
+import { getCrewTaskDescription } from './crewTaskDescription';
 import * as XLSX from 'xlsx';
 import { InventoryItem, WorkVolume, DefectItem, ChecklistItem, FloorPlan, RoomProgressItem, MaterialNorm, CrewRecord, TeamInfo } from '../types';
 import { getDefectOverdueInfo } from './defectUtils';
@@ -6,9 +8,9 @@ import { computeTeamMaterialReconciliation } from './teamMaterialReconciliation'
 import { computeTeamEquipmentIssues, computeUnassignedTeamEquipmentIssues } from './teamEquipmentIssues';
 import { calculateStockSummary, resolveNormMaterialId } from './inventoryUtils';
 import { createWarehouseDisplayNames } from './warehouseDisplayName';
-import type { EquipmentCatalogRecord } from '../lib/equipmentCatalog';
-import { formatDateDDMMYYYY, formatDateTime } from './dateFormatter';
-import { saveWorkbookFile } from './fileExport';
+import { formatDateDDMMYYYY, formatDateTime, toLocalDateInputValue } from './dateFormatter';
+import { saveWorkbookFile, saveBlobToDownloads } from './fileExport';
+import { appendTeamPaymentSheet, serializeTeamPaymentWorkbook } from './teamPaymentExcel';
 import { getCrewShiftCounts } from './crewUtils';
 import { computeWorkVolumeDetailBreakdown } from './workVolumeComputation';
 import { normalizeMathExpression } from './numberUtils';
@@ -1154,6 +1156,10 @@ export function exportTeamStatisticsToExcel(params: {
   equipmentInventory?: InventoryItem[];
   equipmentMaster?: EquipmentCatalogRecord[];
   materialNorms?: MaterialNorm[];
+  paymentUnitRates?: ReadonlyMap<string, number>;
+  paymentExportDate?: string;
+  paymentAdvance?: import('./teamPaymentAdvance').TeamAdvanceInput;
+  paymentCellValues?: import('./teamPaymentAdvance').TeamPaymentCellValues;
 }) {
   const wb = XLSX.utils.book_new();
   const projectNameStr = params.projectName || 'Cong_Trinh';
@@ -1305,7 +1311,7 @@ export function exportTeamStatisticsToExcel(params: {
       'Ca Sáng (Người)': getCrewShiftCounts(l).morning,
       'Ca Chiều (Người)': getCrewShiftCounts(l).afternoon,
       'Ca Tối (Người)': getCrewShiftCounts(l).evening,
-      'Nhiệm Vụ / Công Việc': l.taskDescription,
+      'Nhiệm Vụ / Công Việc': getCrewTaskDescription(l),
       'Ghi Chú': l.notes || ''
     }));
     if (logRows.length === 0) {
@@ -1363,8 +1369,19 @@ export function exportTeamStatisticsToExcel(params: {
 
     const safeProj = projectNameStr.replace(/[^a-zA-Z0-9_ -]/g, '');
     const safeTeam = team.name.replace(/[^a-zA-Z0-9_ -]/g, '');
-    return saveWorkbookFile(wb, `ThongKeDoiThiCong_${safeProj}_${safeTeam}_${Date.now()}.xlsx`);
-    return;
+    const fileName = `ThongKeDoiThiCong_${safeProj}_${safeTeam}_${Date.now()}.xlsx`;
+    if (targetTeams.length !== 1) return saveWorkbookFile(wb, fileName);
+    // Payment uses the same selected team and existing structure-scoped room data.
+    // Never export project contract prices as team rates.
+    const payment = appendTeamPaymentSheet(wb, {
+      team, teams: params.teams, rooms: params.roomProgressList,
+      main: stat.teamRoomDetails || [], children: stat.teamSubItemDetails || [],
+      projectName: projectNameStr, exportDate: params.paymentExportDate ?? toLocalDateInputValue(new Date()), unitRates: params.paymentUnitRates, advance:params.paymentAdvance, cellValues:params.paymentCellValues,
+    });
+    const bytes = serializeTeamPaymentWorkbook(wb, payment);
+    return saveBlobToDownloads(new Blob([Uint8Array.from(bytes)], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    }), fileName);
   }
 
   // Multi-team report: preserve six existing views and add two equipment read-only sheets,

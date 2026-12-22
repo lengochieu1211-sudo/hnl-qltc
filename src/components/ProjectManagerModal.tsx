@@ -1,3 +1,5 @@
+import { makeTeamRateBackupProject, TEAM_RATE_BACKUP_KEY } from '../utils/projectTeamRateBackup';
+import { readProjectTeamRates } from '../lib/projectTeamRateStore';
 import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import type {WarehouseOrderSync} from '../hooks/useWarehouseOrderSync';
 import { downloadOrShareFile } from '../utils/downloadUtils';
@@ -84,6 +86,8 @@ interface ProjectManagerModalProps {
   handleExportAllJson?: () => void;
   handleImportAllJson?: (e: React.ChangeEvent<HTMLInputElement>) => void;
   fullAppData?: any;
+  renderTeamRateRestore?: () => React.ReactNode;
+  buildCanonicalActiveBackupSnapshot?: (projectId: string) => Promise<Record<string, any>>;
   onRestoreData?: (
     data: any,
     targetProjectId?: string,
@@ -124,6 +128,8 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
   onUnlinkLocalAllFile,
   onRequestLocalAllFilePermission,
   fullAppData,
+  buildCanonicalActiveBackupSnapshot,
+  renderTeamRateRestore,
   onRestoreData,
   autosaveVersions = [],
   onRestoreAutoSaveVersion,
@@ -144,6 +150,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
   const orderSyncError=Boolean(warehouseOrderSync?.cloudError||warehouseOrderSync?.saveError);
   const orderWaiting=Boolean(warehouseOrderSync?.pendingCount);
   const canBackup = canManageBackups(effectiveRole);
+  const [showRateRestore, setShowRateRestore] = useState(false);
   const hasDriveBackend = !FIREBASE_ONLY_RUNTIME && Boolean(onDriveSyncUpAll && onDriveSyncDownAll);
 
   const [projects, setProjects] = useState<ProjectInfo[]>(getProjectsList);
@@ -806,11 +813,11 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
     for (const [projectIndex, projectId] of uniqueIds.entries()) {
       let payload: any = null;
       const projectInfo = projects.find((project) => project.id === projectId);
-      if (projectId === activeId && fullAppData) {
-        payload = normalizeImportedData({
-          ...fullAppData,
-          projectName: fullAppData.projectName || projectInfo?.name || projectId,
-        }, projectId);
+      if (projectId === activeId) {
+        if (!buildCanonicalActiveBackupSnapshot) {
+          throw new Error('Không có bộ xác minh bản sao lưu của dự án đang mở; từ chối xuất JSON có nguy cơ thiếu dữ liệu.');
+        }
+        payload = await buildCanonicalActiveBackupSnapshot(projectId);
       } else {
         const cloudRecord = await fetchProjectFromCloud(projectId, { serverOnly: true });
         payload = cloudRecord ? getCloudPayload(cloudRecord) : null;
@@ -1490,6 +1497,16 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
     ) => setJsonExportProgress({ phase, title, detail, completed, total });
     reportExport('reading', 'Đang đọc dữ liệu dự án', 'Đang thu thập dữ liệu nguồn để tạo bản sao đầy đủ…');
     try {
+      const actor=getCurrentRealFirebaseUser();
+      if(!actor) throw new Error('Cần đăng nhập ADMIN để sao lưu đơn giá.');
+      const rateProjectIds=[...new Set<string>(saveScope==='active'?[activeId]:saveScope==='selected'?selectedProjectIds:projects.map(p=>p.id))];
+      if(!rateProjectIds.length || rateProjectIds.some(id=>!id)) throw new Error('Chưa chọn dự án sao lưu.');
+      const rateProjects=[];
+      for(const id of rateProjectIds){
+        const role=await fetchProjectUserRoleFromCloud(id,actor);
+        if(!role.allowed || role.role!=='ADMIN') throw new Error('Chỉ ADMIN của từng dự án được sao lưu đơn giá. Hãy chọn lại phạm vi.');
+        rateProjects.push(makeTeamRateBackupProject(id,await readProjectTeamRates(id,actor.uid)));
+      }
       // Allow the progress overlay to paint before large synchronous JSON work.
       await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
       const data = await getStorageDataForScope(saveScope, (kind, done, total, name) => {
@@ -1606,6 +1623,8 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
         }
       }
       
+      if(getCurrentRealFirebaseUser()?.uid!==actor.uid) throw new Error('Phiên đăng nhập đã thay đổi.');
+      finalDataToExport[TEAM_RATE_BACKUP_KEY]={schemaVersion:1,projects:rateProjects};
       // Analyze export stats before encryption, without changing the backup payload.
       reportExport('packing', 'Đang đóng gói dữ liệu JSON', 'Đang thống kê danh mục và kiểm tra nội dung bản sao…');
       await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
@@ -1627,6 +1646,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
       // JSON is text: use the streaming Android text bridge instead of converting the
       // whole file to Base64. Large photo backups previously exhausted WebView memory
       // and could create a visible 0 KB file on Android.
+      if(getCurrentRealFirebaseUser()?.uid!==actor.uid) throw new Error('Phiên đăng nhập đã thay đổi.');
       await downloadOrShareFile(filename, jsonString, 'application/json;charset=utf-8');
 
       // Calculate file size
@@ -3452,6 +3472,14 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                   </label>
                 </div>
 
+                {renderTeamRateRestore && <div className="space-y-2 text-xs text-slate-700">
+                  <button type="button" className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left font-semibold hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-indigo-600"
+                    aria-expanded={showRateRestore} onClick={()=>setShowRateRestore(open=>!open)} data-hnl-open-rate-restore-from-project-backup>
+                    Khôi phục đơn giá thiếu từ JSON
+                  </button>
+                  {showRateRestore && renderTeamRateRestore()}
+                </div>}
+
                 <div className="group pt-2 border-t border-slate-100">
                   <div className="select-none flex items-center justify-between text-[11px] font-bold text-slate-700">
                     <span>Cài đặt sao lưu nâng cao</span>
@@ -4664,6 +4692,11 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
 
             {/* Projects List */}
             <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-4">
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
+                {multiProjectSyncState.rawData?.[TEAM_RATE_BACKUP_KEY]
+                  ? 'Tệp này có phần đơn giá. Nhập dự án không ghi giá. ADMIN mở đúng dự án → Đơn giá thi công → Đối chiếu JSON, chọn lại tệp để xem và khôi phục giá thiếu.'
+                  : 'Tệp này chưa có phần đơn giá; đơn giá hiện hành được giữ nguyên.'}
+              </p>
               {multiProjectSyncState.items.map((item, idx) => {
                 const { candidate, existsLocally, localUpdatedAt, isLocalNewer, isIncomingNewer, action } = item;
                 const counts = candidate.itemCounts;
@@ -5071,7 +5104,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
             )}
 
             <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[10px] text-amber-900 leading-relaxed">
-              File JSON có thể chứa ảnh nên dung lượng có thể lớn. Chọn “Dự án hiện tại” nếu chỉ cần sao lưu công trình đang làm để nhẹ và nhanh hơn.
+              File JSON chứa cả đơn giá thi công (chỉ ADMIN từng dự án được xuất). Nên bật mã hóa để bảo vệ giá. File có thể chứa ảnh nên dung lượng có thể lớn. Chọn “Dự án hiện tại” nếu chỉ cần sao lưu công trình đang làm để nhẹ và nhanh hơn.
             </div>
 
             <div className="flex gap-2 pt-1">

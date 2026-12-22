@@ -1,3 +1,4 @@
+import { paymentDraftHistory, replayPaymentCell } from './utils/teamPaymentAdvance';
 import { assertMaterialCatalogDeletionAllowed, localMaterialOrderRows, sameMaterialDeletionTarget } from './lib/materialCatalogDeletion';
 import { materialDeletionError, materialDeletionWarnings } from './utils/materialCatalogDeletion';
 import { mergeBasicRoomOperationalStages } from './utils/roomQuantityFormula';
@@ -9,6 +10,7 @@ import {useWarehouseOrderSync} from './hooks/useWarehouseOrderSync';
 import { getHnlPrimaryThemeColors } from './utils/hnlPrimaryTheme';
 import { GlobalConfirmModal } from './components/GlobalConfirmModal';
 import { ContextBackButton } from './components/ContextBackButton';
+import type { CrewVoucherOrigin, CrewVoucherReturnRequest } from './components/CrewTabBase';
 import { captureScopedUndoStep, applyScopedUndoStep, type ScopedUndoStep } from './utils/undoRedoScoped';
 import { validateHighlightLayerOrder, remapDuplicatedHighlightOrder } from './utils/highlightLayerOrder';
 import { assertP21DemoFullProjectSaveBoundary, p21DemoLocalMutationError, p21DemoHistoryMutationError } from './utils/p21DemoWriterBoundary';
@@ -229,6 +231,7 @@ const loadWorkVolumeTab = () => import('./components/WorkVolumeTab');
 const loadFloorPlanDefectTab = () => import('./components/FloorPlanDefectTab');
 const loadChecklistTab = () => import('./components/ChecklistTab');
 const loadCrewTab = () => import('./components/CrewTab');
+const ProjectTeamRateSheet = React.lazy(() => import('./components/ProjectTeamRateSheet').then(m => ({ default: m.ProjectTeamRateSheet })));
 const loadGoogleConfigTab = () => import('./components/GoogleConfigTab');
 const loadChatTab = () => import('./features/chat/ChatTab');
 const loadAiAssistantPage = () => import('./features/ai/AiAssistantPage');
@@ -246,7 +249,7 @@ const ExportPdfModal = React.lazy(() => loadExportPdfModal().then(m => ({ defaul
 const MaterialNormModal = React.lazy(() => loadMaterialNormModal().then(m => ({ default: m.MaterialNormModal })));
 
 const PRIMARY_TAB_IDS: TabType[] = ['home', 'floorplan', 'crew', 'warehouse', 'volume', 'config'];
-type ContextReturnKind = 'tab' | 'notifications' | 'health-center' | 'crew-detail' | 'volume-detail';
+type ContextReturnKind = 'tab' | 'notifications' | 'health-center' | 'crew-detail' | 'crew-voucher' | 'volume-detail';
 interface ContextReturnFrame { tab: TabType; projectId: string; kind: ContextReturnKind; }
 const CONTEXT_TAB_LABEL: Record<TabType, string> = {
   home: 'Trang chủ', warehouse: 'Kho', volume: 'Khối lượng',
@@ -664,11 +667,29 @@ function AuthenticatedApp() {
   // an explicit online Import writes it through the Firestore validation path.
   const [businessDataSource, setBusinessDataSource] = useState<'cloud' | 'firestore-cache' | 'verified-offline-snapshot' | 'legacy-migration-fallback' | 'empty'>('empty');
   const [isExportPdfOpen, setIsExportPdfOpen] = useState(false);
+  const [teamRateSheetScope, setTeamRateSheetScope] = useState('');
+  const [teamRateRefreshKey,setTeamRateRefreshKey] = useState(0);
+  const [paymentHistoryScope,setPaymentHistoryScope]=useState<{key:string;editing:boolean}|null>(null);
+  const [teamAdvanceDrafts,setTeamAdvanceDrafts] = useState<ReadonlyMap<string,import('./utils/teamPaymentAdvance').TeamAdvanceDraft>>(()=>new Map());
+  const teamRateAccessRef = useRef('');
+  useEffect(() => { setTeamRateSheetScope(''); }, [activeProjectId]);
   const [isMaterialNormOpen, setIsMaterialNormOpen] = useState(false);
   const [materialNormInitialTab, setMaterialNormInitialTab] = useState<'material' | 'equipment'>('material');
   const [materialNormInitialTarget, setMaterialNormInitialTarget] = useState<{ name: string; unit: string } | undefined>();
   const [materialNormFromWarehouseCatalog, setMaterialNormFromWarehouseCatalog] = useState(false);
   const [warehouseCatalogReturnToken, setWarehouseCatalogReturnToken] = useState(0);
+  const [warehouseVoucherFocus, setWarehouseVoucherFocus] = useState<{ id: string; projectId: string; token: number } | null>(null);
+  // Desktop keeps Warehouse/Crew mounted: a one-shot token must never repeat after Back.
+  const warehouseVoucherFocusSequenceRef = useRef(0);
+  const crewVoucherReturnSequenceRef = useRef(0);
+  const [crewVoucherOrigin, setCrewVoucherOrigin] = useState<CrewVoucherOrigin | null>(null);
+  const [crewVoucherReturnRequest, setCrewVoucherReturnRequest] = useState<CrewVoucherReturnRequest | null>(null);
+  // A project switch must never carry a source voucher or crew modal into another project.
+  useEffect(() => {
+    setWarehouseVoucherFocus(null);
+    setCrewVoucherOrigin(null);
+    setCrewVoucherReturnRequest(null);
+  }, [activeProjectId]);
   const [isProjectManagerOpen, setIsProjectManagerOpen] = useState(false);
   const [projectManagerInitialTab, setProjectManagerInitialTab] = useState<'projects' | 'sync'>('projects');
   const [isSecurityModalOpen, setIsSecurityModalOpen] = useState(false);
@@ -1806,7 +1827,13 @@ function AuthenticatedApp() {
     return { projectPhotos, projectPhotoData };
   };
 
-  const buildFirebaseOnlyCanonicalBackupSnapshot = async () => {
+  const buildFirebaseOnlyCanonicalBackupSnapshot = async (projectId = activeProjectId) => {
+    const assertActiveSnapshotScope = () => {
+      if (projectId !== activeProjectId || projectId !== activeProjectIdRef.current || switchingProjectRef.current) {
+        throw new Error('Dự án đã thay đổi trong lúc sao lưu. Vui lòng mở lại dự án và thử xuất JSON lại.');
+      }
+    };
+    if (FIREBASE_ONLY_RUNTIME) assertActiveSnapshotScope();
     const localSnapshot = {
       projectName,
       contractorName,
@@ -1830,7 +1857,8 @@ function AuthenticatedApp() {
       throw new Error('Bản sao lưu Firebase-only cần trực tuyến để xác minh dữ liệu Firestore trên máy chủ; từ chối tạo tệp có nguy cơ thiếu dữ liệu.');
     }
 
-    const cloudRecord = await fetchProjectFromCloud(activeProjectId, { serverOnly: true });
+    const cloudRecord = await fetchProjectFromCloud(projectId, { serverOnly: true });
+    assertActiveSnapshotScope();
     if (!cloudRecord) {
       throw new Error('Không đọc được bản chụp Firestore trên máy chủ của dự án hiện tại; từ chối tạo bản sao lưu không đầy đủ.');
     }
@@ -3954,8 +3982,31 @@ function AuthenticatedApp() {
     setLastUpdatedAt(now);
     localStorage.setItem(getKey('construction_updated_at', activeProjectIdRef.current), String(now));
   };
-  const handleUndo = () => runScopedHistoryStep('undo');
-  const handleRedo = () => runScopedHistoryStep('redo');
+
+  const currentPaymentUserUid=getCurrentRealFirebaseUser()?.uid || '';
+  const paymentHistoryPrefix=JSON.stringify([activeProjectId,currentPaymentUserUid]).slice(0,-1)+',';
+  const paymentHistoryActive=Boolean(visibleTab==='crew'&&isProjectRoleResolved&&currentUserRole==='ADMIN'&&currentPaymentUserUid
+    &&paymentHistoryScope?.key.startsWith(paymentHistoryPrefix));
+  const activePaymentDraft=paymentHistoryActive&&paymentHistoryScope?teamAdvanceDrafts.get(paymentHistoryScope.key):undefined;
+  const paymentHistory=activePaymentDraft?paymentDraftHistory(activePaymentDraft):null;
+  const canUndoShared=paymentHistoryActive?Boolean(!paymentHistoryScope?.editing&&paymentHistory?.undo.length)
+    :isProjectRoleResolved&&canUseGlobalUndoRedo(currentUserRole)&&past.length>0;
+  const canRedoShared=paymentHistoryActive?Boolean(!paymentHistoryScope?.editing&&paymentHistory?.redo.length)
+    :isProjectRoleResolved&&canUseGlobalUndoRedo(currentUserRole)&&future.length>0;
+  const runSharedHistory = (direction:'undo'|'redo') => {
+    if(!paymentHistoryActive||!paymentHistoryScope){runScopedHistoryStep(direction);return;}
+    // While payment is open, never fall through to project/business history.
+    if(paymentHistoryScope.editing)return;
+    const key=paymentHistoryScope.key;
+    setTeamAdvanceDrafts(previous=>{
+      const draft=previous.get(key);
+      if(!draft)return previous;
+      const next=replayPaymentCell(draft,direction);
+      return next===draft?previous:new Map(previous).set(key,next);
+    });
+  };
+  const handleUndo = () => runSharedHistory('undo');
+  const handleRedo = () => runSharedHistory('redo');
 
   useEffect(() => {
     // Fire-and-forget: cleanup huge images on boot
@@ -3965,7 +4016,7 @@ function AuthenticatedApp() {
   // Keyboard shortcut listener for Undo / Redo
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (isEditableTextTarget(e.target)) return;
+      if (e.defaultPrevented || e.isComposing || isEditableTextTarget(e.target)) return;
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -3981,7 +4032,7 @@ function AuthenticatedApp() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [past, present, future]);
+  }, [past, present, future, paymentHistoryActive, paymentHistoryScope]);
 
   // Create the Cloud project automatically once a real Google account is connected.
   // Without this bootstrap, a new project can get stuck waiting for Cloud snapshots
@@ -8160,8 +8211,19 @@ function AuthenticatedApp() {
     if (!frame) return;
     setContextReturnFrames((previous) => previous.slice(0, -1));
     if (frame.projectId !== activeProjectId) return;
+    if (frame.kind === 'crew-voucher') {
+      // Both the contextual header and voucher-card Back must take this same
+      // path. A mounted PC crew modal survives; mobile restores from App state.
+      setWarehouseVoucherFocus(null);
+      if (crewVoucherOrigin?.projectId === activeProjectId) {
+        setCrewVoucherReturnRequest({
+          ...crewVoucherOrigin,
+          token: ++crewVoucherReturnSequenceRef.current,
+        });
+      }
+    }
     try {
-      const storageKey = frame.kind === 'crew-detail' ? 'qlct_crew_detail_return_v1'
+      const storageKey = (frame.kind === 'crew-detail' || frame.kind === 'crew-voucher') ? 'qlct_crew_detail_return_v1'
         : frame.kind === 'volume-detail' ? 'qlct_volume_detail_return_v1' : '';
       if (storageKey) {
         const saved = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
@@ -8207,6 +8269,32 @@ function AuthenticatedApp() {
     }
   };
 
+  const teamRateUid = getCurrentRealFirebaseUser()?.uid || '';
+  const teamRateScope = isProjectRoleResolved && projectRoleAllowed && currentUserRole === 'ADMIN'
+    && projectRoleSource === 'cloud' && teamRateUid && activeProjectId
+    ? JSON.stringify([activeProjectId,teamRateUid]) : '';
+  teamRateAccessRef.current = teamRateScope;
+  const openTeamRateSheet = teamRateScope ? () => setTeamRateSheetScope(teamRateScope) : undefined;
+  const renderTeamRateRestore = teamRateScope ? () => (
+    <React.Suspense fallback={<p role="status" className="text-xs">Đang mở khôi phục đơn giá…</p>}>
+      <ProjectTeamRateSheet key={teamRateScope} projectId={activeProjectId} uid={teamRateUid} projectName={projectName}
+        rooms={roomProgressList} floorPlans={floorPlans} workVolumes={computedWorkVolumes} restoreInline
+        onClose={()=>undefined} />
+    </React.Suspense>
+  ) : undefined;
+  const loadTeamPaymentRates = teamRateScope ? async () => {
+    const scopeStillActive = () => teamRateAccessRef.current === teamRateScope
+      && activeProjectIdRef.current === activeProjectId && getCurrentRealFirebaseUser()?.uid === teamRateUid;
+    if (!scopeStillActive()) throw new DOMException('Dự án hoặc quyền truy cập đã đổi', 'AbortError');
+    const { readProjectTeamRates } = await import('./lib/projectTeamRateStore');
+    const { selectTeamRates,collectTeamRateItems } = await import('./utils/projectTeamRates');
+    const { getProjectTeamRateItems } = await import('./utils/teamUtils');
+    if (!scopeStillActive()) throw new DOMException('Dự án hoặc quyền truy cập đã đổi', 'AbortError');
+    const rates = await readProjectTeamRates(activeProjectId,teamRateUid);
+    if (!scopeStillActive()) throw new DOMException('Dự án hoặc quyền truy cập đã đổi', 'AbortError');
+    return selectTeamRates(rates,collectTeamRateItems(getProjectTeamRateItems(roomProgressList,computedWorkVolumes,floorPlans)));
+  } : undefined;
+
   return (
     <div data-hnl-desktop-design={visibleTab !== 'home' ? desktopWorkspaceMode : 'classic'} data-hnl-pc-home-modern={visibleTab === 'home' && desktopWorkspaceMode === 'modern' ? 'true' : 'false'} data-hnl-desktop-native={isDesktopRuntime ? 'true' : 'false'} className={`min-h-screen bg-slate-100 text-slate-900 font-sans selection:bg-blue-200 ${isDesktopRuntime || chromeDesktopSite ? 'pl-[84px]' : 'lg:pl-[84px]'}`}>
       {/* Mobile & Responsive Shell Frame */}
@@ -8227,8 +8315,8 @@ function AuthenticatedApp() {
           onOpenExportPdf={() => setIsExportPdfOpen(true)}
           onUndo={handleUndo}
           onRedo={handleRedo}
-          canUndo={isProjectRoleResolved && canUseGlobalUndoRedo(currentUserRole) && past.length > 0}
-          canRedo={isProjectRoleResolved && canUseGlobalUndoRedo(currentUserRole) && future.length > 0}
+          canUndo={canUndoShared}
+          canRedo={canRedoShared}
           onOpenProjectManager={handleOpenProjectManager}
           onOpenSecurity={() => setIsSecurityModalOpen(true)}
           dueDateAlertCount={dueDateAlerts.length}
@@ -8297,6 +8385,8 @@ function AuthenticatedApp() {
             isOpen={true} 
             onClose={() => setIsProjectManagerOpen(false)} 
             activeProjectId={activeProjectId}
+            buildCanonicalActiveBackupSnapshot={buildFirebaseOnlyCanonicalBackupSnapshot}
+            renderTeamRateRestore={renderTeamRateRestore}
             initialTab={projectManagerInitialTab}
             userRole={currentUserRole}
             autoSyncEnabled={autoSyncEnabled}
@@ -8345,14 +8435,16 @@ function AuthenticatedApp() {
         )}
 
         {/* Contextual return is shown only after following a link, never on primary-tab navigation. */}
-        {contextReturnFrames.length > 0 && contextReturnFrames[contextReturnFrames.length - 1].projectId === activeProjectId && (
+        {contextReturnFrames.length > 0 && contextReturnFrames[contextReturnFrames.length - 1].projectId === activeProjectId
+          && !(activeTab === 'warehouse' && warehouseVoucherFocus?.projectId === activeProjectId) && (
           <div className="sticky top-0 z-[65] border-b border-indigo-100 bg-slate-50/95 px-4 py-2 shadow-sm backdrop-blur-sm" data-hnl-cross-module-return="true">
             <ContextBackButton
               label={contextReturnFrames[contextReturnFrames.length - 1].kind === 'notifications'
                 ? 'Trung tâm thông báo'
                 : contextReturnFrames[contextReturnFrames.length - 1].kind === 'health-center'
                   ? 'Trung tâm kiểm tra dữ liệu'
-                  : contextReturnFrames[contextReturnFrames.length - 1].kind === 'crew-detail' ? 'Thống kê Quân số'
+                  : contextReturnFrames[contextReturnFrames.length - 1].kind === 'crew-voucher' ? 'Thống kê Căn/Phòng & Defect'
+                    : contextReturnFrames[contextReturnFrames.length - 1].kind === 'crew-detail' ? 'Thống kê Quân số'
                   : contextReturnFrames[contextReturnFrames.length - 1].kind === 'volume-detail' ? 'Chi tiết khối lượng'
                     : CONTEXT_TAB_LABEL[contextReturnFrames[contextReturnFrames.length - 1].tab]}
               onClick={handleContextReturn}
@@ -8379,8 +8471,8 @@ function AuthenticatedApp() {
           notificationCount={dueDateAlerts.length}
           onUndo={handleUndo}
           onRedo={handleRedo}
-          canUndo={isProjectRoleResolved && canUseGlobalUndoRedo(currentUserRole) && past.length > 0}
-          canRedo={isProjectRoleResolved && canUseGlobalUndoRedo(currentUserRole) && future.length > 0}
+          canUndo={canUndoShared}
+          canRedo={canRedoShared}
         />
 
         {/* Tab Content */}
@@ -8461,6 +8553,8 @@ function AuthenticatedApp() {
               onSyncSheets={!FIREBASE_ONLY_RUNTIME && googleServerBackendAvailable ? handleSyncAll : undefined}
               materialNorms={computedMaterialNorms}
               returnToCatalogToken={warehouseCatalogReturnToken}
+              focusVoucher={warehouseVoucherFocus}
+              onContextReturn={handleContextReturn}
               onOpenNormModal={(tab = 'material', target, fromWarehouseCatalog = false) => {
                 setMaterialNormFromWarehouseCatalog(fromWarehouseCatalog);
                 setMaterialNormInitialTab(tab);
@@ -8471,8 +8565,8 @@ function AuthenticatedApp() {
               onExportExcel={handleExportExcel}
               onUndo={handleUndo}
               onRedo={handleRedo}
-              canUndo={isProjectRoleResolved && canUseGlobalUndoRedo(currentUserRole) && past.length > 0}
-              canRedo={isProjectRoleResolved && canUseGlobalUndoRedo(currentUserRole) && future.length > 0}
+              canUndo={canUndoShared}
+              canRedo={canRedoShared}
               workVolumes={computedWorkVolumes}
               roomProgressList={roomProgressList}
               teams={teams}
@@ -8536,8 +8630,8 @@ function AuthenticatedApp() {
               onExportExcel={handleExportExcel}
               onUndo={handleUndo}
               onRedo={handleRedo}
-              canUndo={isProjectRoleResolved && canUseGlobalUndoRedo(currentUserRole) && past.length > 0}
-              canRedo={isProjectRoleResolved && canUseGlobalUndoRedo(currentUserRole) && future.length > 0}
+              canUndo={canUndoShared}
+              canRedo={canRedoShared}
             />
             </div>
           )}
@@ -8607,8 +8701,8 @@ function AuthenticatedApp() {
               onExportExcel={handleExportExcel}
               onUndo={handleUndo}
               onRedo={handleRedo}
-              canUndo={isProjectRoleResolved && canUseGlobalUndoRedo(currentUserRole) && past.length > 0}
-              canRedo={isProjectRoleResolved && canUseGlobalUndoRedo(currentUserRole) && future.length > 0}
+              canUndo={canUndoShared}
+              canRedo={canRedoShared}
             />
             </div>
           )}
@@ -8631,8 +8725,8 @@ function AuthenticatedApp() {
               onExportExcel={handleExportExcel}
               onUndo={handleUndo}
               onRedo={handleRedo}
-              canUndo={isProjectRoleResolved && canUseGlobalUndoRedo(currentUserRole) && past.length > 0}
-              canRedo={isProjectRoleResolved && canUseGlobalUndoRedo(currentUserRole) && future.length > 0}
+              canUndo={canUndoShared}
+              canRedo={canRedoShared}
             />
           )}
 
@@ -8650,6 +8744,16 @@ function AuthenticatedApp() {
               userRole={currentUserRole}
               roleResolved={isProjectRoleResolved}
               currentUserUid={getCurrentRealFirebaseUser()?.uid || ''}
+              onOpenTeamRateSheet={openTeamRateSheet}
+              renderTeamRateQuick={teamRateScope ? controls=><ProjectTeamRateSheet key={teamRateScope+'-quick'} projectId={activeProjectId} uid={teamRateUid} projectName={projectName}
+                rooms={roomProgressList} floorPlans={floorPlans} workVolumes={computedWorkVolumes} quickEdit={controls} onClose={controls.onClose}
+                canAccess={()=>teamRateAccessRef.current===teamRateScope&&activeProjectIdRef.current===activeProjectId&&getCurrentRealFirebaseUser()?.uid===teamRateUid}
+                onRatesChanged={()=>setTeamRateRefreshKey(k=>k+1)}/> : undefined}
+              loadTeamPaymentRates={loadTeamPaymentRates}
+              teamRateRefreshKey={teamRateRefreshKey}
+              teamAdvanceDrafts={teamAdvanceDrafts}
+              onPaymentHistoryScope={setPaymentHistoryScope}
+              onTeamAdvanceDraftChange={(key,draft)=>setTeamAdvanceDrafts(previous=>new Map(previous).set(key,draft))}
               projectName={projectName}
               projectLocation={projectLocation}
               contractorName={contractorName}
@@ -8667,6 +8771,19 @@ function AuthenticatedApp() {
               onDeleteCrewRecord={handleDeleteCrewRecord}
               onDeleteMultipleCrewRecords={handleDeleteMultipleCrewRecords}
               onCopyCrewRecordsFromDate={handleCopyCrewRecordsFromDate}
+              onOpenWarehouseVoucher={(voucherId, origin) => {
+                if (!isProjectRoleResolved || origin.projectId !== activeProjectId
+                  || !inventory.some(item => item.id === voucherId && item.type === 'out'
+                    && item.sourceTeamId === origin.teamId && item.deletedAt == null)) return;
+                setCrewVoucherOrigin(origin);
+                setCrewVoucherReturnRequest(null);
+                setWarehouseVoucherFocus({ id: voucherId, projectId: activeProjectId, token: ++warehouseVoucherFocusSequenceRef.current });
+                navigateFromLink('warehouse', 'crew-voucher');
+              }}
+              voucherReturnRequest={crewVoucherReturnRequest}
+              onVoucherReturnRestored={(token) => {
+                setCrewVoucherReturnRequest(current => current?.token === token ? null : current);
+              }}
               onOpenExportPdf={() => setIsExportPdfOpen(true)}
               onExportExcel={handleExportExcel}
               teams={teams}
@@ -8888,6 +9005,8 @@ function AuthenticatedApp() {
                   isOpen={true}
                   onClose={() => undefined}
                   activeProjectId={activeProjectId}
+                  buildCanonicalActiveBackupSnapshot={buildFirebaseOnlyCanonicalBackupSnapshot}
+                  renderTeamRateRestore={renderTeamRateRestore}
                   initialTab="sync"
                   userRole={currentUserRole}
                   autoSyncEnabled={autoSyncEnabled}
@@ -9010,6 +9129,14 @@ function AuthenticatedApp() {
               crewRecords={crewRecords}
               teams={teams}
             />
+          </React.Suspense>
+        )}
+
+        {teamRateScope && teamRateSheetScope === teamRateScope && (
+          <React.Suspense fallback={null}>
+            <ProjectTeamRateSheet key={teamRateScope} projectId={activeProjectId} uid={teamRateUid} projectName={projectName}
+              rooms={roomProgressList} floorPlans={floorPlans} workVolumes={computedWorkVolumes}
+              onClose={() => {setTeamRateSheetScope('');setTeamRateRefreshKey(k=>k+1);}} />
           </React.Suspense>
         )}
 
