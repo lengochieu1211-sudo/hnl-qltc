@@ -1,3 +1,4 @@
+import { desktopRefreshProblem } from './utils/desktopRefreshGate';
 import { paymentDraftHistory, replayPaymentCell } from './utils/teamPaymentAdvance';
 import { useTeamPaymentDraftSync } from './lib/useTeamPaymentDraftSync';
 import { assertMaterialCatalogDeletionAllowed, localMaterialOrderRows, sameMaterialDeletionTarget } from './lib/materialCatalogDeletion';
@@ -147,7 +148,7 @@ function restoreLocalOmittedImages(cloudItem: any, localItem: any): any {
 }
 import { subscribeToProjectRealtime, saveProjectDiffsToCloud, commitEmptyRoomCategoryDetach, commitRoomMainCategoryChanges, commitQuickStructureGroupRename, commitDirectHighlightCas, commitNewCrewTeamAndLog, queueProjectDiffsToFirestoreOffline, saveProjectToCloud, getCloudPayload, getCurrentRealFirebaseUser, onAuthUserChanged, fetchProjectUserRoleFromCloud, subscribeProjectUserRoleRealtime, subscribeCurrentUserPinResetRealtime, signOutGoogle, fetchCurrentUserProjectsFromCloud, subscribeCurrentUserProjectsRealtime, subscribeProjectSharedSettings, fetchProjectSharedSettingsSnapshot, saveProjectSharedSettings, saveProjectAuditLog, loadProjectFromFirestoreCache, fetchProjectFromCloud, updateProjectPresence } from './lib/firebase';
 import { REALTIME_STATE_KEYS, STATE_KEY_TO_CLOUD_NAME } from './config/realtimeCollections';
-import { hasPendingChatOutboxForCurrentUser } from './lib/chatService';
+import { getChatRefreshOutboxState, hasPendingChatOutboxForCurrentUser } from './lib/chatService';
 import { FIREBASE_ONLY_RUNTIME, LEGACY_LOCAL_BUSINESS_CACHE_WRITE_ENABLED, LEGACY_LOCAL_IMPORT_ENABLED } from './config/runtimeArchitecture';
 import { CURRENT_DATA_SCHEMA_VERSION } from './config/dataSchema';
 import { 
@@ -8455,6 +8456,69 @@ function AuthenticatedApp() {
     || Number(photoCloudStatus.pending || 0) > 0
     || floorPlanImageSyncPendingRef.current.size > 0
     || floorPlanImageSyncInFlightRef.current.size > 0;
+  const desktopRefreshInputs = useRef(new WeakSet<Element>());
+  const desktopRefreshCheck = useRef<() => ReturnType<typeof desktopRefreshProblem>>(() => 'Chưa xác minh được đồng bộ.');
+  const desktopRefreshBusy = useRef(false);
+  const refreshState = () => ({
+    ready: isHydrated && cloudInitialReady && isProjectRoleResolved && projectRoleAllowed
+      && !isInitializing && !isRestoring && !isLoadingProject && !!getCurrentRealFirebaseUser(),
+    online: isOnline && navigator.onLine,
+    draft: !!document.querySelector('[data-hnl-native-refresh-unsaved="true"]') || Array.from(document.querySelectorAll('input, textarea, select, [contenteditable="true"]'))
+      .some(input => !!input.getClientRects().length && desktopRefreshInputs.current.has(input)),
+    dirty: Object.values(localDirtyRevisionRef.current).some(revision => Number(revision || 0) > 0)
+      || localMetadataDirtyRevisionRef.current > 0,
+    pending: firestorePendingWriteCountRef.current > 0 || syncDiagnosticPendingData > 0 || syncDiagnosticPendingMetadata > 0
+      || Number(photoCloudStatus.pending || 0) > 0 || warehouseOrderSync.pendingCount > 0
+      || floorPlanImageSyncPendingRef.current.size > 0,
+    busy: isSaving || paymentSync.saving || syncLockRef.current || switchingProjectRef.current || dataCloudStatus.phase === 'syncing'
+      || photoCloudStatus.phase === 'syncing' || floorPlanImageSyncInFlightRef.current.size > 0
+      || undoCloudBusyRef.current || crewAutoTeamCloudBusyRef.current,
+    failed: dataCloudStatus.phase === 'error' || dataCloudStatus.phase === 'conflict' || photoCloudStatus.phase === 'error'
+      || !!warehouseOrderSync.saveError || !!paymentSync.error,
+  });
+  desktopRefreshCheck.current = () => desktopRefreshProblem(refreshState());
+  useEffect(() => {
+    if (!isDesktopRuntime) return;
+    const bridge = window as Window & {hNLRequestSafeReloadV1?: () => void};
+    const track = (event: Event) => {
+      const node = event.target;
+      if (event.isTrusted && node instanceof Element
+          && node.matches('input:not([type="search"]), textarea, select, [contenteditable="true"]')
+          && (node.closest('form, [role="dialog"], [aria-modal="true"]') || node.matches('textarea, [contenteditable="true"]'))) {
+        desktopRefreshInputs.current.add(node);
+      }
+    };
+    const request = async () => {
+      if (desktopRefreshBusy.current) return;
+      desktopRefreshBusy.current = true;
+      try {
+        const project = activeProjectIdRef.current;
+        const uid = getCurrentRealFirebaseUser()?.uid;
+        let problem = desktopRefreshCheck.current();
+        if (!problem) {
+          const chat = await getChatRefreshOutboxState();
+          if (bridge.hNLRequestSafeReloadV1 !== request) return;
+          if (project !== activeProjectIdRef.current || uid !== getCurrentRealFirebaseUser()?.uid)
+            problem = 'Tài khoản hoặc dự án vừa thay đổi. Hãy kiểm tra rồi thử lại.';
+          else problem = desktopRefreshCheck.current() || (chat === 'pending'
+            ? 'Còn tin nhắn đang chờ đồng bộ. Hãy đợi gửi xong rồi thử lại.'
+            : chat === 'unknown' ? 'Chưa xác minh được hàng đợi Chat. Trang hiện tại được giữ nguyên.' : undefined);
+        }
+        if (problem) { window.alert(problem); return; }
+        window.location.reload();
+      } catch {
+        window.alert('Chưa xác minh được đồng bộ. Trang hiện tại được giữ nguyên.');
+      } finally { desktopRefreshBusy.current = false; }
+    };
+    document.addEventListener('input', track, true);
+    document.addEventListener('change', track, true);
+    bridge.hNLRequestSafeReloadV1 = request;
+    return () => {
+      document.removeEventListener('input', track, true);
+      document.removeEventListener('change', track, true);
+      if (bridge.hNLRequestSafeReloadV1 === request) delete bridge.hNLRequestSafeReloadV1;
+    };
+  }, [isDesktopRuntime]);
   const handleDesktopAccountSignOut = async () => {
     if (!isOnline || desktopAccountHasPendingSync || await hasPendingChatOutboxForCurrentUser()) {
       alert('Không thể đăng xuất khi đang ngoại tuyến hoặc còn dữ liệu (kể cả tin nhắn Chat) chờ đồng bộ. Hãy kết nối mạng và đợi đồng bộ hoàn tất.');
