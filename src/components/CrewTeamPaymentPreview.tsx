@@ -1,4 +1,3 @@
-import { createPortal } from 'react-dom';
 import { QuickEditGridModal, type QuickGridColumn, type QuickGridRow } from './QuickEditGridModal';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { buildTeamPaymentForm, type TeamPaymentOptions } from '../utils/teamPaymentForm';
@@ -11,12 +10,13 @@ type Props = Omit<TeamPaymentOptions, 'exportDate' | 'unitRates'> & {
   refreshKey?: number;
   onEditingChange?: (editing:boolean)=>void;
   compactCellEditing?: boolean;
+  quickEdit?: Pick<React.ComponentProps<typeof QuickEditGridModal>, 'tabs'|'activeTab'|'onTabChange'|'renderScopeControls'|'onClose'>;
   advanceDraft: TeamAdvanceDraft;
   onAdvanceDraftChange: (draft: TeamAdvanceDraft) => void;
 };
 const columns = ['A','B','C','D','E','F','G','H','I'] as const;
 
-export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, projectName, loadRates, refreshKey, onEditingChange, compactCellEditing, advanceDraft, onAdvanceDraftChange }: Props) {
+export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, projectName, loadRates, refreshKey, onEditingChange, compactCellEditing, quickEdit, advanceDraft, onAdvanceDraftChange }: Props) {
   useFormatSettings();
   const preset=getNumberFormatPreset();
   const locale=preset==='comma_dot'?'en-US':'vi-VN';
@@ -31,7 +31,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
     return (column===0||column>=5?formatters.money:formatters.qty).format(value);
   };
   const [date,setDate] = useState(teamRateVietnamDate);
-  const [quickOpen,setQuickOpen]=useState(false);
+  const quickOpen=Boolean(quickEdit);
   const [entryNotice,setEntryNotice]=useState(false);
   const [cellEdit,setCellEdit]=useState<{cell:TeamPaymentCell;raw:string;error:boolean}|null>(null);
   const cellEditing=Boolean(cellEdit);
@@ -132,14 +132,15 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
     }));
     if(changes.length!==dirty.size)throw new Error('Có dữ liệu không còn khớp. Chưa lưu.');
     onAdvanceDraftChange(commitPaymentCells(advanceDraft,changes));
-    setQuickOpen(false);
     return true;
   };
+  if(quickEdit)return <QuickEditGridModal open title="Bảng chỉnh nhanh" subtitle={team.name+' · '+activePeriod.split('-').reverse().join('/')+' · Chỉ lưu bản nháp'}
+    rows={loading||!report?[]:quickRows} columns={quickColumns} canEdit={!loading&&Boolean(report)} canAddRows={false} canDeleteRows={false}
+    requireCanonicalRows mobileKeyboardFriendly {...quickEdit}
+    emptyText={loading?'Đang tải bảng Thanh toán…':'Không có dòng hợp lệ để chỉnh.'}
+    onSave={saveQuick} saveLabel="Lưu bản nháp"/>;
   if(!report) return <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[13px] text-rose-800">Có hạng mục thiếu hoặc trùng mã. Kiểm tra dữ liệu trước khi xem hoặc tải bảng Thanh toán.</p>;
   return <section data-hnl-team-payment-preview="true" aria-label="Xem trước bảng Thanh toán" className="min-w-0 space-y-2.5 text-[13px]">
-    {quickOpen&&createPortal(<QuickEditGridModal open title="Bảng chỉnh nhanh Thanh toán" subtitle={team.name+' · '+activePeriod.split('-').reverse().join('/')+' · Chỉ lưu bản nháp'}
-      rows={quickRows} columns={quickColumns} canAddRows={false} canDeleteRows={false} requireCanonicalRows mobileKeyboardFriendly
-      onClose={()=>setQuickOpen(false)} onSave={saveQuick} saveLabel="Lưu bản nháp"/>,document.body)}
     <div data-hnl-payment-toolbar style={compactCellEditing?{display:'none'}:undefined} className="space-y-2.5 lg:flex lg:flex-nowrap lg:items-center lg:justify-between lg:gap-x-4 lg:gap-y-2 lg:space-y-0 lg:rounded-xl lg:border lg:border-indigo-100 lg:bg-indigo-50 lg:p-3">
     <div data-hnl-payment-heading className="flex min-w-0 flex-wrap items-start justify-between gap-2 rounded-xl border border-indigo-100 bg-indigo-50 p-3 text-slate-800 lg:flex-1 lg:flex-nowrap lg:items-center lg:gap-4 lg:border-0 lg:bg-transparent lg:p-0">
       <div className="min-w-0 lg:flex lg:items-center lg:gap-2.5">
@@ -147,7 +148,6 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
         <p className="mt-0.5 lg:mt-0 lg:truncate" title={team.name+' · Tạm tính'}>{team.name} · Tạm tính</p>
       </div>
       <div className="flex flex-wrap items-end justify-end gap-1.5 lg:shrink-0 lg:flex-nowrap lg:items-center">
-      <button type="button" disabled={Boolean(cellEdit)||loading} className="min-h-11 whitespace-nowrap rounded-lg border border-indigo-200 bg-white px-2.5 text-[13px] font-semibold text-indigo-700 disabled:opacity-50" onClick={()=>setQuickOpen(true)}>Bảng chỉnh nhanh</button>
       <button type="button" disabled={loading} onClick={()=>{setDate(teamRateVietnamDate());setRetry(n=>n+1);}}
         className="min-h-11 shrink-0 whitespace-nowrap rounded-lg border border-indigo-200 bg-white px-3 text-[12px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50">Tải lại giá</button>
       </div>

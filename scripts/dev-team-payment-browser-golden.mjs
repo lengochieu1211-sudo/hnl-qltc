@@ -521,7 +521,13 @@ try{
    await put('F'+active,'130.000');
    pass('Item percentage is read-only in the preview',await button('H'+active).count(),0);
 
-   await page.locator('[data-hnl-team-payment-preview]').getByRole('button',{name:'Bảng chỉnh nhanh',exact:true}).click();
+   pass('Payment preview has no duplicate quick edit button',await page.locator('[data-hnl-team-payment-preview]').getByRole('button',{name:'Bảng chỉnh nhanh',exact:true}).count(),0);
+   await page.locator('[data-hnl-team-statistics-close]').click();
+   await page.locator('[data-hnl-crew-directory-data] button').first().click();
+   await page.getByRole('menuitem',{name:'Bảng chỉnh nhanh',exact:true}).click();
+   await page.locator('[data-hnl-pc-v32-window="quick-grid"]').getByRole('button',{name:'Thanh toán',exact:true}).click();
+   const quickScope=page.locator('[data-hnl-payment-quick-scope]');
+   await quickScope.getByLabel('Kỳ thanh toán').fill('2026-12-15');
    const quickPayment=page.locator('[data-hnl-pc-v32-window="quick-grid"]');
    const qr=quickPayment.locator('tbody tr').filter({has:page.locator('input[value*="QA-R101"]')}).first();
    for(const [col,value] of [['H','=40+40%'],['D','=3/2']]){
@@ -532,8 +538,14 @@ try{
    }
    pass('Quick payment does not create new rows or remove rooms',
     [await quickPayment.getByRole('button',{name:/Thêm dòng/}).count(),await quickPayment.getByRole('button',{name:/Xóa dòng/}).count()],[0,0]);
+   pass('Dirty payment grid locks team and period',[await quickScope.getByLabel('Đội',{exact:true}).isDisabled(),await quickScope.getByLabel('Kỳ thanh toán').isDisabled()],[true,true]);
    await quickPayment.getByRole('button',{name:/Lưu bản nháp/}).click();
+   await quickScope.getByLabel('Đội',{exact:true}).waitFor({state:'visible'});
+   await quickPayment.getByRole('button',{name:'Đóng',exact:true}).click();
    await quickPayment.waitFor({state:'hidden'});
+   await action.first().click();
+   await page.locator('[data-hnl-crew-payment-tab]').click();
+   await grid.waitFor({state:'visible'});
    pass('Quick payment saves percent and quantity into the same draft',[
     (await button('H'+(active+1)).innerText()).trim(),(await button('D'+(active+1)).innerText()).trim()],['80%','1,5']);
    await button('H'+(active+1)).focus();
@@ -559,6 +571,64 @@ try{
    pass('Grand total and payable caches follow edits while keeping formulas',
     [edited['G'+find('TỔNG GIÁ TRỊ')].v,edited['G'+find('GIÁ TRỊ ĐƯỢC THANH TOÁN KỲ NÀY')].v,Boolean(edited['G'+find('GIÁ TRỊ ĐƯỢC THANH TOÁN KỲ NÀY')].f)],
     [2620000,Math.round((expectedPaid+20000-250000)/1000)*1000,true]);
+
+   // Late, isolated second team so prior single-team fixtures remain valid.
+   await page.locator('[data-hnl-team-statistics-close]').click();
+   const secondTeam={id:'TEAM-QA-SECOND',name:'Đội QA Thứ Hai',leader:'QA 2',defaultCount:2};
+   await seed(docPath('teams',secondTeam.id),secondTeam);
+   const secondRoom=room('QA-R201',6,'Đang làm');
+   const overrideTeam={teamId:secondTeam.id,assignedTeam:secondTeam.name};
+   const nested=v=>Array.isArray(v)?{arrayValue:{values:v.map(nested)}}:v&&typeof v==='object'?{mapValue:{fields:fields(v)}}:encode(v);
+   const fields=obj=>Object.fromEntries(Object.entries(obj).filter(([,v])=>v!==undefined).map(([k,v])=>[k,nested(v)]));
+   const added=await fetch(root+'/'+docPath('rooms',secondRoom.id),{method:'PATCH',headers,
+     body:JSON.stringify({fields:fields({...secondRoom,...overrideTeam,subItems:secondRoom.subItems.map(item=>({...item,...overrideTeam}))})})});
+   assert(added.ok,'Second team fixture room failed');
+   await page.getByText(secondTeam.name,{exact:true}).first().waitFor({timeout:30000});
+   await page.locator('[data-hnl-crew-directory-data] [data-hnl-action-menu-trigger]').click();
+   await page.getByRole('menuitem',{name:'Bảng chỉnh nhanh',exact:true}).click();
+   await quickPayment.getByRole('button',{name:'Thanh toán',exact:true}).click();
+   const teamPicker=quickScope.getByLabel('Đội',{exact:true});
+   const quickDate=quickScope.getByLabel('Kỳ thanh toán');
+   pass('With several teams no team is preselected',await teamPicker.inputValue(),'');
+   await quickPayment.getByText('Chọn đội để xem bảng Thanh toán.',{exact:true}).waitFor();
+   const amountCell=quickPayment.locator('tbody tr').filter({has:page.locator('input[value*="ĐÃ ỨNG KỲ TRƯỚC"]')}).locator('[data-column-key="G"]');
+   const editQuickAdvance=async(value,save)=>{
+     await amountCell.dblclick();
+     await amountCell.locator('input').fill(value);
+     await amountCell.locator('input').press('Tab');
+     if(save)await quickPayment.getByRole('button',{name:/^Lưu bản nháp/}).click();
+     else {await quickPayment.getByRole('button',{name:'Bỏ thay đổi',exact:true}).click();}
+     await page.waitForFunction(()=>!document.querySelector('[data-hnl-payment-quick-scope] select')?.disabled);
+   };
+   const currentAmount=()=>amountCell.locator('input').inputValue();
+   await teamPicker.selectOption(secondTeam.id);
+   await quickDate.fill('2026-12-15');
+   await quickPayment.locator('input[value*="QA-R201"]').first().waitFor();
+   pass('The same work label is scoped to the selected team rooms',await quickPayment.locator('input[value*="QA-R101"]').count(),0);
+   await editQuickAdvance('=30.000+4.000',true);
+   await quickDate.fill('2026-12-16');
+   await editQuickAdvance('=50.000+6.000',true);
+   await quickDate.fill('2026-12-15');
+   pass('Second team first period retains only its own advance',(await currentAmount()).replace(/\D/g,''),'34000');
+   await editQuickAdvance('90000',false);
+   pass('Discard keeps the saved advance for that team and period',(await currentAmount()).replace(/\D/g,''),'34000');
+   await teamPicker.selectOption(team.id);await quickDate.fill('2026-12-15');
+   pass('First team retains its own advance for the same period',(await currentAmount()).replace(/\D/g,''),'250000');
+   await teamPicker.selectOption(secondTeam.id);await quickDate.fill('2026-12-16');
+   pass('Second team second period is independent',(await currentAmount()).replace(/\D/g,''),'56000');
+   await quickPayment.getByRole('button',{name:'Đóng',exact:true}).click();
+   await quickPayment.waitFor({state:'hidden'});
+   await page.locator('[data-hnl-team-statistics-team-id="'+secondTeam.id+'"] button').click();
+   await page.locator('[data-hnl-crew-payment-tab]').click();
+   await grid.waitFor({state:'visible'});
+   pass('Team B preview shows the final chosen period advance',(await grid.locator('[data-hnl-payment-preview-kind="summaryInput"] [data-hnl-payment-preview-col="G"]').innerText()).trim(),'56.000');
+   const download=page.waitForEvent('download',{timeout:60000});
+   await page.locator('[data-hnl-team-statistics-excel]').click();
+   const file=await download;await file.saveAs(dir+'/payment-second-team.xlsx');
+   const excelTeamB=XLSX.read(fs.readFileSync(dir+'/payment-second-team.xlsx'),{type:'buffer'}).Sheets['Thanh Toán'];
+   const bAdvance=Object.keys(excelTeamB).find(key=>/^B\d+$/.test(key)&&String(excelTeamB[key]?.v).includes('ĐÃ ỨNG KỲ TRƯỚC'));
+   assert(bAdvance,'Advance row missing in Team B Excel');
+   pass('Team B Excel exports only the selected team and period advance',excelTeamB['G'+bAdvance.slice(1)].v,56000);
   }
   await page.locator('[data-hnl-team-statistics-close]').click();
   const configTab=page.locator('[data-hnl-nav-surface="desktop"] [data-hnl-nav-tab="config"]');

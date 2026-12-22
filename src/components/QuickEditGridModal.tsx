@@ -73,6 +73,7 @@ interface QuickEditGridModalProps {
   tabs?: Array<{ key: string; label: string }>;
   activeTab?: string;
   onTabChange?: (key: string) => void;
+  renderScopeControls?: (locked: boolean) => React.ReactNode;
 }
 
 interface DraftSnapshot {
@@ -150,6 +151,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
   tabs,
   activeTab,
   onTabChange,
+  renderScopeControls,
 }) => {
   const [draftRows, setDraftRows] = useState<QuickGridRow[]>([]);
   const [deletedRows, setDeletedRows] = useState<QuickGridRow[]>([]);
@@ -930,6 +932,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
         )}
 
         <div data-hnl-pc-v32-region="grid-toolbar" className="px-3 sm:px-4 py-2 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center gap-2">
+          {renderScopeControls?.(hasChanges || saving || Boolean(editingCellKey))}
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}

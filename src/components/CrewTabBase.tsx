@@ -1,5 +1,5 @@
 import { teamRateVietnamDate } from '../utils/projectTeamRates';
-import type { TeamAdvanceDraft } from '../utils/teamPaymentAdvance';
+import { isAdvancePeriod, type TeamAdvanceDraft } from '../utils/teamPaymentAdvance';
 import { getCrewTaskDescription } from '../utils/crewTaskDescription';
 import { TableRowNumberHeader, TableRowNumberCell } from './TableRowNumber';
 import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
@@ -784,7 +784,16 @@ export const CrewTab: React.FC<CrewTabProps> = ({
   const [showCrewReportShare, setShowCrewReportShare] = useState(false);
   const [showQuickEdit, setShowQuickEdit] = useState(false);
   const [showTeamTemplatePicker, setShowTeamTemplatePicker] = useState(false);
-  const [quickEditMode, setQuickEditMode] = useState<'logs' | 'teams'>('logs');
+  const [quickEditMode, setQuickEditMode] = useState<'logs' | 'teams' | 'payment'>('logs');
+  const [quickPaymentTeamId,setQuickPaymentTeamId]=useState('');
+  const [quickPaymentPeriod,setQuickPaymentPeriod]=useState('');
+  useEffect(()=>{
+    setShowQuickEdit(false);setQuickPaymentTeamId('');setQuickPaymentPeriod('');
+  },[projectId,currentUserUid]);
+  useEffect(()=>{
+    if(!canReadTeamPayment&&quickEditMode==='payment')setQuickEditMode('teams');
+  },[canReadTeamPayment,quickEditMode]);
+
 
   useEffect(() => {
     if (!isActive) return;
@@ -2296,6 +2305,33 @@ export const CrewTab: React.FC<CrewTabProps> = ({
     setTeams(nextTeams);
   };
 
+  const quickPaymentTeams=useMemo(()=>teams.filter(team=>!team.deletedAt&&teams.filter(item=>isTeamMatch(team.name,item)).length===1),[teams]);
+  const quickPaymentTeam=quickPaymentTeams.find(team=>team.id===quickPaymentTeamId);
+  const quickPaymentKey=quickPaymentTeam?paymentDraftKey(quickPaymentTeam.id):'';
+  const quickStat=quickPaymentTeam?allTeamStatsMap[quickPaymentTeam.id]:undefined;
+  const quickPaymentDraft=quickPaymentKey?teamAdvanceDrafts?.get(quickPaymentKey):undefined;
+  const quickPeriod=quickPaymentPeriod || quickPaymentDraft?.period || teamRateVietnamDate();
+  const switchDirectoryQuickTab=(key:string)=>{
+    if(key==='teams'){setQuickEditMode('teams');return;}
+    if(key!=='payment'||!canReadTeamPayment||!projectId||!currentUserUid)return;
+    if(!quickPaymentTeam&&quickPaymentTeams.length===1)setQuickPaymentTeamId(quickPaymentTeams[0].id);
+    setQuickEditMode('payment');
+  };
+  const quickTabs=canReadTeamPayment&&projectId&&currentUserUid?[{key:'teams',label:'Danh mục đội'},{key:'payment',label:'Thanh toán'}]:undefined;
+  const renderPaymentScope=(locked:boolean)=><div data-hnl-payment-quick-scope className="flex min-w-0 flex-wrap items-center gap-2">
+    <label className="inline-flex min-w-0 items-center gap-1.5 text-xs font-semibold">Đội
+      <select aria-label="Đội" disabled={locked} className="h-9 min-w-0 max-w-[210px] rounded-lg border border-slate-300 bg-white px-2 text-[13px]"
+        value={quickPaymentTeam?.id??''} onChange={e=>{setQuickPaymentTeamId(e.target.value);setQuickPaymentPeriod('');}}>
+        <option value="">Chọn đội</option>
+        {quickPaymentTeams.map(team=><option key={team.id} value={team.id}>{team.name}</option>)}
+      </select>
+    </label>
+    <label className="inline-flex items-center gap-1.5 text-xs font-semibold">Kỳ thanh toán
+      <input type="date" disabled={locked||!quickPaymentTeam} value={quickPeriod} className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-[13px]"
+        onChange={e=>{if(isAdvancePeriod(e.target.value))setQuickPaymentPeriod(e.target.value);}}/>
+    </label>
+    {locked&&<span className="text-[11px] text-slate-600">Lưu hoặc bỏ thay đổi trước khi chuyển đội/kỳ.</span>}
+  </div>;
   const activeQuickRows = quickEditMode === 'logs' ? crewQuickRows : teamQuickRows;
   const activeQuickColumns = quickEditMode === 'logs' ? crewQuickColumns : teamQuickColumns;
 
@@ -2776,11 +2812,11 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                   />
                 )}
 
-                <div className={canManageTeamDirectory ? 'min-w-0 sm:ml-auto' : 'col-span-2 justify-self-end sm:ml-auto'}>
+                <div data-hnl-crew-directory-data className={canManageTeamDirectory ? 'min-w-0 sm:ml-auto' : 'col-span-2 justify-self-end sm:ml-auto'}>
                   <DataManagementMenu
                     fillMobile
                     triggerLabel="Quản lý dữ liệu"
-                    onQuickEdit={quickEditEnabled ? (() => { setQuickEditMode('teams'); setShowQuickEdit(true); }) : undefined}
+                    onQuickEdit={quickEditEnabled ? (() => { setQuickPaymentTeamId(''); setQuickPaymentPeriod(''); setQuickEditMode('teams'); setShowQuickEdit(true); }) : undefined}
                     onExportEdit={() => handleExportTeamsTemplate(false)}
                     onImportFile={canImportTeams ? handleImportExcelTeams : undefined}
                     onDownloadTemplate={() => handleExportTeamsTemplate(true)}
@@ -3068,7 +3104,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                     </div>
 
                     {/* Keep at least 12px below the contact row, even when mt-auto has no spare space. */}
-                    <div className="mt-auto pt-3" data-hnl-team-statistics-action="true">
+                    <div className="mt-auto pt-3" data-hnl-team-statistics-action="true" data-hnl-team-statistics-team-id={team.id}>
                       <button
                         onClick={async () => {
                           setSelectedTeamForDetail(team);
@@ -4821,8 +4857,22 @@ export const CrewTab: React.FC<CrewTabProps> = ({
       />
       </React.Suspense>}
 
-      {quickEditEnabled && showQuickEdit && <React.Suspense fallback={null}>
-      <LazyQuickEditGridModal
+      {isActive && quickEditEnabled && showQuickEdit && <React.Suspense fallback={null}>
+      {quickEditMode==='payment'&&canReadTeamPayment ? (
+        quickPaymentTeam&&quickStat&&quickPaymentKey&&loadTeamPaymentRates ? <LazyCrewTeamPaymentPreview
+          key={JSON.stringify([quickPaymentKey,quickPeriod])}
+          team={quickPaymentTeam} teams={teams} rooms={structureScopedRooms}
+          main={quickStat.teamRoomDetails||[]} children={quickStat.teamSubItemDetails||[]}
+          projectName={projectName||'Công Trình'} loadRates={loadTeamPaymentRates} refreshKey={teamRateRefreshKey}
+          advanceDraft={{...quickPaymentDraft,amounts:quickPaymentDraft?.amounts??{},period:quickPeriod}}
+          onAdvanceDraftChange={draft=>{if(isActive&&canReadTeamPayment&&quickPaymentKey&&draft.period===quickPeriod)onTeamAdvanceDraftChange?.(quickPaymentKey,draft);}}
+          quickEdit={{tabs:quickTabs,activeTab:'payment',onTabChange:switchDirectoryQuickTab,renderScopeControls:renderPaymentScope,onClose:()=>setShowQuickEdit(false)}}/>
+        : <LazyQuickEditGridModal open title="Bảng chỉnh nhanh" tabs={quickTabs} activeTab="payment" onTabChange={switchDirectoryQuickTab}
+          renderScopeControls={renderPaymentScope} emptyText="Chọn đội để xem bảng Thanh toán."
+          rows={[]} columns={[{key:'label',label:'Hạng mục',type:'text',editable:false}]} canEdit={false} canAddRows={false} canDeleteRows={false}
+          onClose={()=>setShowQuickEdit(false)} onSave={()=>false}/>
+      ) : <LazyQuickEditGridModal
+        tabs={quickEditMode==='teams'?quickTabs:undefined} activeTab={quickEditMode} onTabChange={switchDirectoryQuickTab}
         open={showQuickEdit}
         title={quickEditMode === 'logs' ? 'Bảng chỉnh nhanh · Nhật ký quân số' : 'Bảng chỉnh nhanh · Danh mục đội'}
         subtitle={quickEditMode === 'logs'
@@ -4858,7 +4908,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
         onClose={() => setShowQuickEdit(false)}
         syncGroupColumns={quickEditMode === 'logs' ? ['date', 'teamName', 'morning', 'afternoon', 'evening'] : []}
         onSave={quickEditMode === 'logs' ? saveQuickCrewRows : saveQuickTeamRows}
-      />
+      />}
       </React.Suspense>}
 
       <CrewReportShareModal
