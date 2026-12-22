@@ -1,0 +1,48 @@
+name: HNL QLTC durable payment candidate QA
+on:
+  push:
+    branches: [qa/dev-durable-payment-20261222, qa/prod-durable-payment-20261222]
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - .github/workflows/hnl-durable-payment-candidate-20261222.yml
+permissions:
+  contents: read
+jobs:
+  durable-payment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DEV_AUTO_TEST_ENV: isolated-emulator
+      HNL_QA_RATE_SIZING_DIRECT_FIXTURE: '1'
+      VITE_APP_ENV: DEV
+      VITE_USE_FIREBASE_EMULATORS: 'true'
+      VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+      VITE_FIREBASE_EMULATOR_HOST: 127.0.0.1
+      VITE_RUNTIME_BACKEND: firebase-only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm run typecheck && npm run lint && node --experimental-strip-types scripts/team-payment-model-golden.mjs && node --experimental-strip-types scripts/payment-input-arithmetic-golden.mjs && npx tsx scripts/team-payment-excel-golden.ts && npm run test:rules
+      - run: npm install --no-save --package-lock=false playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - name: Actual app durable cell edits, reload, second device, permissions, conflict
+        run: npx -y firebase-tools@14.12.0 emulators:exec --project demo-hnl-qltc-dev --only auth,firestore "node scripts/team-payment-durable-browser.mjs"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: payment-durable-synthetic-browser-evidence
+          path: runtime-evidence/payment-persistence/
+          if-no-files-found: warn
