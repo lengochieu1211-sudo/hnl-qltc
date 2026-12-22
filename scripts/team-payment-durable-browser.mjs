@@ -86,8 +86,8 @@ try{
   await name.click();await input.fill('QA Draft - do not save');
   await input.evaluate(el=>el.blur());
   pass('Mobile project name never saves on blur',await input.inputValue(),'QA Draft - do not save');
-  pass('Both mobile name actions stay within small viewport',
-    await Promise.all([save,cancel].map(locator=>locator.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&el.offsetWidth>=34}))),[true,true]);
+  pass('Both compact mobile name actions stay within small viewport',
+    await Promise.all([save,cancel].map(locator=>locator.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&el.offsetWidth>=24&&el.offsetWidth<=30&&el.offsetHeight>=24&&el.offsetHeight<=30}))),[true,true]);
   await cancel.click();await name.getByText('QA Isolated Team Payment',{exact:true}).waitFor();
   await name.click();await input.fill('QA Renamed Synthetic');
   await save.click();await name.getByText('QA Renamed Synthetic',{exact:true}).waitFor();
