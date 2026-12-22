@@ -1,0 +1,31 @@
+/* Match the rest of the form controls; cap their desktop layout without touching touch styles. */
+@media (min-width: 1024px) {
+  [data-hnl-room-catalog-chooser="true"] { width: min(100%, 24rem); max-width: 24rem; }
+  [data-hnl-child-catalog-fields="true"] {
+    width: 100%;
+    max-width: 48rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, .6fr) minmax(0, 1fr);
+  }
+  /* Same centered, content-fit sheet geometry as app Format/Image Quality.
+     Scope it to this shared-shell consumer; phone and other sheets stay untouched. */
+  html body [data-hnl-settings-sheet="project-child-catalog"][role="dialog"] {
+    top: 50dvh;
+    bottom: auto;
+    left: 50%;
+    right: auto;
+    margin: 0;
+    width: 960px;
+    max-width: calc(100vw - 48px);
+    height: auto;
+    min-height: 0;
+    max-height: calc(100dvh - 48px);
+    transform: translate(-50%, -50%);
+  }
+  [data-hnl-settings-sheet-scrollbody="project-child-catalog"] {
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: calc(100dvh - 140px);
+  }
+  [data-hnl-settings-sheet-scrollbody="project-child-catalog"] > div { min-height: 0; }
+}

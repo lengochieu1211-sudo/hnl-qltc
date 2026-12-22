@@ -1,0 +1,279 @@
+name: HNL QLTC DEV | shared parent-form Save and Cancel (Hosting only)
+on:
+  push:
+    branches: [dev]
+    paths:
+      - .github/workflows/hnl-dev-child-form-actions-hosting-20261222.yml
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: hnl-qltc-dev-release
+  cancel-in-progress: false
+jobs:
+  dev-child-form-actions-hosting:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 85
+    if: github.event.before == '7d6391dc0fad921d5b6f24cfd2dd17e4100ec154'
+    env:
+      VITE_APP_ENV: DEV
+      VITE_RUNTIME_BACKEND: firebase-only
+      VITE_BINARY_STORAGE_PROVIDER: r2
+      VITE_R2_GATEWAY_URL: https://hnl-qltc-r2-gateway-dev.lengochieu1211.workers.dev
+      VITE_HNL_AI_ENABLED: 'true'
+      VITE_HNL_AI_GATEWAY_URL: https://hnl-qltc-ai-gateway-dev.lengochieu1211.workers.dev
+      VITE_ENABLE_LEGACY_DRIVE_READ: 'true'
+      VITE_ENABLE_LEGACY_DRIVE_WRITE: 'false'
+      VITE_ENABLE_LEGACY_LOCAL_BUSINESS_CACHE_WRITE: 'false'
+      VITE_FIRESTORE_DATABASE_ID: '(default)'
+      VITE_FIREBASE_FIRESTORE_DATABASE_ID: '(default)'
+      VITE_FIREBASE_AUTH_DOMAIN: hnl-qltc-dev.web.app
+      VITE_GIT_COMMIT: ${{ github.sha }}
+      VITE_BUILD_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Exact DEV source, scoped change allowlist and unchanged PROD ref
+        shell: bash
+        run: |
+          set -euo pipefail
+          parent=7d6391dc0fad921d5b6f24cfd2dd17e4100ec154
+          test "$GITHUB_REPOSITORY" = lengochieu1211-sudo/hnl-qltc
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF" = refs/heads/dev
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(jq -r .before "$GITHUB_EVENT_PATH")" = "$parent"
+          test "$(git rev-parse HEAD^1)" = "$parent"
+          test "$(git rev-parse HEAD^1^{tree})" = 9415cbddd1e74ea5284290b85f6f656e9017095a
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$GITHUB_SHA"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = 70f3e1f16821be5707236d297ad9d87cc840e6f1
+          git diff --name-only "$parent" HEAD | LC_ALL=C sort > "$RUNNER_TEMP/actual-ui-paths"
+          cat <<'PATHS' | LC_ALL=C sort > "$RUNNER_TEMP/expected-ui-paths"
+          .github/workflows/hnl-dev-child-form-actions-hosting-20261222.yml
+          scripts/fixtures/child-catalog-qa/findability.mjs
+          scripts/fixtures/child-catalog-qa/mounted.mjs
+          scripts/fixtures/child-catalog-qa/run.sh
+          scripts/fixtures/child-catalog-qa/save-cancel-style.mjs
+          scripts/fixtures/child-catalog-qa/view.tsx.fixture
+          src/components/ProjectChildCatalogPanel.tsx
+          src/components/RoomHighlightModal.tsx
+          src/components/WorkVolumeFormActionButton.tsx
+          src/components/WorkVolumeTab.tsx
+          src/styles/childCatalogCompact.css
+          PATHS
+          cmp "$RUNNER_TEMP/expected-ui-paths" "$RUNNER_TEMP/actual-ui-paths"
+          git diff --exit-code "$parent" HEAD -- firestore.rules storage.rules firebase.json firebase.prod.json .firebaserc package.json package-lock.json .github/dev-release-approval.json cloudflare/
+      - name: Require exact canonical DEV build and Rules certification
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          API="https://api.github.com/repos/$GITHUB_REPOSITORY/actions"
+          for i in $(seq 1 160); do
+            pending=0
+            for workflow in build.yml dev-deliverables.yml; do
+              state="$(curl --fail --silent --show-error --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$API/workflows/$workflow/runs?event=push&head_sha=$GITHUB_SHA&per_page=10" | node --input-type=module -e 'let s="";for await(const c of process.stdin)s+=c;const r=JSON.parse(s).workflow_runs.find(x=>x.head_sha===process.env.GITHUB_SHA&&x.head_branch==="dev"&&x.event==="push");process.stdout.write(!r||r.status!=="completed"?"pending":r.conclusion);')"
+              echo "Canonical $workflow for $GITHUB_SHA: $state"
+              case "$state" in success) ;; pending) pending=1 ;; *) exit 1 ;; esac
+            done
+            if [ "$pending" = 0 ]; then exit 0; fi
+            sleep 15
+          done
+          exit 1
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Exact seeded browser QA (no cloud, no credentials)
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run typecheck
+          node --import tsx scripts/project-child-current-inventory-golden.mjs
+          mkdir -p "$RUNNER_TEMP/catalog-test-deps"
+          for pkg in playwright@1.56.1 playwright-core@1.56.1 @firebase/rules-unit-testing@5.0.0; do
+            id="${pkg%@*}"
+            filename="$(npm pack "$pkg" --silent --pack-destination "$RUNNER_TEMP/catalog-test-deps")"
+            mkdir -p "node_modules/$id"
+            tar -xzf "$RUNNER_TEMP/catalog-test-deps/$filename" -C "node_modules/$id" --strip-components=1
+          done
+          node node_modules/playwright/cli.js install --with-deps chromium --only-shell
+          jar="$RUNNER_TEMP/catalog-firestore.jar"
+          curl -fsSL --retry 2 --max-time 90 'https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.19.8.jar' -o "$jar"
+          printf '9b43a6daa590678de9b7df6d68260395  %s\n' "$jar" | md5sum --check --strict -
+          FIRESTORE_EMULATOR_JAR="$jar" bash scripts/fixtures/child-catalog-qa/run.sh
+          git diff --exit-code
+      - name: Read existing Firebase DEV SDK credentials (no PROD)
+        env:
+          FIREBASE_DEV_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_HNL_QLTC_DEV }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          CREDS="$RUNNER_TEMP/hnl-dev-warehouse-trial-sa.json"
+          node -e "const a=JSON.parse(process.env.FIREBASE_DEV_SA);if(a.type!=='service_account'||a.project_id!=='hnl-qltc-dev'||!a.private_key||!a.client_email)process.exit(1)"
+          printf '%s' "$FIREBASE_DEV_SA" > "$CREDS"
+          chmod 600 "$CREDS"
+          export GOOGLE_APPLICATION_CREDENTIALS="$CREDS"
+          trap 'rm -f "$CREDS"' EXIT
+          npx --yes firebase-tools@13.35.1 apps:list WEB --project hnl-qltc-dev --json > "$RUNNER_TEMP/dev-apps.json"
+          APP_ID="$(node -e "const j=require(process.env.RUNNER_TEMP+'/dev-apps.json');const a=Array.isArray(j.result)?j.result:[];process.stdout.write(String(a.find(x=>x.platform==='WEB')?.appId||''))")"
+          test -n "$APP_ID"
+          npx --yes firebase-tools@13.35.1 apps:sdkconfig WEB "$APP_ID" --project hnl-qltc-dev --json > "$RUNNER_TEMP/dev-sdk.json"
+          node - <<'NODE'
+          const fs=require('fs');const data=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/dev-sdk.json','utf8'));
+          const keys=['apiKey','appId','messagingSenderId','projectId','storageBucket','authDomain'];const vals={};
+          function walk(v){if(!v)return;if(typeof v==='string'){try{walk(JSON.parse(v))}catch{};for(const k of keys){const m=v.match(new RegExp(k+String.raw`\s*:\s*["']([^"']+)["']`));if(m&&!vals[k])vals[k]=m[1]};return}if(Array.isArray(v)){v.forEach(walk);return}if(typeof v==='object'){for(const [k,x] of Object.entries(v)){if(keys.includes(k)&&typeof x==='string'&&!vals[k])vals[k]=x;walk(x)}}}
+          walk(data);vals.authDomain='hnl-qltc-dev.web.app';
+          if(vals.projectId!=='hnl-qltc-dev'||keys.some(k=>!vals[k]))throw Error('Missing DEV web SDK fields');
+          const names={apiKey:'VITE_FIREBASE_API_KEY',appId:'VITE_FIREBASE_APP_ID',messagingSenderId:'VITE_FIREBASE_MESSAGING_SENDER_ID',projectId:'VITE_FIREBASE_PROJECT_ID',storageBucket:'VITE_FIREBASE_STORAGE_BUCKET',authDomain:'VITE_FIREBASE_AUTH_DOMAIN'};
+          for(const [k,name] of Object.entries(names))fs.appendFileSync(process.env.GITHUB_ENV,name+'='+vals[k]+'\n');
+          NODE
+      - name: Build exact DEV assets and generate Hosting-only config
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$VITE_FIREBASE_PROJECT_ID" = hnl-qltc-dev
+          npm ci
+          npm run build
+          rm -f dist/server.cjs dist/server.cjs.map
+          ! grep -R -q 'hnl-qltc-r2-gateway\.lengochieu1211\.workers\.dev' dist/assets
+          node --input-type=module - <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          import {createHash} from 'node:crypto';
+          const b=JSON.parse(fs.readFileSync('firebase.json','utf8'));
+          assert.equal(b.hosting.public,'dist');
+          assert.ok(Array.isArray(b.hosting.headers));
+          const headers=[...b.hosting.headers,{source:'/warehouse-trial/**',headers:[{key:'Cache-Control',value:'no-store'},{key:'X-Content-Type-Options',value:'nosniff'}]}];
+          fs.writeFileSync('hnl-catalog-ui-hosting-only.json',JSON.stringify({hosting:{...b.hosting,site:'hnl-qltc-dev',headers}}));
+          const html=fs.readFileSync('dist/index.html','utf8');
+          const entryPath=html.match(/src="(\/assets\/[A-Za-z0-9_.-]+\.js)"/)?.[1];assert.ok(entryPath);
+          const js=fs.readdirSync('dist/assets').filter(x=>x.endsWith('.js'));
+          const locate=(s)=>{
+            const n=js.find(x=>fs.readFileSync('dist/assets/'+x,'utf8').includes(s));
+            assert.ok(n,'Missing compiled marker: '+s);
+            return '/assets/'+n;
+          };
+          const catalogPath=locate('Hạng mục con hiện hành');
+          const childActionsPath=locate('data-hnl-child-catalog-form-actions');
+          const roomPickerPath=locate('data-hnl-room-catalog-choice');
+          const refreshBridgePath=locate('hNLRequestSafeReloadV1');
+          const hash=(p)=>createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+          const compactCssAssets=fs.readdirSync('dist/assets').filter(x=>x.endsWith('.css')).flatMap(name=>{
+            const path='/assets/'+name, css=fs.readFileSync('dist'+path,'utf8');
+            return css.includes('data-hnl-room-catalog-chooser')&&css.includes('project-child-catalog')
+              ?[{path,sha256:hash('dist'+path)}]:[];
+          });
+          assert.ok(compactCssAssets.length,'Missing scoped catalog desktop CSS in production bundle');
+          fs.writeFileSync('dist/hnl-dev-release.json',JSON.stringify({
+            schema:1,environment:'DEV',firebaseProjectId:'hnl-qltc-dev',gitCommit:process.env.GITHUB_SHA,
+            buildId:process.env.GITHUB_RUN_ID+'-'+process.env.GITHUB_RUN_ATTEMPT,indexSha256:hash('dist/index.html'),
+            entryPath,entrySha256:hash('dist'+entryPath),catalogPath,catalogSha256:hash('dist'+catalogPath),
+            childActionsPath,childActionsSha256:hash('dist'+childActionsPath),roomPickerPath,roomPickerSha256:hash('dist'+roomPickerPath),refreshBridgePath,refreshBridgeSha256:hash('dist'+refreshBridgePath),compactCssAssets
+          },null,2));
+          NODE
+      - name: Read old live source, compare PROD public assets, clone DEV Hosting
+        env:
+          FIREBASE_DEV_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_HNL_QLTC_DEV }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$GITHUB_SHA"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = 70f3e1f16821be5707236d297ad9d87cc840e6f1
+          dir="$RUNNER_TEMP/catalog-ui-evidence"; mkdir -p "$dir"
+          for origin in https://hnl-qltc-dev.web.app https://hnl-qltc-dev.firebaseapp.com; do
+            curl --fail --silent --show-error --retry 3 "$origin/hnl-dev-release.json?catalog_ui_before=$GITHUB_SHA" > "$dir/before-${origin##*.}.json"
+            jq -e '.gitCommit=="7d6391dc0fad921d5b6f24cfd2dd17e4100ec154" and .firebaseProjectId=="hnl-qltc-dev" and .environment=="DEV"' "$dir/before-${origin##*.}.json" >/dev/null
+          done
+          cmp "$dir/before-app.json" "$dir/before-com.json"
+          curl --fail --silent --show-error --retry 3 'https://hnlqltc.web.app/' > "$RUNNER_TEMP/prod-index.html"
+          entry="$(node --input-type=module - "$RUNNER_TEMP/prod-index.html" <<'NODE'
+          import fs from 'node:fs';
+          const v=fs.readFileSync(process.argv[2],'utf8').match(/src="(\/assets\/[A-Za-z0-9_.-]+\.js)"/)?.[1];
+          if(!v)throw Error('Cannot identify public PROD entry');
+          process.stdout.write(v);
+          NODE
+          )"
+          printf '%s\n' "$entry" > "$dir/prod-entry-path.txt"
+          curl --fail --silent --show-error --retry 3 "https://hnlqltc.web.app$entry" > "$RUNNER_TEMP/prod-entry.js"
+          sha256sum "$RUNNER_TEMP/prod-index.html" "$RUNNER_TEMP/prod-entry.js" > "$dir/prod-before.sha256"
+          node -e 'const a=JSON.parse(process.env.FIREBASE_DEV_SA);if(a.type!=="service_account"||a.project_id!=="hnl-qltc-dev"||!a.private_key||!a.client_email)process.exit(1)'
+          creds="$RUNNER_TEMP/catalog-ui-dev-sa.json"; (umask 077; printf '%s' "$FIREBASE_DEV_SA" > "$creds")
+          export GOOGLE_APPLICATION_CREDENTIALS="$creds"
+          trap 'rm -f "$creds" firebase-debug.log' EXIT
+          channel="hnl-auto-backup-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          npx --yes firebase-tools@13.35.1 hosting:clone hnl-qltc-dev:live "hnl-qltc-dev:$channel" --project hnl-qltc-dev --non-interactive
+          printf '%s\n' "$channel" > "$dir/hosting-backup-channel.txt"
+          printf '%s\n' 'Old DEV Hosting cloned, no live publish attempted.' > "$dir/phase.txt"
+      - name: Retain rollback evidence before publishing
+        uses: actions/upload-artifact@v4
+        with:
+          name: HNL-DEV-CHILD-CTA-PRIOR-HOSTING-${{ github.run_id }}
+          path: ${{ runner.temp }}/catalog-ui-evidence/
+          if-no-files-found: error
+      - name: Publish Hosting only and compare exact live asset bytes on both DEV aliases
+        env:
+          FIREBASE_DEV_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_HNL_QLTC_DEV }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_refs() {
+            test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$GITHUB_SHA"
+            test "$(git ls-remote origin refs/heads/main | cut -f1)" = 70f3e1f16821be5707236d297ad9d87cc840e6f1
+          }
+          dir="$RUNNER_TEMP/catalog-ui-evidence"
+          check_refs
+          for origin in https://hnl-qltc-dev.web.app https://hnl-qltc-dev.firebaseapp.com; do
+            curl --fail --silent --show-error --retry 3 "$origin/hnl-dev-release.json?catalog_ui_recheck=$GITHUB_SHA" | cmp - "$dir/before-${origin##*.}.json"
+          done
+          node -e 'const a=JSON.parse(process.env.FIREBASE_DEV_SA);if(a.type!=="service_account"||a.project_id!=="hnl-qltc-dev"||!a.private_key||!a.client_email)process.exit(1)'
+          creds="$RUNNER_TEMP/catalog-ui-dev-sa.json"; (umask 077; printf '%s' "$FIREBASE_DEV_SA" > "$creds")
+          export GOOGLE_APPLICATION_CREDENTIALS="$creds"
+          trap 'rm -f "$creds" firebase-debug.log' EXIT
+          printf '%s\n' 'DEV Hosting publish attempted; no Rules or other resources requested.' > "$dir/phase.txt"
+          npx --yes firebase-tools@13.35.1 deploy --config hnl-catalog-ui-hosting-only.json --only hosting --project hnl-qltc-dev --non-interactive
+          verify_alias() {
+            local origin="$1" key path
+            curl --fail --silent --show-error --retry 3 "$origin/hnl-dev-release.json?catalog_ui_after=$GITHUB_SHA" > "$dir/after-${origin##*.}.json" || return 1
+            cmp "dist/hnl-dev-release.json" "$dir/after-${origin##*.}.json" || return 1
+            curl --fail --silent --show-error --retry 3 "$origin/?catalog_ui_after=$GITHUB_SHA" | cmp - dist/index.html || return 1
+            for key in entryPath catalogPath childActionsPath roomPickerPath refreshBridgePath; do
+              path="$(jq -r ".$key" dist/hnl-dev-release.json)" || return 1
+              curl --fail --silent --show-error --retry 3 "$origin$path" | cmp - "dist$path" || return 1
+            done
+            while IFS= read -r path; do
+              test -n "$path" || return 1
+              curl --fail --silent --show-error --retry 3 "$origin$path" | cmp - "dist$path" || return 1
+            done < <(jq -r '.compactCssAssets[].path' dist/hnl-dev-release.json)
+          }
+          ok=0
+          for i in $(seq 1 12); do
+            check_refs
+            if verify_alias https://hnl-qltc-dev.web.app && verify_alias https://hnl-qltc-dev.firebaseapp.com; then ok=1; break; fi
+            sleep 5
+          done
+          test "$ok" = 1
+          entry="$(cat "$dir/prod-entry-path.txt")"
+          curl --fail --silent --show-error --retry 3 'https://hnlqltc.web.app/' | cmp - "$RUNNER_TEMP/prod-index.html"
+          curl --fail --silent --show-error --retry 3 "https://hnlqltc.web.app$entry" | cmp - "$RUNNER_TEMP/prod-entry.js"
+          check_refs
+          printf '%s\n' 'Exact DEV Hosting verified on both aliases; PROD ref and public bytes unchanged. No Firebase Rules mutation.' > "$dir/phase.txt"
+      - name: Keep synthetic UI and final Hosting evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: HNL-DEV-CHILD-CTA-EVIDENCE-${{ github.run_id }}
+          path: |
+            .catalog-ui-output/
+            ${{ runner.temp }}/catalog-ui-evidence/
+          include-hidden-files: true
+          if-no-files-found: ignore

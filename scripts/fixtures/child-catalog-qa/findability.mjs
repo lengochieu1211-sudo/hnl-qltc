@@ -14,27 +14,25 @@ try {
   const page=await ctx.newPage();
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
-  await page.goto('http://127.0.0.1:4815/.catalog-ui-test/?role='+role);
+  await page.goto('http://127.0.0.1:4815/.catalog-ui-test/?layout=1&role='+role);
   const card=page.locator('[data-hnl-volume-catalog-row=PARENT]').first();
-  const entry=card.getByRole('button',{name:role==='ADMIN'?'Hạng mục con & đơn giá':'Hạng mục con',exact:true});
-  const title=card.getByText('Mẫu nhóm khung',{exact:true}).first();
-  await entry.waitFor();
-  const linkBox=await entry.boundingBox(),titleBox=await title.boundingBox();
-  assert.ok(linkBox&&titleBox&&Math.abs(linkBox.y-titleBox.y)<54,'Launcher must sit near the saved item title');
-  const entryPx=await sizes(entry,11,13,'launcher');
-  assert.match(await entry.innerText(),role==='ADMIN'?/Hạng mục con & đơn giá/:/^Hạng mục con$/);
+  const catalogTest='[data-hnl-child-catalog-entry]';
+  assert.equal(await card.locator(catalogTest).count(),role==='ADMIN'?1:0,'One action per saved main item for managers only');
   const panel=page.getByRole('dialog',{name:'Danh mục hạng mục con',exact:true});
   if(role==='ADMIN'){
-   await card.getByRole('button',{name:'Sửa hạng mục khối lượng Mẫu nhóm khung'}).click();
-   const draft=page.getByPlaceholder('Ví dụ: Trần thạch cao khung chìm');
-   await draft.fill('Tên nháp không tự lưu');
-   const edit=page.locator('[data-hnl-child-catalog-context=parent-edit]');
-   await page.screenshot({path:'.catalog-ui-output/PARENT-EDITOR-'+width+'.png'});
-   await edit.getByRole('button',{name:role==='ADMIN'?'Hạng mục con & đơn giá':'Hạng mục con',exact:true}).click();
-   await panel.getByText('Mẫu nhóm khung',{exact:true}).waitFor();
+   const entry=card.locator('[data-hnl-volume-row-actions]').getByRole('button',{name:'Hạng mục con & đơn giá',exact:true});
+   const entryPx=await sizes(entry,11,12,'launcher');
+   const ordering=card.locator('[aria-label^="Sắp xếp thứ tự hạng mục"]');
+   const orderBounds=await ordering.boundingBox(),entryBounds=await entry.boundingBox();
+   assert.ok(orderBounds&&entryBounds&&((entryBounds.y>=orderBounds.y+orderBounds.height+4)||(entryBounds.x>=orderBounds.x+orderBounds.width+8)),'Reorder and catalog controls must be spatially separate');
+   await page.screenshot({path:'.catalog-ui-output/PARENT-ACTIONS-'+width+'.png'});
+   await card.screenshot({path:'.catalog-ui-output/PARENT-ACTION-CARD-'+width+'.png'});
+   await entry.click();
    const headPx=await sizes(panel.getByRole('heading').first(),16,18,'existing shared sheet heading');
    const add=panel.getByRole('button',{name:'Thêm hạng mục con'});
    const addPx=await sizes(add,12,14,'add action');
+   await add.click({trial:true});
+   await panel.getByRole('row').filter({hasText:'Giá cũ mẫu'}).getByText(/[0-9] đ/).first().waitFor();
    await page.screenshot({path:'.catalog-ui-output/CURRENT-CHILD-LIST-'+width+'.png'});
    await add.click();
    for(const name of ['Tên','ĐVT','Đơn giá hiện hành (đ)'])await sizes(panel.getByLabel(name,{exact:true}),12,14,name);
@@ -43,13 +41,13 @@ try {
    await page.screenshot({path:'.catalog-ui-output/PARENT-CATALOG-'+width+'.png'});
    await panel.getByRole('button',{name:'Hủy',exact:true}).click();
    await panel.getByRole('button',{name:'Đóng Danh mục hạng mục con',exact:true}).click();
+   await card.getByRole('button',{name:'Sửa hạng mục khối lượng Mẫu nhóm khung'}).click();
    await page.getByRole('heading',{name:'Sửa hạng mục khối lượng',exact:true}).waitFor();
-   assert.equal(await draft.inputValue(),'Tên nháp không tự lưu');
+   assert.equal(await page.locator('[data-hnl-child-catalog-context=parent-edit]').count(),0);
    await page.getByRole('button',{name:'✕',exact:true}).first().click();
    await card.getByRole('button',{name:'Xem chi tiết'}).click();
-   await page.locator('[data-hnl-child-catalog-context=parent-detail]').getByRole('button',{name:role==='ADMIN'?'Hạng mục con & đơn giá':'Hạng mục con',exact:true}).click();
-   await panel.getByText('Mẫu nhóm khung',{exact:true}).waitFor();
-   console.log('PASS visible card/edit/detail controls and typography '+width+'px '+JSON.stringify({entryPx,headPx,addPx}));
+   assert.equal(await page.locator('[data-hnl-child-catalog-context=parent-detail]').count(),0,'Managers have no duplicate launcher in detail');
+   console.log('PASS one existing row-action launcher separate from order controls '+width+'px '+JSON.stringify({entryPx,headPx,addPx}));
    await page.goto('http://127.0.0.1:4815/.catalog-ui-test/?room=r1');
    const addStage=page.locator(mobile?'[data-hnl-room-add-subitem-mobile]':'[data-hnl-room-add-subitem-inline]').first();
    await addStage.click();
@@ -74,9 +72,19 @@ try {
    assert.equal(roomData.subItems[0].id,'stage-r1');
    assert.equal(roomData.subItems[0].workVolume,15);
    console.log('PASS '+width+'px current room suggestion + automatic matching unit, no implicit catalog ID or write');
-   const roomPickerPx=await sizes(picker,11,mobile?13:11,'room catalog chooser');
+   const styleOf=loc=>loc.evaluate(el=>{
+    const css=getComputedStyle(el);
+    return Object.fromEntries(['height','appearance','fontSize','fontWeight','lineHeight','paddingTop','paddingBottom','paddingLeft','paddingRight','borderRadius','borderWidth','borderColor','color','backgroundColor','boxShadow'].map(k=>[k,css[k]]));
+   });
+   const childStyle=await styleOf(picker),parentStyle=await styleOf(newStage.locator('xpath=ancestor::*[@data-hnl-room-category-group]').locator('[data-hnl-room-parent-category-choice]'));
+   assert.deepEqual(childStyle,parentStyle,'Main and child native selectors must use identical computed typography, box, and affordance');
+   const roomPickerPx=parseFloat(childStyle.fontSize);
    const roomBox=await picker.boundingBox();
    assert.ok(roomBox&&roomBox.x>=0&&roomBox.x+roomBox.width<=width+1,'Room chooser stays within viewport');
+   const parentWidth=await newStage.locator('xpath=ancestor::*[@data-hnl-room-category-group]').locator('[data-hnl-room-parent-category-choice]').evaluate(el=>el.getBoundingClientRect().width);
+   if(mobile)assert.ok(roomBox.width>=255,'Mobile stage choice stays comfortably wide');
+   else assert.ok(roomBox.width>=320&&roomBox.width<=385,'Desktop stage choice no longer spans the entire form column: '+roomBox.width);
+   console.log('PASS child selection width '+width+'px '+roomBox.width.toFixed(1)+'px; parent '+parentWidth.toFixed(1)+'px');
    console.log('PASS '+width+'px room catalog selector is '+roomPickerPx+'px.');
    if(!mobile){
     await page.goto('http://127.0.0.1:4815/.catalog-ui-test/?role=ADMIN');
@@ -90,12 +98,15 @@ try {
     await page.getByText('Bảng chỉnh nhanh',{exact:true}).first().click();
     const floorPicker=page.locator('[data-column-key=childCatalogChoice] select').first();
     await floorPicker.waitFor();
+    await page.screenshot({path:'.catalog-ui-output/ROOM-QUICK-GRID-'+width+'.png'});
     await sizes(floorPicker,10,13,'room spreadsheet chooser');
     console.log('PASS PC both Quick Edit additions use shared compact grid fonts.');
    }
 
   }else{
-   await entry.click();
+   await card.getByRole('button',{name:'Xem chi tiết'}).click();
+   assert.equal(await page.locator(catalogTest).count(),1);
+   await page.locator('[data-hnl-child-catalog-context=parent-detail]').getByRole('button',{name:'Hạng mục con',exact:true}).click();
    await panel.getByText(/Chỉ xem/).waitFor();
    assert.equal(await panel.getByRole('button',{name:'Thêm hạng mục con'}).count(),0);
    assert.equal(await panel.getByText(/\d+\s*đ/).count(),0);

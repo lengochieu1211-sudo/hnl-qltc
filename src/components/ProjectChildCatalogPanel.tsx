@@ -1,3 +1,4 @@
+import "../styles/childCatalogCompact.css";
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { readProjectChildCatalog, readProjectChildCatalogRates, writeProjectChildCatalog, writeProjectChildCatalogRate } from '../lib/projectChildCatalogStore';
 import { currentChildCatalogRate, type ProjectChildCatalogItem, type ProjectChildCatalogRate } from '../utils/projectChildCatalog';
@@ -9,7 +10,8 @@ import { resolveTeamRateItems, teamRateKey, type EligibleTeamRateItem, type Team
 import { Banknote } from 'lucide-react';
 import { getCurrentProjectChildInventory, type CurrentProjectChildRow } from '../utils/projectChildCatalogInventory';
 import { SettingsFeatureSheet } from './SettingsFeatureSheet';
-import { rateControlClass, rateSecondaryClass, ratePrimaryClass } from './projectRateControlClasses';
+import { rateControlClass } from './projectRateControlClasses';
+import { WorkVolumeFormActionButton, workVolumeInlineActionClass } from './WorkVolumeFormActionButton';
 export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,rooms,workVolumes,floorPlans,onRatesChanged,onOpenLegacyRates,onClose,returnFocusRef }:{
   projectId:string;parentId:string;title:string;canEdit:boolean;rooms:RoomProgressItem[];workVolumes:WorkVolume[];floorPlans:FloorPlan[];onRatesChanged?:()=>void;onOpenLegacyRates?:()=>void;onClose:()=>void;returnFocusRef?:React.RefObject<HTMLElement|null>;
 }){
@@ -137,32 +139,34 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
       </span>}
       <span role="cell" className={`break-words text-[12px] ${row.issue?'text-amber-800':'text-slate-600'}`}>{status}{row.roomRefs.size>0?' · '+row.roomRefs.size+' căn':''}</span>
       {canEdit&&<span role="cell" className="col-span-2 flex flex-wrap gap-1.5 sm:col-auto">
-       {row.catalog?<button type="button" disabled={!ready||busy||Boolean(draft)} className={rateSecondaryClass} aria-label={`Sửa ${row.name}`} onClick={()=>begin(row.catalog)}>Sửa</button>:null}
-       {!row.catalog&&editableLegacy?<button type="button" disabled={!ready||busy||Boolean(draft)} className={rateSecondaryClass} aria-label={`Sửa giá ${row.name}`} onClick={()=>beginLegacy(row)}>Sửa giá</button>:null}
-       {!row.catalog&&!row.issue&&!legacyBlocked&&row.billingKey?<button type="button" disabled={!ready||busy||Boolean(draft)} className={rateSecondaryClass} aria-label={`Đăng ký ${row.name}`} onClick={()=>beginRegistration(row)}>Đăng ký</button>:null}
+       {row.catalog?<button type="button" disabled={!ready||busy||Boolean(draft)} className={workVolumeInlineActionClass+' disabled:opacity-50'} aria-label={`Sửa ${row.name}`} onClick={()=>begin(row.catalog)}>Sửa</button>:null}
+       {!row.catalog&&editableLegacy?<button type="button" disabled={!ready||busy||Boolean(draft)} className={workVolumeInlineActionClass+' disabled:opacity-50'} aria-label={`Sửa giá ${row.name}`} onClick={()=>beginLegacy(row)}>Sửa giá</button>:null}
+       {!row.catalog&&!row.issue&&!legacyBlocked&&row.billingKey?<button type="button" disabled={!ready||busy||Boolean(draft)} className={workVolumeInlineActionClass+' disabled:opacity-50'} aria-label={`Đăng ký ${row.name}`} onClick={()=>beginRegistration(row)}>Đăng ký</button>:null}
       </span>}
      </div>;
     })}
    </div>
    {!busy&&!error&&!draft&&!inventory.rows.length&&<p className="text-[13px] text-slate-600">Chưa có hạng mục con trong các căn hoặc trong danh mục.</p>}
-   {canEdit&&!draft&&<div className="flex flex-wrap items-center gap-3">
-    <button type="button" disabled={busy||!ready} className={rateSecondaryClass} onClick={()=>begin()}>Thêm hạng mục con</button>
-    {onOpenLegacyRates&&<button type="button" disabled={busy} onClick={onOpenLegacyRates}
-      className={rateSecondaryClass}>Đơn giá cũ chưa chuyển danh mục</button>}
+   {canEdit&&!draft&&<div data-hnl-pc-v35-actions="volume-save" className="flex flex-wrap items-center gap-3 text-xs">
+    <WorkVolumeFormActionButton type="button" disabled={busy||!ready} className="min-h-[38px] px-4" onClick={()=>begin()}>Thêm hạng mục con</WorkVolumeFormActionButton>
+    {onOpenLegacyRates&&<WorkVolumeFormActionButton type="button" tone="secondary" disabled={busy} onClick={onOpenLegacyRates}
+      className="px-4">Đơn giá cũ chưa chuyển danh mục</WorkVolumeFormActionButton>}
    </div>}
    {!canEdit&&!busy&&!error&&<p className="text-[12px] leading-5 text-slate-600">Chỉ xem. Cần quyền quản lý đã xác minh của công trình để sửa danh mục và đơn giá.</p>}
    {canEdit&&draft&&<form onSubmit={save} className="grid gap-2">
+    <div data-hnl-child-catalog-fields="true" className="grid min-w-0 gap-2">
     <label className="min-w-0 text-[13px] font-semibold">Tên <input className={fieldClass} value={draft.name} maxLength={200} required disabled={!!legacyEdit||!!registration} onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
     <label className="min-w-0 text-[13px] font-semibold">ĐVT <input className={fieldClass} value={draft.unit} maxLength={50} required disabled={!!editing||!!legacyEdit||!!registration} onChange={e=>setDraft({...draft,unit:e.target.value})}/></label>
     <label className="min-w-0 text-[13px] font-semibold">Đơn giá hiện hành (đ) <input placeholder="VD: 12000*2" className={fieldClass} value={draft.amount} onChange={e=>setDraft({...draft,amount:e.target.value})}/></label>
+    </div>
     {!legacyEdit&&(legacyMatch?.conflict||legacyMatch?.shared)&&<p role="status" className="text-xs text-amber-800">Có nhiều giá lịch sử trùng tên/ĐVT. Không tự nhập giá.</p>}
     {!legacyEdit&&legacyAmount!=null&&<div className="text-xs">Giá cũ: {formatDecimal(legacyAmount)} đ
-      {currentAmount==null&&<button type="button" disabled={busy} className="ml-2 rounded border px-2 py-1"
+      {currentAmount==null&&<button type="button" disabled={busy} className={workVolumeInlineActionClass+' ml-2 inline-flex disabled:opacity-50'}
         onClick={()=>setDraft({...draft,amount:String(legacyAmount)})}>Dùng giá cũ</button>}
     </div>}
-    <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-2">
-      <button type="submit" disabled={busy||!ready} className={ratePrimaryClass}>Lưu</button>
-      <button type="button" disabled={busy} className={rateSecondaryClass} onClick={resetDraft}>Hủy</button>
+    <div data-hnl-child-catalog-form-actions="standard" data-hnl-pc-v35-actions="volume-save" className="grid grid-cols-2 gap-2 border-t border-slate-100 bg-white pt-3 text-xs">
+      <WorkVolumeFormActionButton type="button" tone="secondary" disabled={busy} onClick={resetDraft}>Hủy</WorkVolumeFormActionButton>
+      <WorkVolumeFormActionButton type="submit" disabled={busy||!ready}>Lưu</WorkVolumeFormActionButton>
     </div>
     {registration&&<p className="text-[12px] text-slate-600">Đăng ký danh mục không tự liên kết các căn cũ hoặc đổi đơn giá đã lưu.</p>}
    </form>}

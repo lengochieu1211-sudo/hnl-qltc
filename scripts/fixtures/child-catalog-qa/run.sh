@@ -20,3 +20,4 @@ for i in $(seq 1 80); do curl -fsS http://127.0.0.1:4815/.catalog-ui-test/ >/dev
 curl -fsS http://127.0.0.1:4815/.catalog-ui-test/ >/dev/null
 node "$fixture/mounted.mjs"
 node "$fixture/findability.mjs"
+REQUIRE_FORM_PARITY=true node "$fixture/save-cancel-style.mjs"

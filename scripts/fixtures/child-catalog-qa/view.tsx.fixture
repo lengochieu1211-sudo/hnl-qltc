@@ -46,7 +46,7 @@ if(new URL(location.href).searchParams.has('room-grid')){
  const rooms:any=[{id:'legacy-room',floorId:'F1',floorName:'Tầng 1',roomName:'Căn lịch sử',workCategory:'Mẫu nhóm khung',workCategoryId:'PARENT',
  workVolume:15,volumeUnit:'m²',categoryVolumes:{'Mẫu nhóm khung':15,'Nhóm khác':10},subItems:stages}];
  return <>
- <WorkVolumeTab workVolumes={[parents[0]]} floorPlans={[floor]} roomProgressList={rooms} structureConfig={{enabled:false,label:'Khu',groups:[],defaultGroupId:''}} currentProjectId="p-catalog" userRole={viewer?'VIEWER':'ADMIN'} catalogAdminEnabled={!viewer} onOpenCatalogLegacyRates={!viewer?setLegacy:undefined} onAddWorkVolume={noop} onUpdateActualVolume={noop} onDeleteWorkVolume={noop}/>
+ <WorkVolumeTab onReorderWorkVolumes={noop} workVolumes={new URLSearchParams(location.search).has("layout")?parents:[parents[0]]} floorPlans={[floor]} roomProgressList={rooms} structureConfig={{enabled:false,label:'Khu',groups:[],defaultGroupId:''}} currentProjectId="p-catalog" userRole={viewer?'VIEWER':'ADMIN'} catalogAdminEnabled={!viewer} onOpenCatalogLegacyRates={!viewer?setLegacy:undefined} onAddWorkVolume={noop} onUpdateActualVolume={noop} onDeleteWorkVolume={noop}/>
  {legacy&&<ProjectTeamRateSheet projectId="p-catalog" uid="owner" projectName="Mẫu" floorPlans={[floor]} rooms={rooms} workVolumes={parents} parentFilterId={legacy} onClose={()=>setLegacy('')}/>}
  </>;
  }

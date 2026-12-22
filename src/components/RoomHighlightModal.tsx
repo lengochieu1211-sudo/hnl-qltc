@@ -1,9 +1,9 @@
+import "../styles/childCatalogCompact.css";
 import { getCurrentRealFirebaseUser } from '../lib/firebase';
 import { readProjectChildCatalog } from '../lib/projectChildCatalogStore';
 import { linkStageToCatalog, type ProjectChildCatalogItem } from '../utils/projectChildCatalog';
 import { getCurrentProjectChildInventory } from '../utils/projectChildCatalogInventory';
 import { teamRateKey } from '../utils/projectTeamRates';
-import { rateControlClass } from './projectRateControlClasses';
 import React, { useState, useEffect } from 'react';
 import { FIREBASE_ONLY_RUNTIME } from '../config/runtimeArchitecture';
 import { buildProjectChildSuggestions } from '../utils/floorChildQuantities';
@@ -58,6 +58,8 @@ import { computeMaterialNeeds } from '../utils/materialNeedEngine';
 import { validateInventoryOutProvenance } from '../utils/linkageIntegrity';
 import { MoveOrderControls } from './MoveOrderControls';
 import { ContactMenu } from './ContactMenu';
+
+const roomWorkCategorySelectClass = 'font-black text-[13px] text-indigo-950 bg-indigo-50/80 hover:bg-indigo-100 border border-indigo-200 rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-3xs';
 
 interface RoomHighlightModalProps {
   catalogProjectId?: string;
@@ -1409,7 +1411,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     e.preventDefault();
     if(!structureReadOnly&&subItems.some(stage=>!roomItem?.subItems?.some(row=>row.id===stage.id)
        &&!stage.name.trim()&&eligibleCatalogParent(stage.category||workCategory,stage.workCategoryId))){
-      window.alert('Chọn hạng mục con trong danh sách trước khi lưu căn/phòng. Nếu chưa có, thêm tại Khối lượng → Hạng mục con & đơn giá.');
+      window.alert('Chọn hạng mục con trong danh sách trước khi lưu căn/phòng. Nếu chưa có, thêm tại Khối lượng → Sửa hạng mục chính → Hạng mục con & đơn giá.');
       return;
     }
     const countStageAfterSave = countStageAfterSaveRef.current;
@@ -2152,7 +2154,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                             }
                           }
                         }}
-                        className="w-full xl:w-auto xl:flex-1 xl:min-w-0 font-black text-[13px] text-indigo-950 bg-indigo-50/80 hover:bg-indigo-100 border border-indigo-200 rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-3xs"
+                        data-hnl-room-parent-category-choice="true" className={'w-full xl:w-auto xl:flex-1 xl:min-w-0 '+roomWorkCategorySelectClass}
                       >
                         {!activeWorkCategoryNameMap.has(catName.trim().toLocaleLowerCase('vi-VN')) && (
                           <option value="" disabled>⚠️ Đã xóa: {catName} — chọn hạng mục mới</option>
@@ -2417,10 +2419,10 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                             </div>
 
                             {useCatalogDropdown&&catalogParentId?
-                              <div className="min-w-0">
+                              <div className="min-w-0" data-hnl-room-catalog-chooser="true">
                                 <label htmlFor={`${childNameInputPrefix}-${item.id}`} className="block text-xs font-bold text-slate-700">Hạng mục con</label>
                                 <select id={`${childNameInputPrefix}-${item.id}`} aria-label="Chọn hạng mục con trong danh mục"
-                                  data-hnl-room-catalog-choice="true" className={rateControlClass+' mt-1 font-medium'}
+                                  data-hnl-room-catalog-choice="true" className={roomWorkCategorySelectClass+' mt-1 block w-full min-w-0'}
                                   disabled={quantityLocked||item.status==='Đã hoàn thành'||item.inspectionStatus==='Đạt nghiệm thu'}
                                   value={selectedChoice?.key??'__current__'}
                                   onFocus={()=>void loadCatalogParent(catalogParentId,Boolean(scopedCatalogState?.error))}
@@ -2449,7 +2451,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                 {scopedCatalogState?.loading&&<span role="status" className="block text-[12px] text-slate-600">Đang tải danh sách…</span>}
                                 {scopedCatalogState?.error&&<p className="text-[12px] text-slate-600">Chưa tải được danh sách. Chọn lại ô để thử.</p>}
                                 {scopedCatalogState&&!scopedCatalogState.loading&&!scopedCatalogState.error&&!availableChoices.length&&!item.name&&
-                                  <p className="text-[12px] text-slate-600">Chưa có mục phù hợp. Thêm ở Khối lượng → Hạng mục con &amp; đơn giá.</p>}
+                                  <p className="text-[12px] text-slate-600">Chưa có mục phù hợp. Thêm ở Khối lượng → Sửa hạng mục chính → Hạng mục con &amp; đơn giá.</p>}
                               </div>:
                             <div className="min-w-0">
                               <label htmlFor={`${childNameInputPrefix}-${item.id}`} className="block text-xs font-bold text-slate-700">

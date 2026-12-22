@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_EXECUTABLE ? {executablePath:process.env.CHROMIUM_EXECUTABLE} : {})});
+const enterCatalog=async(page,role='ADMIN')=>{
+ const row=page.locator('[data-hnl-volume-catalog-row=PARENT]').first();
+ if(role!=='ADMIN')await row.getByRole('button',{name:'Xem chi tiết'}).click();
+ await page.getByRole('button',{name:role==='ADMIN'?'Hạng mục con & đơn giá':'Hạng mục con',exact:true}).click({timeout:12000});
+};
 try{
  for(const [width,role] of [[1280,'ADMIN'],[393,'VIEWER']]){
   const ctx=await browser.newContext({viewport:{width,height:850}});
@@ -9,7 +14,7 @@ try{
   page.on('pageerror',e=>{errors.push(e.message);console.error(e.stack);});
   await ctx.route('**/*',r=>/^http:\/\/127\.0\.0\.1:(4814|4815)\//.test(r.request().url())?r.continue():r.abort());
   await page.goto('http://127.0.0.1:4815/.catalog-ui-test/?role='+role);
-  await page.getByRole('button',{name:role==='ADMIN'?'Hạng mục con & đơn giá':'Hạng mục con',exact:true}).first().click({timeout:12000});
+  await enterCatalog(page,role);
   const panel=page.getByRole('dialog',{name:'Danh mục hạng mục con',exact:true});
   if(role==='ADMIN'){
    const rawLegacy=panel.getByRole('row').filter({hasText:'Giá cũ mẫu'});
@@ -74,7 +79,7 @@ try{
    await rateGrid.getByRole('button',{name:/Lưu thay đổi.*0/}).waitFor();
    await page.waitForFunction(()=>[...document.querySelectorAll('[data-column-key=price] input')].some(x=>/^13[., ]?000$/.test(x.value)));
    await page.goto(quickUrl);
-   await page.getByRole('button',{name:role==='ADMIN'?'Hạng mục con & đơn giá':'Hạng mục con',exact:true}).first().click();
+   await enterCatalog(page,role);
    await page.getByRole('dialog',{name:'Danh mục hạng mục con'}).getByRole('row').filter({hasText:'Khung mẫu mới'}).getByText(/13[., ]?000/).waitFor();
    console.log('PASS existing Khối lượng Quick Edit price tab formula updates same catalog store');
 
@@ -136,7 +141,7 @@ try{
    }
    console.log('PASS actual room editor submits same catalog ID in two rooms, retaining stable stage IDs, old label, quantity and progress');
    await page.goto(quickUrl);
-   await page.getByRole('button',{name:'Hạng mục con & đơn giá',exact:true}).first().click();
+   await enterCatalog(page);
    const catalogPanel=page.getByRole('dialog',{name:'Danh mục hạng mục con',exact:true});
    const oldChild=catalogPanel.getByRole('row').filter({hasText:'Giá cũ mẫu'});
    await oldChild.getByRole('button',{name:'Đăng ký Giá cũ mẫu'}).click();
