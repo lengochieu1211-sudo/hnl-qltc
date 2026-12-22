@@ -25,7 +25,7 @@ try {
     if (Test-Path -LiteralPath $marker) {
       $status = (Get-Content -Raw -LiteralPath $marker).Trim()
       Write-Host "WebView2 smoke marker: $status"
-      if ($status.StartsWith('FAIL|')) { throw "Embedded WebView2 initialization failed: $status" }
+      if ($status.StartsWith('FAIL|')) { if (Test-Path (Join-Path $evidence 'rounded-corner-diagnostic.txt')) { Get-Content (Join-Path $evidence 'rounded-corner-diagnostic.txt') | Write-Host }; throw "Embedded WebView2 initialization failed: $status" }
       if ($status.StartsWith('READY|')) { break }
     }
     Start-Sleep -Milliseconds 500

@@ -1240,9 +1240,11 @@ namespace QLTCAnPhu
                     throw new InvalidOperationException("DOM_BORDER_COVERED");
                 string pixelSignature = railSmokeStep + "|" + fields[1] + "|" + fields[2] + "|" + fields[6];
                 if (pixelSignature != railSmokePixelSignature) { railSmokePixelSignature = pixelSignature; railSmokePixelAttempts = 0; return; }
-                if (!VerifyRailFixturePixels(bounds, fields) || !VerifyTransparentFixturePixel(transparentSample) || !VerifyRoundedRailGroupPixels()) {
+                bool seamOk=VerifyRailFixturePixels(bounds, fields), transparentOk=VerifyTransparentFixturePixel(transparentSample), roundedOk=VerifyRoundedRailGroupPixels();
+                if (!seamOk || !transparentOk || !roundedOk) {
                     if (++railSmokePixelAttempts < 12) return;
-                    throw new InvalidOperationException("DOM_BORDER_PIXEL_MISMATCH");
+                    SaveRailFixtureSnapshot(Environment.GetEnvironmentVariable("HNL_QLTC_WEBVIEW2_SMOKE_FILE"), "toolbar-rounded-failure.png");
+                    throw new InvalidOperationException("PIXEL_MISMATCH_seam="+seamOk+"_transparent="+transparentOk+"_rounded="+roundedOk);
                 }
                 foreach (Control control in navPanel.Controls)
                 {
@@ -1299,22 +1301,27 @@ namespace QLTCAnPhu
             try {
                 if (railGroupBounds.IsEmpty || toolbarPanel.Region == null) return false;
                 Point[] corners = { new Point(railGroupBounds.Left, railGroupBounds.Top), new Point(railGroupBounds.Right-1, railGroupBounds.Top), new Point(railGroupBounds.Left, railGroupBounds.Bottom-1), new Point(railGroupBounds.Right-1, railGroupBounds.Bottom-1) };
-                foreach (Point corner in corners) if (toolbarPanel.Region.IsVisible(corner)) return false;
+                foreach (Point corner in corners) if (toolbarPanel.Region.IsVisible(corner)) { WriteRailCornerDiagnostic("region corner visible: " + corner); return false; }
                 Point screen = toolbarPanel.PointToScreen(railGroupBounds.Location);
                 using (var bmp = new Bitmap(railGroupBounds.Width,railGroupBounds.Height))
                 using (Graphics g = Graphics.FromImage(bmp)) {
                     g.CopyFromScreen(screen, Point.Empty, bmp.Size);
                     int back=railBackdrop.ToArgb(), group=railBackground.ToArgb();
-                    if (bmp.GetPixel(0,0).ToArgb()!=back || bmp.GetPixel(bmp.Width-1,0).ToArgb()!=back || bmp.GetPixel(0,bmp.Height-1).ToArgb()!=back || bmp.GetPixel(bmp.Width-1,bmp.Height-1).ToArgb()!=back) return false;
+                    if (bmp.GetPixel(0,0).ToArgb()!=back || bmp.GetPixel(bmp.Width-1,0).ToArgb()!=back || bmp.GetPixel(0,bmp.Height-1).ToArgb()!=back || bmp.GetPixel(bmp.Width-1,bmp.Height-1).ToArgb()!=back) { WriteRailCornerDiagnostic("background expected="+back.ToString("X8")+" actual="+bmp.GetPixel(0,0).ToArgb().ToString("X8")+","+bmp.GetPixel(bmp.Width-1,0).ToArgb().ToString("X8")+","+bmp.GetPixel(0,bmp.Height-1).ToArgb().ToString("X8")+","+bmp.GetPixel(bmp.Width-1,bmp.Height-1).ToArgb().ToString("X8")); return false; }
                     int r=Math.Min(RailPixels(4),bmp.Height/3);
                     bool aa=false;
                     for (int y=0;y<r;y++) for(int x=0;x<r;x++) {
                         int color=bmp.GetPixel(x,y).ToArgb();
                         if(color!=back && color!=group) aa=true;
                     }
+                    if (!aa) WriteRailCornerDiagnostic("no intermediate AA pixel in r="+r);
                     return aa;
                 }
-            } catch { return false; }
+            } catch(Exception ex) { WriteRailCornerDiagnostic(ex.Message); return false; }
+        }
+
+        private void WriteRailCornerDiagnostic(string value) {
+            try { string marker=Environment.GetEnvironmentVariable("HNL_QLTC_WEBVIEW2_SMOKE_FILE"); if(!string.IsNullOrEmpty(marker))File.AppendAllText(Path.Combine(Path.GetDirectoryName(marker),"rounded-corner-diagnostic.txt"),value+Environment.NewLine); }catch{}
         }
 
         private bool VerifyTransparentFixturePixel(Point sample)
