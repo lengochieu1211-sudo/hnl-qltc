@@ -412,7 +412,13 @@ try{
   await editor.press('Escape');
   pass('Cancel preserves prior amount',await advanceCell.innerText(),'250,000');
   await advanceButton.dblclick();
-  await editor.fill('=520.000/0');
+  await editor.fill('=520,000/0');
+  await editor.press('Enter');
+  pass('Invalid arithmetic stays in edit mode without replacing the amount',await editor.getAttribute('aria-invalid'),'true');
+  await editor.press('Escape');
+  pass('Invalid arithmetic preserves prior amount',await advanceCell.innerText(),'250,000');
+  await advanceButton.dblclick();
+  await editor.fill('=520,000/2');
   await editor.evaluate(el=>el.blur());
   pass('Blur commits a valid payment input without extra buttons',await advanceCell.innerText(),'260,000');
   await advanceButton.focus();
