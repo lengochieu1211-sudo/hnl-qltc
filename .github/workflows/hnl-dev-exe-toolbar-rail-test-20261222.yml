@@ -1,0 +1,85 @@
+name: HNL QLTC Windows DEV TEST Option A rail toolbar
+on:
+  push:
+    branches: [qa/dev-exe-toolbar-rail-test-20261222]
+permissions:
+  contents: read
+jobs:
+  test-portable:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      QLCT_RELEASE_TAG: 6.3.0-dev-toolbar-rail-A-test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Exact isolated native TEST source
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -ne 'refs/heads/qa/dev-exe-toolbar-rail-test-20261222') { throw 'Wrong candidate branch' }
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Exact SHA mismatch' }
+          if ((git rev-parse HEAD^) -ne 'd12027dd3450c5d989dc275c83a7c311e93612a3') { throw 'Unexpected candidate base' }
+          $allowed = @('.github/workflows/hnl-dev-exe-toolbar-rail-test-20261222.yml','desktop-wrapper/DesktopWebShellForm.cs','scripts/windows-rail-toolbar-runtime-golden.ps1')
+          $actual = @(git diff --name-only HEAD^ HEAD)
+          if (Compare-Object ($allowed | Sort-Object) ($actual | Sort-Object)) { throw 'Unexpected source files' }
+          node scripts/desktop-launcher-golden.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Configure only this TEST build for DEV and separate data paths
+        shell: pwsh
+        run: |
+          $path = './desktop-wrapper/QLTCAnPhuLauncher.cs'
+          $text = Get-Content -Raw -LiteralPath $path
+          $text = $text.Replace('private const string AppBaseUrl = "https://hnlqltc.web.app/?app=desktop";', 'private const string AppBaseUrl = "https://hnl-qltc-dev.web.app/?app=desktop&env=dev";')
+          $text = $text.Replace('private const string ProductName = "HNL QLTC Desktop";', 'private const string ProductName = "HNL QLTC DEV TEST A Desktop";')
+          $text = $text.Replace('private const string HostingHealthUrl = "https://hnlqltc.web.app/";', 'private const string HostingHealthUrl = "https://hnl-qltc-dev.web.app/";')
+          $text = $text.Replace('private const string R2HealthUrl = "https://hnl-qltc-r2-gateway.lengochieu1211.workers.dev/health";', 'private const string R2HealthUrl = "https://hnl-qltc-r2-gateway-dev.lengochieu1211.workers.dev/health";')
+          $text = $text.Replace('private const string AiHealthUrl = "https://hnl-qltc-ai-gateway.lengochieu1211.workers.dev/health";', 'private const string AiHealthUrl = "https://hnl-qltc-ai-gateway-dev.lengochieu1211.workers.dev/health";')
+          $text = $text.Replace('"QLTCAnPhu"', '"QLTCAnPhuDEVToolbarRailA"')
+          $text = $text.Replace('                "HNL QLTC"'+[Environment]::NewLine+'            );', '                "HNL QLTC DEV TEST Toolbar A"'+[Environment]::NewLine+'            );')
+          # Normalize only the exact workspace-root literal even if checkout line endings differ.
+          $text = [regex]::Replace($text, '(Environment\.GetFolderPath\(Environment\.SpecialFolder\.MyDocuments\),\s*)"HNL QLTC"', '$1"HNL QLTC DEV TEST Toolbar A"')
+          $text = $text.Replace('return IsDevBuild() ? "HNL QLTC DEV" : "HNL QLTC";','return IsDevBuild() ? "HNL QLTC DEV TEST A" : "HNL QLTC";')
+          if ($text -notmatch 'https://hnl-qltc-dev\.web\.app/\?app=desktop&env=dev' -or $text -match 'https://hnlqltc\.web\.app/') { throw 'DEV URL isolation failed' }
+          if ($text -notmatch 'QLTCAnPhuDEVToolbarRailA' -or $text -notmatch 'HNL QLTC DEV TEST Toolbar A' -or $text -notmatch 'HNL QLTC DEV TEST A') { throw 'TEST profile/workspace/title isolation failed' }
+          if ($text -match 'private const string (HostingHealthUrl|R2HealthUrl|AiHealthUrl) = "https://(hnlqltc\.web\.app|hnl-qltc-r2-gateway\.lengochieu1211\.workers\.dev|hnl-qltc-ai-gateway\.lengochieu1211\.workers\.dev)') { throw 'PROD endpoint remains' }
+          [System.IO.File]::WriteAllText((Resolve-Path $path),$text,(New-Object System.Text.UTF8Encoding($true)))
+      - name: Build portable single-file DEV TEST EXE
+        shell: pwsh
+        run: ./desktop-wrapper/build-launcher.ps1
+      - name: Real Windows embedded WebView2 TEST geometry, native hit targets, compact and popup/download
+        shell: pwsh
+        run: ./scripts/windows-rail-toolbar-runtime-golden.ps1 -LauncherPath './HNL-QLTC-Windows.exe' -Channel DEV
+      - name: Windows icon fidelity
+        shell: pwsh
+        run: ./scripts/windows-icon-golden.ps1
+      - name: Mark artifact as TEST and record identity
+        shell: pwsh
+        run: |
+          Move-Item -LiteralPath './HNL-QLTC-Windows.exe' -Destination './HNL-QLTC-DEV-TEST-A-ToolbarRail.exe'
+          $file = Get-Item './HNL-QLTC-DEV-TEST-A-ToolbarRail.exe'
+          if ($file.Length -lt 4096) { throw 'Invalid portable EXE' }
+          $hash = (Get-FileHash -Algorithm SHA256 $file.FullName).Hash
+          "Commit=$env:GITHUB_SHA\nSHA256=$hash\nBytes=$($file.Length)\nChannel=DEV TEST A\nNo DEV/PROD Hosting changes" | Set-Content -LiteralPath './HNL-QLTC-DEV-TEST-A-identity.txt' -Encoding UTF8
+          Write-Host "SHA256=$hash"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HNL-QLTC-DEV-TEST-A-ToolbarRail
+          path: |
+            HNL-QLTC-DEV-TEST-A-ToolbarRail.exe
+            HNL-QLTC-DEV-TEST-A-identity.txt
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: HNL-QLTC-TEST-A-rail-runtime-evidence
+          path: |
+            webview2-runtime-evidence/**
+            icon-golden-evidence/**
+          if-no-files-found: warn
+          retention-days: 14
