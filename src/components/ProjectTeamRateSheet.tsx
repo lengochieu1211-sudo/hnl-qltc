@@ -121,7 +121,7 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
     const raw = value.trim();
     const amount = clear ? null : parseAdvanceAmount(raw,preset);
     if (!clear && !isTeamUnitRate(amount)) {
-      setMessage({text:'Nhập đơn giá VNĐ bằng số nguyên từ 0 trở lên, dùng đúng dấu tách hàng nghìn.', error:true});
+      setMessage({text:'Nhập số hoặc phép tính cho kết quả là số nguyên VNĐ từ 0 trở lên.', error:true});
       return;
     }
     if (clear && !window.confirm('Ngừng áp giá ngay? Các Excel đã tải trước đây không đổi.')) return;
@@ -147,8 +147,8 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
     {key:'category',label:'Hạng mục chính',width:165,editable:false},
     {key:'child',label:'Hạng mục con',width:190,editable:false},
     {key:'unit',label:'ĐVT',width:72,editable:false},
-    {key:'price',label:'Đơn giá (VNĐ)',width:130,type:'text',inputMode:'numeric',editable:row=>Boolean(row.canChange),
-      validate:(v,row)=>!row.canChange||String(v??'').trim()===''||isTeamUnitRate(parseAdvanceAmount(String(v),preset))?null:'Nhập giá nguyên VNĐ đúng dấu phân cách.'},
+    {key:'price',label:'Đơn giá (VNĐ)',width:130,type:'text',inputMode:'text',editable:row=>Boolean(row.canChange),
+      validate:(v,row)=>!row.canChange||String(v??'').trim()===''||isTeamUnitRate(parseAdvanceAmount(String(v),preset))?null:'Nhập số hoặc phép tính cho kết quả là số nguyên VNĐ.'},
     {key:'status',label:'Hiện hành',width:145,editable:false},
   ];
   const saveQuickRates=async(rows:QuickGridRow[],dirty:Set<string>)=>{
@@ -229,7 +229,7 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
               <div className="flex w-full min-w-0 items-end gap-1 @min-[540px]:w-[272px]">
                 <label className="min-w-0 flex-1 text-[13px] font-medium text-slate-700">
                   <span data-hnl-rate-amount-label className="block">Đơn giá (VNĐ)</span>
-                  <input autoFocus inputMode="numeric" aria-label="Đơn giá (VNĐ)" data-hnl-rate-amount className={`${control} mt-[4px] block font-bold`} value={value} onChange={e=>setValue(e.target.value)} maxLength={17} disabled={busy}/>
+                  <input autoFocus inputMode="text" aria-label="Đơn giá (VNĐ)" data-hnl-rate-amount className={`${control} mt-[4px] block font-bold`} value={value} onChange={e=>setValue(e.target.value)} maxLength={160} disabled={busy}/>
                 </label>
                 <button disabled={busy} type="submit" aria-label="Lưu đơn giá" title="Lưu đơn giá" aria-busy={busy}
                   data-hnl-inline-edit-action="save" data-hnl-rate-edit-commit className="disabled:opacity-50"><Check aria-hidden="true"/></button>

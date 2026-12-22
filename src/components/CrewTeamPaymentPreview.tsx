@@ -114,7 +114,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
   const quickColumns:QuickGridColumn[]=[
     {key:'label',label:'Dòng thanh toán',width:210,editable:false},
     ...([['B','Mô tả phát sinh',160],['C','ĐVT',68],['D','KL kỳ này',100],['E','KL lũy kế',105],['F','Đơn giá (đ)',115],['H','% căn',80],['G','Thành tiền / Đã ứng',128],['I','Thanh toán (đ)',128]] as const)
-      .map(([key,label,width]):QuickGridColumn=>({key,label,width,type:'text',inputMode:key==='F'||key==='G'?'numeric':key==='D'||key==='H'?'decimal':undefined,editable:r=>Boolean((r.cells as Record<string,TeamPaymentCell>)[key]),
+      .map(([key,label,width]):QuickGridColumn=>({key,label,width,type:'text',inputMode:'text',editable:r=>Boolean((r.cells as Record<string,TeamPaymentCell>)[key]),
         validate:(value,row)=>{
           const rule=(row.cells as Record<string,TeamPaymentCell>)[key];
           return !rule||parsePaymentCell(String(value??''),rule.type,preset).ok?null:'Giá trị không hợp lệ.';
@@ -190,8 +190,8 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
                   <input autoFocus data-hnl-payment-edit-input aria-label={'Sửa '+title} aria-invalid={cellEdit.error}
                     className={`h-9 min-w-0 w-full rounded-lg border px-2 text-base ${compactCellEditing?'':'sm:text-[13px]'} ${cellEdit.error?'border-rose-500':'border-indigo-300'}`}
                     enterKeyHint="done"
-                    inputMode={editable.type==='text'?'text':editable.type==='qty'||editable.type==='percent'?'decimal':'numeric'}
-                    maxLength={editable.type==='text'?240:30} value={cellEdit.raw}
+                    inputMode="text"
+                    maxLength={editable.type==='text'?240:160} value={cellEdit.raw}
                     onChange={e=>setCellEdit({...cellEdit,raw:e.target.value,error:false})}
                     onBlur={()=>saveCell(true)}
                     onKeyDown={e=>{if(e.nativeEvent.isComposing)return;if(e.key==='Enter'){e.preventDefault();saveCell();} if(e.key==='Escape'){e.stopPropagation();setCellEdit(null);}}}/>
