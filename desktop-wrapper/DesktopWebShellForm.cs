@@ -1117,7 +1117,14 @@ namespace QLTCAnPhu
                 path.AddArc(group.Right-d, group.Bottom-d, d, d, 0, 90);
                 path.AddArc(group.Left, group.Bottom-d, d, d, 90, 90);
                 path.CloseFigure();
-                toolbarPanel.Region = new Region(path);
+                var clipped = new Region(path);
+                // GDI's native scan conversion is asymmetric at integer boundaries;
+                // explicitly remove the four outermost physical corner pixels.
+                clipped.Exclude(new Rectangle(group.Left,group.Top,1,1));
+                clipped.Exclude(new Rectangle(group.Right-1,group.Top,1,1));
+                clipped.Exclude(new Rectangle(group.Left,group.Bottom-1,1,1));
+                clipped.Exclude(new Rectangle(group.Right-1,group.Bottom-1,1,1));
+                toolbarPanel.Region = clipped;
             }
             railClipSignature = signature;
             navPanel.Invalidate();

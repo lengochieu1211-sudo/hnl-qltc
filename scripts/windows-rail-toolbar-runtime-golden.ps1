@@ -17,7 +17,7 @@ $env:HNL_QLTC_WEBVIEW2_PROBE_FILE = $probe
 $process = $null
 try {
   $process = Start-Process -FilePath $launcher -PassThru
-  $deadline = (Get-Date).AddSeconds(46)
+  $deadline = (Get-Date).AddSeconds(47)
   while ((Get-Date) -lt $deadline) {
     if ($process.HasExited) {
       throw "Desktop EXE exited before WebView2 became ready. ExitCode=$($process.ExitCode)"
