@@ -48,7 +48,8 @@ assert.ok(eligibleTeamEquipmentVoucher(voucher('legacy',{issuePurpose:undefined}
 const ui = fs.readFileSync('src/components/CrewTabBase.tsx','utf8');
 const excel = fs.readFileSync('src/utils/excelExport.ts','utf8');
 for(const marker of [
-  "useState<'rooms' | 'materials' | 'equipment' | 'defects' | 'logs'>('rooms')",
+  "useState<CrewVoucherOrigin['tab'] | 'payment'>('rooms')",
+  "tab: 'rooms' | 'materials' | 'equipment' | 'defects' | 'logs';",
   "['rooms', 'materials', 'equipment', 'defects', 'logs'].includes(saved.tab)",
   'data-hnl-crew-equipment-tab="true"',
   'data-hnl-team-equipment-report="project-wide"',

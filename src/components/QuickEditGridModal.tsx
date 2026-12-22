@@ -322,6 +322,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
     selectionAnchorRef.current = { rowKey, columnKey };
     activeCellRef.current = { rowKey, columnKey };
     requestAnimationFrame(() => {
+      if (activeCellRef.current?.rowKey !== rowKey || activeCellRef.current?.columnKey !== columnKey) return;
       const cell = (Array.from(gridViewportRef.current?.querySelectorAll<HTMLElement>('[data-quick-grid-cell="true"]') ?? []) as HTMLElement[])
         .find((node) => node.dataset.rowKey === rowKey && node.dataset.columnKey === columnKey);
       cell?.querySelector<HTMLInputElement | HTMLSelectElement>('input,select')?.focus();
@@ -570,6 +571,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
     if (!spreadsheetSelection) return;
     const nextCell = { rowKey, columnKey };
     const key = cellKey(rowKey, columnKey);
+    setEditingCellKey(current => current === key ? current : null);
     if (event.shiftKey && selectionAnchorRef.current) {
       const range = gridRectKeys(filteredRows, columns, selectionAnchorRef.current, nextCell);
       if (range.size) setSelectedCellKeys(range);

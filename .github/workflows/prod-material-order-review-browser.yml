@@ -138,8 +138,10 @@ jobs:
               await q('precision','quantity').press('F2');
               await page.waitForFunction(()=>document.activeElement?.tagName==='INPUT'&&document.activeElement.value==='1,2340');
               await q('material','quantity').dblclick();
+              await page.waitForFunction(()=>document.activeElement?.tagName==='INPUT'&&document.activeElement.value==='=12*5');
               await value('material','quantity').fill('=12*6');
               await q('material','kgPerUnit').click();
+              await page.waitForFunction(()=>{const el=document.querySelector('[data-row-key="material"][data-column-key="quantity"] input');return el!==document.activeElement&&el?.value==='72';});
               assert.equal(await num('material','quantity'),72);
               assert.equal(await num('material','kgPerUnit'),0.03);
               await save.click();
