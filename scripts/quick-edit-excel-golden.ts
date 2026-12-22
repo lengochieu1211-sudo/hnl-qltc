@@ -262,7 +262,7 @@ assert.match(crew, /order-1 col-span-2 lg:order-none lg:col-span-1[\s\S]*aria-la
 assert.match(crew, /canOperate \? 'grid-cols-3' : 'grid-cols-2'[\s\S]*Sao chép[\s\S]*Chia sẻ[\s\S]*triggerLabel="Quản lý dữ liệu"/, 'Crew mobile must keep Copy / Share / Data Management in one compact utility row');
 assert.match(crew, /lg:grid-cols-\[220px_minmax\(0,1fr\)_minmax\(0,1fr\)_minmax\(0,1\.1fr\)_minmax\(0,1fr\)\][\s\S]*Chia sẻ báo cáo quân số[\s\S]*triggerLabel="Quản lý dữ liệu"/, 'Crew PC must preserve Date, Record, Copy, Share and Data Management on one aligned row');
 assert.doesNotMatch(crew, /crew-subtab-navigation[^\n]*lg:max-w/, 'Crew primary subtabs must remain full-width like the original layout');
-assert.match(crew, /triggerLabel="Quản lý dữ liệu"[\s\S]*onQuickEdit=\{quickEditEnabled \? \(\(\) => \{ setQuickEditMode\('teams'\); setShowQuickEdit\(true\); \}\) : undefined\}[\s\S]*reportLabel="Báo cáo chi tiết tất cả đội"/, 'Team directory must consolidate Quick Edit and Excel under the same data menu');
+assert.match(crew, /triggerLabel="Quản lý dữ liệu"[\s\S]*onQuickEdit=\{quickEditEnabled \? \(\(\) => \{ setQuickPaymentTeamId\(''\); setQuickPaymentPeriod\(''\); setQuickEditMode\('teams'\); setShowQuickEdit\(true\); \}\) : undefined\}[\s\S]*reportLabel="Báo cáo chi tiết tất cả đội"/, 'Team directory must consolidate Quick Edit and Excel under the same data menu');
 
 // Read-only sorting/filtering: different inventory kinds must never share a hidden
 // view or silently be treated as an alternative unit of the same product.
