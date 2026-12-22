@@ -672,7 +672,7 @@ try{
   const clean=await browser.newContext({viewport:{width:1440,height:900}});
   await clean.addInitScript(()=>localStorage.setItem('app_number_format_preset','dot_comma'));
   await clean.route('**/*',r=>{try{const h=new URL(r.request().url()).hostname;return ['localhost','127.0.0.1'].includes(h)?r.continue():r.abort()}catch{return r.abort()}});
-  page=await clean.newPage();page.on('dialog',async d=>d.accept());
+  page=await clean.newPage();page.on('dialog',async d=>{console.log('SYNTHETIC_DIALOG '+d.message());await d.accept()});page.on('pageerror',e=>console.log('SYNTHETIC_PAGE_ERROR '+e.message));
   await page.goto(web);await page.evaluate(async()=>{const m=await import('/src/lib/firebaseBase.ts');if(!m.FIREBASE_EMULATOR_ENABLED)throw Error('NOT_EMULATOR');await m.signInWithEmulatorTestAccount('ADMIN')});
   await page.locator('[data-hnl-auth-gate="signed-out"]').waitFor({state:'hidden',timeout:60000});
   const reauth=await page.evaluate(async()=>{const {auth}=await import('/src/lib/firebaseBase.ts');return auth.currentUser?.uid});
@@ -707,8 +707,10 @@ try{
     const scope=page.locator('[data-hnl-viewport-overlay="json-export-scope"]');
     await scope.getByRole('button',{name:/Dự án hiện tại/}).click();
     const downloadPromise=page.waitForEvent('download',{timeout:90000});
+    const failure=page.getByRole('alertdialog').filter({hasText:'Xuất JSON chưa hoàn tất'}).waitFor({timeout:90000}).then(async()=>{throw Error('JSON_EXPORT_FAILED: '+await page.locator('#json-export-progress-detail').innerText())});
+    const outcome=Promise.race([downloadPromise,failure]);
     await scope.getByRole('button',{name:'Xuất JSON',exact:true}).click();
-    const actualDownload=await downloadPromise;
+    const actualDownload=await outcome;
     const jsonPath=dir+'/team-rate-backup.json';await actualDownload.saveAs(jsonPath);
     const data=JSON.parse(fs.readFileSync(jsonPath,'utf8'));
     const records=data.teamPaymentRateBackup.projects.find(p=>p.projectId===pid).records;
@@ -803,5 +805,5 @@ try{
   await page.screenshot({path:dir+'/settings-touch-after-rate-close.png'});
  }
  report.status='PASS';
-}catch(e){report.status='FAIL';report.error=String(e?.stack||e);if(page)console.log('SYNTHETIC_UI_DIAGNOSTIC '+(await page.locator('body').innerText().catch(()=>'' )).slice(0,2500));if(page)await page.screenshot({path:dir+'/failure.png'}).catch(()=>{});throw e}
+}catch(e){report.status='FAIL';report.error=String(e?.stack||e);if(page)console.log('SYNTHETIC_UI_DIAGNOSTIC '+(await page.locator('body').innerText().catch(()=>'' )).slice(0,10000));if(page)await page.screenshot({path:dir+'/failure.png'}).catch(()=>{});throw e}
 finally{fs.writeFileSync(dir+'/report.json',JSON.stringify(report,null,2));if(browser)await browser.close();if(server)server.kill('SIGTERM')}
