@@ -27,6 +27,8 @@ export interface QuickGridColumn {
   width?: number;
   required?: boolean;
   placeholder?: string;
+  /** Multiline display for a locked description; source cell value remains available for copy. */
+  wrapReadOnly?: boolean;
   /** Allow a numeric cell to keep a safe arithmetic expression while validating/calculating its numeric result. */
   allowExpression?: boolean;
   /** Optional quantity-domain evaluator, with live row context. */
@@ -1096,7 +1098,9 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
                           onPaste={(event) => handlePaste(event, row.__rowKey, column.key)}
                           onFocus={() => { activeCellRef.current = { rowKey: row.__rowKey, columnKey: column.key }; }}
                         >
-                          {column.type === 'select' && editable ? (
+                          {column.wrapReadOnly && !editable ? (
+                            <span data-hnl-quick-wrap-label className="block min-h-8 px-2 py-1.5 text-[13px] leading-[1.35] text-slate-600 whitespace-normal [overflow-wrap:anywhere]" title={normalizeCell(value)}>{normalizeCell(value)}</span>
+                          ) : column.type === 'select' && editable ? (
                             <select
                               value={normalizeCell(value)}
                               disabled={spreadsheetSelection && editingCellKey !== key}
