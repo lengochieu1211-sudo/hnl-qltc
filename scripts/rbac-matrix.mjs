@@ -99,7 +99,11 @@ check('Project backup/restore surface is ADMIN-only', has(src.projects, 'canBack
 check('Project create/rename/delete/orphan maintenance is ADMIN-only in handlers and UI', has(src.projects, 'if (!canManage || !newProjectName.trim()) return;', 'if (!canManage || !editingProjectName.trim()) return;', 'if (!canManage || !confirmDeleteId) return;', 'if (!canManage || !orphan?.id || recoveringOrphanId) return;', 'const handleMergeDuplicateInto = async (target: ProjectInfo) => {\n    if (!canManage) return;', '{canManage && <>', '{canManage && deletedProjects.length > 0 && (', 'Fail closed on live role downgrade/account switch', 'if (!canManage || !onDriveSyncUpAll) return;', 'if (!canManage || !onDriveSyncDownAll) return;', '{hasDriveBackend && canManage && ('));
 check('Financial report fields remain ADMIN-only', has(src.pdf, 'canViewFinancials', 'hasFinancialAccess'));
 check('Project title editing remains ADMIN-only', has(src.header, "userRole === 'ADMIN'", 'Chỉ ADMIN được sửa thông tin dự án'));
-check('Project title editor snapshots current project name instead of stale default', has(src.header, 'if (!isEditingProject) setTempProjectName(projectName);', 'setTempProjectName(projectName);', 'nextName && nextName !== projectName'));
+check('Project title editor snapshots current project name instead of stale default',
+  has(src.header, 'if (!isEditingProject) setTempProjectName(projectName);') &&
+  /projectEditScope\.current\s*=\s*\{id:\s*projectId,\s*name:\s*projectName\};\s*setTempProjectName\(projectName\);\s*setIsEditingProject\(true\);/.test(src.header));
+check('Project title commit rejects empty, stale, or unauthorized edits before writing',
+  /if\s*\(\s*!scope\s*\|\|\s*scope\.id\s*!==\s*projectId\s*\|\|\s*scope\.name\s*!==\s*projectName\s*\|\|\s*userRole\s*!==\s*'ADMIN'\s*\|\|\s*!nextName\s*\)\s*return;\s*cancelProjectName\(\);\s*if\s*\(nextName\s*!==\s*projectName\)\s*setProjectName\(nextName\);/.test(src.header));
 
 // Firestore enforcement: UI bypass must still fail.
 check('Firestore has canonical ADMIN structural collection classifier', has(src.firestore, 'function isAdminOwnedStructureCollection', "name == 'work_volumes'", "name == 'floor_plans'", "name == 'rooms'", "name == 'material_norms'", "name == 'teams'", "name == 'checklist'", "name == 'settings'", "name == 'trash'"));
