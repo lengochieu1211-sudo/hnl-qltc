@@ -34,7 +34,7 @@ try {
   if (-not (Test-Path -LiteralPath $marker)) { throw 'Timed out waiting for embedded WebView2 READY marker.' }
   $final = (Get-Content -Raw -LiteralPath $marker).Trim()
   if (-not $final.StartsWith('READY|')) { throw "Unexpected WebView2 marker: $final" }
-  if ($Channel -ne 'DEV' -or $final -notmatch '\|RAIL_LAYOUT_OK\|BUTTONS_OK\|HIT_OK\|COMPACT_OK\|MENU_OK\|SEAM_ZOOM_OK\|CSS=\d+\|RAIL=0\|PID=') { throw "DEV rail toolbar layout or hit-test evidence missing: $final" }
+  if ($Channel -ne 'DEV' -or $final -notmatch '\|RAIL_LAYOUT_OK\|BUTTONS_OK\|HIT_OK\|COMPACT_OK\|MENU_OK\|SEAM_ZOOM_OK\|DOM_PIXELS_OK\|CSS=\d+\|RAIL=0\|PID=') { throw "DEV rail toolbar layout or hit-test evidence missing: $final" }
 
   $probeDeadline = (Get-Date).AddSeconds(25)
   $popupReady = $false
