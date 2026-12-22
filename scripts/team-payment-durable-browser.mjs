@@ -171,8 +171,9 @@ try{
  const workbook=XLSX.read(fs.readFileSync(dir+'/payment-reloaded.xlsx'),{type:'buffer',cellFormula:true});
  pass('All original sheets plus payment remain after reload',[workbook.SheetNames.length,workbook.SheetNames.at(-1)],[10,'Thanh Toán']);
  const ws=workbook.Sheets['Thanh Toán'];
- const rowFor=(value)=>Number(Object.keys(ws).find(k=>/^B\\d+$/.test(k)&&ws[k].v===value)?.slice(1));
+ const rowFor=(value)=>Number(Object.keys(ws).find(k=>/^B\d+$/.test(k)&&ws[k].v===value)?.slice(1));
  const detailRow=rowFor('Tầng QA / QA-R101'),extraRow=rowFor('Phát sinh thử'),itemRow=rowFor('Lắp khung'),advanceRow=rowFor('TỔNG ĐÃ ỨNG KỲ TRƯỚC');
+ assert([detailRow,extraRow,itemRow,advanceRow].every(Number.isFinite),'Missing payment rows: '+JSON.stringify(XLSX.utils.sheet_to_json(ws,{header:1})));
  pass('Excel after reload contains all persisted edited values',[ws['H'+detailRow].v,ws['D'+detailRow].v,ws['F'+itemRow].v,ws['C'+extraRow].v,ws['D'+extraRow].v,ws['F'+extraRow].v,ws['H'+extraRow].v,ws['G'+advanceRow].v],[0.5,5,125000,'m²',3,20000,0.8,250000]);
  await page.locator('[data-hnl-team-statistics-close]').click();
  await page.locator('[data-hnl-crew-directory-data] button').first().click();
