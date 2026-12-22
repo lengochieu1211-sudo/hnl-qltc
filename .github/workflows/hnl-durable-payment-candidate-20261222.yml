@@ -35,7 +35,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: npm ci
-      - run: npm run typecheck && npm run lint && node scripts/team-payment-model-golden.mjs && node scripts/payment-input-arithmetic-golden.mjs
+      - run: npm run typecheck && npm run lint && node --experimental-strip-types scripts/team-payment-model-golden.mjs && node --experimental-strip-types scripts/payment-input-arithmetic-golden.mjs && npx tsx scripts/team-payment-excel-golden.ts && npm run test:rules
       - run: npm install --no-save --package-lock=false playwright@1.55.0
       - run: npx playwright install --with-deps chromium
       - name: Actual app durable cell edits, reload, second device, permissions, conflict

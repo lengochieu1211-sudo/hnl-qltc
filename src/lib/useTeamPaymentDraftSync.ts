@@ -61,7 +61,7 @@ export function useTeamPaymentDraftSync(scope:string){
     try{
       const edits=diffPaymentDraft(expected,next);
       if(!edits.length){
-        replace(new Map(draftRef.current).set(key,{...current,period:next.period}));
+        replace(new Map<string,TeamAdvanceDraft>(draftRef.current).set(key,{...current,period:next.period}));
         return true;
       }
       if(edits.some(e=>getDraftValue(current,e.period,e.key)!==e.before))throw Error('Dữ liệu vừa được sửa trên thiết bị khác. Hãy kiểm tra lại.');
@@ -81,7 +81,7 @@ export function useTeamPaymentDraftSync(scope:string){
           latest={...latest,cells:{...latest.cells,[e.period]:cellMap}};
         }
       }
-      replace(new Map(draftRef.current).set(key,{...latest,period:next.period,history:conflict?undefined:next.history}));
+      replace(new Map<string,TeamAdvanceDraft>(draftRef.current).set(key,{...latest,period:next.period,history:conflict?undefined:next.history}));
       return true;
     }catch(e){
       if(scopeRef.current===scope)window.alert('Chưa lưu thanh toán: '+(e instanceof Error?e.message:String(e)));
