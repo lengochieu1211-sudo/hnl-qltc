@@ -10,7 +10,7 @@ import { planTeamRateRestore, rateRestoreFingerprint, readTeamRateBackup } from 
 import { decryptBackupData, isEncryptedBackup } from '../utils/cryptoUtils';
 import { restoreMissingProjectTeamRate, saveProjectTeamRate, saveProjectTeamRates, readProjectTeamRates } from '../lib/projectTeamRateStore';
 import { SettingsFeatureSheet } from './SettingsFeatureSheet';
-import { rateControlClass as control, rateSecondaryClass as secondary, rateEditIconClass as editIcon } from './projectRateControlClasses';
+import { rateControlClass as control, rateSecondaryClass as secondary, rateEditIconClass as editIcon, ratePrimaryClass as primary } from './projectRateControlClasses';
 import { getNumberFormatPreset, useFormatSettings } from '../utils/numberUtils';
 import { parseAdvanceAmount } from '../utils/teamPaymentAdvance';
 
@@ -25,7 +25,7 @@ type Props = {
 const PAGE_SIZE = 25;
 
 
-const primary = 'inline-flex min-h-11 items-center justify-center rounded-lg bg-indigo-600 px-3 text-[13px] font-semibold text-white hover:bg-indigo-700 disabled:opacity-50';
+
 
 
 

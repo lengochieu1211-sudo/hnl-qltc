@@ -1,3 +1,5 @@
+import { getCurrentProjectChildInventory, prepareCurrentProjectChildSources } from '../utils/projectChildCatalogInventory';
+import { teamRateKey } from '../utils/projectTeamRates';
 import { readProjectChildCatalogList } from '../lib/projectChildCatalogStore';
 import { linkStageToCatalog, type ProjectChildCatalogItem } from '../utils/projectChildCatalog';
 import { orderRoomCategories, orderRoomChildren } from '../utils/roomCategoryOrder';
@@ -3666,6 +3668,33 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     return()=>{active=false;};
   },[showQuickEdit,quickEditMode,canManageStructure,currentProjectId]);
 
+  const quickCatalogSources=React.useMemo(()=>quickChildCatalog?prepareCurrentProjectChildSources(roomProgressList,workVolumes,floorPlans):undefined,[quickChildCatalog,roomProgressList,workVolumes,floorPlans]);
+  const buildQuickChildChoices=(catalog:ProjectChildCatalogItem[],parentId:string)=>{
+    const {rows}=getCurrentProjectChildInventory(parentId,catalog,roomProgressList,workVolumes,floorPlans,quickCatalogSources);
+    return rows.filter(item=>!item.issue&&Boolean(item.billingKey&&item.unit));
+  };
+  const quickChoicesByParent=React.useMemo(()=> {
+    const result=new Map<string,ReturnType<typeof buildQuickChildChoices>>();
+    if(quickChildCatalog?.projectId!==currentProjectId)return result;
+    for(const parent of new Set<string>(floorQuickRows.map(row=>String(row.__catalogParentId||'')).filter(Boolean)))
+      result.set(parent,buildQuickChildChoices(quickChildCatalog.rows,parent));
+    return result;
+  },[quickChildCatalog,currentProjectId,floorQuickRows,quickCatalogSources]);
+  const childChoiceValue=(item:ReturnType<typeof buildQuickChildChoices>[number])=>item.catalog?.id??item.key;
+  const renderQuickRoomRow=(row:QuickGridRow,dirty:ReadonlySet<string>)=>{
+    if(!quickChildCatalog||!row.__catalogParentId)return row;
+    const options=quickChoicesByParent.get(String(row.__catalogParentId))??[];
+    const changed=dirty.has(row.__rowKey+'::childCatalogChoice');
+    const selected=options.find(item=>childChoiceValue(item)===row.childCatalogChoice);
+    if(changed&&selected&&!row.__subItemId)return {...row,subItemName:selected.name,subUnit:selected.unit};
+    if(!changed&&!row.childCatalogChoice&&row.__subItemId){
+      const key=teamRateKey(String(row.__catalogParentId),String(row.subItemName||''),String(row.__subOriginalUnit||''));
+      const legacy=options.find(item=>!item.catalog&&item.billingKey===key);
+      if(legacy)return {...row,childCatalogChoice:childChoiceValue(legacy)};
+    }
+    return row;
+  };
+
   const roomQuickColumns = React.useMemo<QuickGridColumn[]>(() => showQuickEdit ? [
     {
       key: 'structureGroup',
@@ -3686,20 +3715,25 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     { key: 'mainCategory', label: 'Hạng mục chính', editable: (row) => canManageStructure && Boolean(row.__canAssignCategory||row.__canReassignCategory), type: 'select', optionsForRow:row=>quickWorkCategoryOptionsByFloor.get(String(row.__floorId||''))||[], width: 230 },
     { key: 'mainVolume', label: 'Khối lượng chính', editable: row=>canManageStructure&&Boolean(row.__categoryPrimary&&row.__mainWritable), type: 'number', width: 145, allowExpression:true, resolveExpression:resolveQuickMain, syncGroupKey:row=>String(row.__categoryGroupKey||''), placeholder:'VD: S hoặc L*2.8' },
     { key: 'mainUnit', label: 'Đơn vị chính', editable:false, width:105 },
-    { key: 'subItemName', label: 'Hạng mục con', editable: canManageStructure, width: 230 },
+    { key: 'subItemName', label: 'Hạng mục con', editable:(row)=>canManageStructure&&Boolean(row.__subItemId||!quickChildCatalog?.projectId||!row.__catalogParentId), width: 230 },
     ...(quickChildCatalog?.projectId===currentProjectId ? [{
-      key:'childCatalogChoice',label:'Hạng mục con từ danh mục',type:'select' as const,width:190,
-      editable:(row:QuickGridRow)=>canManageStructure&&!!row.__subItemId&&!!row.__subWritable&&!!row.__catalogParentId,
-      optionsForRow:(row:QuickGridRow)=>[
-        {value:'',label:'Không liên kết'},
-        ...quickChildCatalog.rows.filter(item=>item.parentId===row.__catalogParentId)
-          .map(item=>({value:item.id,label:item.name+' · '+item.unit})),
-        ...(row.childCatalogChoice&&!quickChildCatalog.rows.some(item=>item.id===row.childCatalogChoice&&item.parentId===row.__catalogParentId)
-          ? [{value:String(row.childCatalogChoice),label:'Liên kết cũ cần đối chiếu'}] : []),
-      ],
+      key:'childCatalogChoice',label:'Chọn hạng mục con',type:'select' as const,width:190,
+      editable:(row:QuickGridRow)=>canManageStructure&&Boolean(row.__subItemId?row.__subWritable:row.__mainWritable)&&!!row.__catalogParentId,
+      optionsForRow:(row:QuickGridRow)=>{
+        const options=quickChoicesByParent.get(String(row.__catalogParentId))??[];
+        const actualName=String(row.subItemName||''),actualUnit=String(row.__subOriginalUnit||'');
+        const key=teamRateKey(String(row.__catalogParentId||''),actualName,actualUnit);
+        return [
+          {value:'',label:row.__subItemId?'Không liên kết':'Chọn tên và ĐVT…'},
+          ...options.filter(item=>!row.__subItemId||item.billingKey===key||childChoiceValue(item)===row.childCatalogChoice)
+            .map(item=>({value:childChoiceValue(item),label:item.name+' · '+item.unit+(item.catalog?'':' (từ căn/phòng)')})),
+          ...(row.childCatalogChoice&&!options.some(item=>childChoiceValue(item)===row.childCatalogChoice)
+            ? [{value:String(row.childCatalogChoice),label:'Liên kết cũ cần đối chiếu'}] : []),
+        ];
+      },
     }] : []),
     { key: 'subVolume', label: 'Khối lượng con', editable:row=>canManageStructure&&Boolean(row.__subWritable), type:'number', width:145, allowExpression:true, resolveExpression:resolveQuickSub, placeholder:'VD: KL*2' },
-    { key:'subUnit',label:'Đơn vị con',editable:row=>canManageStructure&&Boolean(row.__subWritable),width:125,suggestions:['Theo chính','m²','m','md','m³','Cái','Thanh','Bộ'],validate:(value,row)=>row.__subWritable&&String(value??'').trim().length>24?'Đơn vị tối đa 24 ký tự':null },
+    { key:'subUnit',label:'Đơn vị con',editable:row=>canManageStructure&&Boolean(row.__subWritable)&&!quickChildCatalog?.rows.some(item=>item.id===row.childCatalogChoice&&item.parentId===row.__catalogParentId),width:125,suggestions:['Theo chính','m²','m','md','m³','Cái','Thanh','Bộ'],validate:(value,row)=>row.__subWritable&&String(value??'').trim().length>24?'Đơn vị tối đa 24 ký tự':null },
     { key: 'subTeamName', label: 'Đội thi công hạng mục phụ', editable: canManageStructure, type: 'select', options: quickTeamOptions, width: 190 },
     { key: 'progress', label: 'Tiến độ', editable: canManageStructure, type: 'select', options: ['Chưa làm', 'Đang làm', 'Đã hoàn thành'], width: 135 },
     {
@@ -3715,7 +3749,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     },
     { key: 'targetDate', label: 'Hạn hoàn thành', editable: canManageStructure, type: 'date', width: 135 },
     { key: 'defectCount', label: 'Defect', editable: false, type: 'number', width: 85 },
-  ] : [], [quickChildCatalog,currentProjectId,showQuickEdit, canManageStructure, normalizedStructureConfig.enabled, normalizedStructureConfig.label, quickStructureGroupOptions, quickWorkCategoryOptionsByFloor, quickTeamOptions]);
+  ] : [], [quickChildCatalog,quickChoicesByParent,currentProjectId,showQuickEdit, canManageStructure, normalizedStructureConfig.enabled, normalizedStructureConfig.label, quickStructureGroupOptions, quickWorkCategoryOptionsByFloor, quickTeamOptions]);
 
   const defectQuickColumns = React.useMemo<QuickGridColumn[]>(() => showQuickEdit ? [
     { key: 'structureGroup', label: normalizedStructureConfig.label || 'Khu/Khối', editable: false, width: 145 },
@@ -3883,6 +3917,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         Object.assign(next,applyRoomGridQuantities(next,quickFloorById.get(existing.floorId),workVolumes,quantityEdits));
       }
 
+      let childSelectionChanged=false,addedFromChoice=false;
       allRows.forEach((row) => {
         const subId = String(row.__subItemId || '').trim();
         const rowDirty = Array.from(dirtyCellKeys).some((key) => key.startsWith(`${row.__rowKey}::`));
@@ -3890,6 +3925,24 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         let sub = subId ? next.subItems?.find((item) => item.id === subId) : undefined;
         const name = String(row.subItemName || '').trim();
         if (!sub && subId)throw Error('Hạng mục con đã thay đổi. Mở lại bảng.');
+        const choiceDirty=dirtyCellKeys.has(row.__rowKey+'::childCatalogChoice');
+        const selectedId=choiceDirty?String(row.childCatalogChoice||''):'';
+        const choiceParent=choiceDirty?resolveRoomQuantityGroup(existing,String(row.__category||''),workVolumes,sub).workCategoryId:undefined;
+        if(choiceDirty&&(!choiceParent||choiceParent!==row.__catalogParentId||
+          lockedRoomIds.has(existing.id)||isRoomQuantityLocked(existing,sub)||!(sub?row.__subWritable:row.__mainWritable)))
+          throw Error('Phòng hoặc hạng mục bị khóa, đã nghiệm thu hoặc đổi mã chính.');
+        const choice=selectedId&&choiceParent?buildQuickChildChoices(freshCatalog,choiceParent).find(item=>childChoiceValue(item)===selectedId):undefined;
+        if(selectedId&&!choice)throw Error('Không còn mục con và ĐVT đã chọn; mở lại bảng.');
+        if(!sub&&choice){
+          const category=String(row.__category||mainCategory);
+          if((existing.subItems||[]).some(stage=>resolveRoomQuantityGroup(existing,stage.category||existing.workCategory||'',workVolumes,stage).workCategoryId===choiceParent))
+            throw Error('Hạng mục chính đã có một dòng con. Mở Nghiệm thu căn để thêm dòng mới.');
+          sub={id:createEntityId('sub-custom'),name:choice.catalog?.originName||choice.name,volumeUnit:choice.unit,
+            category,workCategoryId:choiceParent,status:'Chưa làm',inspectionStatus:'Chưa nghiệm thu',...(choice.catalog?{childCatalogId:choice.catalog.id}:{})};
+          next.subItems=[...(next.subItems||[]),sub];
+          childSelectionChanged=true;addedFromChoice=true;
+          return;
+        }
         if (!sub && (!name || !dirtyCellKeys.has(row.__rowKey+'::subItemName'))) return;
         if (!sub) {
           const category=categoryDirty?mainCategory:String(row.__category||mainCategory);
@@ -3905,19 +3958,15 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
           };
           next.subItems = [...(next.subItems || []), sub];
         }
-        if(dirtyCellKeys.has(row.__rowKey+'::childCatalogChoice')){
-          if(!row.__subWritable || lockedRoomIds.has(existing.id) || isRoomQuantityLocked(existing,sub))
-            throw Error('Hạng mục bị khóa hoặc đã nghiệm thu.');
-          const choice=String(row.childCatalogChoice||'');
-          const parent=resolveRoomQuantityGroup(existing,String(row.__category||''),workVolumes,sub).workCategoryId;
-          if(!parent||parent!==row.__catalogParentId)throw Error('Hạng mục chính đã đổi; không thể lưu liên kết cũ.');
-          if(choice){
-            const item=freshCatalog.find(entry=>entry.id===choice&&entry.parentId===parent&&!entry.archived);
-            if(!item)throw Error('Không còn hạng mục con này trong danh mục của hạng mục chính.');
-            const linked=linkStageToCatalog(sub,parent,item,true);
-            sub.childCatalogId=linked.childCatalogId;
-            sub.workCategoryId=parent;
-          }else delete sub.childCatalogId;
+        if(choiceDirty){
+          if(choice?.catalog){
+            const linked=linkStageToCatalog(sub,choiceParent!,choice.catalog,true);
+            if(sub.childCatalogId!==linked.childCatalogId){sub.childCatalogId=linked.childCatalogId;sub.workCategoryId=choiceParent;childSelectionChanged=true;}
+          }else if(choice){
+            // A legacy option only describes the same existing stage; selecting it is not a rename or detach.
+            if(sub.childCatalogId||teamRateKey(choiceParent,sub.name,sub.volumeUnit)!==choice.billingKey)
+              throw Error('Tên/ĐVT của dòng đã lưu khác. Không tự đổi khối lượng hay liên kết.');
+          }else if(sub.childCatalogId){delete sub.childCatalogId;childSelectionChanged=true;}
         }
         if(sub.childCatalogId&&(dirtyCellKeys.has(row.__rowKey+'::subItemName')||dirtyCellKeys.has(row.__rowKey+'::subUnit')))
           throw Error('Bỏ liên kết danh mục và lưu riêng trước khi đổi tên hoặc ĐVT con.');
@@ -3938,8 +3987,9 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         if(dirtyCellKeys.has(row.__rowKey+'::targetDate'))sub.targetDate = String(row.targetDate || '').trim() || undefined;
       });
 
+      if(childLinkRows.length&&!childSelectionChanged)return;
       const operational = next.subItems || [];
-      if(changedForRoom.some(row=>['progress','inspection','subItemName'].some(key=>dirtyCellKeys.has(row.__rowKey+'::'+key))))next.inspectionStatus = operational.length > 0
+      if(addedFromChoice||changedForRoom.some(row=>['progress','inspection','subItemName'].some(key=>dirtyCellKeys.has(row.__rowKey+'::'+key))))next.inspectionStatus = operational.length > 0
         ? operational.every((item) => item.inspectionStatus === 'Đạt nghiệm thu')
           ? 'Đạt nghiệm thu'
           : operational.some((item) => item.inspectionStatus === 'Chưa đạt (Cần sửa)')
@@ -3961,9 +4011,11 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       const verified=await readProjectChildCatalogList(currentProjectId,uid);
       for(const row of childLinkRows){
         if(!row.childCatalogChoice)continue;
-        const old=freshCatalog.find(item=>item.id===row.childCatalogChoice&&item.parentId===row.__catalogParentId);
-        const next=verified.find(item=>item.id===row.childCatalogChoice&&item.parentId===row.__catalogParentId&&!item.archived);
-        if(!old||!next||old.revision!==next.revision)throw Error('Danh mục vừa đổi. Mở lại bảng trước khi lưu.');
+        const parent=String(row.__catalogParentId||'');
+        const old=buildQuickChildChoices(freshCatalog,parent).find(item=>childChoiceValue(item)===row.childCatalogChoice);
+        const next=buildQuickChildChoices(verified,parent).find(item=>childChoiceValue(item)===row.childCatalogChoice);
+        if(!old||!next||old.billingKey!==next.billingKey||old.catalog?.revision!==next.catalog?.revision)
+          throw Error('Danh mục vừa đổi. Mở lại bảng trước khi lưu.');
       }
     }
     if(childLinkRows.length&&quickCatalogScopeRef.current.projectId!==currentProjectId)throw Error('Dự án đã thay đổi.');
@@ -11243,6 +11295,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         onTabChange={(key) => setQuickEditMode(key as 'rooms' | 'defects')}
         columns={quickEditMode === 'rooms' ? roomQuickColumns : defectQuickColumns}
         rows={quickEditMode === 'rooms' ? floorQuickRows : defectQuickRows}
+        presentRow={quickEditMode==='rooms'?renderQuickRoomRow:undefined}
         requireCanonicalRows
         scopeFilters={quickScopeFilters}
         getCellActions={quickEditMode==='rooms'?quickStructureActions:undefined}

@@ -1598,7 +1598,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
 
       {quickEditEnabled && showQuickEdit && <React.Suspense fallback={null}>
       {volumeQuickTab==='catalog-rates' && catalogAdminEnabled && hasStructureManageAccess && hasFinancialAccess && currentProjectId
-        ? <ProjectChildRateQuickGrid projectId={currentProjectId} workVolumes={workVolumes}
+        ? <ProjectChildRateQuickGrid projectId={currentProjectId} workVolumes={workVolumes} rooms={roomProgressList} floorPlans={floorPlans}
             onTabChange={setVolumeQuickTab} onRatesChanged={onCatalogRatesChanged} onClose={closeVolumeQuickEdit} />
         : <LazyQuickEditGridModal
         open={showQuickEdit}
@@ -2116,7 +2116,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
 
       {isActive&&currentProjectId&&catalogParent&&<div key={currentProjectId+'|'+(catalogParent.workCategoryId||catalogParent.id)}><ProjectChildCatalogPanel
         projectId={currentProjectId} parentId={catalogParent.workCategoryId||catalogParent.id}
-        title={catalogParent.title} rooms={roomProgressList} returnFocusRef={catalogReturnFocus} onRatesChanged={onCatalogRatesChanged} canEdit={catalogAdminEnabled&&hasStructureManageAccess}
+        title={catalogParent.title} rooms={roomProgressList} workVolumes={workVolumes} floorPlans={floorPlans} returnFocusRef={catalogReturnFocus} onRatesChanged={onCatalogRatesChanged} canEdit={catalogAdminEnabled&&hasStructureManageAccess}
         onOpenLegacyRates={onOpenCatalogLegacyRates?()=>{
           onOpenCatalogLegacyRates(catalogParent.workCategoryId||catalogParent.id);
           setCatalogParent(undefined);
