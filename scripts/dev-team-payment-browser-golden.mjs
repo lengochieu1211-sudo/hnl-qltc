@@ -596,7 +596,7 @@ try{
      await amountCell.dblclick();
      await amountCell.locator('input').fill(value);
      await amountCell.locator('input').press('Tab');
-     if(save)await quickPayment.getByRole('button',{name:'Lưu bản nháp',exact:true}).click();
+     if(save)await quickPayment.getByRole('button',{name:/^Lưu bản nháp/}).click();
      else {await quickPayment.getByRole('button',{name:'Bỏ thay đổi',exact:true}).click();}
      await page.waitForFunction(()=>!document.querySelector('[data-hnl-payment-quick-scope] select')?.disabled);
    };
