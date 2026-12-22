@@ -204,6 +204,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
   const [showDetailRoomPicker, setShowDetailRoomPicker] = useState(false);
   const [showDetailTeamPicker, setShowDetailTeamPicker] = useState(false);
   const [showQuickEdit, setShowQuickEdit] = useState(false);
+  const closeVolumeQuickEdit = () => { setVolumeQuickTab('volume'); setShowQuickEdit(false); };
 
   useEffect(() => {
     if (!isActive) return;
@@ -1142,7 +1143,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
             <DataManagementMenu
               fillMobile
               triggerLabel="Quản lý dữ liệu"
-              onQuickEdit={quickEditEnabled ? (() => {setVolumeQuickTab('volume');setShowQuickEdit(true);}) : undefined}
+              onQuickEdit={quickEditEnabled ? (() => setShowQuickEdit(true)) : undefined}
               onExportEdit={() => import('../utils/excelExport').then(({ exportWorkVolumesTemplate }) => exportWorkVolumesTemplate(workVolumes, projectName, hasFinancialAccess))}
               onImportFile={hasStructureManageAccess ? handleImportExcelWorkVolumes : undefined}
               onDownloadTemplate={() => import('../utils/excelExport').then(({ exportWorkVolumesTemplate }) => exportWorkVolumesTemplate([], projectName, hasFinancialAccess))}
@@ -1589,7 +1590,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
       {quickEditEnabled && showQuickEdit && <React.Suspense fallback={null}>
       {volumeQuickTab==='catalog-rates' && catalogAdminEnabled && hasStructureManageAccess && hasFinancialAccess && currentProjectId
         ? <ProjectChildRateQuickGrid projectId={currentProjectId} workVolumes={workVolumes}
-            onTabChange={setVolumeQuickTab} onRatesChanged={onCatalogRatesChanged} onClose={()=>setShowQuickEdit(false)} />
+            onTabChange={setVolumeQuickTab} onRatesChanged={onCatalogRatesChanged} onClose={closeVolumeQuickEdit} />
         : <LazyQuickEditGridModal
         open={showQuickEdit}
         tabs={catalogAdminEnabled&&hasStructureManageAccess&&hasFinancialAccess?[{key:'volume',label:'Khối lượng'},{key:'catalog-rates',label:'Đơn giá hạng mục con'}]:undefined}
@@ -1615,7 +1616,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
           unitPrice: 0,
           dueDate: '',
         })}
-        onClose={() => setShowQuickEdit(false)}
+        onClose={closeVolumeQuickEdit}
         onSave={saveQuickEditRows}
       />}
       </React.Suspense>}

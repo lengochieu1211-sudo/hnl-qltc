@@ -1279,7 +1279,7 @@ service cloud.firestore {
       }
 
       match /{collectionName}/{recordId} {
-        allow read: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'team_payment_rates' && collectionName != 'work_child_catalog' && collectionName != 'work_child_catalog_rates' && collectionName != 'work_child_catalog_registry' && collectionName != 'team_payment_cells' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts' && collectionName != 'warehouse_incoming'
+        allow read: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && !(collectionName in ['members', 'memberContacts', 'conversations', 'inventory_balances', 'work_volume_financials', 'team_payment_rates', 'work_child_catalog', 'work_child_catalog_rates', 'work_child_catalog_registry', 'team_payment_cells', 'equipment_catalog', 'warehouse_incoming']) && collectionName != 'warehouse_order_drafts'
           && isMember(projectId)
           && (collectionName != 'trash' || canAdminOperate(projectId))
           && (collectionName != 'work_volumes' || !('unitPrice' in resource.data) || isAdmin(projectId));
@@ -1291,7 +1291,7 @@ service cloud.firestore {
         allow create: if (collectionName != 'inventory'
             || !('warehouseTransferId' in request.resource.data)
             || request.resource.data.get('sourceType', '') != 'project-transfer-in')
-          && collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'team_payment_rates' && collectionName != 'work_child_catalog' && collectionName != 'work_child_catalog_rates' && collectionName != 'work_child_catalog_registry' && collectionName != 'team_payment_cells' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts' && collectionName != 'warehouse_incoming'
+          && collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && !(collectionName in ['members', 'memberContacts', 'conversations', 'inventory_balances', 'work_volume_financials', 'team_payment_rates', 'work_child_catalog', 'work_child_catalog_rates', 'work_child_catalog_registry', 'team_payment_cells', 'equipment_catalog', 'warehouse_incoming']) && collectionName != 'warehouse_order_drafts'
           && !isLegacyReadOnlyCollection(collectionName)
           && (collectionName != 'floor_plans' || floorGroupIsNotDeleting(projectId))
           && (collectionName != 'work_volumes' || !('unitPrice' in request.resource.data))
@@ -1306,7 +1306,7 @@ service cloud.firestore {
             ))
           )
           && (!isCoreBusinessCollection(collectionName) || coreCreateLifecycleIsValid(recordId));
-        allow update: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'team_payment_rates' && collectionName != 'work_child_catalog' && collectionName != 'work_child_catalog_rates' && collectionName != 'work_child_catalog_registry' && collectionName != 'team_payment_cells' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts' && collectionName != 'warehouse_incoming'
+        allow update: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && !(collectionName in ['members', 'memberContacts', 'conversations', 'inventory_balances', 'work_volume_financials', 'team_payment_rates', 'work_child_catalog', 'work_child_catalog_rates', 'work_child_catalog_registry', 'team_payment_cells', 'equipment_catalog', 'warehouse_incoming']) && collectionName != 'warehouse_order_drafts'
           && !isLegacyReadOnlyCollection(collectionName)
           && (collectionName != 'inventory' || !('warehouseTransferId' in resource.data))
           && (collectionName != 'floor_plans' || floorGroupIsNotDeleting(projectId))
@@ -1322,7 +1322,7 @@ service cloud.firestore {
             ))
           )
           && (!isCoreBusinessCollection(collectionName) || (coreIdentityUpdateIsValid(recordId) && lifecycleUpdateIsMonotonic()));
-        allow delete: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'team_payment_rates' && collectionName != 'work_child_catalog' && collectionName != 'work_child_catalog_rates' && collectionName != 'work_child_catalog_registry' && collectionName != 'team_payment_cells' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts' && collectionName != 'warehouse_incoming'
+        allow delete: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && !(collectionName in ['members', 'memberContacts', 'conversations', 'inventory_balances', 'work_volume_financials', 'team_payment_rates', 'work_child_catalog', 'work_child_catalog_rates', 'work_child_catalog_registry', 'team_payment_cells', 'equipment_catalog', 'warehouse_incoming']) && collectionName != 'warehouse_order_drafts'
           && canAdminOperate(projectId)
           && (collectionName != 'inventory' || !('warehouseTransferId' in resource.data))
           && !isCoreBusinessCollection(collectionName);

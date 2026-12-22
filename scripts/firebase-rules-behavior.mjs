@@ -1369,6 +1369,8 @@ try {
   };
   await expectAllowed('EDITOR saves own crew Trash receipt after tombstone', () => setDoc(ownCrewReceiptRef, ownCrewReceipt));
   await expectAllowed('EDITOR can retry the same immutable crew Trash receipt', () => setDoc(ownCrewReceiptRef, ownCrewReceipt));
+  await expectDenied('EDITOR crew Trash receipt access does not grant private catalog price', () => getDocFromServer(catalogRate));
+  await expectDenied('EDITOR crew Trash receipt access does not grant private catalog registry', () => getDocFromServer(catalogClaim));
   await expectDenied('EDITOR cannot read protected own crew receipt', () => getDoc(ownCrewReceiptRef));
   await expectDenied('EDITOR cannot forge another crew Trash receipt', () => setDoc(doc(db, 'projects', pid, 'trash', 'TRASH-EDITOR-FORGED'), {
     ...ownCrewReceipt, id: 'TRASH-EDITOR-FORGED',
