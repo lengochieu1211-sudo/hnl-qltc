@@ -296,7 +296,9 @@ assert(crewUiForPc.includes('statusTextStr = "Đã hoàn thành";') && !crewUiFo
 const roomHighlightUiForPc = read('src/components/RoomHighlightModal.tsx');
 const photoAttachmentUiForPc = read('src/components/PhotoAttachmentPicker.tsx');
 assert(
-  crewUiForPc.includes('handleLogSubmit} className="flex-1 min-h-0 p-4 lg:p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 overflow-y-auto overscroll-contain'),
+  crewUiForPc.includes('onSubmit={handleLogSubmit} className="flex min-h-0 flex-1 flex-col"') &&
+  crewUiForPc.includes('data-hnl-form-content-scroll="crew-log" className="min-h-0 flex-1 overflow-y-auto overscroll-contain') &&
+  crewUiForPc.includes('grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4'),
   'PC crew log must use the fourth column for Khu/Khối and keep the body scrollable inside the viewport'
 );
 assert(
@@ -309,7 +311,8 @@ assert(
 );
 assert(
   crewUiForPc.includes('max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)]')
-    && crewUiForPc.includes('flex-1 min-h-0 p-4 lg:p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4')
+    && crewUiForPc.includes('data-hnl-form-content-scroll="crew-log" className="min-h-0 flex-1 overflow-y-auto overscroll-contain') &&
+    crewUiForPc.includes('data-hnl-pc-v35-actions="crew-save" className="flex shrink-0')
     && !crewUiForPc.includes('overflow-y-auto max-h-[80vh]'),
   'Crew add/edit modal must fit the real viewport height and scroll only its body on laptop/EXE'
 );

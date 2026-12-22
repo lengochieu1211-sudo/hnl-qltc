@@ -1,4 +1,6 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import { createPortal } from 'react-dom';
+import { fitViewerImage } from '../utils/imageViewerFit';
 import { X, ZoomIn, ZoomOut, RotateCcw, RotateCw, Download, Share2, Loader2 } from 'lucide-react';
 import { saveBlobToDownloads } from '../utils/fileExport';
 import { sharePreparedContent } from '../utils/shareUtils';
@@ -33,6 +35,9 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
   const [mediaAction, setMediaAction] = useState<'download' | 'share' | null>(null);
   const [mediaActionMessage, setMediaActionMessage] = useState('');
   const containerRef = useRef<HTMLDivElement>(null);
+  const imageRef = useRef<HTMLImageElement>(null);
+  const [viewport, setViewport] = useState({ width: 0, height: 0 });
+  const [natural, setNatural] = useState({ width: 0, height: 0, url: '' });
   
   const initialDistRef = useRef(0);
   const initialScaleRef = useRef(1);
@@ -123,6 +128,39 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
 
   const activeImage = allImages[currentIndex] || imageUrl || '';
 
+  // Measure the actual available stage, not a percentage of the entire screen.
+  // The header/footer can wrap and safe-area insets vary between devices.
+  useLayoutEffect(() => {
+    const stage = containerRef.current;
+    if (!isOpen || !stage) return;
+    const measure = () => setViewport({ width: stage.clientWidth, height: stage.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [isOpen]);
+
+  const measureImage = () => {
+    const img = imageRef.current;
+    if (img?.naturalWidth && img.naturalHeight) {
+      setNatural({ width: img.naturalWidth, height: img.naturalHeight, url: activeImage });
+    }
+  };
+  useLayoutEffect(() => { if (isOpen) measureImage(); }, [isOpen, activeImage]);
+  const fitted = natural.url === activeImage
+    ? fitViewerImage(natural.width, natural.height, viewport.width, viewport.height, rotation)
+    : null;
+  const rotateImage = (delta: number) => {
+    setRotation(value => ((value + delta) % 360 + 360) % 360);
+    setPosition({ x: 0, y: 0 });
+    setScale(1);
+  };
+  const zoomImage = (delta: number) => {
+    const next = Math.max(1, Math.min(5, scale + delta));
+    setScale(next);
+    if (next === 1) setPosition({ x: 0, y: 0 });
+  };
+
   const handlePrev = () => {
     setCurrentIndex((current) => Math.max(0, current - 1));
     setScale(1);
@@ -167,6 +205,7 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
         );
         const newScale = Math.min(5, Math.max(1, initialScaleRef.current * (dist / initialDistRef.current)));
         setScale(newScale);
+        if (newScale === 1) setPosition({ x: 0, y: 0 });
       }
     };
 
@@ -286,8 +325,8 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-slate-950/95 z-[200] flex flex-col animate-in fade-in">
-      <div data-hnl-ios-photo-viewer-header="true" className="flex items-center justify-between px-4 pb-4 pt-4 text-white z-10 bg-gradient-to-b from-slate-950 to-transparent" style={{
+    createPortal(<div data-hnl-image-viewer="true" className="fixed inset-0 bg-slate-950/95 z-[200] flex flex-col overflow-hidden animate-in fade-in" style={{ height: '100dvh' }}>
+      <div data-hnl-ios-photo-viewer-header="true" className="flex shrink-0 items-center justify-between px-4 pb-2 pt-4 text-white z-10 bg-gradient-to-b from-slate-950 to-transparent" style={{
         paddingTop: 'max(1rem, env(safe-area-inset-top))',
         paddingLeft: 'max(1rem, env(safe-area-inset-left))',
         paddingRight: 'max(1rem, env(safe-area-inset-right))',
@@ -302,7 +341,10 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
       
       <div 
         ref={containerRef}
-        className="flex-1 flex items-center justify-center overflow-hidden touch-none relative"
+        data-hnl-image-viewer-stage="true"
+        className="flex-1 min-h-0 min-w-0 flex items-center justify-center overflow-hidden touch-none relative"
+        onDoubleClick={() => { setScale(scale > 1 ? 1 : 2); setPosition({ x: 0, y: 0 }); }}
+        onWheel={event => zoomImage(event.deltaY < 0 ? 0.25 : -0.25)}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -320,15 +362,21 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
         {activeImage ? (
           <>
             <img
+              ref={imageRef}
+              onLoad={measureImage}
               src={activeImage}
               alt="Full Photo"
               referrerPolicy="no-referrer"
               crossOrigin="anonymous"
               style={{
+                width: fitted ? fitted.width : '100%',
+                height: fitted ? fitted.height : '100%',
+                maxWidth: 'none', maxHeight: 'none', flexShrink: 0,
+                visibility: fitted ? 'visible' : 'hidden',
                 transform: `translate(${position.x}px, ${position.y}px) scale(${scale}) rotate(${rotation}deg)`,
                 transition: isDraggingRef.current ? 'none' : 'transform 0.1s ease-out'
               }}
-              className="max-w-full max-h-[80vh] object-contain pointer-events-none"
+              className="object-contain pointer-events-none select-none"
             />
             {isImageLoading && (
               <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-30 rounded-full bg-slate-950/85 px-3 py-2 text-xs font-bold text-white shadow-lg border border-white/10 flex items-center gap-2">
@@ -351,30 +399,30 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
         )}
       </div>
       
-      <div className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4 z-10 bg-gradient-to-t from-slate-950 via-slate-950/95 to-transparent">
-        <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-4">
-          <button onClick={() => setRotation((value) => value - 90)} className="p-3 bg-slate-800 rounded-full text-white" aria-label="Xoay ảnh sang trái 90 độ" title="Xoay trái 90°">
+      <div data-hnl-image-viewer-controls="true" className="shrink-0 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 z-10 bg-gradient-to-t from-slate-950 via-slate-950/95 to-transparent">
+        <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-3">
+          <button onClick={() => rotateImage(-90)} className="p-3 bg-slate-800 rounded-full text-white" aria-label="Xoay ảnh sang trái 90 độ" title="Xoay trái 90°">
             <RotateCcw className="w-5 h-5" />
           </button>
-          <button onClick={() => setScale(s => Math.max(1, s - 0.5))} className="p-3 bg-slate-800 rounded-full text-white" aria-label="Thu nhỏ ảnh">
+          <button onClick={() => zoomImage(-0.5)} className="p-3 bg-slate-800 rounded-full text-white" aria-label="Thu nhỏ ảnh">
             <ZoomOut className="w-5 h-5" />
           </button>
           <span className="text-white font-bold min-w-[3rem] text-center">{Math.round(scale * 100)}%</span>
-          <button onClick={() => setScale(s => Math.min(5, s + 0.5))} className="p-3 bg-slate-800 rounded-full text-white" aria-label="Phóng to ảnh">
+          <button onClick={() => zoomImage(0.5)} className="p-3 bg-slate-800 rounded-full text-white" aria-label="Phóng to ảnh">
             <ZoomIn className="w-5 h-5" />
           </button>
-          <button onClick={() => setRotation((value) => value + 90)} className="p-3 bg-slate-800 rounded-full text-white" aria-label="Xoay ảnh sang phải 90 độ" title="Xoay phải 90°">
+          <button onClick={() => rotateImage(90)} className="p-3 bg-slate-800 rounded-full text-white" aria-label="Xoay ảnh sang phải 90 độ" title="Xoay phải 90°">
             <RotateCw className="w-5 h-5" />
           </button>
           {(scale > 1 || rotation % 360 !== 0 || position.x !== 0 || position.y !== 0) && (
             <button onClick={() => { setScale(1); setRotation(0); setPosition({x:0, y:0}); }} className="h-11 min-w-11 rounded-full bg-slate-800 px-3 text-xs font-black text-white" aria-label="Đặt lại ảnh" title="Đặt lại ảnh">
-              1:1
+              Vừa ảnh
             </button>
           )}
         </div>
 
         {activeImage && (
-          <div className="mt-3 flex items-center justify-center gap-2">
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
             <button
               type="button"
               onClick={handleDownload}
@@ -401,6 +449,6 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
           </div>
         )}
       </div>
-    </div>
+    </div>, document.body)
   );
 };
