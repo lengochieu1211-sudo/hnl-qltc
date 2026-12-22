@@ -12,11 +12,12 @@ type Props = Omit<TeamPaymentOptions, 'exportDate' | 'unitRates'> & {
   compactCellEditing?: boolean;
   quickEdit?: Pick<React.ComponentProps<typeof QuickEditGridModal>, 'tabs'|'activeTab'|'onTabChange'|'renderScopeControls'|'onClose'>;
   advanceDraft: TeamAdvanceDraft;
-  onAdvanceDraftChange: (draft: TeamAdvanceDraft) => void;
+  onAdvanceDraftChange: (draft: TeamAdvanceDraft,expected:TeamAdvanceDraft) => Promise<boolean>;
+  draftReady:boolean; draftSaving:boolean; draftError:string;
 };
 const columns = ['A','B','C','D','E','F','G','H','I'] as const;
 
-export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, projectName, loadRates, refreshKey, onEditingChange, compactCellEditing, quickEdit, advanceDraft, onAdvanceDraftChange }: Props) {
+export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, projectName, loadRates, refreshKey, onEditingChange, compactCellEditing, quickEdit, advanceDraft, onAdvanceDraftChange, draftReady,draftSaving,draftError }: Props) {
   useFormatSettings();
   const preset=getNumberFormatPreset();
   const locale=preset==='comma_dot'?'en-US':'vi-VN';
@@ -33,7 +34,10 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
   const [date,setDate] = useState(teamRateVietnamDate);
   const quickOpen=Boolean(quickEdit);
   const [entryNotice,setEntryNotice]=useState(false);
-  const [cellEdit,setCellEdit]=useState<{cell:TeamPaymentCell;raw:string;error:boolean}|null>(null);
+  const [cellEdit,setCellEdit]=useState<{cell:TeamPaymentCell;raw:string;error:boolean;expected:TeamAdvanceDraft}|null>(null);
+  const cellSaveRef=useRef(false);
+  const quickBaselineRef=useRef<TeamAdvanceDraft|null>(null);
+  if(quickOpen&&draftReady&&!quickBaselineRef.current)quickBaselineRef.current=advanceDraft;
   const cellEditing=Boolean(cellEdit);
   useEffect(()=>{
     onEditingChange?.(cellEditing);
@@ -46,10 +50,10 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
     const raw=typeof value==='number'&&(cell.type==='qty'||cell.type==='percent')
       ? new Intl.NumberFormat(locale,{maximumFractionDigits:2,useGrouping:false}).format(cell.type==='percent'?value*100:value)
       : String(value);
-    setCellEdit({cell,raw,error:false});
+    if(draftReady&&!draftSaving)setCellEdit({cell,raw,error:false,expected:advanceDraft});
   };
-  const saveCell=(blur=false)=>{
-    if(!cellEdit)return;
+  const saveCell=async(blur=false)=>{
+    if(!cellEdit||cellSaveRef.current||draftSaving||!draftReady)return;
     const {cell,raw}=cellEdit;
     const result=parsePaymentCell(raw,cell.type,preset);
     if(!result.ok){
@@ -57,8 +61,9 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
       else setCellEdit({...cellEdit,error:true});
       return;
     }
-    onAdvanceDraftChange(commitPaymentCell(advanceDraft,cell,result.value));
-    setCellEdit(null);
+    cellSaveRef.current=true;
+    try{const ok=await onAdvanceDraftChange(commitPaymentCell(cellEdit.expected,cell,result.value),cellEdit.expected);if(ok)setCellEdit(null);else if(blur){setCellEdit(null);setEntryNotice(true);}}
+    finally{cellSaveRef.current=false;}
   };
   const advanceAmount=advanceDraft.amounts[activePeriod]??0;
   const [retry,setRetry] = useState(0);
@@ -120,7 +125,8 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
           return !rule||parsePaymentCell(String(value??''),rule.type,preset).ok?null:'Giá trị không hợp lệ.';
         }})),
   ];
-  const saveQuick=(rows:QuickGridRow[],dirty:Set<string>)=>{
+  const saveQuick=async(rows:QuickGridRow[],dirty:Set<string>)=>{
+    if(!draftReady||draftSaving||!quickBaselineRef.current)return false;
     const live=new Map<string,QuickGridRow>(quickRows.map(row=>[row.__rowKey,row] as const));
     const changes=rows.flatMap(row=>Object.entries(row.cells as Record<string,TeamPaymentCell>).flatMap(([col,cell])=>{
       if(!dirty.has(row.__rowKey+'::'+col))return [];
@@ -131,14 +137,18 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
       return [{cell,value:result.value}];
     }));
     if(changes.length!==dirty.size)throw new Error('Có dữ liệu không còn khớp. Chưa lưu.');
-    onAdvanceDraftChange(commitPaymentCells(advanceDraft,changes));
-    return true;
+    const expected=quickBaselineRef.current;
+    const next=commitPaymentCells(expected,changes);
+    const ok=await onAdvanceDraftChange(next,expected);
+    if(ok)quickBaselineRef.current=next;
+    return ok;
   };
   if(quickEdit)return <QuickEditGridModal open title="Bảng chỉnh nhanh" subtitle={team.name+' · '+activePeriod.split('-').reverse().join('/')+' · Chỉ lưu bản nháp'}
-    rows={loading||!report?[]:quickRows} columns={quickColumns} canEdit={!loading&&Boolean(report)} canAddRows={false} canDeleteRows={false}
+    rows={loading||!draftReady||!report?[]:quickRows} columns={quickColumns} canEdit={!loading&&draftReady&&Boolean(report)} canAddRows={false} canDeleteRows={false}
     requireCanonicalRows mobileKeyboardFriendly {...quickEdit}
-    emptyText={loading?'Đang tải bảng Thanh toán…':'Không có dòng hợp lệ để chỉnh.'}
+    emptyText={draftError?'Không đọc được bản thanh toán. Tải lại phần mềm.':loading||!draftReady?'Đang đồng bộ bảng Thanh toán…':'Không có dòng hợp lệ để chỉnh.'}
     onSave={saveQuick} saveLabel="Lưu bản nháp"/>;
+  if(!draftReady)return <p role={draftError?'alert':'status'} className="text-[13px] text-slate-600">{draftError?'Không đọc được thanh toán đã lưu. Tải lại phần mềm.':'Đang đồng bộ Thanh toán…'}</p>;
   if(!report) return <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[13px] text-rose-800">Có hạng mục thiếu hoặc trùng mã. Kiểm tra dữ liệu trước khi xem hoặc tải bảng Thanh toán.</p>;
   return <section data-hnl-team-payment-preview="true" aria-label="Xem trước bảng Thanh toán" className="min-w-0 space-y-2.5 text-[13px]">
     <div data-hnl-payment-toolbar style={compactCellEditing?{display:'none'}:undefined} className="space-y-2.5 lg:flex lg:flex-nowrap lg:items-center lg:justify-between lg:gap-x-4 lg:gap-y-2 lg:space-y-0 lg:rounded-xl lg:border lg:border-indigo-100 lg:bg-indigo-50 lg:p-3">
@@ -154,13 +164,14 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
     </div>
     <div className="flex flex-wrap items-end gap-2 rounded-xl border border-slate-200 bg-white p-3 lg:flex-none lg:gap-x-3 lg:border-0 lg:bg-transparent lg:p-0" data-hnl-payment-advance-editor>
       <label className="block text-[12px] font-semibold text-slate-700 lg:flex lg:items-center lg:gap-2 lg:whitespace-nowrap"><span>Kỳ thanh toán</span>
-        <input data-hnl-payment-period className="mt-1 block min-h-10 min-w-0 max-w-full rounded-lg border border-slate-300 px-2 text-[13px] lg:mt-0 lg:min-h-11" type="date" value={advanceDraft.period} disabled={Boolean(cellEdit)}
-          onChange={e=>{if(isAdvancePeriod(e.target.value))onAdvanceDraftChange({...advanceDraft,period:e.target.value});}}/>
+        <input data-hnl-payment-period className="mt-1 block min-h-10 min-w-0 max-w-full rounded-lg border border-slate-300 px-2 text-[13px] lg:mt-0 lg:min-h-11" type="date" value={advanceDraft.period} disabled={Boolean(cellEdit)||draftSaving}
+          onChange={e=>{if(isAdvancePeriod(e.target.value))void onAdvanceDraftChange({...advanceDraft,period:e.target.value},advanceDraft);}}/>
       </label>
     </div>
     </div>
     {loading && <p role="status" className="text-[12px] text-slate-600">Đang tải đơn giá hiện hành…</p>}
     {error && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">Chưa đọc được đơn giá từ máy chủ. Các ô giá đang để trống. Bấm Tải lại giá để thử lại.</p>}
+    {draftSaving&&<p role="status" className="text-[12px] text-slate-600">Đang lưu thanh toán…</p>}
     {entryNotice&&!cellEdit&&<p role="alert" className="text-[12px] text-rose-700">Giá trị không hợp lệ, đã giữ số cũ.</p>}
     {cellEdit?.error && <p role="alert" className="text-[12px] text-rose-700">{cellEdit.cell.type==='percent'?'Nhập tỷ lệ từ 0 đến 100%.':cellEdit.cell.type==='text'?'Nhập tối đa 240 ký tự.':'Số không hợp lệ. Kiểm tra dấu phân cách và giá trị.'}</p>}
     <div data-hnl-payment-scroll className="max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white" tabIndex={0} aria-label="Bảng Thanh toán chi tiết, cuộn ngang để xem đủ cột">
@@ -192,13 +203,13 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
                   <div className={`flex min-w-[110px] items-center lg:absolute lg:inset-y-0 lg:right-2.5 lg:min-w-0 ${kind==='detail'&&c===1?'lg:left-5':'lg:left-2.5'}`}>
                   <input autoFocus data-hnl-payment-edit-input aria-label={'Sửa '+title} aria-invalid={cellEdit.error}
                     className={`h-9 min-w-0 w-full rounded-lg border px-2 text-base lg:[font-size:inherit] lg:[line-height:inherit] lg:[font-weight:inherit] ${compactCellEditing?'':'sm:text-[13px]'} ${cellEdit.error?'border-rose-500':'border-indigo-300'}`}
-                    enterKeyHint="done"
+                    enterKeyHint="done" readOnly={draftSaving}
                     inputMode="text"
                     maxLength={editable.type==='text'?240:160} value={cellEdit.raw}
                     onChange={e=>setCellEdit({...cellEdit,raw:e.target.value,error:false})}
                     onBlur={()=>saveCell(true)}
                     onKeyDown={e=>{if(e.nativeEvent.isComposing)return;if(e.key==='Enter'){e.preventDefault();saveCell();} if(e.key==='Escape'){e.stopPropagation();setCellEdit(null);}}}/>
-                </div></> : editable ? <button type="button" data-hnl-payment-cell={columns[c]+(i+1)} disabled={Boolean(cellEdit)}
+                </div></> : editable ? <button type="button" data-hnl-payment-cell={columns[c]+(i+1)} disabled={Boolean(cellEdit)||draftSaving}
                   aria-label={title+': '+(value===''?'Trống':cellText(value,c))}
                   title="Nhấp đúp để sửa" onDoubleClick={()=>beginCell(editable,value)}
                   onClick={e=>{if(e.detail===0||(e.nativeEvent as PointerEvent).pointerType==='touch')beginCell(editable,value);}}
