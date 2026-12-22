@@ -2320,7 +2320,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
   const quickTabs=canReadTeamPayment&&projectId&&currentUserUid?[{key:'teams',label:'Danh mục đội'},{key:'payment',label:'Thanh toán'}]:undefined;
   const renderPaymentScope=(locked:boolean)=><div data-hnl-payment-quick-scope className="flex min-w-0 flex-wrap items-center gap-2">
     <label className="inline-flex min-w-0 items-center gap-1.5 text-xs font-semibold">Đội
-      <select disabled={locked} className="h-9 min-w-0 max-w-[210px] rounded-lg border border-slate-300 bg-white px-2 text-[13px]"
+      <select aria-label="Đội" disabled={locked} className="h-9 min-w-0 max-w-[210px] rounded-lg border border-slate-300 bg-white px-2 text-[13px]"
         value={quickPaymentTeam?.id??''} onChange={e=>{setQuickPaymentTeamId(e.target.value);setQuickPaymentPeriod('');}}>
         <option value="">Chọn đội</option>
         {quickPaymentTeams.map(team=><option key={team.id} value={team.id}>{team.name}</option>)}
@@ -3104,7 +3104,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                     </div>
 
                     {/* Keep at least 12px below the contact row, even when mt-auto has no spare space. */}
-                    <div className="mt-auto pt-3" data-hnl-team-statistics-action="true">
+                    <div className="mt-auto pt-3" data-hnl-team-statistics-action="true" data-hnl-team-statistics-team-id={team.id}>
                       <button
                         onClick={async () => {
                           setSelectedTeamForDetail(team);

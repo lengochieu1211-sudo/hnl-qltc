@@ -618,7 +618,7 @@ try{
    pass('Second team second period is independent',(await currentAmount()).replace(/\D/g,''),'56000');
    await quickPayment.getByRole('button',{name:'Đóng',exact:true}).click();
    await quickPayment.waitFor({state:'hidden'});
-   await page.locator('[data-hnl-team-statistics-action] button').last().click();
+   await page.locator('[data-hnl-team-statistics-team-id="'+secondTeam.id+'"] button').click();
    await page.locator('[data-hnl-crew-payment-tab]').click();
    await grid.waitFor({state:'visible'});
    pass('Team B preview shows the final chosen period advance',(await grid.locator('[data-hnl-payment-preview-kind="summaryInput"] [data-hnl-payment-preview-col="G"]').innerText()).trim(),'56.000');
