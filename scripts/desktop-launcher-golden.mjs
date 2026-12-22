@@ -85,15 +85,10 @@ assert(webShell.includes('ShowSyncMenu') && webShell.includes('syncButton = Make
 const nativeReloadClick = webShell.slice(webShell.indexOf('reloadButton.Click += delegate {'), webShell.indexOf('navPanel.Controls.Add(reloadButton)'));
 assert(nativeReloadClick.includes('ConfirmNativeReload();') && !nativeReloadClick.includes('embeddedRuntime.Reload()'), 'reload button does not bypass the confirmation gate');
 const nativeReloadGuard = webShell.slice(webShell.indexOf('private void ConfirmNativeReload()'), webShell.indexOf('private ContextMenuStrip BuildSyncMenu()'));
-assert(nativeReloadGuard.indexOf('if (answer != DialogResult.Yes) return;') < nativeReloadGuard.indexOf('embeddedRuntime.Reload();'), 'explicit Yes is the only path to WebView2 Reload');
-assert(nativeReloadGuard.includes('localWaiting = -1') && nativeReloadGuard.includes('catch (Exception)') && nativeReloadGuard.includes('Cloud đã đồng bộ'), 'reload guard treats unreadable local queue as unknown rather than assuming cloud success');
-assert(webShell.includes('private void ConfirmNativeReload()')
-    && webShell.includes('reloadButton.Click += delegate { ConfirmNativeReload(); }')
-    && webShell.includes('MessageBoxButtons.YesNo')
-    && webShell.includes('MessageBoxDefaultButton.Button2')
-    && webShell.includes('if (answer != DialogResult.Yes) return;')
-    && webShell.includes('if (embeddedRuntime != null && embeddedRuntime.IsReady)')
-    && webShell.includes('embeddedRuntime.Reload();'), 'native reload requires safe opt-in and defaults to No before discarding React drafts');
+assert(nativeReloadGuard.includes('if (localWaiting != 0 || embeddedRuntime == null || !embeddedRuntime.IsReady)'), 'native checks pending/unreadable local queue first');
+assert(nativeReloadGuard.includes('embeddedRuntime.RequestSafeReload') && !nativeReloadGuard.includes('embeddedRuntime.Reload()'), 'bridge alone is authorized to reload a known-clean app');
+assert(!nativeReloadGuard.includes('MessageBoxButtons.YesNo'), 'native refresh has no blanket confirmation');
+assert(webShell.includes("typeof window.hNLRequestSafeReloadV1!=='function'") && webShell.includes('window.top!==window'), 'unknown bridge and navigation fail closed');
 assert(webShell.includes('Tệp local: không còn mục chờ (Cloud chưa xác minh)')
     && webShell.includes('Cloud: chưa xác minh')
     && webShell.includes('Quét tệp local & mở ứng dụng')
