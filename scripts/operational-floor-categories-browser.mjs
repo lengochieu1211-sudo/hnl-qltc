@@ -37,6 +37,19 @@ try{
   evidence.push({width,height,deletedRoom:true,deletedCategory:true,emptyCatalog:true,restore:true,cloudWrites:0});
   await ctx.close();
  }
+ for(const [width,height] of [[1280,800],[393,852]]) {
+  const ctx=await browser.newContext({viewport:{width,height},isMobile:width<500,hasTouch:width<500});
+  await ctx.route('**/*',route=>route.request().url().startsWith(origin+'/')&&['GET','HEAD'].includes(route.request().method())?route.continue():route.abort());
+  const page=await ctx.newPage();await page.goto(url+'?scope-font=1');
+  const select=page.locator('[data-hnl-floor-structure-select="true"]');await select.waitFor({state:'visible'});
+  const metrics=await select.evaluate(el=>[getComputedStyle(el).fontSize,getComputedStyle(el.previousElementSibling).fontSize]);
+  assert.equal(metrics[0],metrics[1],'Khu / Khối dropdown font matches its existing adjacent label at '+width);
+  await select.selectOption('B');assert.equal(await select.inputValue(),'B');
+  await select.selectOption('A');assert.equal(await select.inputValue(),'A');
+  assert.equal(await page.locator('body').getAttribute('data-fixture-unexpected-write'),null);
+  evidence.push({width,height,structureDropdownFont:metrics,filterOnly:true});
+  await ctx.close();
+ }
  fs.writeFileSync('operational-floor-evidence/report.json',JSON.stringify(evidence,null,2));
  console.log('PASS actual FloorPlanDefectTab PC/mobile delete/empty/restore');
 }finally{await browser?.close();server.kill('SIGTERM')}

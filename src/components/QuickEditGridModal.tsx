@@ -975,7 +975,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
                           onFocus={() => { activeCellRef.current = { rowKey: row.__rowKey, columnKey: column.key }; }}
                         >
                           {column.wrapReadOnly && !editable ? (
-                            <span className="block min-h-8 px-2 py-1.5 whitespace-normal break-words text-[11px] leading-snug" title={normalizeCell(value)} style={{maxWidth: column.width || 140}}>{normalizeCell(value)}</span>
+                            <span data-hnl-quick-wrap-label className="block min-h-8 px-2 py-1.5 text-[13px] leading-[1.35] text-slate-600 whitespace-normal [overflow-wrap:anywhere]" title={normalizeCell(value)} style={{maxWidth: column.width || 140}}>{normalizeCell(value)}</span>
                           ) : column.type === 'select' && editable ? (
                             <select
                               value={normalizeCell(value)}
