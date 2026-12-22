@@ -31,6 +31,7 @@ on:
       - 'scripts/windows-installer-golden.mjs'
       - 'scripts/windows-installer-runtime-golden.ps1'
       - '.github/workflows/windows-exe-dev.yml'
+      - '.github/workflows/hnl-dev-a7-hosting-only-20261222.yml'
 
 permissions:
   contents: read
