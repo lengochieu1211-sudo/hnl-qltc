@@ -1102,7 +1102,8 @@ service cloud.firestore {
           let d = request.resource.data;
           let keys = ['parentId','name','originName','unit','archived','revision','claim','updatedAt','updatedByUid'];
           let claim = /databases/$(database)/documents/projects/$(projectId)/work_child_catalog_registry/$(d.claim);
-          return d.keys().hasAll(keys) && d.keys().hasOnly(keys)
+          return d.keys().hasAll(keys) && d.keys().hasOnly(keys.concat(['legacyDisplayApproved']))
+            && (!('legacyDisplayApproved' in d) || d.legacyDisplayApproved is bool)
             && childId.size() <= 160 && d.parentId is string && d.parentId.size() > 0 && d.parentId.size() <= 160
             && d.name is string && d.name.size() > 0 && d.name.size() <= 200
             && d.originName is string && d.originName.size() > 0 && d.originName.size() <= 200
@@ -1115,7 +1116,8 @@ service cloud.firestore {
         allow get, list: if isMember(projectId);
         allow create: if canAdminOperate(projectId) && validCatalogChild()
           && request.resource.data.revision == 1 && !request.resource.data.archived
-          && request.resource.data.name == request.resource.data.originName;
+          && (request.resource.data.name == request.resource.data.originName
+            || request.resource.data.get('legacyDisplayApproved', false) == true);
         allow update: if canAdminOperate(projectId) && validCatalogChild() && !resource.data.archived
           && request.resource.data.parentId == resource.data.parentId && request.resource.data.unit == resource.data.unit
           && request.resource.data.originName == resource.data.originName

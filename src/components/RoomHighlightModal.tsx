@@ -1,6 +1,7 @@
 import "../styles/childCatalogCompact.css";
 import { getCurrentRealFirebaseUser } from '../lib/firebase';
 import { readProjectChildCatalog } from '../lib/projectChildCatalogStore';
+import { createProjectChildDisplayResolver } from '../utils/projectChildDisplay';
 import { linkStageToCatalog, type ProjectChildCatalogItem } from '../utils/projectChildCatalog';
 import { getCurrentProjectChildInventory } from '../utils/projectChildCatalogInventory';
 import { teamRateKey } from '../utils/projectTeamRates';
@@ -59,6 +60,7 @@ import { validateInventoryOutProvenance } from '../utils/linkageIntegrity';
 import { MoveOrderControls } from './MoveOrderControls';
 import { ContactMenu } from './ContactMenu';
 
+const roomChildCategorySelectClass = 'mt-1 block w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[13px] font-normal text-slate-800 outline-none focus-visible:ring-2 focus-visible:ring-slate-500 cursor-pointer';
 const roomWorkCategorySelectClass = 'font-black text-[13px] text-indigo-950 bg-indigo-50/80 hover:bg-indigo-100 border border-indigo-200 rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-3xs';
 
 interface RoomHighlightModalProps {
@@ -1411,7 +1413,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     e.preventDefault();
     if(!structureReadOnly&&subItems.some(stage=>!roomItem?.subItems?.some(row=>row.id===stage.id)
        &&!stage.name.trim()&&eligibleCatalogParent(stage.category||workCategory,stage.workCategoryId))){
-      window.alert('Chọn hạng mục con trong danh sách trước khi lưu căn/phòng. Nếu chưa có, thêm tại Khối lượng → Sửa hạng mục chính → Hạng mục con & đơn giá.');
+      window.alert('Chọn hạng mục con trong danh sách trước khi lưu căn/phòng. Nếu chưa có, thêm tại Khối lượng → Sửa hạng mục chính → Hạng mục con.');
       return;
     }
     const countStageAfterSave = countStageAfterSaveRef.current;
@@ -2343,9 +2345,10 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                       const useCatalogDropdown=Boolean(catalogParentId&&!structureReadOnly);
                       const currentChoiceKey=catalogParentId?teamRateKey(catalogParentId,item.name,item.volumeUnit):undefined;
                       const legacySelected=chosenLegacyUnits[item.id];
-                      const fixedCatalogUnit=Boolean(item.childCatalogId||(legacySelected?.scope===catalogScope&&legacySelected?.key===currentChoiceKey));
+                      const fixedCatalogUnit=useCatalogDropdown||Boolean(item.childCatalogId||(legacySelected?.scope===catalogScope&&legacySelected?.key===currentChoiceKey));
                       const catalogState=catalogParentId?catalogByParent[catalogParentId]:undefined;
                       const scopedCatalogState=catalogState?.scope===catalogScope?catalogState:undefined;
+                      const displayItem=createProjectChildDisplayResolver(scopedCatalogState?.rows??[])(item,catalogParentId);
                       const availableChoices=(catalogParentId?catalogOptions.get(catalogParentId):undefined)?.filter(row=>{
                         if(row.issue||!row.unit||!row.billingKey)return false;
                         if(item.childCatalogId)return row.catalog?.id===item.childCatalogId;
@@ -2422,7 +2425,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                               <div className="min-w-0" data-hnl-room-catalog-chooser="true">
                                 <label htmlFor={`${childNameInputPrefix}-${item.id}`} className="block text-xs font-bold text-slate-700">Hạng mục con</label>
                                 <select id={`${childNameInputPrefix}-${item.id}`} aria-label="Chọn hạng mục con trong danh mục"
-                                  data-hnl-room-catalog-choice="true" className={roomWorkCategorySelectClass+' mt-1 block w-full min-w-0'}
+                                  data-hnl-room-catalog-choice="true" className={roomChildCategorySelectClass}
                                   disabled={quantityLocked||item.status==='Đã hoàn thành'||item.inspectionStatus==='Đạt nghiệm thu'}
                                   value={selectedChoice?.key??'__current__'}
                                   onFocus={()=>void loadCatalogParent(catalogParentId,Boolean(scopedCatalogState?.error))}
@@ -2444,14 +2447,18 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                       setCatalogSelectionErrors(old=>({...old,[item.id]:e instanceof Error?e.message:'Chưa chọn được mục.'}));
                                     }
                                   }}>
-                                  {!selectedChoice&&<option value="__current__" disabled>{item.name?item.name+(item.volumeUnit?' · '+item.volumeUnit:'')+' (đang lưu)':'Chọn hạng mục con…'}</option>}
-                                  {availableChoices.map(row=><option key={row.key} value={row.key}>{row.name} · {row.unit}{row.catalog?'':' (từ căn/phòng)'}</option>)}
+                                  {!selectedChoice&&<option value="__current__" disabled>{displayItem.name||'Chọn hạng mục con…'}</option>}
+                                  {availableChoices.map(row=>{
+                                    const option=<option key={row.key} value={row.key}>{row.name}</option>;
+                                    return availableChoices.some(other=>other.key!==row.key&&other.name.trim().toLocaleLowerCase('vi-VN')===row.name.trim().toLocaleLowerCase('vi-VN'))
+                                      ? <optgroup key={row.key} label={'ĐVT '+row.unit}>{option}</optgroup> : option;
+                                  })}
                                 </select>
                                 {catalogSelectionErrors[item.id]&&<span role="alert" className="block text-[12px] text-rose-700">{catalogSelectionErrors[item.id]}</span>}
                                 {scopedCatalogState?.loading&&<span role="status" className="block text-[12px] text-slate-600">Đang tải danh sách…</span>}
                                 {scopedCatalogState?.error&&<p className="text-[12px] text-slate-600">Chưa tải được danh sách. Chọn lại ô để thử.</p>}
                                 {scopedCatalogState&&!scopedCatalogState.loading&&!scopedCatalogState.error&&!availableChoices.length&&!item.name&&
-                                  <p className="text-[12px] text-slate-600">Chưa có mục phù hợp. Thêm ở Khối lượng → Sửa hạng mục chính → Hạng mục con &amp; đơn giá.</p>}
+                                  <p className="text-[12px] text-slate-600">Chưa có mục phù hợp. Thêm ở Khối lượng → Sửa hạng mục chính → Hạng mục con.</p>}
                               </div>:
                             <div className="min-w-0">
                               <label htmlFor={`${childNameInputPrefix}-${item.id}`} className="block text-xs font-bold text-slate-700">
@@ -2491,7 +2498,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                     : item.workVolume;
                                   const validNumber = displayedVolume !== undefined && displayedVolume !== null &&
                                     String(displayedVolume).trim() !== '' && Number.isFinite(Number(displayedVolume));
-                                  const unit = canAuto ? getCategorySourceUnit(catName) : (item.volumeUnit || getCategorySourceUnit(catName));
+                                  const unit = canAuto ? getCategorySourceUnit(catName) : (normalizeUnit(item.volumeUnit) || (!fixedCatalogUnit ? getCategorySourceUnit(catName) : ''));
                                   const tooltip = canAuto
                                     ? 'Tính tức thời theo KL vùng tổng nếu đã thiết lập; chỉ ghi khi nhấn Lưu. Không có vùng con = phủ toàn vùng chính.'
                                     : finalized ? 'Khối lượng đã chốt; không tự tính lại.' : 'Khối lượng thủ công hoặc đã lưu.';
@@ -2500,7 +2507,8 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                       className="inline-flex min-w-0 items-center gap-1 whitespace-nowrap rounded-lg border border-emerald-100 bg-emerald-50 px-1.5 py-0.5 text-[10px] text-emerald-950"
                                       title={tooltip}>
                                       <span className="font-semibold">KL:</span>
-                                      <strong className="tabular-nums">{validNumber ? `${formatDecimal(Number(displayedVolume))} ${unit}` : 'Chưa có'}</strong>
+                                      <strong className="tabular-nums">{validNumber ? formatDecimal(Number(displayedVolume)) : 'Chưa có'}</strong>
+                                      {unit&&<span aria-label={'Đơn vị: '+unit} className="shrink-0 whitespace-nowrap font-black text-emerald-800">{unit}</span>}
                                       {canAuto && <span className="text-sky-700" title="Tự tính theo vùng">↻</span>}
                                       {ADVANCED_HIGHLIGHT_ENABLED && normalizeUnit(item.volumeUnit || getCategorySourceUnit(catName)) === 'Cái' && <span title="Tổng điểm đánh dấu" className="text-teal-700 font-bold"> · {totalCountPoints(item.highlightCountPoints || [])} cái đếm</span>}
                                       {ADVANCED_HIGHLIGHT_ENABLED && !structureReadOnly && roomItem?.id && (
@@ -2518,7 +2526,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                 <span className="shrink-0 whitespace-nowrap font-bold text-slate-600">Khối lượng con:</span>
                                 {(() => {
                                   const input=getQuantityInput(catName,item);
-                                  return <RoomQuantityCalculator label={'hạng mục con '+item.name} allowParent raw={input.raw} result={input.result} auto={input.auto} error={input.error} formulaWarning={input.warning} storedFormula={input.storedFormula}
+                                  return <RoomQuantityCalculator label={'hạng mục con '+item.name} unit={fixedCatalogUnit?normalizeUnit(item.volumeUnit):undefined} catalogUnit={fixedCatalogUnit} allowParent raw={input.raw} result={input.result} auto={input.auto} error={input.error} formulaWarning={input.warning} storedFormula={input.storedFormula}
                                     disabled={quantityLocked || item.status==='Đã hoàn thành' || item.inspectionStatus==='Đạt nghiệm thu'}
                                     refreshKey={JSON.stringify([roomItem?.revision,roomItem?.updatedAt,getCategoryVolume(catName),item.volumeUnit,getCategorySourceUnit(catName)])}
                                     onEdit={raw=>editQuantityInput(catName,raw,item)}
@@ -2527,8 +2535,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                               </div>}
                               {/* ĐVT Cái: count positions are stored separately from m² highlights and Defects. */}
                               {!structureReadOnly && <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10.5px]" data-hnl-sub-unit-spacing="true">
-                                <label className="font-bold text-slate-600"><span className="whitespace-nowrap">Đơn vị con:</span>
-                                  {fixedCatalogUnit?<output data-hnl-room-catalog-unit="true" className="ml-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-slate-800">{item.volumeUnit||'—'}</output>:
+                                {!fixedCatalogUnit&&<label className="font-bold text-slate-600"><span className="whitespace-nowrap">Đơn vị con:</span>
                                   <select aria-label={`Đơn vị hạng mục con ${item.name}`} data-hnl-sub-count-unit="true"
                                     disabled={item.status === 'Đã hoàn thành' || item.inspectionStatus === 'Đạt nghiệm thu' || roomItem?.inspectionStatus === 'Đạt nghiệm thu'}
                                     className="ml-1.5 rounded-lg border border-slate-200 px-2 py-1.5 bg-white text-slate-800"
@@ -2561,8 +2568,8 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                     {item.volumeUnit && !['m²','m','md','m³','Cái','Thanh'].includes(normalizeUnit(item.volumeUnit))
                                       ? <option value="__custom__">{item.volumeUnit} (đã lưu)</option>
                                       : <option value="__custom__">Nhập đơn vị khác…</option>}
-                                  </select>}
-                                </label>
+                                  </select>
+                                </label>}
                                 {!fixedCatalogUnit && customUnitStageId !== item.id && item.volumeUnit &&
                                   !['m²','m','md','m³','Cái','Thanh'].includes(normalizeUnit(item.volumeUnit)) &&
                                   item.status !== 'Đã hoàn thành' && item.inspectionStatus !== 'Đạt nghiệm thu' && roomItem?.inspectionStatus !== 'Đạt nghiệm thu' && (

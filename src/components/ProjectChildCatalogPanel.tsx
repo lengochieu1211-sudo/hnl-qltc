@@ -7,7 +7,8 @@ import { getCurrentRealFirebaseUser } from '../lib/firebase';
 import { evaluateMathExpression, formatDecimal } from '../utils/numberUtils';
 import { readProjectTeamRates, saveProjectTeamRate } from '../lib/projectTeamRateStore';
 import { resolveTeamRateItems, teamRateKey, type EligibleTeamRateItem, type TeamRateVersion } from '../utils/projectTeamRates';
-import { Banknote } from 'lucide-react';
+import { Banknote, Edit2 } from 'lucide-react';
+import { normalizeUnit, unitKey } from '../utils/unitUtils';
 import { getCurrentProjectChildInventory, type CurrentProjectChildRow } from '../utils/projectChildCatalogInventory';
 import { SettingsFeatureSheet } from './SettingsFeatureSheet';
 import { rateControlClass } from './projectRateControlClasses';
@@ -24,7 +25,7 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
  const [legacyRates,setLegacyRates]=useState<TeamRateVersion[]>([]);
  const [draft,setDraft]=useState<{name:string;unit:string;amount:string}>();
  const [editing,setEditing]=useState<ProjectChildCatalogItem>();
- const [legacyEdit,setLegacyEdit]=useState<{item:EligibleTeamRateItem;previous?:TeamRateVersion}>();
+ const [legacyEdit,setLegacyEdit]=useState<{item:EligibleTeamRateItem;previous?:TeamRateVersion; row:CurrentProjectChildRow}>();
  const [registration,setRegistration]=useState<CurrentProjectChildRow>();
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const [generation,reload]=useState(0);
@@ -54,7 +55,7 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
   if(!row.legacyItem?.stageRefs.length||!row.billingKey)return;
   const match=legacy.rows.get(row.billingKey);
   if(match?.conflict||match?.shared)return;
-  resetDraft();setError('');setLegacyEdit({item:row.legacyItem,previous:match?.rate});
+  resetDraft();setError('');setLegacyEdit({item:row.legacyItem,previous:match?.rate,row});
   setDraft({name:row.name,unit:row.unit,amount:match?.rate?.amount==null?'':String(match.rate.amount)});
  };
  const rateIdentity=(row?:TeamRateVersion)=>row?JSON.stringify([row.id,row.revision,row.amount,[...(row.stageRefs??[])].sort()]):'';
@@ -62,8 +63,15 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
   e.preventDefault();if(!draft||!canEdit||!ready||busy||saving.current||scopeRef.current!==scope)return;
   const raw=draft.amount.trim(),amount=raw===''?null:evaluateMathExpression(raw);
   if(raw!==''&&(amount===null||!Number.isSafeInteger(amount)||amount<0||amount>1_000_000_000_000)){setError('Nhập số hoặc công thức cho kết quả đơn giá VNĐ nguyên, không âm.');return;}
-  if(legacyEdit&&amount===null&&legacyEdit.previous?.amount==null){setError('Nhập đơn giá trước khi lưu.');return;}
-  if(legacyEdit&&amount===null&&!window.confirm('Ngừng áp giá hiện hành? Không đổi các kỳ thanh toán đã lưu.'))return;
+  const oldLegacy=legacyEdit?.row??registration;
+  const renamedLegacy=!!oldLegacy&&draft.name.trim()!==oldLegacy.name;
+  const currentRow=editing?inventory.rows.find(x=>x.catalog?.id===editing.id):undefined;
+  const approveExistingAlias=!!editing&&draft.name.trim()!==editing.name&&Boolean(currentRow?.unlinked);
+  if(approveExistingAlias&&!window.confirm(`Đổi tên hiển thị cho ${currentRow!.roomRefs.size} căn (${currentRow!.unlinkedRoomRefs.size} căn chưa liên kết ID)? Không đổi khối lượng và khóa thanh toán cũ.`))return;
+  if(oldLegacy&&unitKey(draft.unit)!==unitKey(oldLegacy.unit)){setError('Không tự đổi ĐVT lịch sử. Tạo mục mới nếu khác đơn vị.');return;}
+  if(renamedLegacy&&!window.confirm(`Đổi tên hiển thị hạng mục con cho ${oldLegacy!.roomRefs.size} căn đang dùng tên và ĐVT này? Không đổi khối lượng và khóa thanh toán cũ.`))return;
+  if(legacyEdit&&amount===null&&legacyEdit.previous?.amount==null&&!renamedLegacy){resetDraft();return;}
+  if(legacyEdit&&legacyEdit.previous?.amount!=null&&amount===null&&!window.confirm('Ngừng áp giá hiện hành? Không đổi các kỳ thanh toán đã lưu.'))return;
   saving.current=true;setBusy(true);setError('');
   if(legacyEdit){
    try{
@@ -76,7 +84,16 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
     if(scopeRef.current!==scope||match?.shared||match?.conflict||rateIdentity(match?.rate)!==rateIdentity(legacyEdit.previous)
        ||next.unmatched.some(r=>r.kind==='current'&&[r.originChildName,r.childName].some(n=>teamRateKey(r.categoryId,n,r.unit)===item.key)))
      throw Error('Đơn giá đã thay đổi hoặc chưa xác định duy nhất. Kiểm tra lại trước khi lưu.');
-    await saveProjectTeamRate(projectId,uid,item,amount,match?.rate);
+    if(renamedLegacy){
+     const latestCatalog=await readProjectChildCatalog(projectId,uid,parentId);
+     const freshInventory=getCurrentProjectChildInventory(parentId,latestCatalog,rooms,workVolumes,floorPlans);
+     const source=freshInventory.rows.find(r=>r.key===legacyEdit.row.key&&!r.catalog&&!r.issue);
+     if(!source||source.roomRefs.size!==legacyEdit.row.roomRefs.size||source.stageRefs.size!==legacyEdit.row.stageRefs.size)throw Error('Danh sách căn đã đổi. Mở lại và xác nhận.');
+     const next:ProjectChildCatalogItem={id:crypto.randomUUID(),parentId,name:draft.name.trim(),originName:source.name,unit:source.unit,archived:false,revision:1,legacyDisplayApproved:true};
+     if(freshInventory.rows.some(r=>r.key!==source.key&&r.name.trim().normalize('NFC').toLocaleLowerCase('vi-VN')===next.name.normalize('NFC').toLocaleLowerCase('vi-VN')&&unitKey(r.unit)===unitKey(next.unit)))throw Error('Tên và ĐVT đã có. Không tự ghép hai mục.');
+     await writeProjectChildCatalog(projectId,uid,next);
+     try{if(amount!==(match?.rate?.amount??null))await saveProjectTeamRate(projectId,uid,item,amount,match?.rate);}catch(e){reload(x=>x+1);resetDraft();throw Error('Đã lưu tên, đơn giá chưa lưu. Mở lại và kiểm tra: '+(e instanceof Error?e.message:String(e)));}
+    }else if(amount!==(match?.rate?.amount??null))await saveProjectTeamRate(projectId,uid,item,amount,match?.rate);
     onRatesChanged?.();resetDraft();reload(x=>x+1);
    }catch(e){setError(e instanceof Error?e.message:'Không lưu được đơn giá.');}
    finally{saving.current=false;setBusy(false);}
@@ -85,11 +102,17 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
   if(registration&&!inventory.rows.some(x=>x.key===registration.key&&!x.catalog&&!x.issue)){
    saving.current=false;setBusy(false);setError('Mục đã thay đổi hoặc đã có danh mục. Mở lại và đối chiếu.');return;
   }
-  const row:ProjectChildCatalogItem={id:editing?.id||crypto.randomUUID(),parentId,name:draft.name.trim(),originName:editing?.originName||draft.name.trim(),
-   unit:editing?.unit||draft.unit.trim(),archived:false,revision:(editing?.revision||0)+1};
+  const row:ProjectChildCatalogItem={id:editing?.id||crypto.randomUUID(),parentId,name:draft.name.trim(),originName:editing?.originName||registration?.name||draft.name.trim(),
+   unit:editing?.unit||registration?.unit||normalizeUnit(draft.unit.trim()),archived:false,revision:(editing?.revision||0)+1,
+   ...((editing?.legacyDisplayApproved||renamedLegacy||approveExistingAlias)?{legacyDisplayApproved:true}:{})};
   let metadataSaved=false;
   try{
    const changed=!editing||editing.name!==row.name;
+   if(changed){
+    const fresh=await readProjectChildCatalog(projectId,uid,parentId);
+    const now=getCurrentProjectChildInventory(parentId,fresh,rooms,workVolumes,floorPlans);
+    if(now.rows.some(x=>(!editing||x.catalog?.id!==editing.id)&&x.key!==registration?.key&&x.name.trim().normalize('NFC').toLocaleLowerCase('vi-VN')===row.name.normalize('NFC').toLocaleLowerCase('vi-VN')&&unitKey(x.unit)===unitKey(row.unit)))throw Error('Tên và ĐVT đã có. Không tự ghép hai mục.');
+   }
    if(changed){await writeProjectChildCatalog(projectId,uid,row,editing);metadataSaved=true;}
    if(scopeRef.current!==scope)throw Error('Dự án hoặc phiên đăng nhập đã đổi.');
    const old=rates.find(x=>x.childId===row.id);
@@ -138,10 +161,8 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
         {rate?.amount!=null&&legacyAmount!=null&&row.unlinked>0&&legacyAmount!==rate.amount&&<small className="block text-[11px] text-slate-500">Căn chưa nối: {formatDecimal(legacyAmount)} đ</small>}
       </span>}
       <span role="cell" className={`break-words text-[12px] ${row.issue?'text-amber-800':'text-slate-600'}`}>{status}{row.roomRefs.size>0?' · '+row.roomRefs.size+' căn':''}</span>
-      {canEdit&&<span role="cell" className="col-span-2 flex flex-wrap gap-1.5 sm:col-auto">
-       {row.catalog?<button type="button" disabled={!ready||busy||Boolean(draft)} className={workVolumeInlineActionClass+' disabled:opacity-50'} aria-label={`Sửa ${row.name}`} onClick={()=>begin(row.catalog)}>Sửa</button>:null}
-       {!row.catalog&&editableLegacy?<button type="button" disabled={!ready||busy||Boolean(draft)} className={workVolumeInlineActionClass+' disabled:opacity-50'} aria-label={`Sửa giá ${row.name}`} onClick={()=>beginLegacy(row)}>Sửa giá</button>:null}
-       {!row.catalog&&!row.issue&&!legacyBlocked&&row.billingKey?<button type="button" disabled={!ready||busy||Boolean(draft)} className={workVolumeInlineActionClass+' disabled:opacity-50'} aria-label={`Đăng ký ${row.name}`} onClick={()=>beginRegistration(row)}>Đăng ký</button>:null}
+      {canEdit&&<span role="cell" className="col-span-2 flex sm:col-auto">
+       {(row.catalog||(!row.issue&&!legacyBlocked&&row.billingKey))&&<button type="button" disabled={!ready||busy||Boolean(draft)} className="p-1.5 rounded-lg text-slate-500 hover:text-indigo-700 hover:bg-slate-100 disabled:opacity-50" title="Sửa" aria-label={`Sửa ${row.name}`} onClick={()=>row.catalog?begin(row.catalog):editableLegacy?beginLegacy(row):beginRegistration(row)}><Edit2 className="w-3.5 h-3.5" aria-hidden="true" /></button>}
       </span>}
      </div>;
     })}
@@ -155,7 +176,7 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
    {!canEdit&&!busy&&!error&&<p className="text-[12px] leading-5 text-slate-600">Chỉ xem. Cần quyền quản lý đã xác minh của công trình để sửa danh mục và đơn giá.</p>}
    {canEdit&&draft&&<form onSubmit={save} className="grid gap-2">
     <div data-hnl-child-catalog-fields="true" className="grid min-w-0 gap-2">
-    <label className="min-w-0 text-[13px] font-semibold">Tên <input className={fieldClass} value={draft.name} maxLength={200} required disabled={!!legacyEdit||!!registration} onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
+    <label className="min-w-0 text-[13px] font-semibold">Tên <input className={fieldClass} value={draft.name} maxLength={200} required onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
     <label className="min-w-0 text-[13px] font-semibold">ĐVT <input className={fieldClass} value={draft.unit} maxLength={50} required disabled={!!editing||!!legacyEdit||!!registration} onChange={e=>setDraft({...draft,unit:e.target.value})}/></label>
     <label className="min-w-0 text-[13px] font-semibold">Đơn giá hiện hành (đ) <input placeholder="VD: 12000*2" className={fieldClass} value={draft.amount} onChange={e=>setDraft({...draft,amount:e.target.value})}/></label>
     </div>
@@ -168,8 +189,8 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
       <WorkVolumeFormActionButton type="button" tone="secondary" disabled={busy} onClick={resetDraft}>Hủy</WorkVolumeFormActionButton>
       <WorkVolumeFormActionButton type="submit" disabled={busy||!ready}>Lưu</WorkVolumeFormActionButton>
     </div>
-    {registration&&<p className="text-[12px] text-slate-600">Đăng ký danh mục không tự liên kết các căn cũ hoặc đổi đơn giá đã lưu.</p>}
+    {registration&&<p className="text-[12px] text-slate-600">Đổi tên hiển thị không thay đổi dữ liệu hoặc đơn giá lịch sử.</p>}
    </form>}
-   <p className="text-xs text-slate-600">Không đổi ĐVT của mục đã tạo; thêm mục mới nếu khác ĐVT. Đổi tên danh mục không đổi tên cũ trong căn hoặc khóa của các kỳ thanh toán đã lưu.</p>
+   <p className="text-xs text-slate-600">ĐVT khác loại phải tạo mục mới. Đổi tên không thay đổi khóa của các kỳ thanh toán đã lưu.</p>
  </SettingsFeatureSheet>;
 }

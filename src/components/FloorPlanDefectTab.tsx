@@ -1,6 +1,7 @@
 import { getCurrentProjectChildInventory, prepareCurrentProjectChildSources } from '../utils/projectChildCatalogInventory';
 import { teamRateKey } from '../utils/projectTeamRates';
-import { readProjectChildCatalogList } from '../lib/projectChildCatalogStore';
+import { readProjectChildCatalogList, observeProjectChildDisplay } from '../lib/projectChildCatalogStore';
+import { createProjectChildDisplayResolver } from '../utils/projectChildDisplay';
 import { linkStageToCatalog, type ProjectChildCatalogItem } from '../utils/projectChildCatalog';
 import { orderRoomCategories, orderRoomChildren } from '../utils/roomCategoryOrder';
 import { roomFormulaCategoryKey } from '../utils/roomQuantityAutoUpdate';
@@ -757,6 +758,28 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
 }) => {
   const { t } = useLanguage();
   const currentProjectId = projectId || (typeof window !== 'undefined' ? sessionStorage.getItem('active_project_id') || localStorage.getItem('active_project_id') : '') || 'default';
+  const displayUid=getCurrentRealFirebaseUser()?.uid||'';
+  const displayScope=JSON.stringify([currentProjectId,displayUid]);
+  const [displayCatalog,setDisplayCatalog]=useState<{scope:string;rows:ProjectChildCatalogItem[]}>();
+  useEffect(()=>{
+    let active=true;setDisplayCatalog(undefined);
+    if(!isActive||!displayUid||currentProjectId==='default')return;
+    let unsubscribe:undefined|(()=>void);
+    try{unsubscribe=observeProjectChildDisplay(currentProjectId,displayUid,rows=>{if(active)setDisplayCatalog({scope:displayScope,rows});},()=>{if(active)setDisplayCatalog(undefined);});}catch{setDisplayCatalog(undefined);}
+    return ()=>{active=false;unsubscribe?.();};
+  },[displayScope,isActive]);
+  const displayParents=React.useMemo(()=>{
+    const map=new Map<string,Set<string>>();
+    for(const [parent,stages] of prepareCurrentProjectChildSources(roomProgressList,workVolumes,floorPlans).byParent)for(const {room,stage} of stages){
+      const k=JSON.stringify([room.id,stage.id]);const parents=map.get(k)??new Set<string>();parents.add(parent);map.set(k,parents);
+    } return map;
+  },[roomProgressList,workVolumes,floorPlans]);
+  const resolveDisplay=React.useMemo(()=>createProjectChildDisplayResolver(displayCatalog?.scope===displayScope&&isActive?displayCatalog.rows:[]),[displayCatalog,displayScope,isActive]);
+  const displayChild=(room:Pick<RoomProgressItem,'id'>,stage:NonNullable<RoomProgressItem['subItems']>[number])=>{
+    const parents=displayParents.get(JSON.stringify([room.id,stage.id]));
+    return resolveDisplay(stage,parents?.size===1?[...parents][0]:undefined);
+  };
+
   const normalizedUserRole: UserRole = userRole === 'ADMIN' || userRole === 'EDITOR' ? userRole : 'VIEWER';
   const canManageStructure = roleResolved && canManageFloorPlanStructure(normalizedUserRole);
   const canEditDefects = roleResolved && canEditDefectData(normalizedUserRole);
@@ -3561,7 +3584,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
           __canAssignCategory:!roomLocked&&byGroup.size===1&&!room.workCategory&&!Object.keys(room.categoryVolumes||{}).length&&!actualStages.length,
           __canReassignCategory:canReassign,
           __vars:vars,__mainOriginalRaw:mainRaw,__mainOriginalValue:group.value??null,
-          __subOriginalRaw:subRaw,__subOriginalValue:subItem?.workVolume??null,__subOriginalUnit:subUnit,
+          __subOriginalRaw:subRaw,__subOriginalValue:subItem?.workVolume??null,__subOriginalUnit:subUnit,__subOriginalName:subItem?.name||'',__subOriginalCatalogId:subItem?.childCatalogId||'',
           __subFormulaConflict:!!(subItem&&readRoomQuantityFormula(room,subGroup,subItem)?.conflict),
           structureGroup:groupId,floorName:floor?.floorName||room.floorName||'',roomName:room.roomName,
           mainCategory:group.category,mainVolume:mainRaw,mainUnit:group.unit,
@@ -3687,10 +3710,12 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     const changed=dirty.has(row.__rowKey+'::childCatalogChoice');
     const selected=options.find(item=>childChoiceValue(item)===row.childCatalogChoice);
     if(changed&&selected&&!row.__subItemId)return {...row,subItemName:selected.name,subUnit:selected.unit};
-    if(!changed&&!row.childCatalogChoice&&row.__subItemId){
-      const key=teamRateKey(String(row.__catalogParentId),String(row.subItemName||''),String(row.__subOriginalUnit||''));
-      const legacy=options.find(item=>!item.catalog&&item.billingKey===key);
-      if(legacy)return {...row,childCatalogChoice:childChoiceValue(legacy)};
+    if(!changed&&row.__subItemId){
+      const name=String(row.__subOriginalName||row.subItemName||''),unit=String(row.__subOriginalUnit||'');
+      const presentation=createProjectChildDisplayResolver(quickChildCatalog.rows)({name,volumeUnit:unit,childCatalogId:String(row.__subOriginalCatalogId||'')||undefined},String(row.__catalogParentId));
+      const key=teamRateKey(String(row.__catalogParentId),name,unit);
+      const legacy=!row.childCatalogChoice?options.find(item=>!item.catalog&&item.billingKey===key):undefined;
+      return {...row,subItemName:presentation.name,subUnit:presentation.unit||(row.subUnit||''),...(legacy?{childCatalogChoice:childChoiceValue(legacy)}:{})};
     }
     return row;
   };
@@ -3715,25 +3740,25 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     { key: 'mainCategory', label: 'Hạng mục chính', editable: (row) => canManageStructure && Boolean(row.__canAssignCategory||row.__canReassignCategory), type: 'select', optionsForRow:row=>quickWorkCategoryOptionsByFloor.get(String(row.__floorId||''))||[], width: 230 },
     { key: 'mainVolume', label: 'Khối lượng chính', editable: row=>canManageStructure&&Boolean(row.__categoryPrimary&&row.__mainWritable), type: 'number', width: 145, allowExpression:true, resolveExpression:resolveQuickMain, syncGroupKey:row=>String(row.__categoryGroupKey||''), placeholder:'VD: S hoặc L*2.8' },
     { key: 'mainUnit', label: 'Đơn vị chính', editable:false, width:105 },
-    { key: 'subItemName', label: 'Hạng mục con', editable:(row)=>canManageStructure&&Boolean(row.__subItemId||!quickChildCatalog?.projectId||!row.__catalogParentId), width: 230 },
+    { key: 'subItemName', label: 'Hạng mục con', editable:(row)=>canManageStructure&&!row.__catalogParentId, width: 230 },
     ...(quickChildCatalog?.projectId===currentProjectId ? [{
       key:'childCatalogChoice',label:'Chọn hạng mục con',type:'select' as const,width:190,
       editable:(row:QuickGridRow)=>canManageStructure&&Boolean(row.__subItemId?row.__subWritable:row.__mainWritable)&&!!row.__catalogParentId,
       optionsForRow:(row:QuickGridRow)=>{
         const options=quickChoicesByParent.get(String(row.__catalogParentId))??[];
-        const actualName=String(row.subItemName||''),actualUnit=String(row.__subOriginalUnit||'');
+        const actualName=String(row.__subOriginalName||row.subItemName||''),actualUnit=String(row.__subOriginalUnit||'');
         const key=teamRateKey(String(row.__catalogParentId||''),actualName,actualUnit);
         return [
-          {value:'',label:row.__subItemId?'Không liên kết':'Chọn tên và ĐVT…'},
+          {value:'',label:row.__subItemId?'Không liên kết':'Chọn hạng mục con…'},
           ...options.filter(item=>!row.__subItemId||item.billingKey===key||childChoiceValue(item)===row.childCatalogChoice)
-            .map(item=>({value:childChoiceValue(item),label:item.name+' · '+item.unit+(item.catalog?'':' (từ căn/phòng)')})),
+            .map(item=>({value:childChoiceValue(item),label:item.name+(options.some(other=>other.key!==item.key&&other.name===item.name)?' ('+item.unit+')':'')})),
           ...(row.childCatalogChoice&&!options.some(item=>childChoiceValue(item)===row.childCatalogChoice)
             ? [{value:String(row.childCatalogChoice),label:'Liên kết cũ cần đối chiếu'}] : []),
         ];
       },
     }] : []),
     { key: 'subVolume', label: 'Khối lượng con', editable:row=>canManageStructure&&Boolean(row.__subWritable), type:'number', width:145, allowExpression:true, resolveExpression:resolveQuickSub, placeholder:'VD: KL*2' },
-    { key:'subUnit',label:'Đơn vị con',editable:row=>canManageStructure&&Boolean(row.__subWritable)&&!quickChildCatalog?.rows.some(item=>item.id===row.childCatalogChoice&&item.parentId===row.__catalogParentId),width:125,suggestions:['Theo chính','m²','m','md','m³','Cái','Thanh','Bộ'],validate:(value,row)=>row.__subWritable&&String(value??'').trim().length>24?'Đơn vị tối đa 24 ký tự':null },
+    { key:'subUnit',label:'Đơn vị con',editable:row=>canManageStructure&&Boolean(row.__subWritable)&&!row.__catalogParentId,width:125,suggestions:['Theo chính','m²','m','md','m³','Cái','Thanh','Bộ'],validate:(value,row)=>row.__subWritable&&String(value??'').trim().length>24?'Đơn vị tối đa 24 ký tự':null },
     { key: 'subTeamName', label: 'Đội thi công hạng mục phụ', editable: canManageStructure, type: 'select', options: quickTeamOptions, width: 190 },
     { key: 'progress', label: 'Tiến độ', editable: canManageStructure, type: 'select', options: ['Chưa làm', 'Đang làm', 'Đã hoàn thành'], width: 135 },
     {
@@ -4391,8 +4416,15 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   // Read-only, deterministic floor-wide colors for both main and child stages.
   const highlightColorLegend = React.useMemo(() => buildFloorHighlightColorLegend(floorRooms), [floorRooms]);
   const [showHighlightColorLegend, setShowHighlightColorLegend] = useState(false);
+  const legendDisplayNames=new Map<string,Set<string>>();
+  for(const room of floorRooms)for(const stage of room.subItems??[]){
+    const key=childHighlightColorKey(stage.category||room.workCategory||'',stage.name?.trim()||stage.id);
+    const names=legendDisplayNames.get(key)??new Set<string>();names.add(displayChild(room,stage).name||stage.name);legendDisplayNames.set(key,names);
+  }
   const visibleHighlightColorRows = highlightColorLegend.entries.filter((entry) =>
-    ADVANCED_HIGHLIGHT_ENABLED && entry.hasGeometry && (entry.kind === 'main' ? mapLayers.mainHighlightRegions : mapLayers.subItemRegions));
+    ADVANCED_HIGHLIGHT_ENABLED && entry.hasGeometry && (entry.kind === 'main' ? mapLayers.mainHighlightRegions : mapLayers.subItemRegions)).map(entry=>{
+    const names=legendDisplayNames.get(entry.key);return entry.kind==='child'&&names?.size===1?{...entry,name:[...names][0]}:entry;
+  });
 
   const getSavedRoomSnap = (point: Point2D, rect: DOMRect, pointerType?: string): RoomSnapCandidate | null => {
     if (!objectSnapEnabled || !isRoomCreationDrawing) return null;
@@ -9789,7 +9821,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                   const isFailed = room.inspectionStatus === 'Chưa đạt (Cần sửa)';
                   const isHovered = hoveredRoomId === room.id;
                   // Display the room's actual saved stages, not the obsolete frame/board fields.
-                  const roomMapStages = getRoomMapStageLabels(room);
+                  const roomMapStages = getRoomMapStageLabels(room).map((label,index)=>room.subItems?.[index]?{...label,name:displayChild(room,room.subItems[index]).name||label.name}:label);
                   const hasMultipleStageCategories = new Set(roomMapStages.map(stage => stage.category).filter(Boolean)).size > 1;
 
                   // Compute center point for label positioning
@@ -10596,11 +10628,11 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                                 {subs.map((sub, idx) => (
                                   <div key={`${sub.id || 'sub'}-${idx}`} className="bg-white p-2 rounded-xl border border-slate-200/80 space-y-1.5">
                                     <div className="flex flex-col gap-1">
-                                      <div className="min-w-0 break-words font-bold text-[11px] text-slate-800">#{idx + 1}. {sub.name}</div>
+                                      <div className="min-w-0 break-words font-bold text-[11px] text-slate-800">#{idx + 1}. {displayChild(room,sub).name}</div>
                                       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                                         {sub.workVolume !== undefined && sub.workVolume !== null && (
                                           <span data-hnl-room-subitem-quantity="true" className="max-w-full rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-800 break-words">
-                                            KL: {formatDecimal(sub.workVolume)} {sub.volumeUnit || 'm²'}
+                                            KL: {formatDecimal(sub.workVolume)} {displayChild(room,sub).unit || sub.volumeUnit || 'm²'}
                                           </span>
                                         )}
                                         {sub.assignedTeam && (

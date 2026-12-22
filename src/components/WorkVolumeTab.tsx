@@ -1,3 +1,5 @@
+import { doc, getDocFromServer } from 'firebase/firestore';
+import { db, getCurrentRealFirebaseUser } from '../lib/firebase';
 import { WorkVolumeFormActionButton, workVolumeInlineActionClass } from './WorkVolumeFormActionButton';
 import { ProjectChildRateQuickGrid } from './ProjectChildRateQuickGrid';
 import { ProjectChildCatalogPanel } from './ProjectChildCatalogPanel';
@@ -145,8 +147,31 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
   const { t } = useLanguage();
   const [volumeQuickTab,setVolumeQuickTab]=useState('volume');
   const [catalogParent,setCatalogParent]=useState<WorkVolume>();
+  const [pendingCatalogParent,setPendingCatalogParent]=useState<{projectId:string;categoryId:string;uid:string;started:number}>();
   const catalogReturnFocus=useRef<HTMLElement|null>(null);
-  useEffect(()=>setCatalogParent(undefined),[currentProjectId,isActive]);
+  const openCatalogAfterSubmit=useRef(false);
+  useEffect(()=>{setCatalogParent(undefined);setPendingCatalogParent(undefined);},[currentProjectId,isActive]);
+  useEffect(()=>{
+    if(!pendingCatalogParent)return;
+    let active=true;let timer:ReturnType<typeof setTimeout>|undefined;
+    const pending=pendingCatalogParent;
+    const check=async()=>{
+      if(!active)return;
+      if(!isActive||pending.projectId!==currentProjectId||pending.uid!==getCurrentRealFirebaseUser()?.uid){setPendingCatalogParent(undefined);return;}
+      const local=workVolumes.filter(row=>!row.deletedAt&&row.workCategoryId===pending.categoryId);
+      if(local.length===1){
+        try{
+          const snap=await getDocFromServer(doc(db,'projects',pending.projectId,'work_volumes',local[0].id));
+          if(!active)return;
+          if(snap.exists()&&snap.data().workCategoryId===pending.categoryId&&!snap.data().deleted&&!snap.data().deletedAt){setCatalogParent(local[0]);setPendingCatalogParent(undefined);return;}
+        }catch{/* wait only for confirmation; no child writes */}
+      }
+      if(!active)return;
+      if(Date.now()-pending.started>=20000){setPendingCatalogParent(undefined);alert('Chưa xác nhận hạng mục chính đã đồng bộ. Mở Hạng mục con từ danh sách sau khi đồng bộ; chưa tạo dữ liệu con.');return;}
+      timer=setTimeout(check,1000);
+    };
+    void check();return()=>{active=false;if(timer)clearTimeout(timer);};
+  },[pendingCatalogParent,currentProjectId,isActive,workVolumes]);
   const catalogEntry=(item:WorkVolume)=>isActive&&currentProjectId&&<button type="button"
     data-hnl-child-catalog-entry={item.workCategoryId||item.id}
     aria-haspopup="dialog"
@@ -157,7 +182,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
       if(current){catalogReturnFocus.current=event.currentTarget;setCatalogParent(current);}
     }}>
     <Layers3 className="h-3 w-3 shrink-0" aria-hidden="true" />
-    <span>{catalogAdminEnabled&&hasStructureManageAccess?'Hạng mục con & đơn giá':'Hạng mục con'}</span>
+    <span>Hạng mục con</span>
   </button>;
   const effectiveRole = userRole || getCurrentUserRole();
   const hasFinancialAccess = canViewFinancials(effectiveRole);
@@ -685,7 +710,8 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
   const handleAddSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
-    const submitMode = submitter?.value === 'continue' ? 'continue' : 'close';
+    const submitMode = openCatalogAfterSubmit.current ? 'child-catalog' : submitter?.value === 'continue' ? 'continue' : 'close';
+    openCatalogAfterSubmit.current=false;
     if (!hasStructureManageAccess) {
       alert('Chỉ ADMIN (Quản trị) được tạo hoặc sửa định nghĩa hạng mục khối lượng. Kỹ sư cập nhật tiến độ tại Mặt bằng.');
       handleCloseModal();
@@ -769,6 +795,10 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
       });
     }
 
+    if(!editingVolume&&submitMode==='child-catalog'&&currentProjectId){
+      const uid=getCurrentRealFirebaseUser()?.uid;
+      if(uid)setPendingCatalogParent({projectId:currentProjectId,categoryId:assignedWorkCategoryId,uid,started:Date.now()});
+    }
     if (!editingVolume && submitMode === 'continue') {
       setTitle('');
       setCategory('');
@@ -1881,6 +1911,15 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                 </div>
               </div>
 
+              <div data-hnl-child-catalog-context={editingVolume?'parent-edit':'parent-create'} className="lg:col-span-6">
+                {editingVolume ? catalogEntry(editingVolume) : currentProjectId&&<button type="button" className={workVolumeInlineActionClass} title="Lưu hạng mục chính rồi mở Hạng mục con sau khi đồng bộ" onClick={event=>{
+                  const form=event.currentTarget.form;
+                  if(!form||!form.reportValidity()||!window.confirm('Lưu hạng mục chính đang nhập rồi mở danh mục hạng mục con khi đã đồng bộ?'))return;
+                  openCatalogAfterSubmit.current=true;try{form.requestSubmit();}finally{openCatalogAfterSubmit.current=false;}
+                }}>
+                  <Layers3 className="h-3 w-3 shrink-0" aria-hidden="true" /> Hạng mục con
+                </button>}
+              </div>
               <div data-hnl-pc-v35-actions="volume-save" className={`sticky bottom-0 z-10 -mx-5 -mb-5 mt-1 grid gap-2 border-t border-slate-100 bg-white px-5 py-4 lg:col-span-6 ${editingVolume ? 'grid-cols-1' : 'grid-cols-2'}`}>
                 {!editingVolume && (
                   <WorkVolumeFormActionButton type="submit" name="submitMode" value="continue" tone="secondary">

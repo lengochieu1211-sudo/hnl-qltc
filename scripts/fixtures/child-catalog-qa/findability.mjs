@@ -20,7 +20,7 @@ try {
   assert.equal(await card.locator(catalogTest).count(),role==='ADMIN'?1:0,'One action per saved main item for managers only');
   const panel=page.getByRole('dialog',{name:'Danh mục hạng mục con',exact:true});
   if(role==='ADMIN'){
-   const entry=card.locator('[data-hnl-volume-row-actions]').getByRole('button',{name:'Hạng mục con & đơn giá',exact:true});
+   const entry=card.locator('[data-hnl-volume-row-actions]').getByRole('button',{name:'Hạng mục con',exact:true});
    const entryPx=await sizes(entry,11,12,'launcher');
    const ordering=card.locator('[aria-label^="Sắp xếp thứ tự hạng mục"]');
    const orderBounds=await ordering.boundingBox(),entryBounds=await entry.boundingBox();
@@ -32,7 +32,7 @@ try {
    const add=panel.getByRole('button',{name:'Thêm hạng mục con'});
    const addPx=await sizes(add,12,14,'add action');
    await add.click({trial:true});
-   await panel.getByRole('row').filter({hasText:'Giá cũ mẫu'}).getByText(/[0-9] đ/).first().waitFor();
+   await panel.getByRole('row').filter({hasText:'Giá mới mẫu'}).getByText(/[0-9] đ/).first().waitFor();
    await page.screenshot({path:'.catalog-ui-output/CURRENT-CHILD-LIST-'+width+'.png'});
    await add.click();
    for(const name of ['Tên','ĐVT','Đơn giá hiện hành (đ)'])await sizes(panel.getByLabel(name,{exact:true}),12,14,name);
@@ -43,7 +43,7 @@ try {
    await panel.getByRole('button',{name:'Đóng Danh mục hạng mục con',exact:true}).click();
    await card.getByRole('button',{name:'Sửa hạng mục khối lượng Mẫu nhóm khung'}).click();
    await page.getByRole('heading',{name:'Sửa hạng mục khối lượng',exact:true}).waitFor();
-   assert.equal(await page.locator('[data-hnl-child-catalog-context=parent-edit]').count(),0);
+   assert.equal(await page.locator('[data-hnl-child-catalog-context=parent-edit] [data-hnl-child-catalog-entry]').count(),1);
    await page.getByRole('button',{name:'✕',exact:true}).first().click();
    await card.getByRole('button',{name:'Xem chi tiết'}).click();
    assert.equal(await page.locator('[data-hnl-child-catalog-context=parent-detail]').count(),0,'Managers have no duplicate launcher in detail');
@@ -54,8 +54,8 @@ try {
    const newStage=page.locator('[data-hnl-room-subitem-card]').last();
    const newId=await newStage.getAttribute('data-hnl-room-subitem-card');
    const picker=newStage.getByRole('combobox',{name:'Chọn hạng mục con trong danh mục'});
-   await picker.locator('option').filter({hasText:'Ốp tấm đang dùng · Bộ'}).waitFor({state:'attached'});
-   await picker.selectOption({label:'Ốp tấm đang dùng · Bộ (từ căn/phòng)'});
+   await picker.locator('option').filter({hasText:'Ốp tấm đang dùng'}).waitFor({state:'attached'});
+   await picker.selectOption({label:'Ốp tấm đang dùng'});
    await newStage.locator('[data-hnl-room-catalog-unit]').filter({hasText:'Bộ'}).waitFor();
    assert.equal(await newStage.locator('[data-hnl-sub-count-unit]').count(),0);
    assert.equal(await page.locator('body').getAttribute('data-saved'),null,'Choosing a legacy item must not save the room');
@@ -77,7 +77,7 @@ try {
     return Object.fromEntries(['height','appearance','fontSize','fontWeight','lineHeight','paddingTop','paddingBottom','paddingLeft','paddingRight','borderRadius','borderWidth','borderColor','color','backgroundColor','boxShadow'].map(k=>[k,css[k]]));
    });
    const childStyle=await styleOf(picker),parentStyle=await styleOf(newStage.locator('xpath=ancestor::*[@data-hnl-room-category-group]').locator('[data-hnl-room-parent-category-choice]'));
-   assert.deepEqual(childStyle,parentStyle,'Main and child native selectors must use identical computed typography, box, and affordance');
+   assert.equal(childStyle.fontSize,parentStyle.fontSize);assert.equal(childStyle.height,parentStyle.height);assert.ok(Number(childStyle.fontWeight)<Number(parentStyle.fontWeight),'Child selector is neutral and subordinate');
    const roomPickerPx=parseFloat(childStyle.fontSize);
    const roomBox=await picker.boundingBox();
    assert.ok(roomBox&&roomBox.x>=0&&roomBox.x+roomBox.width<=width+1,'Room chooser stays within viewport');

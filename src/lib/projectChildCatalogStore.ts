@@ -1,4 +1,4 @@
-import { collection, doc, getDocsFromServer, query, runTransaction, serverTimestamp, where } from 'firebase/firestore';
+import { collection, doc, getDocsFromServer, onSnapshot, query, runTransaction, serverTimestamp, where } from 'firebase/firestore';
 import { db, getCurrentRealFirebaseUser } from './firebase';
 import { validateChildCatalogEdit, type ProjectChildCatalogItem, type ProjectChildCatalogRate } from '../utils/projectChildCatalog';
 import { normalizeUnit } from '../utils/unitUtils';
@@ -11,16 +11,18 @@ async function digest(input:string) {
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(input))),
     v=>v.toString(16).padStart(2,'0')).join('');
 }
+const catalogMetadata=(id:string,value:Record<string,unknown>):ProjectChildCatalogItem=>{
+ const {parentId,name,originName,unit,archived,revision,legacyDisplayApproved}=value;
+ return {id,parentId,name,originName,unit,archived,revision,
+   ...(typeof legacyDisplayApproved==='boolean'?{legacyDisplayApproved}:{})} as ProjectChildCatalogItem;
+};
 const cleanKey=(value:string)=>value.trim().normalize('NFC').toLocaleLowerCase('vi-VN').replace(/\s+/g,' ');
 const claimKey=(item:ProjectChildCatalogItem)=>digest(JSON.stringify([item.parentId,cleanKey(item.name),cleanKey(normalizeUnit(item.unit)||item.unit)]));
 export async function readProjectChildCatalog(projectId:string,uid:string,parentId:string) {
   uidGuard(projectId,uid);
   const rows=await getDocsFromServer(query(collection(db,'projects',projectId,CAT),where('parentId','==',parentId)));
   uidGuard(projectId,uid);
-  return rows.docs.map(row=>{
-    const {parentId,name,originName,unit,archived,revision}=row.data();
-    return {id:row.id,parentId,name,originName,unit,archived,revision} as ProjectChildCatalogItem;
-  });
+  return rows.docs.map(row=>catalogMetadata(row.id,row.data()));
 }
 export async function readProjectChildCatalogRates(projectId:string,uid:string,parentId:string) {
   uidGuard(projectId,uid);
@@ -59,6 +61,7 @@ export async function writeProjectChildCatalog(projectId:string,uid:string,next:
       tx.set(newClaim,{childId:next.id,parentId:next.parentId});
     }
     tx.set(child,{parentId:next.parentId,name:next.name.trim(),originName:next.originName.trim(),unit:next.unit.trim(),archived:next.archived,
+      ...(next.legacyDisplayApproved!==undefined?{legacyDisplayApproved:next.legacyDisplayApproved}:{}),
       revision:next.revision,claim:after,updatedAt:serverTimestamp(),updatedByUid:uid});
   });
 }
@@ -91,10 +94,16 @@ export async function readProjectChildCatalogList(projectId:string,uid:string) {
   uidGuard(projectId,uid);
   const items=await getDocsFromServer(collection(db,'projects',projectId,CAT));
   uidGuard(projectId,uid);
-  return items.docs.map(row=>{
-    const {parentId,name,originName,unit,archived,revision}=row.data();
-    return {id:row.id,parentId,name,originName,unit,archived,revision} as ProjectChildCatalogItem;
-  });
+  return items.docs.map(row=>catalogMetadata(row.id,row.data()));
+}
+
+// Public project-member metadata only; never fetch rates or emit unconfirmed writes.
+export function observeProjectChildDisplay(projectId:string,uid:string,onValue:(items:ProjectChildCatalogItem[])=>void,onError:()=>void){
+ uidGuard(projectId,uid);
+ return onSnapshot(collection(db,'projects',projectId,CAT),{includeMetadataChanges:true},snap=>{
+  if(getCurrentRealFirebaseUser()?.uid!==uid||snap.metadata.fromCache||snap.metadata.hasPendingWrites)return;
+  onValue(snap.docs.map(row=>catalogMetadata(row.id,row.data())));
+ },onError);
 }
 
 export async function readChildCatalogBackup(projectId:string,uid:string) {
@@ -106,10 +115,7 @@ export async function readChildCatalogBackup(projectId:string,uid:string) {
   uidGuard(projectId,uid);
   return {
     projectId,
-    items:items.docs.map(row=>{
-      const {parentId,name,originName,unit,archived,revision}=row.data();
-      return {id:row.id,parentId,name,originName,unit,archived,revision};
-    }),
+    items:items.docs.map(row=>catalogMetadata(row.id,row.data())),
     rates:rates.docs.map(row=>{
       const {parentId,unit,amount,revision}=row.data();
       return {childId:row.id,parentId,unit,amount,revision};

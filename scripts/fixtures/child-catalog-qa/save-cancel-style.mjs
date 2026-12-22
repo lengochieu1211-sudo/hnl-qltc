@@ -23,7 +23,7 @@ try{
   const primary=await read(page.getByRole('button',{name:'Lưu & đóng',exact:true}));
   const secondary=await read(page.getByRole('button',{name:'Lưu & thêm tiếp',exact:true}));
   await page.getByRole('button',{name:'✕',exact:true}).click();
-  const launcher=page.getByRole('button',{name:'Hạng mục con & đơn giá',exact:true});
+  const launcher=page.getByRole('button',{name:'Hạng mục con',exact:true});
   const launchStyle=await read(launcher);
   const inlineEdit=await read(page.getByRole('button',{name:'Sửa hạng mục khối lượng Mẫu nhóm khung'}));
   await launcher.click();
@@ -33,7 +33,7 @@ try{
   await addButton.click({trial:true});
   await page.mouse.move(0,0);
   await addButton.evaluate(el=>Promise.allSettled(el.getAnimations().map(a=>a.finished)));
-  await sheet.getByRole('row').filter({hasText:'Giá cũ mẫu'}).getByText(/[0-9] đ/).first().waitFor();
+  await sheet.getByRole('row').filter({hasText:'Giá mới mẫu'}).getByText(/[0-9] đ/).first().waitFor();
   const addStyle=await read(addButton),legacyStyle=await read(legacyButton);
   const toolbarBits=({x,width,paddingLeft,paddingRight,minHeight,...style})=>style;
   assert.deepEqual(comparable(launchStyle),comparable(inlineEdit),'Catalog launcher is the existing transparent inline row action style');

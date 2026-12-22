@@ -7,7 +7,7 @@ import type {ProjectChildCatalogItem} from './projectChildCatalog';
 
 export type CurrentProjectChildRow={
   key:string; name:string; unit:string; catalog?:ProjectChildCatalogItem; legacyItem?:EligibleTeamRateItem;
-  roomRefs:Set<string>; stageRefs:Set<string>; unlinked:number;
+  roomRefs:Set<string>; stageRefs:Set<string>; unlinked:number; unlinkedRoomRefs:Set<string>;
   issue?:'missing-unit'|'ambiguous'|'stale-link';
   billingKey?:string;
 };
@@ -56,7 +56,7 @@ export function getCurrentProjectChildInventory(parentId:string,catalog:readonly
   const byAlias=new Map<string,Set<ProjectChildCatalogItem>>();
   for(const item of sameParent){
     const billingKey=teamRateKey(parentId,item.originName,item.unit);
-    const row={key:'id:'+item.id,catalog:item,name:item.name,unit:item.unit,roomRefs:new Set<string>(),stageRefs:new Set<string>(),unlinked:0,billingKey,legacyItem:billingKey?existingPrices.get(billingKey):undefined};
+    const row={key:'id:'+item.id,catalog:item,name:item.name,unit:item.unit,roomRefs:new Set<string>(),stageRefs:new Set<string>(),unlinked:0,unlinkedRoomRefs:new Set<string>(),billingKey,legacyItem:billingKey?existingPrices.get(billingKey):undefined};
     byCatalog.set(item.id,row);
     for(const k of new Set([billingKey,teamRateKey(parentId,item.name,item.unit)])){
       if(!k)continue;
@@ -87,7 +87,7 @@ export function getCurrentProjectChildInventory(parentId:string,catalog:readonly
         const legacyKey='legacy:'+JSON.stringify([parentId,billingKey??name.toLocaleLowerCase('vi-VN'),unitKey(unit),issue??'',stage.childCatalogId??'']);
         target=byLegacy.get(legacyKey);
         if(!target){
-          target={key:legacyKey,name,unit,issue,roomRefs:new Set<string>(),stageRefs:new Set<string>(),unlinked:0,
+          target={key:legacyKey,name,unit,issue,roomRefs:new Set<string>(),stageRefs:new Set<string>(),unlinked:0,unlinkedRoomRefs:new Set<string>(),
             billingKey,legacyItem:billingKey?existingPrices.get(billingKey):undefined};
           byLegacy.set(legacyKey,target);
         }
@@ -97,7 +97,7 @@ export function getCurrentProjectChildInventory(parentId:string,catalog:readonly
       const stageKey=ref??JSON.stringify([room.id,name,unit,stage.category??'']);
       if(!target.stageRefs.has(stageKey)){
         target.stageRefs.add(stageKey);
-        if(!stage.childCatalogId)target.unlinked+=1;
+        if(!stage.childCatalogId){target.unlinked+=1;target.unlinkedRoomRefs.add(room.id);}
       }
   }
   return {rows:[...byCatalog.values(),...byLegacy.values()].sort((a,b)=>a.name.localeCompare(b.name,'vi-VN',{numeric:true})||a.unit.localeCompare(b.unit,'vi-VN')),rateItems:eligible};

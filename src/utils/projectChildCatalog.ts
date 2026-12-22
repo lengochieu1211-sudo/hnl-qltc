@@ -8,6 +8,7 @@ export interface ProjectChildCatalogItem {
   name: string;
   originName: string; // Immutable room/payment alias; label rename never changes legacy draft keys.
   unit: string;
+  legacyDisplayApproved?: boolean; // Explicit opt-in for the original parent/name/unit display alias.
   archived: boolean;
   revision: number;
 }
@@ -27,12 +28,15 @@ export function validateChildCatalogEdit(old: ProjectChildCatalogItem | undefine
   siblings: readonly ProjectChildCatalogItem[]): void {
   if (!validId(next.id) || !validId(next.parentId) || !text(next.name) || text(next.name).length > 200
     || !text(next.originName) || text(next.originName).length > 200
-    || !text(next.unit) || text(next.unit).length > 50 || next.revision !== (old?.revision ?? 0) + 1)
+    || !text(next.unit) || text(next.unit).length > 50
+    || (next.legacyDisplayApproved!==undefined && typeof next.legacyDisplayApproved!=='boolean')
+    || (!old && next.name!==next.originName && !next.legacyDisplayApproved) || next.revision !== (old?.revision ?? 0) + 1)
     throw Error('Tên, đơn vị, mã hoặc phiên bản danh mục không hợp lệ.');
   if (old && (old.id !== next.id || old.parentId !== next.parentId || old.originName !== next.originName || unitKey(old.unit) !== unitKey(next.unit)))
     throw Error('Không đổi mã, hạng mục chính hoặc ĐVT của mục đã tạo. Hãy tạo mục mới cho ĐVT khác.');
   if (!next.archived && siblings.some(x => !x.archived && x.id !== next.id && x.parentId === next.parentId
-    && (key(x.name) === key(next.name) || key(x.originName) === key(next.originName)) && unitKey(x.unit) === unitKey(next.unit)))
+    && (key(x.name) === key(next.name) || key(x.originName) === key(next.originName)
+      || ((x.legacyDisplayApproved||next.legacyDisplayApproved)&&(key(x.name)===key(next.originName)||key(x.originName)===key(next.name)))) && unitKey(x.unit) === unitKey(next.unit)))
     throw Error('Tên và ĐVT này đã có trong cùng hạng mục chính.');
 }
 export function resolveCatalogStage(stage: StageIdentity, parentId: string, rows: readonly ProjectChildCatalogItem[]) {

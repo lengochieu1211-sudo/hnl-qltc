@@ -4,13 +4,13 @@ const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_EXEC
 const enterCatalog=async(page,role='ADMIN')=>{
  const row=page.locator('[data-hnl-volume-catalog-row=PARENT]').first();
  if(role!=='ADMIN')await row.getByRole('button',{name:'Xem chi tiết'}).click();
- await page.getByRole('button',{name:role==='ADMIN'?'Hạng mục con & đơn giá':'Hạng mục con',exact:true}).click({timeout:12000});
+ await page.getByRole('button',{name:role==='ADMIN'?'Hạng mục con':'Hạng mục con',exact:true}).click({timeout:12000});
 };
 try{
  for(const [width,role] of [[1280,'ADMIN'],[393,'VIEWER']]){
   const ctx=await browser.newContext({viewport:{width,height:850}});
   const page=await ctx.newPage(), errors=[];
-  page.on('dialog',async d=>{console.error('DIALOG',d.message());await d.dismiss();});
+  page.on('dialog',async d=>{console.error('DIALOG',d.message());if(d.message().startsWith('Đổi tên hiển thị'))await d.accept();else await d.dismiss();});
   page.on('pageerror',e=>{errors.push(e.message);console.error(e.stack);});
   await ctx.route('**/*',r=>/^http:\/\/127\.0\.0\.1:(4814|4815)\//.test(r.request().url())?r.continue():r.abort());
   await page.goto('http://127.0.0.1:4815/.catalog-ui-test/?role='+role);
@@ -21,13 +21,13 @@ try{
    await rawLegacy.getByText('Chưa liên kết',{exact:false}).waitFor();
    await rawLegacy.getByText(/9[., ]?500/).waitFor();
    assert.equal(await panel.getByText('Ngoài nhóm mẫu',{exact:true}).count(),0);
-   await rawLegacy.getByRole('button',{name:'Sửa giá Giá cũ mẫu'}).click();
+   await rawLegacy.getByRole('button',{name:'Sửa Giá cũ mẫu'}).click();
    const oldAmount=panel.getByLabel('Đơn giá hiện hành (đ)');
    assert.equal(await oldAmount.inputValue(),'9500');
    await oldAmount.fill('4800*2');
    await panel.getByRole('button',{name:'Lưu',exact:true}).click();
    await rawLegacy.getByText(/9[., ]?600/).waitFor();
-   await rawLegacy.getByRole('button',{name:'Đăng ký Giá cũ mẫu'}).click();
+   await rawLegacy.getByRole('button',{name:'Sửa Giá cũ mẫu'}).click();
    assert.equal(await panel.getByLabel('Tên',{exact:true}).inputValue(),'Giá cũ mẫu');
    assert.ok(await panel.getByLabel('ĐVT',{exact:true}).isDisabled());
    await panel.getByRole('button',{name:'Hủy',exact:true}).click();
@@ -93,9 +93,9 @@ try{
    };
    const roomGrid=await openRoomGrid();
    const choice=roomGrid.locator('[data-column-key=childCatalogChoice]').first();
-   await choice.locator('option').filter({hasText:'Khung mẫu mới · m²'}).waitFor({state:'attached'});
+   await choice.locator('option').filter({hasText:'Khung mẫu mới'}).waitFor({state:'attached'});
    await choice.dblclick();
-   await choice.locator('select').selectOption({label:'Khung mẫu mới · m²'});
+   await choice.locator('select').selectOption({label:'Khung mẫu mới'});
    await roomGrid.getByRole('button',{name:/Lưu thay đổi/}).click();
    await page.waitForFunction(()=>sessionStorage.getItem('test-room'));
    const saved=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('test-room')));
@@ -104,6 +104,8 @@ try{
    assert.equal(stage.id,'quick-stage');assert.equal(stage.workVolume,15);assert.equal(saved.quantityFormulaSettings['sub:quick-stage'].expression,'5*3');assert.equal(stage.name,'Khung mẫu');
    await openRoomGrid();
    await page.waitForFunction(id=>document.querySelector('[data-column-key=childCatalogChoice] select')?.value===id,stage.childCatalogId);
+   assert.equal(await page.locator('[data-column-key=subItemName] input').first().inputValue(),'Khung mẫu mới');
+   assert.equal((await page.evaluate(()=>JSON.parse(sessionStorage.getItem('test-room')).subItems[0])).name,'Khung mẫu');
    console.log('PASS actual Mặt bằng Quick Edit links selected catalog, reopens it, preserves quantity/formula/stage identity');
    await page.goto(roomGridUrl+'&empty=1');
    await page.getByRole('button',{name:'Quản lý dữ liệu',exact:true}).first().press('Enter');
@@ -111,9 +113,9 @@ try{
    const emptyGrid=page.locator('[data-hnl-pc-v32-window="quick-grid"]');
    const emptyRow=emptyGrid.locator('tr:has(td[data-row-key^="quick-empty-room"])').first();
    const emptyChoice=emptyRow.locator('[data-column-key=childCatalogChoice]');
-   await emptyChoice.locator('option').filter({hasText:'Ốp tấm đang dùng · Bộ'}).waitFor({state:'attached'});
+   await emptyChoice.locator('option').filter({hasText:'Ốp tấm đang dùng'}).waitFor({state:'attached'});
    await emptyChoice.dblclick();
-   await emptyChoice.locator('select').selectOption({label:'Ốp tấm đang dùng · Bộ (từ căn/phòng)'});
+   await emptyChoice.locator('select').selectOption({label:'Ốp tấm đang dùng'});
    assert.equal(await emptyRow.locator('[data-column-key=subUnit] input').inputValue(),'Bộ');
    assert.equal(await page.evaluate(()=>sessionStorage.getItem('test-empty-room')),null);
    await emptyGrid.getByRole('button',{name:/Lưu thay đổi/}).click();
@@ -128,7 +130,7 @@ try{
    for(const room of ['r1','r2']){
     await page.goto('http://127.0.0.1:4815/.catalog-ui-test/?room='+room);
     const picker=page.getByRole('combobox',{name:'Chọn hạng mục con trong danh mục'});
-    await picker.selectOption({label:'Khung mẫu mới · m²'});
+    await picker.selectOption({label:'Khung mẫu mới'});
     await page.locator('[data-hnl-room-catalog-unit]').filter({hasText:'m²'}).waitFor();
     await page.locator('form').first().evaluate(form=>form.requestSubmit());
     await page.waitForFunction(()=>!!document.body.dataset.saved);
@@ -144,12 +146,13 @@ try{
    await enterCatalog(page);
    const catalogPanel=page.getByRole('dialog',{name:'Danh mục hạng mục con',exact:true});
    const oldChild=catalogPanel.getByRole('row').filter({hasText:'Giá cũ mẫu'});
-   await oldChild.getByRole('button',{name:'Đăng ký Giá cũ mẫu'}).click();
+   await oldChild.getByRole('button',{name:'Sửa Giá cũ mẫu'}).click();
+   await catalogPanel.getByLabel('Tên',{exact:true}).fill('Giá mới mẫu');
    await catalogPanel.getByRole('button',{name:'Lưu',exact:true}).click();
-   const registered=catalogPanel.locator('[data-hnl-current-child=catalog]').filter({hasText:'Giá cũ mẫu'});
+   const registered=catalogPanel.locator('[data-hnl-current-child=catalog]').filter({hasText:'Giá mới mẫu'});
    await registered.getByText(/Chưa liên kết hết/).waitFor();
    assert.match(await registered.innerText(),/9[., ]?600/);
-   assert.equal(await oldChild.count(),1);
+   assert.equal(await oldChild.count(),0);
    console.log('PASS explicit registration shows one row and preserves legacy room price and unlinked state.');
 
    await page.goto('http://127.0.0.1:4815/scripts/fixtures/child-catalog-qa/crew-catalog-final.html');

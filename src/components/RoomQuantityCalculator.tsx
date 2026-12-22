@@ -13,13 +13,14 @@ type Props = {
   disabled?: boolean;
   allowParent?: boolean;
   unit?: string;
+  catalogUnit?: boolean;
   refreshKey?: string;
   onEdit: (raw: string) => void;
   onRecalculate: () => void;
 };
 
 /** The existing single expression input shows the result on blur and raw formula on focus. */
-export function RoomQuantityCalculator({label,raw,result,auto,error,formulaWarning,storedFormula,disabled,allowParent,unit,refreshKey,onEdit,onRecalculate}: Props) {
+export function RoomQuantityCalculator({label,raw,result,auto,error,formulaWarning,storedFormula,disabled,allowParent,unit,catalogUnit,refreshKey,onEdit,onRecalculate}: Props) {
   const recalculate = useRef(onRecalculate);
   recalculate.current = onRecalculate;
   const [showHelp,setShowHelp] = useState(false);
@@ -39,7 +40,7 @@ export function RoomQuantityCalculator({label,raw,result,auto,error,formulaWarni
       className={'w-full min-w-0 rounded-lg border bg-white px-1.5 py-1 text-center font-black text-xs text-emerald-950 '+(storedFormula?'pr-6 ':'')+(error?'border-rose-400':'border-emerald-300')}/>
       {storedFormula && <span data-hnl-formula-retained="true" className={'pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 whitespace-nowrap font-bold '+(formulaWarning?'text-amber-700':'text-emerald-700')} title={'Công thức đã lưu: '+raw} aria-label={'Công thức đã lưu '+label}>ƒx</span>}
     </span>
-    {unit && <span className="shrink-0 whitespace-nowrap font-black text-emerald-800">{unit}</span>}
+    {unit && <span data-hnl-room-catalog-unit={catalogUnit?'true':undefined} aria-label={'Đơn vị: '+unit} className="shrink-0 whitespace-nowrap font-black text-emerald-800">{unit}</span>}
     <button type="button" data-hnl-ui-only="true" title={help} aria-label={'Hướng dẫn công thức '+label} aria-expanded={showHelp}
       onClick={()=>setShowHelp(v=>!v)}
       className="hnl-quantity-touch-help inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-slate-300 text-[11px] font-bold text-slate-600 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-indigo-500">?</button>
