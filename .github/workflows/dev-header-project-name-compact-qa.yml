@@ -31,7 +31,7 @@ jobs:
         run: |
           test "$GITHUB_REF" = refs/heads/qa/dev-header-project-name-compact-20261222
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 0ff6a1709fd68c5b4c233cb3f3999e2267a6114f
+          test "$(git rev-parse HEAD^)" = 28fe79ae9e62b34c3333a53bdfe16cb2a901910c
           git merge-base --is-ancestor b58d226b81c9004b5e0aabc02fd7013d1c928665 HEAD
           EXPECTED="$(printf '%s\n' '.github/workflows/dev-header-project-name-compact-qa.yml' 'src/components/GoogleAuthHeader.tsx' 'scripts/dev-team-payment-browser-golden.mjs' 'scripts/team-payment-durable-browser.mjs' 'scripts/project-name-compact-browser.mjs' | sort)"
           test "$(git diff --name-only b58d226b81c9004b5e0aabc02fd7013d1c928665 HEAD | sort)" = "$EXPECTED"

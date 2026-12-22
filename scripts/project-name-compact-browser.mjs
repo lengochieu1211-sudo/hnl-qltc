@@ -25,7 +25,7 @@ async function groupMetrics(page,width){
  await group.getByTitle('Sửa tên Khu/Khối').click();
  const input=group.locator('input[type="text"],input:not([type])').first();
  const save=group.getByTitle('Lưu tên Khu/Khối'),cancel=group.getByTitle('Hủy',{exact:true});
- await input.waitFor();
+ await input.waitFor();await page.mouse.move(0,0);
  const result={input:await dimensions(input),save:await dimensions(save),cancel:await dimensions(cancel)};
  await page.screenshot({path:dir+'/reference-khu-khoi-'+width+'.png'});
  await cancel.click();return result;
@@ -79,12 +79,13 @@ try{
  await page.evaluate(id=>{sessionStorage.setItem('active_project_id',id);localStorage.setItem('active_project_id',id)},pid);await page.reload();
  const header=page.locator('[data-hnl-global-header]'),name=header.locator('[data-hnl-project-name-display]'),editor=header.locator('[data-hnl-project-name-editor]');
  const input=editor.getByRole('textbox',{name:'Tên dự án'}),save=editor.getByRole('button',{name:'Lưu tên dự án'}),cancel=editor.getByRole('button',{name:'Hủy đổi tên dự án'});
+ await page.setViewportSize({width:393,height:850});
  await name.getByText(projectName,{exact:true}).waitFor({timeout:90000});
  const fixtureContext=await browser.newContext({viewport:{width:393,height:850},locale:'vi-VN'});
  await fixtureContext.route('**/*',r=>r.request().url().startsWith(web+'/')?r.continue():r.abort());const refPage=await fixtureContext.newPage();
  for(const width of [320,360,393]){
    const ref=await groupMetrics(refPage,width);
-   await page.setViewportSize({width,height:850});await name.click();await input.fill('QA Draft not saved');
+   await page.setViewportSize({width,height:850});await name.click();await input.fill('QA Draft not saved');await page.mouse.move(0,0);
    const actual={input:await dimensions(input),save:await dimensions(save),cancel:await dimensions(cancel)};
    compare(actual.input,ref.input);
    for(const action of ['save','cancel']){
@@ -105,6 +106,8 @@ try{
  for(let i=0;i<80&&await cloudName()!==projectName;i++)await wait(125);assert.equal(await cloudName(),projectName);
  pass('Explicit mobile save persists and restores synthetic project',{saved:true});
  await page.setViewportSize({width:1440,height:900});
+ await page.locator('[data-hnl-nav-surface="desktop"] [data-hnl-nav-tab="crew"]').click({timeout:60000});
+ await name.getByText(projectName,{exact:true}).waitFor({timeout:60000});
  const refPc=await groupMetrics(refPage,1440);
  await name.click();await input.fill('QA PC Draft');const pc=await dimensions(input);compare(pc,refPc.input);
  assert(!(await save.isVisible())&&!(await cancel.isVisible()));await page.screenshot({path:dir+'/actual-header-pc.png'});
