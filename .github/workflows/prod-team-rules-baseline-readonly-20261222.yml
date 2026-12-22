@@ -1,0 +1,55 @@
+name: PROD team rate rule baseline comparison (READ ONLY)
+on:
+  push:
+    branches: [qa/prod-team-rules-baseline-20261222]
+    paths:
+      - .github/workflows/prod-team-rules-baseline-readonly-20261222.yml
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Compare current rules against pinned PROD source, no writes
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_COM_EXAMPLE_QLCT_61329 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = 'lengochieu1211-sudo/hnl-qltc'
+          test "$GITHUB_REF" = 'refs/heads/qa/prod-team-rules-baseline-20261222'
+          test "$(git rev-parse HEAD^)" = 'de27e6bd219a39dfe99bde1c1540e3012fe65e67'
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = 'de27e6bd219a39dfe99bde1c1540e3012fe65e67'
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/prod-team-rules-baseline-readonly-20261222.yml'
+          umask 077
+          export CLOUDSDK_CONFIG="$RUNNER_TEMP/hnl-rules-readonly-gcloud"
+          CREDS="$RUNNER_TEMP/hnl-rules-readonly-credentials.json"
+          trap 'rm -rf "$CLOUDSDK_CONFIG" "$CREDS" "$RUNNER_TEMP/live-rule-release.json" "$RUNNER_TEMP/live-rule-source.json"' EXIT
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$CREDS"
+          node -e "const a=require(process.argv[1]);if(a.type!=='service_account'||a.project_id!=='com-example-qlct-61329')process.exit(1)" "$CREDS"
+          gcloud auth activate-service-account --key-file="$CREDS" --quiet >/dev/null 2>&1
+          TOKEN="$(gcloud auth print-access-token)"
+          echo "::add-mask::$TOKEN"
+          ROOT='https://firebaserules.googleapis.com/v1'
+          curl -fsS --retry 3 -H "Authorization: Bearer $TOKEN" "$ROOT/projects/com-example-qlct-61329/releases/cloud.firestore" > "$RUNNER_TEMP/live-rule-release.json"
+          RULESET="$(node -e 'const j=require(process.argv[1]);if(!/^projects\/com-example-qlct-61329\/rulesets\/[A-Za-z0-9_-]+$/.test(j.rulesetName||""))process.exit(1);process.stdout.write(j.rulesetName)' "$RUNNER_TEMP/live-rule-release.json")"
+          curl -fsS --retry 3 -H "Authorization: Bearer $TOKEN" "$ROOT/$RULESET" > "$RUNNER_TEMP/live-rule-source.json"
+          node - <<'NODE'
+          const fs=require('fs'),crypto=require('crypto');
+          const j=require(process.env.RUNNER_TEMP+'/live-rule-source.json');
+          if(!Array.isArray(j.source?.files)||j.source.files.length!==1||typeof j.source.files[0].content!=='string')throw Error('Unexpected live rule source');
+          const sha=s=>crypto.createHash('sha256').update(s).digest('hex');
+          const normalize=s=>s.replace(/\r\n/g,'\n').trimEnd();
+          const live=normalize(j.source.files[0].content),base=normalize(fs.readFileSync('firestore.rules','utf8'));
+          console.log('LIVE_RULES_NORMALIZED_SHA256',sha(live));
+          console.log('BASE_RULES_NORMALIZED_SHA256',sha(base));
+          console.log('LIVE_HAS_TEAM_PAYMENT_RATE_MATCH',/match \/team_payment_rates\//.test(live));
+          if(live!==base)throw Error('LIVE_RULES_BASELINE_DIFFERS: do not deploy candidate rules');
+          console.log('PROD_FIRESTORE_RULES_MATCH_PINNED_MAIN READ_ONLY');
+          NODE
