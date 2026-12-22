@@ -524,7 +524,7 @@ try{
    pass('Payment preview has no duplicate quick edit button',await page.locator('[data-hnl-team-payment-preview]').getByRole('button',{name:'Bảng chỉnh nhanh',exact:true}).count(),0);
    await page.locator('[data-hnl-team-statistics-close]').click();
    await page.locator('[data-hnl-crew-directory-data] button').first().click();
-   await page.getByRole('button',{name:'Bảng chỉnh nhanh',exact:true}).click();
+   await page.getByRole('menuitem',{name:'Bảng chỉnh nhanh',exact:true}).click();
    await page.locator('[data-hnl-pc-v32-window="quick-grid"]').getByRole('button',{name:'Thanh toán',exact:true}).click();
    const quickScope=page.locator('[data-hnl-payment-quick-scope]');
    await quickScope.getByLabel('Kỳ thanh toán').fill('2026-12-15');
