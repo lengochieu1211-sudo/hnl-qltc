@@ -66,7 +66,8 @@ namespace QLTCAnPhu
         // Isolated Option A test: only a separately built DEV executable opts in.
         private static bool UseRailToolbar { get { return Program.IsDevBuild(); } }
         private bool railToolbarActive, railToolbarBusy, railWebActive;
-        private int railLeft, railHeight, railSmokeStep;
+        private int railLeft, railHeight, railSmokeStep, railRightGutter;
+        private int railScrollbarAttempts;
         private string railClipSignature = string.Empty;
         private Rectangle railGroupBounds = Rectangle.Empty;
         private Color railBackdrop = Color.Empty;
@@ -1213,11 +1214,11 @@ namespace QLTCAnPhu
                 railToolbarBusy = false;
                 if (IsDisposed || !railWebActive) return;
                 string[] fields = (result ?? "").Split('|');
-                int left, cssHeight, railTop, contentLeft, rgb, shellLeft, seamWidth, backdropRgb;
-                if (fields.Length < 10 || fields[0] != "RAIL_OK" || !int.TryParse(fields[1], out left) ||
+                int left, cssHeight, railTop, contentLeft, rgb, shellLeft, seamWidth, backdropRgb, gutter;
+                if (fields.Length < 12 || fields[0] != "RAIL_OK" || !int.TryParse(fields[1], out left) ||
                     !int.TryParse(fields[2], out cssHeight) || !int.TryParse(fields[3], out railTop) ||
                     !int.TryParse(fields[4], out contentLeft) || !int.TryParse(fields[5], out rgb) ||
-                    !int.TryParse(fields[7], out shellLeft) || !int.TryParse(fields[8], out seamWidth) || !int.TryParse(fields[9], out backdropRgb) || backdropRgb < 0 || backdropRgb > 0xffffff ||
+                    !int.TryParse(fields[7], out shellLeft) || !int.TryParse(fields[8], out seamWidth) || !int.TryParse(fields[9], out backdropRgb) || backdropRgb < 0 || backdropRgb > 0xffffff || !int.TryParse(fields[10], out gutter) || gutter < 0 || gutter > RailPixels(96) ||
                     cssHeight != height || railTop != 0 || contentLeft > shellLeft || rgb < 0 || rgb > 0xffffff ||
                     seamWidth < 1 || seamWidth > 8 || left != shellLeft + seamWidth)
                 {
@@ -1226,7 +1227,10 @@ namespace QLTCAnPhu
                 }
                 railBackground = Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
                 railBackdrop = Color.FromArgb(255, (backdropRgb >> 16) & 255, (backdropRgb >> 8) & 255, backdropRgb & 255);
+                bool gutterChanged = railRightGutter != gutter;
+                railRightGutter = gutter;
                 SetRailToolbarLayout(true, left, height);
+                if (gutterChanged) PositionToolbarActions();
                 ApplyRailColor();
                 UpdateRailToolbarClip();
                 if (railSmokeRequested && !railSmokeFinished && railToolbarActive)
@@ -1250,6 +1254,13 @@ namespace QLTCAnPhu
                     visible != (compactChrome ? 1 : 4) || toolbarPanel.Height != RailToolbarHeight() ||
                     bounds.Left != host.Left + int.Parse(fields[7]) + int.Parse(fields[8]) || toolbarPanel.BackColor != railBackground || int.Parse(fields[8]) < 1)
                     throw new InvalidOperationException("GEOMETRY");
+                Rectangle groupScreen = toolbarPanel.RectangleToScreen(railGroupBounds);
+                int gutter = int.Parse(fields[10]);
+                int clearGap = host.Right - gutter - groupScreen.Right;
+                if (gutter < 1 || clearGap < RailPixels(8) || clearGap > RailPixels(10)) throw new InvalidOperationException("SCROLLBAR_GAP_"+clearGap+"_GUTTER_"+gutter);
+                Point scrollbar = new Point(host.Right - Math.Max(1,gutter/2), host.Top + host.Height*3/4);
+                Point edgeGap = new Point(groupScreen.Right+Math.Max(1,clearGap/2),bounds.Top+bounds.Height/2);
+                if (toolbarPanel.Region.IsVisible(toolbarPanel.PointToClient(scrollbar)) || toolbarPanel.Region.IsVisible(toolbarPanel.PointToClient(edgeGap)) || WindowFromPoint(scrollbar)==toolbarPanel.Handle || WindowFromPoint(edgeGap)==toolbarPanel.Handle) throw new InvalidOperationException("SCROLLBAR_OR_GAP_COVERED");
                 Point exposedBorder = new Point(bounds.Left - 1, bounds.Top + bounds.Height / 2);
                 double dpr = double.Parse(fields[6], System.Globalization.CultureInfo.InvariantCulture);
                 Point transparentSample = new Point(host.Left + (int)Math.Round(185*dpr), bounds.Top + 5);
@@ -1259,11 +1270,11 @@ namespace QLTCAnPhu
                     throw new InvalidOperationException("DOM_BORDER_COVERED");
                 string pixelSignature = railSmokeStep + "|" + fields[1] + "|" + fields[2] + "|" + fields[6];
                 if (pixelSignature != railSmokePixelSignature) { railSmokePixelSignature = pixelSignature; railSmokePixelAttempts = 0; return; }
-                bool seamOk=VerifyRailFixturePixels(bounds, fields), transparentOk=VerifyTransparentFixturePixel(transparentSample), roundedOk=VerifyRoundedRailGroupPixels();
-                if (!seamOk || !transparentOk || !roundedOk) {
+                bool seamOk=VerifyRailFixturePixels(bounds, fields), transparentOk=VerifyTransparentFixturePixel(transparentSample), roundedOk=VerifyRoundedRailGroupPixels(), gapOk=VerifyScrollbarGapPixel(edgeGap);
+                if (!seamOk || !transparentOk || !roundedOk || !gapOk) {
                     if (++railSmokePixelAttempts < 12) return;
                     SaveRailFixtureSnapshot(Environment.GetEnvironmentVariable("HNL_QLTC_WEBVIEW2_SMOKE_FILE"), "toolbar-rounded-failure.png");
-                    throw new InvalidOperationException("PIXEL_MISMATCH_seam="+seamOk+"_transparent="+transparentOk+"_rounded="+roundedOk);
+                    throw new InvalidOperationException("PIXEL_MISMATCH_seam="+seamOk+"_transparent="+transparentOk+"_rounded="+roundedOk+"_gap="+gapOk);
                 }
                 foreach (Control control in navPanel.Controls)
                 {
@@ -1302,9 +1313,20 @@ namespace QLTCAnPhu
                     if (railSmokeStep == 3) { if (double.Parse(fields[6], System.Globalization.CultureInfo.InvariantCulture) < railSmokeBaseDpr * 1.2) return; railSmokeStep = 4; SaveRailFixtureSnapshot(marker, "toolbar-125.png"); embeddedRuntime.SetRailFixtureZoom(1.5); return; }
                     if (railSmokeStep == 4) { if (double.Parse(fields[6], System.Globalization.CultureInfo.InvariantCulture) < railSmokeBaseDpr * 1.45) return; railSmokeStep = 5; SaveRailFixtureSnapshot(marker, "toolbar-150.png"); embeddedRuntime.SetRailFixtureZoom(1.0); return; }
                     if (double.Parse(fields[6], System.Globalization.CultureInfo.InvariantCulture) > railSmokeBaseDpr * 1.1) return;
+                    if (railSmokeStep == 5) {
+                        railSmokeStep = 6; railScrollbarAttempts=0;
+                        SetForegroundWindow(Handle); Cursor.Position=scrollbar;
+                        if (!SendFloatingMouse(0x0002) || !SendFloatingMouse(0x0004)) throw new InvalidOperationException("SCROLLBAR_CLICK_SEND");
+                        return;
+                    }
+                    if (railSmokeStep == 6) {
+                        if (int.Parse(fields[11]) <= 0) { if (++railScrollbarAttempts<24) return; throw new InvalidOperationException("SCROLLBAR_CLICK_NO_SCROLL"); }
+                        SaveRailFixtureSnapshot(marker,"toolbar-scrollbar-clicked.png"); railSmokeStep=7; embeddedRuntime.ResetRailFixtureScroll(); return;
+                    }
+                    if (int.Parse(fields[11]) > 0) return;
                     railSmokeFinished = true;
                     WriteWebViewSmokeMarker("READY|" + Program.GetReleaseTag() +
-                        "|RAIL_LAYOUT_OK|BUTTONS_OK|HIT_OK|COMPACT_OK|MENU_OK|SEAM_ZOOM_OK|DOM_PIXELS_OK|TRANSPARENT_PIXELS_OK|ROUNDED_GROUP_OK|CSS=" + fields[2] + "|RAIL=" + fields[3]);
+                        "|RAIL_LAYOUT_OK|BUTTONS_OK|HIT_OK|COMPACT_OK|MENU_OK|SEAM_ZOOM_OK|DOM_PIXELS_OK|TRANSPARENT_PIXELS_OK|ROUNDED_GROUP_OK|SCROLLBAR_GAP_OK|SCROLLBAR_CLICK_OK|GAP="+clearGap+"|GUTTER="+gutter+"|CSS=" + fields[2] + "|RAIL=" + fields[3]);
                     embeddedRuntime.AllowCiRuntimeProbe();
                 }
             }
@@ -1341,6 +1363,10 @@ namespace QLTCAnPhu
 
         private void WriteRailCornerDiagnostic(string value) {
             try { string marker=Environment.GetEnvironmentVariable("HNL_QLTC_WEBVIEW2_SMOKE_FILE"); if(!string.IsNullOrEmpty(marker))File.AppendAllText(Path.Combine(Path.GetDirectoryName(marker),"rounded-corner-diagnostic.txt"),value+Environment.NewLine); }catch{}
+        }
+
+        private bool VerifyScrollbarGapPixel(Point sample) {
+            try { using(var bmp=new Bitmap(1,1))using(Graphics g=Graphics.FromImage(bmp)){g.CopyFromScreen(sample,Point.Empty,bmp.Size); return bmp.GetPixel(0,0).ToArgb()==railBackdrop.ToArgb();} }catch{return false;}
         }
 
         private bool VerifyTransparentFixturePixel(Point sample)
@@ -1419,6 +1445,7 @@ namespace QLTCAnPhu
             if (toolbarPanel == null || navPanel == null) return;
 
             int right = UseRailToolbar ? RailPixels(compactChrome ? 8 : 10) : (compactChrome ? 8 : 10);
+            if (railToolbarActive) right = Math.Max(right, railRightGutter + RailPixels(8));
             int preferred = CalculateToolbarActionsWidth();
             navPanel.Width = preferred;
             navPanel.Height = railToolbarActive ? railHeight : (UseRailToolbar ? RailPixels(compactChrome ? 26 : 32) : (compactChrome ? 26 : 32));
@@ -2983,6 +3010,11 @@ namespace QLTCAnPhu
             webViewType.GetProperty("ZoomFactor").SetValue(webView, zoom, null);
         }
 
+        internal void ResetRailFixtureScroll() {
+            if(coreWebView2!=null&&!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HNL_QLTC_WEBVIEW2_PROBE_FILE")))
+                coreWebView2.GetType().GetMethod("ExecuteScriptAsync",new[]{typeof(string)}).Invoke(coreWebView2,new object[]{"window.scrollTo(0,0);"});
+        }
+
         internal void MeasureRailToolbar(int nativeHeight, Action<string> completed)
         {
             try
@@ -3017,7 +3049,7 @@ namespace QLTCAnPhu
                     var h=document.createElement('header');h.setAttribute('data-hnl-global-header','true');
                     h.style.cssText='position:sticky;top:0;height:56px;background:#172554;color:white;padding:12px;box-sizing:border-box';
                     h.textContent='HNL QLTC DEV — TEST layout, dữ liệu mô phỏng';
-                    var main=document.createElement('main');main.style.padding='24px';main.innerHTML='<h1>Kiểm tra thanh trên Windows</h1><p>Không kết nối Firebase. Rail bên trái là DOM thật trong WebView2.</p><button>Kiểm tra vùng nội dung</button>';
+                    var main=document.createElement('main');main.style.cssText='padding:24px;min-height:1800px';document.documentElement.style.overflowY='scroll';document.documentElement.style.scrollbarGutter='stable';main.innerHTML='<h1>Kiểm tra thanh trên Windows</h1><p>Không kết nối Firebase. Rail bên trái là DOM thật trong WebView2.</p><button>Kiểm tra vùng nội dung</button>';
                     var shell=document.createElement('div');shell.setAttribute('data-hnl-app-shell','true');shell.style.cssText='box-sizing:border-box;border-left:1px solid #cbd5e1;min-height:100vh';
                      shell.appendChild(h);shell.appendChild(main);f.appendChild(r);f.appendChild(shell);
                      var proof=document.createElement('div');proof.style.cssText='position:fixed;left:160px;top:0;width:50px;height:16px;background:#90b4e8;pointer-events:none;z-index:1';proof.setAttribute('aria-hidden','true');f.appendChild(proof);
@@ -3077,7 +3109,10 @@ namespace QLTCAnPhu
                   if(shellLeft<edge || sb.top*dpr>0.5 || sb.bottom*dpr<nativeHeight+2 || st.borderLeftStyle!=='solid' || seamWidth<1 || seamWidth>8){cleanup();return 'INACTIVE';}
                   var back=st.backgroundColor.match(/^rgb\(\s*(\d+),\s*(\d+),\s*(\d+)\s*\)$/)||getComputedStyle(root).backgroundColor.match(/^rgb\(\s*(\d+),\s*(\d+),\s*(\d+)\s*\)$/)||bg;
                   var backdrop=Number(back[1])*65536+Number(back[2])*256+Number(back[3]);
-                  return 'RAIL_OK|'+inner+'|'+Math.round(actual*dpr)+'|'+Math.round(finalRail.top*dpr)+'|'+contentLeft+'|'+rgb+'|'+dpr+'|'+shellLeft+'|'+seamWidth+'|'+backdrop;
+                  // Measure actual viewport gutter and any right-flush scrolling shell.
+                  var gutter=Math.max(0,window.innerWidth-html.clientWidth);
+                  [root,shell].forEach(function(el){var b=el.getBoundingClientRect(), c=getComputedStyle(el);if(Math.abs(b.right-window.innerWidth)<2&&el.scrollHeight>el.clientHeight&&/(auto|scroll)/.test(c.overflowY)){var w=el.offsetWidth-el.clientWidth-(parseFloat(c.borderLeftWidth)||0)-(parseFloat(c.borderRightWidth)||0);gutter=Math.max(gutter,w);}});
+                  return 'RAIL_OK|'+inner+'|'+Math.round(actual*dpr)+'|'+Math.round(finalRail.top*dpr)+'|'+contentLeft+'|'+rgb+'|'+dpr+'|'+shellLeft+'|'+seamWidth+'|'+backdrop+'|'+Math.ceil(gutter*dpr-0.001)+'|'+Math.round(window.scrollY||0);
                 })()";
                 var task = execute.Invoke(core, new object[] { script }) as System.Threading.Tasks.Task<string>;
                 if (task == null) { completed(null); return; }
