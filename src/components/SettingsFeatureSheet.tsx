@@ -17,6 +17,7 @@ interface SettingsFeatureSheetProps {
   children: React.ReactNode;
   bodyClassName?: string;
   mounted?: boolean;
+  manageBrowserHistory?: boolean;
   returnFocusRef?: React.RefObject<HTMLElement | null>;
 }
 
@@ -48,6 +49,7 @@ export const SettingsFeatureSheet: React.FC<SettingsFeatureSheetProps> = ({
   children,
   bodyClassName = 'space-y-3.5',
   mounted = true,
+  manageBrowserHistory = true,
   returnFocusRef,
 }) => {
   const titleId = `${sheetKey}-sheet-title`;
@@ -66,14 +68,14 @@ export const SettingsFeatureSheet: React.FC<SettingsFeatureSheetProps> = ({
   const closeSheet = useCallback(() => {
     if (!open || typeof window === 'undefined' || beforeCloseRef.current?.() === false) return;
     const state = asHistoryObject(window.history.state);
-    if (state[FEATURE_SHEET_HISTORY_KEY] === sheetKey) {
+    if (manageBrowserHistory && state[FEATURE_SHEET_HISTORY_KEY] === sheetKey) {
       approvedHistoryCloseRef.current = true;
       window.history.back();
       return;
     }
     onCloseRef.current();
     restoreFocus();
-  }, [open, restoreFocus, sheetKey]);
+  }, [open, restoreFocus, sheetKey, manageBrowserHistory]);
 
   useEffect(() => {
     if (!open || typeof document === 'undefined' || typeof window === 'undefined') return undefined;
@@ -82,7 +84,7 @@ export const SettingsFeatureSheet: React.FC<SettingsFeatureSheetProps> = ({
     document.body.style.overflow = 'hidden';
 
     const state = asHistoryObject(window.history.state);
-    if (state[FEATURE_SHEET_HISTORY_KEY] !== sheetKey) {
+    if (manageBrowserHistory && state[FEATURE_SHEET_HISTORY_KEY] !== sheetKey) {
       window.history.pushState({ ...state, [FEATURE_SHEET_HISTORY_KEY]: sheetKey }, '');
       openedHistoryRef.current = true;
     }
@@ -111,7 +113,7 @@ export const SettingsFeatureSheet: React.FC<SettingsFeatureSheetProps> = ({
     };
 
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('popstate', onPopState);
+    if (manageBrowserHistory) window.addEventListener('popstate', onPopState);
     window.setTimeout(() => closeButtonRef.current?.focus(), 0);
 
     return () => {
@@ -119,7 +121,7 @@ export const SettingsFeatureSheet: React.FC<SettingsFeatureSheetProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('popstate', onPopState);
     };
-  }, [closeSheet, open, restoreFocus, sheetKey]);
+  }, [closeSheet, open, restoreFocus, sheetKey, manageBrowserHistory]);
 
   useEffect(() => () => {
     if (typeof window === 'undefined' || !openedHistoryRef.current) return;

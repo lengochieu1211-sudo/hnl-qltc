@@ -63,7 +63,11 @@ assert.ok(header.includes('data-hnl-pc-home-actions="true"'), 'Home modern PC ha
 assert.ok(header.includes("if (mode === 'classic') return null"), 'classic Home retains global header');
 assert.ok(!header.includes('<nav className="hnl-pc-quick-nav"'), 'do not render duplicated horizontal module tabs');
 assert.ok(header.includes('<UndoRedoControls onUndo={onUndo} onRedo={onRedo}'), 'original Undo/Redo remains accessible without dark header');
-assert.ok(app.includes('onUndo={handleUndo}') && app.includes('canUndo={isProjectRoleResolved'), 'original undo permission/data guards preserved');
+assert.match(app, /const canUndoShared=paymentHistoryActive\?[\s\S]*?:isProjectRoleResolved&&canUseGlobalUndoRedo\(currentUserRole\)&&past\.length>0;/, 'outside payment the existing role and undo-history guards remain');
+assert.match(app, /const canRedoShared=paymentHistoryActive\?[\s\S]*?:isProjectRoleResolved&&canUseGlobalUndoRedo\(currentUserRole\)&&future\.length>0;/, 'outside payment the existing role and redo-history guards remain');
+assert.ok(app.includes('onUndo={handleUndo}')&&app.includes('canUndo={canUndoShared}'), 'original toolbar uses the guarded shared route');
+assert.match(app, /if\(!paymentHistoryActive\|\|!paymentHistoryScope\)\{runScopedHistoryStep\(direction\);return;\}/, 'global project history is only routed outside the payment scope');
+assert.match(app, /paymentHistoryActive=Boolean\(visibleTab==='crew'&&isProjectRoleResolved&&currentUserRole==='ADMIN'/, 'payment draft history remains scoped to authorized crew view');
 for (const route of ['onOpenProjects', 'onOpenReports', 'onOpenNotifications', 'onOpenSecurity', "onChangeMode('classic')"]) {
   assert.ok(header.includes(route), `PC contextual action must remain accessible: ${route}`);
 }

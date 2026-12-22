@@ -1,17 +1,17 @@
 import { retainedMaterialOrderDrafts } from '../utils/warehouseCatalogOrder';
 import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import React, {useEffect,useMemo,useRef,useState} from 'react';
-import {ClipboardList, Search} from 'lucide-react';
+import {Check, ClipboardList, Edit3, Search, X} from 'lucide-react';
 import {SettingsFeatureSheet} from './SettingsFeatureSheet';
 import {WarehouseReportActions} from './WarehouseReportActions';
 import {TableRowNumberHeader, TableRowNumberCell} from './TableRowNumber';
 import type {WarehouseReport} from '../utils/warehouseCatalogReport';
 import {
-  evaluateWarehouseOrderInput, isWarehouseOrderExpression, orderWeightSummary, parseOrderQuantity, parseOrderWeight,
+  evaluateWarehouseOrderInput, formatWarehouseOrderEditableNumber, isWarehouseOrderExpression, orderWeightSummary, parseOrderQuantity, parseOrderWeight,
   type WarehouseOrderItem, type WarehouseOrderKind, type WarehouseOrderValues,
 } from '../utils/warehouseCatalogOrder';
 import { compareWarehouseOrderDisplayItems } from '../utils/catalogDisplayOrder';
-import { formatAdaptiveDecimal, getNumberFormatPreset, useFormatSettings } from '../utils/numberUtils';
+import { formatAdaptiveDecimal, useFormatSettings } from '../utils/numberUtils';
 import type {WarehouseOrderSync} from '../hooks/useWarehouseOrderSync';
 
 type Props={
@@ -20,50 +20,80 @@ type Props={
 };
 const vi=(n:number)=>formatAdaptiveDecimal(n);
 const empty:WarehouseOrderValues={quantity:0,kgPerUnit:null};
-/** Blurred = evaluated number; focused = original editable expression. */
+/** The Pencil explicitly unlocks a single field; losing focus never commits it. */
 const NumberField:React.FC<{
   value:number|null;expression?:string;onCommit:(value:number|null, expression?:string)=>void;
-  emptyAsBlank?:boolean;positive?:boolean;label:string;editable:boolean;
+  emptyAsBlank?:boolean;positive?:boolean;label:string;editable:boolean;editing:boolean;
+  onStart:()=>void;onCancel:()=>void;
   parseValue:(text:string)=>number|null;field:'quantity'|'kgPerUnit';
-}>=({value,expression,onCommit,emptyAsBlank,positive,label,editable,parseValue,field})=>{
-  useFormatSettings();
-  const formatPreset=getNumberFormatPreset();
-  const format=(n:number|null)=>n===null||(emptyAsBlank&&n===0)?'':formatAdaptiveDecimal(n);
-  const [text,setText]=useState(format(value));
+}>=({value,expression,onCommit,emptyAsBlank,positive,label,editable,editing,onStart,onCancel,parseValue,field})=>{
+  const [text,setText]=useState('');
   const [error,setError]=useState(false);
-  const focused=useRef(false);
   const inputRef=useRef<HTMLInputElement>(null);
-  useEffect(()=>{if(!focused.current)setText(format(value));},[value,expression,emptyAsBlank,formatPreset]);
-  const commit=()=>{
-    if(!editable){setText(format(value));return;}
-    const raw=text.trim();
-    if(!raw){onCommit(null);setText('');setError(false);return;}
-    const number=isWarehouseOrderExpression(raw)?evaluateWarehouseOrderInput(raw,field):parseValue(raw);
-    if(number===null||(positive&&number<=0)){
-      setError(true); // Keep the invalid expression visible so it can be corrected.
-      return;
+  const pencilRef=useRef<HTMLButtonElement>(null);
+  const returnFocus=useRef(false);
+  const active=editable&&editing;
+  const display=value===null||(emptyAsBlank&&value===0)?'—':formatAdaptiveDecimal(value);
+  useEffect(()=>{
+    if(active)inputRef.current?.focus();
+    else if(returnFocus.current){
+      returnFocus.current=false;
+      pencilRef.current?.focus();
     }
-    onCommit(number,isWarehouseOrderExpression(raw)?raw:undefined);
-    setText(format(number));
+  },[active]);
+  const start=()=>{
+    if(!editable)return;
+    setText(expression || (value===null||(emptyAsBlank&&value===0)?'':formatWarehouseOrderEditableNumber(value,field)));
     setError(false);
+    onStart();
   };
-  return <div className="min-w-[108px]">
-    <input ref={inputRef} type="text" inputMode="decimal" autoComplete="off" aria-label={label}
-      value={text} disabled={!editable} aria-invalid={error}
-      title={expression ? `Công thức đã lưu: ${expression}` : 'Có thể nhập 12*5, (20+10)/2 hoặc =12*5'}
-      onFocus={()=>{focused.current=true;setError(false);setText(expression||format(value));}}
-      onChange={e=>{setText(e.target.value);setError(false);}}
-      onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();inputRef.current?.blur();}}}
-      onBlur={()=>{focused.current=false;commit();}}
-      className={`h-10 w-full rounded-lg border bg-white px-2 text-right text-xs tabular-nums disabled:bg-slate-50 ${error?'border-rose-600 ring-1 ring-rose-300':'border-slate-300'}`}
-      placeholder="—"/>
-    {error&&<p role="alert" className="text-[10px] text-rose-600">Số/công thức không hợp lệ</p>}
+  const finish=()=>{
+    returnFocus.current=true;
+    setError(false);
+    onCancel();
+  };
+  const save=()=>{
+    if(!active)return;
+    const raw=text.trim();
+    const original=expression || (value===null||(emptyAsBlank&&value===0)?'':formatWarehouseOrderEditableNumber(value,field));
+    if(raw===original.trim()){finish();return;} // Never write a rounded or derived value merely by opening the pencil.
+    if(!raw){onCommit(null);finish();return;}
+    const number=isWarehouseOrderExpression(raw)?evaluateWarehouseOrderInput(raw,field):parseValue(raw);
+    if(number===null||(positive&&number<=0)){setError(true);return;}
+    onCommit(number,isWarehouseOrderExpression(raw)?raw:undefined);
+    finish();
+  };
+  const iconButton='inline-flex shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-indigo-600';
+  return <div data-hnl-order-number-field={field}>
+    <div data-hnl-order-number-line>
+      {active ? <>
+        <input ref={inputRef} data-hnl-order-number-input type="text" inputMode="text" size={1} autoComplete="off" aria-label={label} aria-invalid={error} value={text}
+          onChange={e=>{setText(e.target.value);setError(false);}}
+          onKeyDown={e=>{
+            if(e.key==='Enter'){e.preventDefault();save();}
+            if(e.key==='Escape'){e.preventDefault();e.stopPropagation();finish();}
+          }}
+          title="Có thể nhập 12*5, (20+10)/2 hoặc =12*5"
+          className={`min-w-0 w-full rounded-lg border bg-white px-2 text-right text-xs font-bold tabular-nums ${error?'border-rose-600 ring-1 ring-rose-300':'border-indigo-300'}`}
+          placeholder="—"/>
+        <button type="button" aria-label={`Lưu ${label}`} title="Lưu" onClick={save} data-hnl-inline-edit-action="save"><Check className="h-3.5 w-3.5" aria-hidden="true"/></button>
+        <button type="button" aria-label={`Hủy sửa ${label}`} title="Hủy" onClick={finish} data-hnl-inline-edit-action="cancel"><X className="h-3.5 w-3.5" aria-hidden="true"/></button>
+      </> : <>
+        <span data-hnl-order-number-value={field} title={expression ? `Công thức đã lưu: ${expression}` : undefined}
+          className={`${editable?'col-span-2':'col-span-3'} min-w-0 flex items-center justify-end truncate rounded-lg border border-slate-200 bg-slate-50 px-2 text-right text-xs tabular-nums text-slate-700`}>{display}</span>
+        {editable && <button ref={pencilRef} type="button" aria-label={`Sửa ${label}`} title="Sửa" onClick={start}
+          className={iconButton+' text-indigo-700 hover:bg-indigo-50 hover:text-indigo-800'}><Edit3 className="h-3.5 w-3.5" aria-hidden="true"/></button>}
+      </>}
+    </div>
+    {active&&error&&<p role="alert" className="text-[10px] text-rose-600">Số/công thức không hợp lệ</p>}
   </div>;
 };
 export const WarehouseOrderSheet:React.FC<Props>=({open,onClose,projectId,projectName,projectLocation,contractorName,items,canEdit,initialKind,sync})=>{
   useFormatSettings();
   const [kind,setKind]=useState<WarehouseOrderKind>(initialKind);
   const [search,setSearch]=useState('');
+  const [activeNumber,setActiveNumber]=useState<{key:string;field:'quantity'|'kgPerUnit'}|null>(null);
+  useEffect(()=>{setActiveNumber(null);},[projectId,kind,search,open,canEdit]);
   useEffect(()=>{setKind(initialKind);setSearch('');},[projectId,initialKind]);
   const {draft,expectedDate,cloudError,saveError,pendingCount,conflicts,setValue,updateExpectedDate}=sync;
   const filtered=useMemo(()=>{const tokens=displaySearchTokens(search);return items.filter(x=>x.kind===kind && matchesDisplaySearch(tokens,x.name,x.category,x.unit)).sort(compareWarehouseOrderDisplayItems);},[items,kind,search]);
@@ -126,8 +156,8 @@ export const WarehouseOrderSheet:React.FC<Props>=({open,onClose,projectId,projec
               <TableRowNumberCell index={index} />
               <td className="min-w-[170px] max-w-[330px] px-2 py-2 font-semibold text-slate-800"><span className="block whitespace-normal break-words">{item.name}</span><span className="text-[10px] font-normal text-slate-500">{item.category}</span></td>
               <td className="px-2 py-2 text-slate-600">{item.unit}</td>
-              <td className="px-2 py-2"><NumberField editable={canEdit} value={values.quantity} expression={values.quantityExpression} emptyAsBlank field="quantity" parseValue={parseOrderQuantity} label={`Số lượng đặt ${item.name}`} onCommit={(value,expression)=>setValue(item.key,'quantity',value,expression)}/></td>
-              <td className="px-2 py-2"><NumberField editable={canEdit} positive field="kgPerUnit" parseValue={parseOrderWeight} value={values.kgPerUnit} expression={values.kgPerUnitExpression} label={`Khối lượng mỗi ${item.unit} của ${item.name}`} onCommit={(value,expression)=>setValue(item.key,'kgPerUnit',value,expression)}/></td>
+              <td className="px-2 py-2"><NumberField editable={canEdit && sync.canEdit} editing={activeNumber?.key===item.key&&activeNumber.field==='quantity'} onStart={()=>setActiveNumber({key:item.key,field:'quantity'})} onCancel={()=>setActiveNumber(null)} value={values.quantity} expression={values.quantityExpression} emptyAsBlank field="quantity" parseValue={parseOrderQuantity} label={`Số lượng đặt ${item.name}`} onCommit={(value,expression)=>setValue(item.key,'quantity',value,expression)}/></td>
+              <td className="px-2 py-2"><NumberField editable={canEdit && sync.canEdit} editing={activeNumber?.key===item.key&&activeNumber.field==='kgPerUnit'} onStart={()=>setActiveNumber({key:item.key,field:'kgPerUnit'})} onCancel={()=>setActiveNumber(null)} positive field="kgPerUnit" parseValue={parseOrderWeight} value={values.kgPerUnit} expression={values.kgPerUnitExpression} label={`Khối lượng mỗi ${item.unit} của ${item.name}`} onCommit={(value,expression)=>setValue(item.key,'kgPerUnit',value,expression)}/></td>
               <td className="px-2 py-2 text-right font-bold tabular-nums text-indigo-700">{values.quantity>0?(hasWeight?vi(values.quantity*values.kgPerUnit!):'Chưa có'):'—'}</td>
             </tr>;
           })}{filtered.length===0&&<tr><td colSpan={6} className="p-5 text-center text-slate-500">Không có vật tư, thiết bị phù hợp.</td></tr>}</tbody>

@@ -1,0 +1,80 @@
+name: HNL QLTC PROD scoped team payment and order QA
+on:
+  push:
+    branches: [qa/prod-team-payment-order-20261222]
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/prod-team-payment-order-scope-20261222.yml'
+permissions:
+  contents: read
+jobs:
+  scoped-source-and-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Scope preserve production infrastructure
+        run: |
+          git merge-base --is-ancestor de27e6bd219a39dfe99bde1c1540e3012fe65e67 HEAD
+          git diff --exit-code de27e6bd219a39dfe99bde1c1540e3012fe65e67 HEAD -- .firebaserc firebase.json firebase.prod.json storage.rules cloudflare/ package.json package-lock.json android-wrapper/ desktop-wrapper/
+          git diff --check de27e6bd219a39dfe99bde1c1540e3012fe65e67 HEAD
+      - run: npm ci
+      - run: npm run typecheck && npm run lint && npm run security:audit
+      - run: npm run test:stability
+      - run: npm run test:rules
+      - run: node --experimental-strip-types scripts/payment-input-arithmetic-golden.mjs && node --experimental-strip-types scripts/team-payment-model-golden.mjs && node --experimental-strip-types scripts/project-team-rates-current-golden.mjs && node --experimental-strip-types scripts/project-team-rate-backup-golden.mjs && node --import tsx scripts/project-team-rates-golden.ts && node --import tsx scripts/team-payment-excel-golden.ts && node scripts/team-source-voucher-golden.mjs
+      - run: npm run build
+  actual-workflow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      DEV_AUTO_TEST_ENV: isolated-emulator
+      HNL_QA_TEST_PROJECT_RATES: '1'
+      HNL_QA_RATE_SIZING_DIRECT_FIXTURE: '1'
+      HNL_QA_TEST_TEAM_ACTIONS: '1'
+      HNL_QA_TEST_WEB_PAYMENT: '1'
+      HNL_QA_TEST_RATE_BACKUP: '1'
+      VITE_APP_ENV: DEV
+      VITE_USE_FIREBASE_EMULATORS: 'true'
+      VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+      VITE_FIREBASE_EMULATOR_HOST: 127.0.0.1
+      VITE_RUNTIME_BACKEND: firebase-only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - name: Actual order component PC and phone editing
+        run: node scripts/prod-scoped-order-browser.mjs
+      - name: Real isolated HNL team flow with candidate rules
+        run: npx -y firebase-tools@14.12.0 emulators:exec --project demo-hnl-qltc-dev --only auth,firestore "node scripts/dev-team-payment-browser-golden.mjs"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scoped-prod-synthetic-evidence
+          path: runtime-evidence/
+          if-no-files-found: warn

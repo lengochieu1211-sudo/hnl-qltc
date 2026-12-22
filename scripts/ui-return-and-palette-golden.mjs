@@ -21,7 +21,24 @@ assert.ok(crew.includes("contextReturn: 'crew-detail'") && crew.includes('setSel
 assert.ok(volume.includes('onOpenRoomFromDetail') && volume.includes('setDetailVolumeTarget(item)'), 'Volume return restores selected breakdown');
 assert.ok(!app.includes("window.setTimeout(() => window.dispatchEvent(new Event('qlct-health-center-return')), 60);\n    };\n    window.addEventListener('qlct-diagnostic-open-entity'") && app.includes("navigateToTab('config', true)"), 'Health return event cannot recursively redispatch or wipe multi-hop stack');
 assert.ok(volume.includes('if (!isActive || !detailBreakdown) return'), 'Preserve volume filters until selected item breakdown is restored');
-assert.match(crew, /w-full sm:w-auto min-h-10 bg-(?:green|emerald)-600 hover:bg-(?:green|emerald)-700/, 'Team Excel detail export stays bright green and fills mobile column');
+const teamExcelButton = crew.match(/<button\s+type="button"\s+data-hnl-team-statistics-excel="true"[\s\S]*?<\/button>/)?.[0] || '';
+assert.ok(teamExcelButton.includes('min-h-11 w-full sm:w-28') &&
+  teamExcelButton.includes('rounded-xl px-2 text-[13px] font-bold text-white') &&
+  teamExcelButton.includes('bg-green-600 hover:bg-green-700') &&
+  teamExcelButton.includes('<FileSpreadsheet className="h-4 w-4 shrink-0"') &&
+  /\bExcel\s*<\/button>/.test(teamExcelButton) &&
+  teamExcelButton.includes('onClick={() => handleExportTeamStats(team.name)}'),
+  'Team Excel detail uses canonical green 112x44 desktop format, full mobile column, spreadsheet icon, short label and unchanged team export handler');
+const teamCloseButton = crew.match(/<button\s+type="button"\s+data-hnl-team-statistics-close="true"[\s\S]*?<\/button>/)?.[0] || '';
+assert.ok(teamCloseButton.includes('inline-flex h-11 w-11') &&
+  teamCloseButton.includes('aria-label="Đóng thống kê đội"') &&
+  teamCloseButton.includes('onClick={() => setSelectedTeamForDetail(null)}'),
+  'Use one labeled 44px close action in the team header, not a duplicate footer button');
+assert.equal((crew.match(/data-hnl-team-statistics-close="true"/g)||[]).length,1);
+const actionsAt=crew.indexOf('data-hnl-team-statistics-actions="true"');
+assert.ok(crew.indexOf('data-hnl-team-statistics-close="true"') < crew.indexOf('data-hnl-crew-team-modal-body="true"'));
+assert.ok(crew.indexOf('data-hnl-crew-team-modal-body="true"') < actionsAt);
+assert.ok(crew.indexOf('data-hnl-open-project-team-rates="team"',actionsAt)<crew.indexOf('data-hnl-team-statistics-excel="true"',actionsAt));
 assert.ok(configSheet.includes('qlct-health-center-navigate-out') && configSheet.includes('qlct-health-center-return'), 'Health Center feature sheet reopen');
 assert.ok(health.includes('buildHealthCenterNavigationRequest') && health.includes('qlct_health_center_return_state'), 'Canonical diagnostic navigation and filter return');
 assert.ok((header.match(/bg-slate-800 hover:bg-slate-700 text-slate-100/g) || []).length >= 2 && !header.includes('bg-teal-700 hover:bg-teal-800'), 'Project and Reports buttons share secondary slate palette');

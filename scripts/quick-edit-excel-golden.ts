@@ -246,11 +246,12 @@ assert.match(excelExport, /'06-Vật tư đối chiếu'/, 'All-team statistics 
 assert.match(excelExport, /'Đội Thi Công': team\.name/, 'All-team detail sheets must identify the source team on each row');
 
 assert.doesNotMatch(crew, /bg-emerald-600[\s\S]{0,220}Báo cáo chi tiết tất cả đội/, 'All-team statistics must not remain as a standalone toolbar button');
-assert.match(crew, /Xuất Excel Đội Này/, 'Single-team report export must remain available');
-assert.match(crew, /grid grid-cols-2 gap-2 sm:flex sm:items-center sm:justify-between/, 'Team-detail footer must use two balanced mobile columns');
-assert.match(crew, /sm:hidden">Xuất Excel</, 'Team-detail Excel action must use a compact mobile label');
-assert.match(crew, /sm:hidden">Đóng</, 'Team-detail close action must use a compact mobile label');
-assert.match(crew, /w-full sm:w-auto min-h-10 bg-emerald-600/, 'Team-detail Excel action must fill its mobile column');
+const singleTeamExcelAction = crew.match(/<button\s+type="button"\s+data-hnl-team-statistics-excel="true"[\s\S]*?<\/button>/)?.[0] || '';
+assert.ok(singleTeamExcelAction.includes('onClick={() => handleExportTeamStats(team.name)}'), 'Single-team report export must retain its exact team-scoped handler');
+assert.match(crew, /data-hnl-team-statistics-actions="true"[\s\S]{0,400}grid-cols-2[\s\S]{0,150}sm:justify-end/, 'Both available team actions share balanced mobile columns and sit right on PC');
+assert.match(singleTeamExcelAction, /Tải Excel\s*<\/button>/, 'Team Excel has the same concise label on PC and mobile');
+assert.match(crew, /data-hnl-team-statistics-close="true"[\s\S]{0,520}aria-label="Đóng thống kê đội"/, 'The team detail uses one accessible close action in its header');
+assert.ok(singleTeamExcelAction.includes('min-h-11 w-full sm:w-28') && singleTeamExcelAction.includes('bg-green-600 hover:bg-green-700'), 'Team-detail Excel fills its mobile column and matches the report format palette and 112x44 desktop size');
 assert.match(crew, /selectedLogStructureGroupId/, 'Crew entry must expose an explicit Khu/Khối selection state');
 assert.match(crew, /Danh sách Tầng bên dưới chỉ hiện trong/, 'Crew entry must explain that floor choices are filtered by Khu/Khối');
 assert.match(crew, /key: 'structureGroup'/, 'Crew quick edit must include a Khu/Khối column');
@@ -261,7 +262,7 @@ assert.match(crew, /order-1 col-span-2 lg:order-none lg:col-span-1[\s\S]*aria-la
 assert.match(crew, /canOperate \? 'grid-cols-3' : 'grid-cols-2'[\s\S]*Sao chép[\s\S]*Chia sẻ[\s\S]*triggerLabel="Quản lý dữ liệu"/, 'Crew mobile must keep Copy / Share / Data Management in one compact utility row');
 assert.match(crew, /lg:grid-cols-\[220px_minmax\(0,1fr\)_minmax\(0,1fr\)_minmax\(0,1\.1fr\)_minmax\(0,1fr\)\][\s\S]*Chia sẻ báo cáo quân số[\s\S]*triggerLabel="Quản lý dữ liệu"/, 'Crew PC must preserve Date, Record, Copy, Share and Data Management on one aligned row');
 assert.doesNotMatch(crew, /crew-subtab-navigation[^\n]*lg:max-w/, 'Crew primary subtabs must remain full-width like the original layout');
-assert.match(crew, /triggerLabel="Quản lý dữ liệu"[\s\S]*onQuickEdit=\{quickEditEnabled \? \(\(\) => \{ setQuickEditMode\('teams'\); setShowQuickEdit\(true\); \}\) : undefined\}[\s\S]*reportLabel="Báo cáo chi tiết tất cả đội"/, 'Team directory must consolidate Quick Edit and Excel under the same data menu');
+assert.match(crew, /triggerLabel="Quản lý dữ liệu"[\s\S]*onQuickEdit=\{quickEditEnabled \? \(\(\) => \{ setQuickPaymentTeamId\(''\); setQuickPaymentPeriod\(''\); setQuickEditMode\('teams'\); setShowQuickEdit\(true\); \}\) : undefined\}[\s\S]*reportLabel="Báo cáo chi tiết tất cả đội"/, 'Team directory must consolidate Quick Edit and Excel under the same data menu');
 
 // Read-only sorting/filtering: different inventory kinds must never share a hidden
 // view or silently be treated as an alternative unit of the same product.

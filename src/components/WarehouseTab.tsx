@@ -53,6 +53,7 @@ import { equipmentIdentityKey, EquipmentUnitMigrationRequiredError, saveEquipmen
 import type { WarehouseUnitRenameInput } from '../lib/warehouseUnitMigration';
 import { SettingsFeatureSheet } from './SettingsFeatureSheet';
 import { WarehouseVoucherShareSheet } from './WarehouseVoucherShareSheet';
+import { WarehouseVoucherDetailSheet } from './WarehouseVoucherDetailSheet';
 import { WarehouseReportActions } from './WarehouseReportActions';
 import { WarehouseOrderSheet } from './WarehouseOrderSheet';
 import { TableRowNumberHeader, TableRowNumberCell } from './TableRowNumber';
@@ -78,6 +79,8 @@ type WarehouseCatalogSortKey = 'name' | 'category' | 'unit' | 'totalIn' | 'total
 
 interface WarehouseTabProps {
   isActive?: boolean;
+  focusVoucher?: {id:string;projectId:string;token:number} | null;
+  onContextReturn?: () => void;
   quickEditEnabled?: boolean;
   currentProjectId?: string;
   orderSync:WarehouseOrderSync;
@@ -170,6 +173,8 @@ const WarehouseVoucherPhotoDraft: React.FC<{ files: File[]; onChange: (files: Fi
 
 export const WarehouseTab: React.FC<WarehouseTabProps> = ({
   isActive = true,
+  focusVoucher,
+  onContextReturn,
   quickEditEnabled = true,
   currentProjectId = '',
   orderSync,
@@ -232,6 +237,8 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
   const [showWarehouseCatalog, setShowWarehouseCatalog] = useState(false);
   const [showWarehouseOrder, setShowWarehouseOrder] = useState(false);
   const [voucherShareOpen, setVoucherShareOpen] = useState(false);
+  const [singleVoucherExportId,setSingleVoucherExportId] = useState<string | undefined>();
+  useEffect(()=>{setSingleVoucherExportId(undefined);setVoucherShareOpen(false);},[focusVoucher?.token,currentProjectId]);
   // Draft images remain in-memory, never in R2/Firestore until the ledger commits.
   const [pendingVoucherPhotos, setPendingVoucherPhotos] = useState<File[]>([]);
   const [photoVoucher, setPhotoVoucher] = useState<(Pick<InventoryItem, 'id' | 'type' | 'materialName'> & { projectId: string; initialFiles?: File[]; retryFiles?: File[] }) | null>(null);
@@ -2544,6 +2551,8 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
     }
   };
 
+  const isCrewVoucherFocus = Boolean(isActive && roleResolved && focusVoucher && focusVoucher.projectId===currentProjectId && onContextReturn);
+  const directCrewVoucher = isCrewVoucherFocus ? inventory.find(row=>row.id===focusVoucher?.id && row.type==='out' && row.deletedAt==null) || null : null;
   return (
     <div data-hnl-workspace-module="warehouse" className="p-4 space-y-4 pb-24 w-full max-w-6xl mx-auto">
       <DesktopWorkspaceMetrics eyebrow="VẬT TƯ · NHẬP XUẤT"
@@ -3469,7 +3478,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
             Nhật ký nhập/xuất ({filteredInventory.length})
           </h3>
           {roleResolved && <button type="button" data-hnl-warehouse-export-open="all"
-            onClick={() => setVoucherShareOpen(true)}
+            onClick={() => {setSingleVoucherExportId(undefined);setVoucherShareOpen(true);}}
             className="min-h-10 rounded-xl border border-indigo-200 bg-indigo-50 px-3 text-xs font-bold text-indigo-700">
             Chia sẻ phiếu nhập/xuất kho
           </button>}
@@ -3704,13 +3713,20 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         {journalPageCount > 1 && renderJournalNavigation('bottom')}
       </div>
 
+      {isCrewVoucherFocus && !voucherShareOpen && <WarehouseVoucherDetailSheet
+        voucher={directCrewVoucher ? displayNames.forPresentation(directCrewVoucher) : null}
+        projectId={currentProjectId} projectName={projectName} projectLocation={projectLocation} contractorName={contractorName}
+        teamName={teams.find(team=>team.id===directCrewVoucher?.sourceTeamId)?.name}
+        backLabel="Quay lại thống kê đội" onBack={onContextReturn!}
+        onShare={directCrewVoucher ? ()=>{setSingleVoucherExportId(directCrewVoucher.id);setVoucherShareOpen(true);} : undefined} />}
       {voucherShareOpen && <WarehouseVoucherShareSheet
         open={voucherShareOpen}
+        initialVoucherId={singleVoucherExportId}
         inventory={presentationInventory}
         projectName={projectName}
         projectLocation={projectLocation}
         contractorName={contractorName}
-        onClose={() => setVoucherShareOpen(false)} />}
+        onClose={() => {setVoucherShareOpen(false);setSingleVoucherExportId(undefined);}} />}
       {photoVoucher && photoVoucher.projectId === currentProjectId && hasEditAccess && (
         <div className="fixed inset-0 z-[96] flex items-end justify-center bg-slate-900/70 p-0 backdrop-blur-sm sm:items-center sm:p-4"
           data-hnl-warehouse-photo-modal="true" role="dialog" aria-modal="true" aria-label="Ảnh giao nhận phiếu kho">
