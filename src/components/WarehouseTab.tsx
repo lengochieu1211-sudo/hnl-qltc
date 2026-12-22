@@ -245,6 +245,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
   const [pendingVoucherPhotos, setPendingVoucherPhotos] = useState<File[]>([]);
   const [photoVoucher, setPhotoVoucher] = useState<(Pick<InventoryItem, 'id' | 'type' | 'materialName'> & { projectId: string; initialFiles?: File[]; retryFiles?: File[] }) | null>(null);
   useEffect(() => {
+    crewVoucherEditorKeyRef.current=null;
     setPhotoVoucher(null);
     setPendingVoucherPhotos([]);
     setShowAddForm(false);
@@ -2577,10 +2578,12 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
       if(isEditingCrewVoucher){setShowAddForm(false);setEditingInventory(null);setPendingVoucherPhotos([]);}
       return;
     }
-    if(crewVoucherEditorKeyRef.current===crewVoucherEditorKey)return;
+    // A StrictMode mount can replay the project reset before this effect. Only
+    // skip initialization once the original editor is actually open.
+    if(crewVoucherEditorKeyRef.current===crewVoucherEditorKey && isEditingCrewVoucher && showAddForm)return;
     crewVoucherEditorKeyRef.current=crewVoucherEditorKey;
     openEditInventory(directCrewVoucher);
-  },[crewVoucherEditorKey,directCrewVoucherCanEdit,directCrewVoucher,isEditingCrewVoucher,editingInventory?.id]);
+  },[crewVoucherEditorKey,directCrewVoucherCanEdit,directCrewVoucher,isEditingCrewVoucher,editingInventory?.id,showAddForm]);
   const closeOriginalVoucherForm=()=>{
     if (inventorySaveInFlightRef.current) return;
     if (pendingVoucherPhotos.length > 0 && !window.confirm('Hủy phiếu chưa lưu và bỏ các ảnh đã chọn?')) return;
