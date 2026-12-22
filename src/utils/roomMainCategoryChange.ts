@@ -68,6 +68,7 @@ export function planRoomMainCategoryChange(room:RoomProgressItem,catalog:WorkVol
   const unitMap=remap(room.categoryVolumeUnits);
   if(unitMap&&Object.values(unitMap).some(v=>!areSameUnit(v,unit)))fail('Đơn vị lưu không khớp.');
   const stages=room.subItems||[];
+  if(stages.some(s=>s.childCatalogId))fail('Căn còn liên kết hạng mục con với hạng mục chính cũ. Cần đối chiếu và chuyển liên kết trước khi đổi hạng mục chính.');
   const stageIds=new Set(stages.map(s=>s.id));
   if(stageIds.size!==stages.length||stages.some(s=>!s.id||!isOld(s.category||room.workCategory)||s.workCategoryId&&![source.id,sid].includes(s.workCategoryId)))fail('Hạng mục con có ID trùng hoặc nhóm khác.');
   const quantityFormulaSettings:Record<string,RoomQuantityFormulaSetting>={};

@@ -1,0 +1,3 @@
+import {chromium} from 'playwright';import assert from 'node:assert/strict';
+const b=await chromium.launch({headless:true,...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}:{})});
+try{const c=await b.newContext();const p=await c.newPage();await c.route('**/*',r=>/^http:\/\/127\.0\.0\.1:(4814|4815)\//.test(r.request().url())?r.continue():r.abort());p.on('pageerror',e=>console.log('PAGE ERROR',e.message));await p.goto('http://127.0.0.1:4815/.catalog-ui-test/?catalog-restore=1');await p.waitForFunction(()=>document.body.dataset.result);const result=await p.locator('body').getAttribute('data-result');console.log(result);assert.ok(result.startsWith('PASS'));}finally{await b.close();}

@@ -1,12 +1,12 @@
 import { QuickEditGridModal, type QuickGridColumn, type QuickGridRow } from './QuickEditGridModal';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { buildTeamPaymentForm, type TeamPaymentOptions } from '../utils/teamPaymentForm';
+import { buildTeamPaymentForm, type TeamPaymentOptions, type TeamPaymentRateSnapshot } from '../utils/teamPaymentForm';
 import { teamRateVietnamDate } from '../utils/projectTeamRates';
 import { getNumberFormatPreset, useFormatSettings } from '../utils/numberUtils';
 import { isAdvancePeriod, commitPaymentCell, commitPaymentCells, parsePaymentCell, type TeamPaymentCell, type TeamAdvanceDraft } from '../utils/teamPaymentAdvance';
 
 type Props = Omit<TeamPaymentOptions, 'exportDate' | 'unitRates'> & {
-  loadRates: () => Promise<ReadonlyMap<string, number>>;
+  loadRates: () => Promise<TeamPaymentRateSnapshot>;
   refreshKey?: number;
   onEditingChange?: (editing:boolean)=>void;
   compactCellEditing?: boolean;
@@ -67,7 +67,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
   };
   const advanceAmount=advanceDraft.amounts[activePeriod]??0;
   const [retry,setRetry] = useState(0);
-  const [prices,setPrices] = useState<ReadonlyMap<string, number>>();
+  const [prices,setPrices] = useState<TeamPaymentRateSnapshot>();
   const [loading,setLoading] = useState(true);
   const [error,setError] = useState(false);
   const loadRef = useRef(loadRates);

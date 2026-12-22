@@ -1,5 +1,5 @@
-import { readChildCatalogBackup } from '../lib/projectChildCatalogStore';
-import { CHILD_CATALOG_BACKUP_KEY } from '../utils/projectChildCatalog';
+import { readChildCatalogBackup, restoreMissingChildCatalog } from '../lib/projectChildCatalogStore';
+import { CHILD_CATALOG_BACKUP_KEY, readChildCatalogBackupProject, planMissingChildCatalogRestore } from '../utils/projectChildCatalog';
 import { makeTeamRateBackupProject, TEAM_RATE_BACKUP_KEY } from '../utils/projectTeamRateBackup';
 import { readProjectTeamRates } from '../lib/projectTeamRateStore';
 import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
@@ -1768,6 +1768,9 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
         return;
       }
 
+      // Validate embedded catalog sections before showing the normal JSON recovery confirmation.
+      for(const cand of candidates)readChildCatalogBackupProject(parsedData,cand.id);
+
       const curList = getProjectsList();
       const pendingItems: {
         candidate: ProjectImportCandidate;
@@ -1850,6 +1853,9 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
         let updatedCount = 0;
         let skippedCount = 0;
         let firstImportedId: string | null = null;
+        let childCatalogCreated=0,childPricesCreated=0,childProtected=0,childArchivedSkipped=0;
+        const actor=getCurrentRealFirebaseUser();
+        if(!actor)throw Error('Cần xác minh phiên đăng nhập trước khi phục hồi danh mục/đơn giá.');
 
         for (const item of multiProjectSyncState.items) {
           const { candidate, action } = item;
@@ -1859,6 +1865,31 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
           }
 
           const candData = candidate.normalizedData || {};
+          const savedChildCatalog=readChildCatalogBackupProject(multiProjectSyncState.rawData,candidate.id);
+          const linkedIds=new Set<string>((Array.isArray(candData.roomProgressList)?candData.roomProgressList:[])
+            .flatMap((room:any)=>Array.isArray(room.subItems)?room.subItems.map((stage:any)=>stage.childCatalogId).filter((id:unknown)=>typeof id==='string'&&id):[]));
+          if(action==='IMPORT_AS_NEW_COPY'&&(linkedIds.size||savedChildCatalog?.items.length||savedChildCatalog?.rates.length))
+            throw Error('Dự án có ID danh mục/đơn giá hạng mục con. Hãy phục hồi đúng ID dự án; chưa hỗ trợ sao chép sang ID khác.');
+          // For a known existing project, check conflicts BEFORE restoring business rows.
+          if(item.existsLocally&&(savedChildCatalog||linkedIds.size)){
+            const role=await fetchProjectUserRoleFromCloud(candidate.id,actor);
+            if(!role.allowed||role.role!=='ADMIN')throw Error('Cần quyền ADMIN của đúng dự án để khôi phục danh mục.');
+            const live=await readChildCatalogBackup(candidate.id,actor.uid);
+            const parents=new Set<string>((Array.isArray(candData.workVolumes)?candData.workVolumes:[]).filter((row:any)=>row.deletedAt==null).map((row:any)=>String(row.workCategoryId||row.id)));
+            // Existing catalog metadata is sufficient for preflight when a partial backup omits master rows;
+            // the restore store rechecks actual active parent rows after server-confirmed import.
+            if(action!=='OVERWRITE_FILE')for(const child of live.items)parents.add(child.parentId);
+            if(savedChildCatalog)planMissingChildCatalogRestore(savedChildCatalog,live,parents);
+            const knownIds=new Set([...live.items,...(savedChildCatalog?.items??[])].map(child=>child.id));
+            if([...linkedIds].some(id=>!knownIds.has(id)))throw Error('JSON có liên kết hạng mục con nhưng thiếu danh mục tương ứng. Chọn bản sao đầy đủ.');
+          }else if(savedChildCatalog||linkedIds.size){
+            const knownIds=new Set(savedChildCatalog?.items.map(child=>child.id)??[]);
+            if([...linkedIds].some(id=>!knownIds.has(id)))throw Error('JSON có liên kết hạng mục con nhưng thiếu danh mục tương ứng. Chọn bản sao đầy đủ.');
+            if(savedChildCatalog){
+              const parents=new Set<string>((Array.isArray(candData.workVolumes)?candData.workVolumes:[]).filter((row:any)=>row.deletedAt==null).map((row:any)=>String(row.workCategoryId||row.id)));
+              planMissingChildCatalogRestore(savedChildCatalog,{projectId:candidate.id,items:[],rates:[]},parents);
+            }
+          }
           let targetId = candidate.id;
           let payload: any = candData;
           let displayName = candData.projectName || candidate.name || 'Dự án nhập';
@@ -1895,6 +1926,15 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                     ? 'create'
                     : undefined,
           });
+          if(savedChildCatalog){
+            setMultiSyncProgress({label:'Đối chiếu & phục hồi danh mục hạng mục con còn thiếu…'});
+            try{
+              const result=await restoreMissingChildCatalog(savedChildCatalog,targetId,actor.uid);
+              childCatalogCreated+=result.created;childPricesCreated+=result.prices;childProtected+=result.protected;childArchivedSkipped+=result.skipped;
+            }catch(err){
+              throw Error('Dữ liệu dự án đã được xử lý nhưng danh mục/đơn giá chưa phục hồi đầy đủ. Không ghi đè dữ liệu hiện có; nhập lại đúng bản JSON để tiếp tục: '+(err instanceof Error?err.message:String(err)));
+            }
+          }
           if (action === 'OVERWRITE_FILE') {
             setMultiSyncProgress({
               label: `Đã xác minh Cloud · ${candidate.itemCounts.defects} Defect · ${displayName}`
@@ -1988,7 +2028,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
         setProjects(firebaseList);
         setMultiProjectSyncState(null);
         logAuditAction('BACKUP_IMPORT_FIREBASE_ONLY', `Import Firestore/Storage: mới ${createdCount}, cập nhật ${updatedCount}, bỏ qua ${skippedCount}`);
-        alert(`🎉 Khôi phục dữ liệu Firebase hoàn tất!\n• Mới: ${createdCount}\n• Cập nhật/gộp: ${updatedCount}\n• Bỏ qua: ${skippedCount}`);
+        alert(`🎉 Khôi phục dữ liệu Firebase hoàn tất!\n• Mới: ${createdCount}\n• Cập nhật/gộp: ${updatedCount}\n• Bỏ qua: ${skippedCount}\n• Danh mục con bổ sung: ${childCatalogCreated} · Đơn giá bổ sung: ${childPricesCreated} · Giữ nguyên: ${childProtected}${childArchivedSkipped?' · Mục lưu trữ bỏ qua: '+childArchivedSkipped:''}`);
         if (firstImportedId && onSwitchProject && firstImportedId !== activeId) {
           await onSwitchProject(firstImportedId);
           setActiveId(firstImportedId);
@@ -4707,9 +4747,12 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
 
             {/* Projects List */}
             <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-4">
+              {multiProjectSyncState.rawData?.[CHILD_CATALOG_BACKUP_KEY]&&<p className="rounded-lg bg-slate-50 px-3 py-2 text-[13px] text-slate-700">
+                Danh mục hạng mục con và đơn giá: chỉ bổ sung mục thiếu đúng ID dự án; giữ nguyên mọi mục/giá hiện hành, kể cả 0 hoặc ngừng áp giá. Mục đã lưu trữ không tự kích hoạt lại.
+              </p>}
               <p className="rounded-lg bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
                 {multiProjectSyncState.rawData?.[TEAM_RATE_BACKUP_KEY]
-                  ? 'Tệp này có phần đơn giá. Nhập dự án không ghi giá. ADMIN mở đúng dự án → Đơn giá thi công → Đối chiếu JSON, chọn lại tệp để xem và khôi phục giá thiếu.'
+                  ? 'Tệp có đơn giá cũ ngoài danh mục. Giá cũ từ phiên bản trước cần đối chiếu riêng trong Khối lượng → Hạng mục con → Đơn giá cũ chưa chuyển danh mục.'
                   : 'Tệp này chưa có phần đơn giá; đơn giá hiện hành được giữ nguyên.'}
               </p>
               {multiProjectSyncState.items.map((item, idx) => {

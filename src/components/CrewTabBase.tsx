@@ -1,3 +1,4 @@
+import type {TeamPaymentRateSnapshot} from '../utils/teamPaymentForm';
 import { teamRateVietnamDate } from '../utils/projectTeamRates';
 import { isAdvancePeriod, type TeamAdvanceDraft } from '../utils/teamPaymentAdvance';
 import { getCrewTaskDescription } from '../utils/crewTaskDescription';
@@ -143,7 +144,7 @@ interface CrewTabProps {
   onCopyCrewRecordsFromDate: (sourceDate: string, targetDate: string) => void;
   onOpenTeamRateSheet?: () => void;
   renderTeamRateQuick?: (controls:{tabs:Array<{key:string;label:string}>;activeTab:string;onTabChange:(key:string)=>void;onClose:()=>void})=>React.ReactNode;
-  loadTeamPaymentRates?: () => Promise<ReadonlyMap<string, number>>;
+  loadTeamPaymentRates?: () => Promise<TeamPaymentRateSnapshot>;
   teamRateRefreshKey?: number;
   teamAdvanceDrafts?: ReadonlyMap<string,TeamAdvanceDraft>;
   onPaymentHistoryScope?: (scope:{key:string;editing:boolean}|null)=>void;
@@ -1747,7 +1748,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
     const paymentAdvance=draft ? {period:draft.period,amount:draft.amounts[draft.period]} : undefined;
     const { exportTeamStatisticsToExcel } = await import('../utils/excelExport');
     const paymentExportDate = teamName ? teamRateVietnamDate() : undefined;
-    let paymentUnitRates: ReadonlyMap<string,number> | undefined;
+    let paymentUnitRates: TeamPaymentRateSnapshot | undefined;
     if (teamName && paymentExportDate && roleResolved && userRole === 'ADMIN' && loadTeamPaymentRates
         && teams.filter(t=>isTeamMatch(teamName,t)).length === 1) {
       try {

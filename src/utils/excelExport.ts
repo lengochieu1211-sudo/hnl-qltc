@@ -1,3 +1,4 @@
+import type {TeamPaymentRateSnapshot} from './teamPaymentForm';
 import { getCrewTaskDescription } from './crewTaskDescription';
 import * as XLSX from 'xlsx';
 import { appendRoomQuantityExcelSheet } from './roomQuantityExcel';
@@ -1201,7 +1202,7 @@ export function exportTeamStatisticsToExcel(params: {
   equipmentInventory?: InventoryItem[];
   equipmentMaster?: EquipmentCatalogRecord[];
   materialNorms?: MaterialNorm[];
-  paymentUnitRates?: ReadonlyMap<string, number>;
+  paymentUnitRates?: TeamPaymentRateSnapshot;
   paymentExportDate?: string;
   paymentAdvance?: import('./teamPaymentAdvance').TeamAdvanceInput;
   paymentCellValues?: import('./teamPaymentAdvance').TeamPaymentCellValues;

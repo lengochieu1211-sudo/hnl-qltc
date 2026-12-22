@@ -157,7 +157,7 @@ try {
   const catalogRef=doc(db,'projects',pid,'work_child_catalog','child-demo');
   const catalogClaim=doc(db,'projects',pid,'work_child_catalog_registry','c'.repeat(64));
   const catalogRate=doc(db,'projects',pid,'work_child_catalog_rates','child-demo');
-  const catalogData={parentId:'WV-RULE-1',name:'Khung',originName:'Khung',unit:'m²',archived:false,revision:1,claim:'c'.repeat(64),
+  const catalogData={parentId:'WV-RULE-1',name:'Khung',originName:'Khung',unit:'m²',archived:false,revision:1,claim:'c'.repeat(64),originClaim:'c'.repeat(64),
     updatedAt:serverTimestamp(),updatedByUid:ownerUid};
   await expectDenied('Child catalog requires existing atomic name claim',()=>setDoc(catalogRef,catalogData));
   await expectAllowed('Admin claims and creates child metadata atomically',()=>{

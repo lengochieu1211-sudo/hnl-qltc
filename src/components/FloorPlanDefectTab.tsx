@@ -5478,8 +5478,9 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   const isEmptyCategoryLink = React.useCallback((room: RoomProgressItem, name: string) => emptyCategoryLinkKeys.has(JSON.stringify([room.id, name])), [emptyCategoryLinkKeys]);
 
   const floorChildQuantitySummaries = React.useMemo(() =>
-    buildFloorChildQuantitySummaries(floorRooms, workVolumes, !FIREBASE_ONLY_RUNTIME, operationalWorkCategoryCatalog),
-    [floorRooms, workVolumes, operationalWorkCategoryCatalog],
+    buildFloorChildQuantitySummaries(floorRooms, workVolumes, !FIREBASE_ONLY_RUNTIME, operationalWorkCategoryCatalog,
+      displayCatalog?.scope===displayScope&&isActive?displayCatalog.rows:undefined),
+    [floorRooms, workVolumes, operationalWorkCategoryCatalog,displayCatalog,displayScope,isActive],
   );
 
   const floorCategorySummary = React.useMemo(() => {

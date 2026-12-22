@@ -17,7 +17,25 @@ const viewer=new URL(location.href).searchParams.get('role')==='VIEWER';
 const noop=()=>{throw Error('Unexpected work-volume write');};
 const main={id:'PARENT',workCategoryId:'PARENT',title:'Mẫu nhóm khung',floor:'Tầng 1',category:'Vách',unit:'m²',planned:10,actual:0,unitPrice:0,status:'Chưa thi công'};
 const picked=new URL(location.href).searchParams.get('room');
-if(new URL(location.href).searchParams.has('room-grid')){
+if(new URL(location.href).searchParams.has('catalog-restore')){
+const {restoreMissingChildCatalog,readChildCatalogBackup}=await import('../src/lib/projectChildCatalogStore');
+const project='p-catalog-restore',parent='master-1';
+const item={id:'restored-child',parentId:parent,name:'Tên mới',originName:'Tên gốc',unit:'m²',archived:false,revision:5};
+const zero={id:'zero-child',parentId:parent,name:'Giá 0',originName:'Giá 0',unit:'m²',archived:false,revision:1};
+try {
+ const saved={projectId:project,items:[item,zero],rates:[{childId:item.id,parentId:parent,unit:'m²',amount:null,revision:3},{childId:zero.id,parentId:parent,unit:'m²',amount:0,revision:2}]};
+ const first=await restoreMissingChildCatalog(saved,project,'owner');
+ if(first.created!==2||first.prices!==2)throw Error('first restore counts');
+ const changed={...saved,items:saved.items.map(x=>({...x,name:'Backup changed '+x.name})),rates:saved.rates.map(x=>({...x,amount:999}))};
+ const second=await restoreMissingChildCatalog(changed,project,'owner');
+ if(second.created||second.prices)throw Error('second restore overwrote records');
+ const live=await readChildCatalogBackup(project,'owner');
+ if(live.items.find(x=>x.id===item.id)?.name!==item.name||live.rates.find(x=>x.childId===item.id)?.amount!==null||live.rates.find(x=>x.childId===zero.id)?.amount!==0)throw Error('original names and null/zero not retained');
+ let denied=false;try{await restoreMissingChildCatalog(saved,'other-project','owner')}catch{denied=true}if(!denied)throw Error('cross project restore accepted');
+ document.body.dataset.result='PASS exact JSON missing-only restore, renamed original alias, explicit null/zero and cross-project deny';
+}catch(e){document.body.dataset.result='FAIL '+String(e);}
+
+} else if(new URL(location.href).searchParams.has('room-grid')){
  const {FloorPlanDefectTab}=await import('../src/components/FloorPlanDefectTab');
  const stop=subscribeConfirm(req=>{if(req)queueMicrotask(()=>req.resolve(true));});
  const seed:any={id:'quick-room',floorId:'F1',floorName:'Tầng 1',roomName:'Căn nhanh',workCategory:'Mẫu nhóm khung',workCategoryId:'PARENT',workVolume:10,categoryVolumes:{'Mẫu nhóm khung':10},volumeUnit:'m²',x:10,y:10,width:20,height:20,updatedAt:1,quantityFormulaSettings:{'sub:quick-stage':{expression:'5*3',auto:false,categoryKey:'id:PARENT',unit:'m²',value:15}},subItems:[{id:'quick-stage',name:'Khung mẫu',category:'Mẫu nhóm khung',workCategoryId:'PARENT',workVolume:15,volumeUnit:'m²',status:'Đang làm',inspectionStatus:'Chưa nghiệm thu'}]};
@@ -46,6 +64,7 @@ if(new URL(location.href).searchParams.has('room-grid')){
  const createParent=(item:any)=>{if(!createFlow)throw Error('Unexpected work-volume write');const row={...item,id:'fixture-'+item.workCategoryId};setCreated(old=>[...old,row]);document.body.dataset.parentLocal=row.id;setTimeout(async()=>{try{const {unitPrice,inputExpressions,...safe}=row;await setDoc(doc(db,'projects','p-catalog','work_volumes',row.id),{id:row.id,workCategoryId:safe.workCategoryId,title:safe.title,unit:safe.unit,planned:safe.planned,revision:1});document.body.dataset.parentSynced=row.id;}catch(error){document.body.dataset.parentSyncError=String(error);}},900);};
  const stages:any=[{id:'legacy-stage',name:'Giá cũ mẫu',category:'Mẫu nhóm khung',workCategoryId:'PARENT',status:'Đang làm',workVolume:15,volumeUnit:'m²'},
  {id:'other-stage',name:'Ngoài nhóm mẫu',category:'Nhóm khác',workCategoryId:'OTHER',status:'Đang làm',workVolume:10,volumeUnit:'m²'}];
+ if(new URLSearchParams(location.search).has('register-legacy'))stages.push({id:'register-stage',name:'Hạng mục giữ tên',category:'Mẫu nhóm khung',workCategoryId:'PARENT',status:'Đang làm',workVolume:7,volumeUnit:'m²'});
  const floor:any={id:'F1',floorName:'Tầng 1'};
  const parents:any=[{...main,floorId:'F1'},{...main,id:'OTHER',workCategoryId:'OTHER',title:'Nhóm khác',floorId:'F1'}];
  const rooms:any=[{id:'legacy-room',floorId:'F1',floorName:'Tầng 1',roomName:'Căn lịch sử',workCategory:'Mẫu nhóm khung',workCategoryId:'PARENT',

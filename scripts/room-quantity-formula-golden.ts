@@ -316,6 +316,7 @@ assert.ok(mobileSubQuantityCss.startsWith('/* Touch-only child quantity columns:
 assert.ok(mobileSubQuantityCss.includes('@media (max-width: 1023px) and (pointer: coarse)'));
 assert.ok(mobileSubQuantityCss.includes('grid-template-columns: var(--hnl-sub-quantity-label-width) minmax(0, 1fr);'));
 assert.ok(mobileSubQuantityCss.includes('grid-template-columns: minmax(0, 1fr) var(--hnl-sub-quantity-help-width);'));
+assert.ok(mobileSubQuantityCss.includes('grid-template-columns: minmax(0, 1fr) fit-content(35%) var(--hnl-sub-quantity-help-width);'));
 assert.ok(mobileSubQuantityCss.includes('grid-template-columns: var(--hnl-sub-quantity-label-width) minmax(0, 1fr) var(--hnl-sub-quantity-help-width);'));
 assert.match(mobileSubQuantityCss,/select\[data-hnl-sub-count-unit="true"\] \{\s*grid-column: 2;\s*margin-left: 0;\s*width: 100%;\s*min-width: 0;/);
 assert.ok(mobileSubQuantityCss.includes('grid-column: 1 / -1;'));
@@ -328,6 +329,7 @@ assert.ok(pcSubQuantityCss.startsWith('/* Fine-pointer PC child quantity columns
 assert.ok(pcSubQuantityCss.includes('@media (hover: hover) and (pointer: fine)'));
 assert.ok(pcSubQuantityCss.includes('grid-template-columns: var(--hnl-pc-sub-quantity-label-width) minmax(0, 1fr);'));
 assert.ok(pcSubQuantityCss.includes('grid-template-columns: minmax(0, 1fr);'));
+assert.ok(pcSubQuantityCss.includes('grid-template-columns: minmax(0, 1fr) fit-content(35%);'));
 assert.ok(pcSubQuantityCss.includes('--hnl-pc-sub-quantity-field-width: 160px;'));
 assert.ok(pcSubQuantityCss.includes('--hnl-pc-sub-quantity-field-height: 30px;'));
 assert.ok(pcSubQuantityCss.includes('max-width: calc(var(--hnl-pc-sub-quantity-label-width) + var(--hnl-pc-sub-quantity-column-gap) + var(--hnl-pc-sub-quantity-field-width));'));
@@ -485,3 +487,8 @@ assert.equal(normalizedMain['main:id:legacy-row'],undefined);
 assert.equal(completedStage.status,'Đã hoàn thành');
 assert.equal(completedStage.workVolume,sourceCategoryRoom.subItems![0].workVolume);
 console.log('Completed unaccepted category rebind and legacy alias: 15 assertions PASS');
+
+// A stable child ID cannot survive a parent category move unchanged.
+const sourceWithChildCatalog={...sourceCategoryRoom,subItems:[{...sourceCategoryRoom.subItems![0],childCatalogId:'child-A'}]};
+assert.throws(()=>planRoomMainCategoryChange(sourceWithChildCatalog,reclassCatalog,'Vách'),/liên kết/);
+console.log('PASS parent reassignment refuses a linked child before orphaning the ID');

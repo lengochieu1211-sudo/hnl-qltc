@@ -5,6 +5,8 @@ import {
   resolveOperationalFloorSubCategoryIdentity, type OperationalCategoryIdentity,
 } from './operationalFloorCategories';
 import { normalizeUnit, unitKey } from './unitUtils';
+import { createProjectChildIdentityResolver } from './projectChildDisplay';
+import type { ProjectChildCatalogItem } from './projectChildCatalog';
 
 const compareVi = (a: string, b: string) => a.localeCompare(b, 'vi', { numeric: true, sensitivity: 'base' });
 const nameLabel = (name?: string) => String(name || '').normalize('NFC').trim().replace(/\s+/g, ' ');
@@ -36,9 +38,10 @@ function effectiveChildUnit(room: RoomProgressItem, stage: RoomSubItem, category
   return inheritedUnits.length === 1 ? inheritedUnits[0] : '';
 }
 
-type ChildStageFact = { roomId: string; stageId: string; category: OperationalCategoryIdentity; name: string; unit: string; quantity: unknown };
+type ChildStageFact = { roomId: string; stageId: string; category: OperationalCategoryIdentity; name: string; unit: string; catalogId?: string; quantity: unknown };
 
-function stageFacts(rooms: RoomProgressItem[], workVolumes: WorkVolume[], allowLegacyFallback: boolean, fixedCatalog?: ReturnType<typeof buildOperationalFloorCategoryCatalog>) {
+function stageFacts(rooms: RoomProgressItem[], workVolumes: WorkVolume[], allowLegacyFallback: boolean, fixedCatalog?: ReturnType<typeof buildOperationalFloorCategoryCatalog>, catalogRows: readonly ProjectChildCatalogItem[] = []) {
+  const resolveDisplay=createProjectChildIdentityResolver(catalogRows);
   const unitsById = createCatalogById(workVolumes);
   const catalogs = new Map<string, ReturnType<typeof buildOperationalFloorCategoryCatalog>>();
   const facts = new Map<string, ChildStageFact>();
@@ -55,15 +58,16 @@ function stageFacts(rooms: RoomProgressItem[], workVolumes: WorkVolume[], allowL
     for (const stage of room.subItems || []) {
       const category = resolveOperationalFloorSubCategoryIdentity(catalog, room, stage);
       if (!category || !stage.id) continue;
+      const presentation=resolveDisplay(stage,category.id);
       const fact = {
-        roomId: room.id, stageId: stage.id, category, name: nameLabel(stage.name),
+        roomId: room.id, stageId: stage.id, category, name: nameLabel(presentation.name), catalogId:presentation.catalogId,
         unit: effectiveChildUnit(room, stage, category, unitsById.get(category.id) || [], primary?.id === category.id),
         quantity: stage.workVolume,
       };
       const key = JSON.stringify([room.id, stage.id]);
       const previous = facts.get(key);
       if (!previous) facts.set(key, fact);
-      else if (previous.category.id !== category.id || normalizedName(previous.name) !== normalizedName(fact.name) ||
+      else if (previous.category.id !== category.id || previous.catalogId!==fact.catalogId || normalizedName(previous.name) !== normalizedName(fact.name) ||
         unitKey(previous.unit) !== unitKey(fact.unit) || !Object.is(previous.quantity, fact.quantity)) {
         const labels = conflicts.get(key) || new Set<string>();
         labels.add(previous.category.title);
@@ -82,8 +86,8 @@ export interface FloorChildQuantitySummary {
 }
 
 /** Input must be the card's existing room scope; no percentages, export or storage changes. */
-export function buildFloorChildQuantitySummaries(rooms: RoomProgressItem[], workVolumes: WorkVolume[], allowLegacyFallback = false, fixedCatalog?: ReturnType<typeof buildOperationalFloorCategoryCatalog>) {
-  const { facts, conflicts } = stageFacts(rooms, workVolumes, allowLegacyFallback, fixedCatalog);
+export function buildFloorChildQuantitySummaries(rooms: RoomProgressItem[], workVolumes: WorkVolume[], allowLegacyFallback = false, fixedCatalog?: ReturnType<typeof buildOperationalFloorCategoryCatalog>, catalogRows: readonly ProjectChildCatalogItem[] = []) {
+  const { facts, conflicts } = stageFacts(rooms, workVolumes, allowLegacyFallback, fixedCatalog, catalogRows);
   const counts = new Map<string, FloorChildQuantitySummary>();
   const identities = new Map<string, Set<string>>();
   const groups = new Map<string, Map<string, FloorChildQuantitySummary['rows'][number]>>();
@@ -101,7 +105,9 @@ export function buildFloorChildQuantitySummaries(rooms: RoomProgressItem[], work
       stat.unresolved++;
       continue;
     }
-    const key = JSON.stringify([id, normalizedName(fact.name), unitKey(fact.unit)]);
+    const key = fact.catalogId
+      ? JSON.stringify([id,'catalog',fact.catalogId,unitKey(fact.unit)])
+      : JSON.stringify([id, normalizedName(fact.name), unitKey(fact.unit)]);
     const index = groups.get(title) || new Map();
     const group = index.get(key);
     if (group) group.quantity += fact.quantity;

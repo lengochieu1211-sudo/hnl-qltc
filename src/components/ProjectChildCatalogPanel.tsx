@@ -11,7 +11,7 @@ import { Banknote, Edit2 } from 'lucide-react';
 import { normalizeUnit, unitKey } from '../utils/unitUtils';
 import { getCurrentProjectChildInventory, type CurrentProjectChildRow } from '../utils/projectChildCatalogInventory';
 import { SettingsFeatureSheet } from './SettingsFeatureSheet';
-import { rateControlClass } from './projectRateControlClasses';
+import { rateControlClass, rateEditIconClass } from './projectRateControlClasses';
 import { WorkVolumeFormActionButton, workVolumeInlineActionClass } from './WorkVolumeFormActionButton';
 export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,rooms,workVolumes,floorPlans,onRatesChanged,onOpenLegacyRates,onClose,returnFocusRef }:{
   projectId:string;parentId:string;title:string;canEdit:boolean;rooms:RoomProgressItem[];workVolumes:WorkVolume[];floorPlans:FloorPlan[];onRatesChanged?:()=>void;onOpenLegacyRates?:()=>void;onClose:()=>void;returnFocusRef?:React.RefObject<HTMLElement|null>;
@@ -27,6 +27,7 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
  const [editing,setEditing]=useState<ProjectChildCatalogItem>();
  const [legacyEdit,setLegacyEdit]=useState<{item:EligibleTeamRateItem;previous?:TeamRateVersion; row:CurrentProjectChildRow}>();
  const [registration,setRegistration]=useState<CurrentProjectChildRow>();
+ const [registerLegacy,setRegisterLegacy]=useState(false);
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const [generation,reload]=useState(0);
  const [loadedScope,setLoadedScope]=useState<string>();
@@ -41,11 +42,15 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
  },[projectId,uid,parentId,canEdit,generation]);
  const inventory=useMemo(()=>getCurrentProjectChildInventory(parentId,rows,rooms,workVolumes,floorPlans),[parentId,rows,rooms,workVolumes,floorPlans]);
  const legacy=useMemo(()=>resolveTeamRateItems(legacyRates,inventory.rateItems),[legacyRates,inventory.rateItems]);
- const resetDraft=()=>{setDraft(undefined);setEditing(undefined);setLegacyEdit(undefined);setRegistration(undefined);};
+ const resetDraft=()=>{setDraft(undefined);setEditing(undefined);setLegacyEdit(undefined);setRegistration(undefined);setRegisterLegacy(false);};
  const begin=(row?:ProjectChildCatalogItem)=>{
   resetDraft();setEditing(row);setError('');
   const price=row?currentChildCatalogRate(row,rates):undefined;
-  setDraft({name:row?.name||'',unit:row?.unit||'',amount:price?.amount==null?'':String(price.amount)});
+  const current=row?inventory.rows.find(x=>x.catalog?.id===row.id):undefined;
+  const match=current?.billingKey?legacy.rows.get(current.billingKey):undefined;
+  const fallback=!match?.shared&&!match?.conflict?match?.rate?.amount:undefined;
+  const amount=price?price.amount:fallback;
+  setDraft({name:row?.name||'',unit:row?.unit||'',amount:amount==null?'':String(amount)});
  };
  const beginRegistration=(row:CurrentProjectChildRow)=>{
   resetDraft();setRegistration(row);setError('');
@@ -70,7 +75,7 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
   if(approveExistingAlias&&!window.confirm(`Đổi tên hiển thị cho ${currentRow!.roomRefs.size} căn (${currentRow!.unlinkedRoomRefs.size} căn chưa liên kết ID)? Không đổi khối lượng và khóa thanh toán cũ.`))return;
   if(oldLegacy&&unitKey(draft.unit)!==unitKey(oldLegacy.unit)){setError('Không tự đổi ĐVT lịch sử. Tạo mục mới nếu khác đơn vị.');return;}
   if(renamedLegacy&&!window.confirm(`Đổi tên hiển thị hạng mục con cho ${oldLegacy!.roomRefs.size} căn đang dùng tên và ĐVT này? Không đổi khối lượng và khóa thanh toán cũ.`))return;
-  if(legacyEdit&&amount===null&&legacyEdit.previous?.amount==null&&!renamedLegacy){resetDraft();return;}
+  if(legacyEdit&&amount===null&&legacyEdit.previous?.amount==null&&!renamedLegacy&&!registerLegacy){resetDraft();return;}
   if(legacyEdit&&legacyEdit.previous?.amount!=null&&amount===null&&!window.confirm('Ngừng áp giá hiện hành? Không đổi các kỳ thanh toán đã lưu.'))return;
   saving.current=true;setBusy(true);setError('');
   if(legacyEdit){
@@ -84,7 +89,7 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
     if(scopeRef.current!==scope||match?.shared||match?.conflict||rateIdentity(match?.rate)!==rateIdentity(legacyEdit.previous)
        ||next.unmatched.some(r=>r.kind==='current'&&[r.originChildName,r.childName].some(n=>teamRateKey(r.categoryId,n,r.unit)===item.key)))
      throw Error('Đơn giá đã thay đổi hoặc chưa xác định duy nhất. Kiểm tra lại trước khi lưu.');
-    if(renamedLegacy){
+    if(renamedLegacy||registerLegacy){
      const latestCatalog=await readProjectChildCatalog(projectId,uid,parentId);
      const freshInventory=getCurrentProjectChildInventory(parentId,latestCatalog,rooms,workVolumes,floorPlans);
      const source=freshInventory.rows.find(r=>r.key===legacyEdit.row.key&&!r.catalog&&!r.issue);
@@ -92,7 +97,12 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
      const next:ProjectChildCatalogItem={id:crypto.randomUUID(),parentId,name:draft.name.trim(),originName:source.name,unit:source.unit,archived:false,revision:1,legacyDisplayApproved:true};
      if(freshInventory.rows.some(r=>r.key!==source.key&&r.name.trim().normalize('NFC').toLocaleLowerCase('vi-VN')===next.name.normalize('NFC').toLocaleLowerCase('vi-VN')&&unitKey(r.unit)===unitKey(next.unit)))throw Error('Tên và ĐVT đã có. Không tự ghép hai mục.');
      await writeProjectChildCatalog(projectId,uid,next);
-     try{if(amount!==(match?.rate?.amount??null))await saveProjectTeamRate(projectId,uid,item,amount,match?.rate);}catch(e){reload(x=>x+1);resetDraft();throw Error('Đã lưu tên, đơn giá chưa lưu. Mở lại và kiểm tra: '+(e instanceof Error?e.message:String(e)));}
+     // Explicit registration creates one catalog price; the old payment record is retained.
+     // A rename without registration keeps the original legacy edit behavior.
+     try{
+       if(registerLegacy)await writeProjectChildCatalogRate(projectId,uid,next,amount,0);
+       else if(amount!==(match?.rate?.amount??null))await saveProjectTeamRate(projectId,uid,item,amount,match?.rate);
+     }catch(e){onRatesChanged?.();reload(x=>x+1);resetDraft();throw Error('Đã lưu danh mục, đơn giá chưa lưu. Mở lại và kiểm tra: '+(e instanceof Error?e.message:String(e)));}
     }else if(amount!==(match?.rate?.amount??null))await saveProjectTeamRate(projectId,uid,item,amount,match?.rate);
     onRatesChanged?.();resetDraft();reload(x=>x+1);
    }catch(e){setError(e instanceof Error?e.message:'Không lưu được đơn giá.');}
@@ -116,10 +126,10 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
    if(changed){await writeProjectChildCatalog(projectId,uid,row,editing);metadataSaved=true;}
    if(scopeRef.current!==scope)throw Error('Dự án hoặc phiên đăng nhập đã đổi.');
    const old=rates.find(x=>x.childId===row.id);
-   if(amount!==(old?.amount??null)){
+   if(amount!==(old?.amount??null)||(!old&&amount===null&&legacyAmount!=null)){
     await writeProjectChildCatalogRate(projectId,uid,changed?row:editing!,amount,old?.revision||0);
-    onRatesChanged?.();
    }
+   if(changed||amount!==(old?.amount??null)||(!old&&amount===null&&legacyAmount!=null))onRatesChanged?.();
    resetDraft();reload(x=>x+1);
   }catch(e){
    if(metadataSaved){setEditing(row);setRows(old=>[...old.filter(x=>x.id!==row.id),row]);}
@@ -138,7 +148,7 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
    {error&&<p role="alert" className="break-words text-[12px] leading-5 text-rose-700">{error}</p>}
    {busy&&<p role="status">Đang xử lý…</p>}
    <div role="table" aria-label="Hạng mục con hiện hành" className="overflow-hidden rounded-xl border border-slate-200 text-[13px] leading-5">
-    <div role="row" className={`hidden gap-2 bg-slate-50 px-3 py-2 font-semibold text-slate-700 sm:grid ${canEdit?'sm:grid-cols-[minmax(0,2fr)_minmax(0,.55fr)_minmax(0,1fr)_minmax(0,1.5fr)_10rem]':'sm:grid-cols-[minmax(0,2fr)_minmax(0,.55fr)_minmax(0,1.5fr)]'}`}>
+    <div role="row" className={`hidden gap-2 bg-slate-50 px-3 py-2 font-semibold text-slate-700 lg:grid ${canEdit?'lg:grid-cols-[minmax(0,2fr)_minmax(0,.65fr)_minmax(0,1.35fr)_minmax(0,1.8fr)_3.25rem]':'lg:grid-cols-[minmax(0,2fr)_minmax(0,.65fr)_minmax(0,1.8fr)]'}`}>
      <span role="columnheader">Tên hạng mục con</span><span role="columnheader">ĐVT</span>
      {canEdit&&<span role="columnheader">Đơn giá hiện hành</span>}<span role="columnheader">Trạng thái</span>
      {canEdit&&<span role="columnheader">Thao tác</span>}
@@ -149,20 +159,20 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
      const legacyBlocked=Boolean(match?.conflict||match?.shared||unresolved);
      const rate=row.catalog?currentChildCatalogRate(row.catalog,rates):undefined;
      const legacyAmount=!legacyBlocked?match?.rate?.amount:undefined;
-     const effective=rate?.amount??legacyAmount;
+     const effective=rate?rate.amount:legacyAmount;
      const editableLegacy=canEdit&&!row.issue&&!legacyBlocked&&Boolean(row.legacyItem?.stageRefs.length);
      const status=row.issue==='missing-unit'?'Chưa rõ ĐVT':row.issue==='ambiguous'?'Tên trùng, cần đối chiếu':row.issue==='stale-link'?'Liên kết cần kiểm tra':row.catalog?(row.unlinked?'Có danh mục · Chưa liên kết hết':'Đã có trong danh mục'):'Từ nghiệm thu căn · Chưa liên kết';
-     return <div role="row" key={row.key} data-hnl-current-child={row.catalog?'catalog':'room'} className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 border-t border-slate-100 px-3 py-2 ${canEdit?'sm:grid-cols-[minmax(0,2fr)_minmax(0,.55fr)_minmax(0,1fr)_minmax(0,1.5fr)_10rem]':'sm:grid-cols-[minmax(0,2fr)_minmax(0,.55fr)_minmax(0,1.5fr)]'}`}>
-      <span role="cell" className="min-w-0 break-words font-semibold text-slate-800">{row.name}</span>
-      <span role="cell" className="text-slate-600">{row.unit||'—'}</span>
-      {canEdit&&<span role="cell" className="min-w-0 break-words tabular-nums text-slate-800">
-        {!ready?(busy?'Đang tải…':'Chưa xác minh'):effective!=null?formatDecimal(effective)+' đ':legacyBlocked?'Cần đối chiếu':'Chưa có'}
-        {effective!=null&&rate?.amount==null&&legacyAmount!=null&&<small className="block text-[11px] text-slate-500">Giá đang dùng ở căn</small>}
+     return <div role="row" key={row.key} data-hnl-current-child={row.catalog?'catalog':'room'} className={`grid items-center gap-x-2 gap-y-1 border-t border-slate-100 px-3 py-2 ${canEdit?'grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,2fr)_minmax(0,.65fr)_minmax(0,1.35fr)_minmax(0,1.8fr)_3.25rem]':'grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,2fr)_minmax(0,.65fr)_minmax(0,1.8fr)]'}`}>
+      <span role="cell" className={`min-w-0 break-words font-semibold text-slate-800 ${canEdit?'col-span-2 lg:col-span-1':''}`}>{row.name}</span>
+      <span role="cell" className={`min-w-0 break-words text-slate-600 ${canEdit?'row-start-2 lg:row-auto':''}`}>{canEdit&&<span className="lg:hidden text-[12px]">ĐVT: </span>}{row.unit||'—'}</span>
+      {canEdit&&<span role="cell" className="col-span-2 row-start-2 min-w-0 break-words tabular-nums text-slate-800 lg:col-span-1 lg:row-auto">
+        <span className="lg:hidden text-[12px] text-slate-600">Đơn giá: </span>{!ready?(busy?'Đang tải…':'Chưa xác minh'):effective!=null?formatDecimal(effective)+' đ':rate?.amount===null?'Ngừng áp giá':legacyBlocked?'Cần đối chiếu':'Chưa có'}
+        {effective!=null&&!rate&&legacyAmount!=null&&<small className="block text-[11px] text-slate-500">Giá đang dùng ở căn</small>}
         {rate?.amount!=null&&legacyAmount!=null&&row.unlinked>0&&legacyAmount!==rate.amount&&<small className="block text-[11px] text-slate-500">Căn chưa nối: {formatDecimal(legacyAmount)} đ</small>}
       </span>}
-      <span role="cell" className={`break-words text-[12px] ${row.issue?'text-amber-800':'text-slate-600'}`}>{status}{row.roomRefs.size>0?' · '+row.roomRefs.size+' căn':''}</span>
-      {canEdit&&<span role="cell" className="col-span-2 flex sm:col-auto">
-       {(row.catalog||(!row.issue&&!legacyBlocked&&row.billingKey))&&<button type="button" disabled={!ready||busy||Boolean(draft)} className="p-1.5 rounded-lg text-slate-500 hover:text-indigo-700 hover:bg-slate-100 disabled:opacity-50" title="Sửa" aria-label={`Sửa ${row.name}`} onClick={()=>row.catalog?begin(row.catalog):editableLegacy?beginLegacy(row):beginRegistration(row)}><Edit2 className="w-3.5 h-3.5" aria-hidden="true" /></button>}
+      <span role="cell" className={`col-span-full min-w-0 break-words text-[12px] lg:col-span-1 ${row.issue?'text-amber-800':'text-slate-600'}`}>{status}{row.roomRefs.size>0?' · '+row.roomRefs.size+' căn':''}</span>
+      {canEdit&&<span role="cell" className="col-start-3 row-start-1 flex justify-end lg:col-auto lg:row-auto">
+       {(row.catalog||(!row.issue&&!legacyBlocked&&row.billingKey))&&<button type="button" disabled={!ready||busy||Boolean(draft)} data-hnl-child-catalog-edit="true" className={rateEditIconClass} title="Sửa" aria-label={`Sửa ${row.name}`} onClick={()=>row.catalog?begin(row.catalog):editableLegacy?beginLegacy(row):beginRegistration(row)}><Edit2 className="w-3.5 h-3.5" aria-hidden="true" /></button>}
       </span>}
      </div>;
     })}
@@ -180,6 +190,11 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
     <label className="min-w-0 text-[13px] font-semibold">ĐVT <input className={fieldClass} value={draft.unit} maxLength={50} required disabled={!!editing||!!legacyEdit||!!registration} onChange={e=>setDraft({...draft,unit:e.target.value})}/></label>
     <label className="min-w-0 text-[13px] font-semibold">Đơn giá hiện hành (đ) <input placeholder="VD: 12000*2" className={fieldClass} value={draft.amount} onChange={e=>setDraft({...draft,amount:e.target.value})}/></label>
     </div>
+    {legacyEdit&&<label className="flex items-center gap-2 text-xs text-slate-600">
+      <input type="checkbox" checked={registerLegacy} onChange={e=>setRegisterLegacy(e.target.checked)} />
+      Lưu vào danh mục để chọn ở các căn khác
+    </label>}
+    {legacyEdit&&registerLegacy&&<p className="text-xs text-slate-600">Giữ nguyên ID và giá lịch sử của các căn chưa liên kết; có thể đối chiếu theo danh mục sau.</p>}
     {!legacyEdit&&(legacyMatch?.conflict||legacyMatch?.shared)&&<p role="status" className="text-xs text-amber-800">Có nhiều giá lịch sử trùng tên/ĐVT. Không tự nhập giá.</p>}
     {!legacyEdit&&legacyAmount!=null&&<div className="text-xs">Giá cũ: {formatDecimal(legacyAmount)} đ
       {currentAmount==null&&<button type="button" disabled={busy} className={workVolumeInlineActionClass+' ml-2 inline-flex disabled:opacity-50'}

@@ -1,7 +1,7 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import {defineConfig} from 'vite';
-export default defineConfig({plugins:[{
+export default defineConfig({optimizeDeps:{include:['firebase/app','firebase/auth','firebase/firestore','firebase/storage','firebase/functions']},resolve:{dedupe:['firebase','@firebase/app','@firebase/auth','@firebase/firestore']},plugins:[{
  name:'fixture-only-auth',
  enforce:'pre',
  transform(code,id){

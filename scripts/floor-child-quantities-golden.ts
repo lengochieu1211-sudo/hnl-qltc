@@ -74,3 +74,19 @@ const secondary=buildFloorChildQuantitySummaries([nonPrimary],catalog).get('Vác
 assert.deepEqual(secondary.rows.map(row=>[row.name,row.unit,row.quantity]),[['Ghép vách','m',3]]);
 assert.equal(secondary.unresolved,0);
 console.log('PASS inferred unit ownership: no catalog relabel, no ambiguous suggestions, explicit child and equivalent symbols retained');
+
+const childCat={id:'C',parentId:'A',name:'Lắp mới',originName:'Lắp cũ',unit:'m²',archived:false,revision:2,legacyDisplayApproved:true};
+const aLinked={...child('a','Lắp cũ',2,'m²'),childCatalogId:'C'}, bLinked={...child('b','Lắp mới',3,'m²'),childCatalogId:'C'};
+const summaryLinked=buildFloorChildQuantitySummaries([room('a',[aLinked]),room('b',[bLinked])],catalog,false,undefined,[childCat]).get('Trần chính')!.rows;
+assert.deepEqual(summaryLinked.map(({name,unit,quantity})=>[name,unit,quantity]),[['Lắp mới','m²',5]]);
+const cLegacy=room('c',[child('c','Lắp cũ',4,'m²')]);
+const summaryAlias=buildFloorChildQuantitySummaries([room('a',[aLinked]),cLegacy],catalog,false,undefined,[childCat]).get('Trần chính')!.rows;
+assert.deepEqual(summaryAlias.map(({name,unit,quantity})=>[name,unit,quantity]),[['Lắp mới','m²',6]]);
+const foreignOther={...child('d','Lắp cũ',7,'Bộ'),childCatalogId:'C'};
+const summaryOther=buildFloorChildQuantitySummaries([room('a',[aLinked]),room('d',[foreignOther])],catalog,false,undefined,[childCat]).get('Trần chính')!.rows;
+assert.equal(summaryOther.length,2);
+assert(summaryOther.some(r=>r.unit==='Bộ'&&r.quantity===7));
+const noAlias={...childCat,legacyDisplayApproved:false};
+const summaryUnapproved=buildFloorChildQuantitySummaries([room('a',[aLinked]),cLegacy],catalog,false,undefined,[noAlias]).get('Trần chính')!.rows;
+assert.equal(summaryUnapproved.length,2);
+console.log('PASS stable linked/approved alias summaries, legacy units, no automatic unapproved merge');

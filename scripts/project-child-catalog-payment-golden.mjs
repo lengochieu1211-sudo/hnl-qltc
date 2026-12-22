@@ -24,3 +24,26 @@ assert.equal(buildTeamPaymentForm({...mixed,unitRates:new Map([[key,12000]])}).r
 assert.equal(buildTeamPaymentForm({...mixed,unitRates:new Map([[key,12000],[legacy.rateKey,9500]])}).rows.find(r=>r[1]==='Lắp khung')[5],9500);
 
 console.log('PASS payment real form shares catalog default, preserves legacy keys and yellow overrides; mixed references stay blank');
+
+// Current catalog labels are presentation-only; the payment keys remain exact.
+const renamed={id:'child',parentId:'p',name:'Khung mới',originName:'Lắp khung',unit:'m²',archived:false,revision:2};
+const linkedWithUnit={...linked,rooms:[{...room,subItems:[{...room.subItems[0],childCatalogId:'child',volumeUnit:'m²'}]}]};
+const snapshot=Object.assign(new Map([[key,12000],[legacy.rateKey,9500]]),{catalogItems:[renamed]});
+const report=buildTeamPaymentForm({...linkedWithUnit,unitRates:snapshot});
+const line=report.rows.findIndex(r=>r[1]==='Khung mới');
+assert.equal(report.rows[line][5],12000);
+assert.equal(report.editable.get('F'+(line+1)).key,priceKey);
+const stopped=Object.assign(new Map([[key,null],[legacy.rateKey,9500]]),{catalogItems:[renamed]});
+assert.equal(buildTeamPaymentForm({...linkedWithUnit,unitRates:stopped}).rows.find(r=>r[1]==='Khung mới')[5],'');
+assert.equal(buildTeamPaymentForm({...linkedWithUnit,unitRates:stopped,cellValues:{[priceKey]:8000}}).rows.find(r=>r[1]==='Khung mới')[5],8000);
+const mixedWithUnit={...mixed,rooms:[...linkedWithUnit.rooms,mixed.rooms[1]]};
+assert.equal(buildTeamPaymentForm({...mixedWithUnit,unitRates:stopped}).rows.find(r=>r[1]==='Lắp khung')[5],'');
+const zero=Object.assign(new Map([[key,0],[legacy.rateKey,9500]]),{catalogItems:[renamed]});
+assert.equal(buildTeamPaymentForm({...linkedWithUnit,unitRates:zero}).rows.find(r=>r[1]==='Khung mới')[5],0);
+const missing=Object.assign(new Map([[legacy.rateKey,9500]]),{catalogItems:[renamed]});
+assert.equal(buildTeamPaymentForm({...linkedWithUnit,unitRates:missing}).rows.find(r=>r[1]==='Khung mới')[5],9500);
+const approved={...renamed,legacyDisplayApproved:true};
+const legacyWithUnit={...base,rooms:[{...room,subItems:[{...room.subItems[0],volumeUnit:'m²'}]}]};
+const approvedSnapshot=Object.assign(new Map([[key,12000],[legacy.rateKey,9500]]),{catalogItems:[approved]});
+assert.equal(buildTeamPaymentForm({...legacyWithUnit,unitRates:approvedSnapshot}).rows.find(r=>r[1]==='Khung mới')[5],9500,'Alias-only metadata never opts into catalog price');
+console.log('PASS current payment labels, immutable draft keys, explicit stop, zero, missing fallback, approved alias display only');

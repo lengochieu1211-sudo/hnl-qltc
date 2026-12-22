@@ -25,6 +25,8 @@ try {
     setDoc(ref(db,'team_payment_rates','current-'+'e'.repeat(64)),price('OTHER','Ngoài nhóm mẫu','other-stage',30000)),setDoc(doc(db,'projects',project),{ownerUid:'owner',deleted:false}),
     setDoc(ref(db,'members','editor@hnl.test'),{active:true,role:'EDITOR'}),
     setDoc(ref(db,'members','viewer@hnl.test'),{active:true,role:'VIEWER'}),
-    setDoc(doc(db,'projects','foreign'),{ownerUid:'else',deleted:false})]);
+    setDoc(doc(db,'projects','foreign'),{ownerUid:'else',deleted:false}),
+    setDoc(doc(db,'projects','p-catalog-restore'),{ownerUid:'owner',deleted:false}),
+    setDoc(doc(db,'projects','p-catalog-restore','work_volumes','master-1'),{id:'master-1',workCategoryId:'master-1',title:'Mẫu',unit:'m²',deleted:false,deletedAt:null})]);
  });
 } finally {await env.cleanup();}

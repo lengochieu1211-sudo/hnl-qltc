@@ -1,3 +1,4 @@
+import "../styles/childCatalogCompact.css";
 import React, {useEffect,useMemo,useRef,useState} from 'react';
 import type {FloorPlan,RoomProgressItem,WorkVolume} from '../types';
 import {QuickEditGridModal,type QuickGridColumn,type QuickGridRow} from './QuickEditGridModal';
@@ -51,15 +52,15 @@ export function ProjectChildRateQuickGrid({projectId,workVolumes,rooms,floorPlan
   return [...current,...sourced];
  },[data,lookup,projectId,legacyRates,rooms,workVolumes,floorPlans]);
  const columns:QuickGridColumn[]=[
-  {key:'parent',label:'Hạng mục chính',editable:false,width:200},
-  {key:'name',label:'Hạng mục con',editable:false,width:195},
-  {key:'unit',label:'ĐVT',editable:false,width:75},
+  {key:'parent',wrapReadOnly:true,label:'Hạng mục chính',editable:false,width:200},
+  {key:'name',wrapReadOnly:true,label:'Hạng mục con',editable:false,width:195},
+  {key:'unit',wrapReadOnly:true,label:'ĐVT',editable:false,width:75},
   {key:'price',label:'Đơn giá hiện hành (VNĐ)',editable:row=>row.__catalogWritable===true,type:'number',width:155,allowExpression:true,allowBlankExpression:true,
    resolveExpression:value=>{
     const amount=evaluateMathExpression(String(value??''));
     return amount!==null&&Number.isSafeInteger(amount)&&amount>=0&&amount<=1_000_000_000_000?amount:null;
    }},
-  {key:'source',label:'Nguồn / cách sửa',editable:false,width:205},
+  {key:'source',wrapReadOnly:true,label:'Nguồn / cách sửa',editable:false,width:205},
  ];
  const save=async(grid:QuickGridRow[],dirty:Set<string>)=>{
   if(!data||data.projectId!==projectId||liveScope.current!==scope||getCurrentRealFirebaseUser()?.uid!==uid)
@@ -75,8 +76,8 @@ export function ProjectChildRateQuickGrid({projectId,workVolumes,rooms,floorPlan
   });
   if(edits.length){await writeProjectChildCatalogRateBatch(projectId,uid,edits);onRatesChanged?.();reload(x=>x+1);}
  };
- return <QuickEditGridModal open title="Bảng chỉnh nhanh · Khối lượng" subtitle={error||(!data?'Đang tải đơn giá…':'Giá danh mục: sửa tối đa 8 dòng mỗi lượt. Giá từ căn chỉ xem ở đây; sửa trong Hạng mục con & đơn giá của hạng mục chính. Không đổi kỳ thanh toán đã lưu.')}
+ return <div data-hnl-child-rate-quick-grid="true"><QuickEditGridModal open title="Bảng chỉnh nhanh · Khối lượng" subtitle={error||(!data?'Đang tải đơn giá…':'Giá danh mục: sửa tối đa 8 dòng mỗi lượt. Giá từ căn chỉ xem ở đây; sửa trong Hạng mục con của hạng mục chính. Không đổi kỳ thanh toán đã lưu.')}
   tabs={[{key:'volume',label:'Khối lượng'},{key:'catalog-rates',label:'Đơn giá hạng mục con'}]}
   activeTab="catalog-rates" onTabChange={onTabChange} columns={columns} rows={rows}
-  canEdit={!!data&&!error} canAddRows={false} canDeleteRows={false} onClose={onClose} onSave={save}/>;
+  canEdit={!!data&&!error} canAddRows={false} canDeleteRows={false} onClose={onClose} onSave={save}/></div>;
 }

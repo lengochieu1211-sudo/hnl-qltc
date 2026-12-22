@@ -29,3 +29,17 @@
   }
   [data-hnl-settings-sheet-scrollbody="project-child-catalog"] > div { min-height: 0; }
 }
+
+/* The child-rate grid uses existing wrapped-readonly cells, at shared grid font size. */
+[data-hnl-child-rate-quick-grid="true"] [data-hnl-quick-wrap-label] {
+  font-size: inherit;
+  max-width: 220px;
+}
+[data-hnl-child-rate-quick-grid="true"] [data-column-key="unit"] [data-hnl-quick-wrap-label] {
+  max-width: 90px;
+}
+
+@media (pointer: coarse) { [data-hnl-child-catalog-edit="true"] { min-width:40px; min-height:40px; } }
+@media (min-width:960px) {
+  html[data-hnl-pc-workspace="modern"] [data-hnl-child-rate-quick-grid="true"] [data-hnl-quick-wrap-label] { font-size:13px; }
+}

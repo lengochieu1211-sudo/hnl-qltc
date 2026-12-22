@@ -31,7 +31,7 @@ export function RoomQuantityCalculator({label,raw,result,auto,error,formulaWarni
     const timer=window.setTimeout(()=>recalculate.current(),250);
     return ()=>window.clearTimeout(timer);
   }, [auto,disabled,isLinked,raw,refreshKey]);
-  return <div data-hnl-quantity-calculator={label} className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1 text-[10.5px]">
+  return <div data-hnl-quantity-calculator={label} data-hnl-catalog-unit-inline={unit&&catalogUnit?'true':undefined} className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1 text-[10.5px]">
     <span data-hnl-quantity-input-wrap="true" className="relative inline-flex w-24 min-w-0 max-w-full">
       <ExpressionDisplayInput aria-label={'Khối lượng '+label} title={storedFormula?'Công thức: '+raw+' · '+(formulaWarning||help):help} inputMode="text"
       disabled={disabled} value={raw} resolvedValue={error ? null : result}

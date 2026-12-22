@@ -1,6 +1,6 @@
 import "../styles/childCatalogCompact.css";
 import { getCurrentRealFirebaseUser } from '../lib/firebase';
-import { readProjectChildCatalog } from '../lib/projectChildCatalogStore';
+import { readProjectChildCatalog, observeProjectChildDisplay } from '../lib/projectChildCatalogStore';
 import { createProjectChildDisplayResolver } from '../utils/projectChildDisplay';
 import { linkStageToCatalog, type ProjectChildCatalogItem } from '../utils/projectChildCatalog';
 import { getCurrentProjectChildInventory } from '../utils/projectChildCatalogInventory';
@@ -270,8 +270,8 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     [isOpen, structureReadOnly, childSuggestionRooms, workVolumes, roomItem?.id],
   );
   const childSuggestionCatalog = React.useMemo(() =>
-    childSuggestions ? buildOperationalFloorCategoryCatalog(workVolumes, floorId, floorName, !FIREBASE_ONLY_RUNTIME) : null,
-    [childSuggestions, workVolumes, floorId, floorName],
+    isOpen && (childSuggestions || catalogProjectId) ? buildOperationalFloorCategoryCatalog(workVolumes, floorId, floorName, !FIREBASE_ONLY_RUNTIME) : null,
+    [isOpen, childSuggestions, catalogProjectId, workVolumes, floorId, floorName],
   );
   const childCategoryId = (name: string, id?: string) =>
     childSuggestionCatalog ? resolveOperationalFloorCategoryIdentity(childSuggestionCatalog, name, id)?.id : undefined;
@@ -285,6 +285,21 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
   const catalogScopeRef=React.useRef(catalogScope);catalogScopeRef.current=catalogScope;
   const pendingCatalog=React.useRef(new Set<string>());
   const [catalogByParent,setCatalogByParent]=useState<Record<string,{scope:string;rows:ProjectChildCatalogItem[];loading?:boolean;error?:boolean}>>({});
+  // Read only server-confirmed metadata while this room is open; never read financial rates.
+  const [liveCatalogDisplay,setLiveCatalogDisplay]=useState<{scope:string;rows:ProjectChildCatalogItem[]}>();
+  useEffect(()=>{
+    setLiveCatalogDisplay(undefined);
+    if(!isOpen||!catalogProjectId||!catalogUid)return;
+    let active=true,unsubscribe:(()=>void)|undefined;
+    try{
+      unsubscribe=observeProjectChildDisplay(catalogProjectId,catalogUid,rows=>{
+        if(active&&catalogScopeRef.current===catalogScope)setLiveCatalogDisplay({scope:catalogScope,rows});
+      },()=>{if(active&&catalogScopeRef.current===catalogScope)setLiveCatalogDisplay(undefined);});
+    }catch{setLiveCatalogDisplay(undefined);}
+    return()=>{active=false;unsubscribe?.();};
+  },[catalogScope]);
+  const liveCatalogRows=liveCatalogDisplay?.scope===catalogScope?liveCatalogDisplay.rows:undefined;
+  const liveChildDisplayResolver=React.useMemo(()=>liveCatalogRows?createProjectChildDisplayResolver(liveCatalogRows):undefined,[liveCatalogRows]);
   const [chosenLegacyUnits,setChosenLegacyUnits]=useState<Record<string,{scope:string;key:string}>>({});
   const [catalogSelectionErrors,setCatalogSelectionErrors]=useState<Record<string,string>>({});
   useEffect(()=>{setCatalogByParent({});setChosenLegacyUnits({});setCatalogSelectionErrors({});},[catalogScope]);
@@ -313,19 +328,26 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     if(!isOpen||structureReadOnly)return;
     for(const parent of JSON.parse(catalogParentList) as string[])void loadCatalogParent(parent);
   },[catalogScope,catalogParentList]);
+  const resolveChildDisplay=(stage:RoomSubItem,categoryName:string)=>{
+    const parent=eligibleCatalogParent(categoryName,stage.workCategoryId);
+    const cached=parent?catalogByParent[parent]:undefined;
+    return (liveChildDisplayResolver??createProjectChildDisplayResolver(cached?.scope===catalogScope?cached.rows:[]))(stage,parent);
+  };
   const catalogSourceRooms=React.useMemo(()=>{
     const list=childSuggestionRooms??[];
     return roomItem?.id&&!list.some(r=>r.id===roomItem.id)?[...list,roomItem]:list;
   },[childSuggestionRooms,roomItem]);
   const catalogOptions=React.useMemo(()=>{
     const choices=new Map<string,ReturnType<typeof getCurrentProjectChildInventory>['rows']>();
-    for(const parent of Object.keys(catalogByParent)){
+    for(const parent of new Set([...Object.keys(catalogByParent),...(JSON.parse(catalogParentList) as string[])])){
       const loaded=catalogByParent[parent];
-      if(loaded.scope!==catalogScope||loaded.loading||loaded.error)continue;
-      choices.set(parent,getCurrentProjectChildInventory(parent,loaded.rows,catalogSourceRooms,workVolumes,[]).rows);
+      const rows=liveCatalogRows?.filter(row=>row.parentId===parent&&!row.archived)
+        ??(loaded?.scope===catalogScope&&!loaded.loading&&!loaded.error?loaded.rows:undefined);
+      if(!rows)continue;
+      choices.set(parent,getCurrentProjectChildInventory(parent,rows,catalogSourceRooms,workVolumes,[]).rows);
     }
     return choices;
-  },[catalogByParent,catalogScope,catalogSourceRooms,workVolumes]);
+  },[catalogByParent,catalogScope,catalogParentList,liveCatalogRows,catalogSourceRooms,workVolumes]);
 
   const [renamingCategory, setRenamingCategory] = useState<string | null>(null);
   const [renamingValue, setRenamingValue] = useState<string>('');
@@ -2041,6 +2063,8 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                 const earlierChildCount = activeCategories.slice(0, categoryIndex).reduce((sum, title) => sum + (itemsByCategory.get(title)?.length || 0), 0);
                 const itemsInCat = itemsByCategory.get(catName) || [];
                 const nameSuggestions = childSuggestions?.names(childSuggestionGroupId(catName, itemsInCat)) || [];
+                // The map launcher must not provide an alternate free-text path around a central catalog.
+                const catalogManagedGroup = Boolean(eligibleCatalogParent(catName)||itemsInCat.some(stage=>stage.childCatalogId||eligibleCatalogParent(catName,stage.workCategoryId)));
                 return <div key={catName} data-hnl-room-category-group={catName} className="space-y-3 bg-slate-50/70 p-3 rounded-2xl border border-slate-100">
                     {/* Category Header */}
                   <div className="flex flex-col border-b border-slate-200 pb-2 mb-1 gap-2.5">
@@ -2224,15 +2248,15 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                       <div className="flex flex-wrap items-end gap-2">
                         <label className="flex-1 min-w-[180px] font-semibold">Vùng cần vẽ
                           <select data-hnl-ui-only="true" aria-label={`Chọn hạng mục con đã có của ${catName}`}
-                            value={mapPickerTarget}
+                            value={catalogManagedGroup&&mapPickerTarget==='new'?'main':mapPickerTarget}
                             onChange={e => {setMapPickerTarget(e.target.value);setMapPickerMessage('');setMapPickerRenameTarget(null);setMapPickerRenameText('');}}
                             className="block mt-1 w-full rounded-lg border border-indigo-200 bg-white px-2 py-1.5 text-xs">
                             <option value="main">Hạng mục chính (vùng riêng)</option>
-                            {itemsInCat.map(stage => <option key={stage.id} value={stage.id}>{stage.name}</option>)}
-                            <option value="new">+ Nhập hạng mục con mới</option>
+                            {itemsInCat.map(stage => <option key={stage.id} value={stage.id}>{resolveChildDisplay(stage,catName).name}</option>)}
+                            {!catalogManagedGroup&&<option value="new">+ Nhập hạng mục con mới</option>}
                           </select>
                         </label>
-                        {mapPickerTarget !== 'new' && (
+                        {(mapPickerTarget !== 'new'||catalogManagedGroup) && (
                           <button type="button" data-hnl-ui-only="true" onClick={() => {
                             const target = mapPickerTarget === 'main' || itemsInCat.some(stage => stage.id === mapPickerTarget)
                               ? mapPickerTarget : 'main';
@@ -2245,7 +2269,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                           </button>
                         )}
                       </div>
-                      {mapPickerTarget !== 'main' && mapPickerTarget !== 'new' &&
+                      {!catalogManagedGroup && mapPickerTarget !== 'main' && mapPickerTarget !== 'new' &&
                         itemsInCat.some(stage => stage.id === mapPickerTarget && stage.status !== 'Đã hoàn thành' &&
                           stage.inspectionStatus !== 'Đạt nghiệm thu') && (
                         <div className="flex flex-wrap items-end gap-2">
@@ -2283,7 +2307,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                           )}
                         </div>
                       )}
-                      {mapPickerTarget === 'new' && (
+                      {!catalogManagedGroup && mapPickerTarget === 'new' && (
                         <div className="flex flex-wrap items-end gap-2">
                           <label className="flex-1 min-w-[170px]">Tên hạng mục con mới
                             <input aria-label="Nhập tên hạng mục con mới" value={mapPickerNewName}
@@ -2313,7 +2337,9 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                           </button>
                         </div>
                       )}
-                      <div className="text-slate-600">Muốn sửa tên hạng mục con đã có: sửa trực tiếp ở dòng bên dưới rồi nhấn Lưu. ID, KL và nghiệm thu được giữ nguyên.</div>
+                      <div className="text-slate-600">{catalogManagedGroup
+                        ? 'Thêm hạng mục con bằng nút bên dưới, chọn từ danh mục rồi lưu trước khi vẽ. Đổi tên tại Khối lượng → Hạng mục con.'
+                        : 'Muốn sửa tên hạng mục con đã có: sửa trực tiếp ở dòng bên dưới rồi nhấn Lưu. ID, KL và nghiệm thu được giữ nguyên.'}</div>
                       {mapPickerMessage && <div role="status" className="text-indigo-900 font-semibold">{mapPickerMessage}</div>}
                     </div>
                   )}
@@ -2348,7 +2374,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                       const fixedCatalogUnit=useCatalogDropdown||Boolean(item.childCatalogId||(legacySelected?.scope===catalogScope&&legacySelected?.key===currentChoiceKey));
                       const catalogState=catalogParentId?catalogByParent[catalogParentId]:undefined;
                       const scopedCatalogState=catalogState?.scope===catalogScope?catalogState:undefined;
-                      const displayItem=createProjectChildDisplayResolver(scopedCatalogState?.rows??[])(item,catalogParentId);
+                      const displayItem=resolveChildDisplay(item,catName);
                       const availableChoices=(catalogParentId?catalogOptions.get(catalogParentId):undefined)?.filter(row=>{
                         if(row.issue||!row.unit||!row.billingKey)return false;
                         if(item.childCatalogId)return row.catalog?.id===item.childCatalogId;
@@ -2455,9 +2481,9 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                   })}
                                 </select>
                                 {catalogSelectionErrors[item.id]&&<span role="alert" className="block text-[12px] text-rose-700">{catalogSelectionErrors[item.id]}</span>}
-                                {scopedCatalogState?.loading&&<span role="status" className="block text-[12px] text-slate-600">Đang tải danh sách…</span>}
-                                {scopedCatalogState?.error&&<p className="text-[12px] text-slate-600">Chưa tải được danh sách. Chọn lại ô để thử.</p>}
-                                {scopedCatalogState&&!scopedCatalogState.loading&&!scopedCatalogState.error&&!availableChoices.length&&!item.name&&
+                                {!liveCatalogRows&&scopedCatalogState?.loading&&<span role="status" className="block text-[12px] text-slate-600">Đang tải danh sách…</span>}
+                                {!liveCatalogRows&&scopedCatalogState?.error&&<p className="text-[12px] text-slate-600">Chưa tải được danh sách. Chọn lại ô để thử.</p>}
+                                {(liveCatalogRows||(scopedCatalogState&&!scopedCatalogState.loading&&!scopedCatalogState.error))&&!availableChoices.length&&!item.name&&
                                   <p className="text-[12px] text-slate-600">Chưa có mục phù hợp. Thêm ở Khối lượng → Sửa hạng mục chính → Hạng mục con.</p>}
                               </div>:
                             <div className="min-w-0">
@@ -2468,7 +2494,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                 <input
                                   id={`${childNameInputPrefix}-${item.id}`}
                                   type="text"
-                                  value={item.name}
+                                  value={structureReadOnly?displayItem.name:item.name}
                                   disabled={structureReadOnly}
                                   onChange={(e) => handleUpdateSubItem(item.id, { name: e.target.value })}
                                   placeholder="Nhập tên hạng mục con"
@@ -2498,7 +2524,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                     : item.workVolume;
                                   const validNumber = displayedVolume !== undefined && displayedVolume !== null &&
                                     String(displayedVolume).trim() !== '' && Number.isFinite(Number(displayedVolume));
-                                  const unit = canAuto ? getCategorySourceUnit(catName) : (normalizeUnit(item.volumeUnit) || (!fixedCatalogUnit ? getCategorySourceUnit(catName) : ''));
+                                  const unit = canAuto ? getCategorySourceUnit(catName) : (normalizeUnit(displayItem.unit) || (!fixedCatalogUnit ? getCategorySourceUnit(catName) : ''));
                                   const tooltip = canAuto
                                     ? 'Tính tức thời theo KL vùng tổng nếu đã thiết lập; chỉ ghi khi nhấn Lưu. Không có vùng con = phủ toàn vùng chính.'
                                     : finalized ? 'Khối lượng đã chốt; không tự tính lại.' : 'Khối lượng thủ công hoặc đã lưu.';
@@ -2526,7 +2552,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                 <span className="shrink-0 whitespace-nowrap font-bold text-slate-600">Khối lượng con:</span>
                                 {(() => {
                                   const input=getQuantityInput(catName,item);
-                                  return <RoomQuantityCalculator label={'hạng mục con '+item.name} unit={fixedCatalogUnit?normalizeUnit(item.volumeUnit):undefined} catalogUnit={fixedCatalogUnit} allowParent raw={input.raw} result={input.result} auto={input.auto} error={input.error} formulaWarning={input.warning} storedFormula={input.storedFormula}
+                                  return <RoomQuantityCalculator label={'hạng mục con '+item.name} unit={fixedCatalogUnit?normalizeUnit(displayItem.unit):undefined} catalogUnit={fixedCatalogUnit} allowParent raw={input.raw} result={input.result} auto={input.auto} error={input.error} formulaWarning={input.warning} storedFormula={input.storedFormula}
                                     disabled={quantityLocked || item.status==='Đã hoàn thành' || item.inspectionStatus==='Đạt nghiệm thu'}
                                     refreshKey={JSON.stringify([roomItem?.revision,roomItem?.updatedAt,getCategoryVolume(catName),item.volumeUnit,getCategorySourceUnit(catName)])}
                                     onEdit={raw=>editQuantityInput(catName,raw,item)}
@@ -2534,7 +2560,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                 })()}
                               </div>}
                               {/* ĐVT Cái: count positions are stored separately from m² highlights and Defects. */}
-                              {!structureReadOnly && <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10.5px]" data-hnl-sub-unit-spacing="true">
+                              {!structureReadOnly && (!fixedCatalogUnit||(ADVANCED_HIGHLIGHT_ENABLED&&normalizeUnit(item.volumeUnit||getCategorySourceUnit(catName))==='Cái')) && <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10.5px]" data-hnl-sub-unit-spacing="true">
                                 {!fixedCatalogUnit&&<label className="font-bold text-slate-600"><span className="whitespace-nowrap">Đơn vị con:</span>
                                   <select aria-label={`Đơn vị hạng mục con ${item.name}`} data-hnl-sub-count-unit="true"
                                     disabled={item.status === 'Đã hoàn thành' || item.inspectionStatus === 'Đạt nghiệm thu' || roomItem?.inspectionStatus === 'Đạt nghiệm thu'}

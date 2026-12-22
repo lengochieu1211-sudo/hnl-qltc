@@ -4,11 +4,15 @@ import {buildTeamPaymentGroups,type PaymentBasis} from './teamPaymentModel.ts';
 import {isTeamUnitRate} from './projectTeamRates.ts';
 import {isAdvanceAmount,isAdvancePeriod,isPaymentCellValue,type TeamAdvanceInput,type TeamPaymentCell,type TeamPaymentCellValues,type TeamPaymentCellType} from './teamPaymentAdvance.ts';
 import type {PaymentRowKind} from './teamPaymentXlsxStyle';
+import type {ProjectChildCatalogItem} from './projectChildCatalog.ts';
+
+/** Plain rate Maps remain valid; server snapshots can also supply verified label metadata. */
+export type TeamPaymentRateSnapshot=ReadonlyMap<string,number|null>&{readonly catalogItems?:readonly ProjectChildCatalogItem[]};
 
 export type TeamPaymentOptions={
   team:TeamInfo; teams:TeamInfo[]; rooms:RoomProgressItem[];
   main:TeamRoomDetail[]; children:TeamSubItemDetail[]; projectName:string;
-  exportDate:string; basis?:PaymentBasis; unitRates?:ReadonlyMap<string, number>; advance?:TeamAdvanceInput; cellValues?:TeamPaymentCellValues;
+  exportDate:string; basis?:PaymentBasis; unitRates?:TeamPaymentRateSnapshot; advance?:TeamAdvanceInput; cellValues?:TeamPaymentCellValues;
 };
 const roman=(n:number)=>{if(n>3999)return String(n);const pairs:[number,string][]=[[1000,'M'],[900,'CM'],[500,'D'],[400,'CD'],[100,'C'],[90,'XC'],[50,'L'],[40,'XL'],[10,'X'],[9,'IX'],[5,'V'],[4,'IV'],[1,'I']];let s='';for(const [v,r] of pairs)while(n>=v){s+=r;n-=v;}return s;};
 const basisLabel={inspected:'đã hoàn thành và đạt nghiệm thu',constructed:'đã hoàn thành',assigned:'được giao',started:'được giao (chưa thi công/chưa xác nhận: 0%)'};
@@ -27,7 +31,7 @@ export function buildTeamPaymentForm(opts:TeamPaymentOptions){
   const basis=opts.basis||'started';
   const selectedAdvance=opts.advance && isAdvancePeriod(opts.advance.period) ? opts.advance : undefined;
   const advanceAmount=isAdvanceAmount(selectedAdvance?.amount) ? selectedAdvance.amount : 0;
-  const groups=buildTeamPaymentGroups({...opts,basis});
+  const groups=buildTeamPaymentGroups({...opts,basis,catalogItems:opts.unitRates?.catalogItems});
   const rows:CellValue[][]=[],kinds:PaymentRowKind[]=[],heights:number[]=[],merges:Array<{s:{r:number;c:number};e:{r:number;c:number}}>=[],formulas:Formula[]=[];
   const push=(kind:PaymentRowKind,cells:CellValue[],height=22)=>{
     rows.push([...cells,...Array(Math.max(0,10-cells.length)).fill('')]);kinds.push(kind);heights.push(height);return rows.length;
@@ -52,7 +56,7 @@ export function buildTeamPaymentForm(opts:TeamPaymentOptions){
   r=push('meta',['Đội thi công: '+opts.team.name+(opts.team.leader&&opts.team.leader!==opts.team.name?' – '+opts.team.leader:'')],25);merge(r,0,8);
   r=push('note',['KL theo nhóm '+basisLabel[basis]+' trong phạm vi lọc. '+(basis==='started'?'Căn chưa thi công giữ KL giao, mặc định 0% và không tính giá trị. Căn đang hoặc đã thi công tạm tính 90% nếu chưa nhập. Chỉnh % ở từng căn; dòng hạng mục tự tổng hợp theo thành tiền. ':'')+'Ô vàng: kiểm tra KL, nhập KL kỳ này, kiểm tra đơn giá, tỷ lệ và đã ứng kỳ trước (0 nếu không có).'],basis==='started'?45:31);merge(r,0,8);
   if(groups.some(group=>group.items.some(item=>item.catalogRateConflict))){
-    r=push('note',['Có dòng còn lẫn hạng mục đã liên kết và giá cũ. Giữ giá cũ nếu xác định được; nếu chưa có giá chắc chắn thì để trống. Đối chiếu các dòng này trước khi chốt.'],38);
+    r=push('note',['Có dòng còn lẫn hạng mục đã liên kết và giá cũ. Chỉ giữ giá cũ khi xác định được và chưa ngừng áp giá; nếu chưa rõ thì để trống. Đối chiếu các dòng này trước khi chốt.'],38);
     merge(r,0,8);
   }
   const headerRow=push('header',['STT','Mô tả','ĐVT','Khối lượng kỳ này','Khối lượng lũy kế','Đơn giá (VNĐ)','Thành tiền (VNĐ)','%','Thanh toán (VNĐ)'],38);
@@ -64,7 +68,9 @@ export function buildTeamPaymentForm(opts:TeamPaymentOptions){
     for(const [ii,item] of g.items.entries()){
       const catalogPrice=!item.catalogRateConflict && item.catalogRateKey ? opts.unitRates?.get(item.catalogRateKey) : undefined;
       const legacyPrice=item.rateKey?opts.unitRates?.get(item.rateKey):undefined;
-      const originalPrice=isTeamUnitRate(catalogPrice)?catalogPrice:legacyPrice;
+      // An explicit catalog null (Ngừng áp giá) is not a missing record.
+      const stopped=(item.catalogRateKeys??[]).some(key=>opts.unitRates?.get(key)===null);
+      const originalPrice=stopped?null:isTeamUnitRate(catalogPrice)?catalogPrice:legacyPrice;
       const index=rows.length+1;
       const price=edited('F'+index,['item',item.draftKey,'price'],'money',isTeamUnitRate(originalPrice)?originalPrice:'');
       const itemRow=push('item',[ii+1,item.name,item.unit,'','',price,'','','','PAY'],Math.max(24,14+Math.ceil(item.name.length/50)*11));

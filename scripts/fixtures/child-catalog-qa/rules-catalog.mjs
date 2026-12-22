@@ -1,7 +1,7 @@
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import { collection, doc, getDocFromServer, getDocsFromServer, setDoc, updateDoc, writeBatch, serverTimestamp } from 'firebase/firestore';
+import { collection, doc, getDocFromServer, getDocsFromServer, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp } from 'firebase/firestore';
 const projectId='demo-hnl-child-rules';
 assert.equal(process.env.FIRESTORE_EMULATOR_HOST,'127.0.0.1:4814');
 const env=await initializeTestEnvironment({projectId,firestore:{host:'127.0.0.1',port:4814,
@@ -12,7 +12,7 @@ const ref=(db,table,id,pid=project)=>doc(db,'projects',pid,table,id);
 const meta=(db)=>ref(db,'work_child_catalog','child');
 const claim=(db,k='a'.repeat(64))=>ref(db,'work_child_catalog_registry',k);
 const rate=(db)=>ref(db,'work_child_catalog_rates','child');
-const cat={parentId:'PARENT',name:'Khung',originName:'Khung',unit:'m²',archived:false,revision:1,claim:'a'.repeat(64),updatedAt:serverTimestamp(),updatedByUid:'owner'};
+const cat={parentId:'PARENT',name:'Khung',originName:'Khung',unit:'m²',archived:false,revision:1,claim:'a'.repeat(64),originClaim:'a'.repeat(64),updatedAt:serverTimestamp(),updatedByUid:'owner'};
 const price={parentId:'PARENT',unit:'m²',amount:12000,revision:1,updatedAt:serverTimestamp(),updatedByUid:'owner'};
 try {
  await env.withSecurityRulesDisabled(async c=>{
@@ -31,9 +31,15 @@ try {
  await assertFails(updateDoc(meta(a),{amount:8000,revision:2,updatedAt:serverTimestamp()}));
  await assertFails(updateDoc(meta(a),{unit:'Bộ',revision:2,updatedAt:serverTimestamp()}));
  await assertFails(updateDoc(claim(a),{childId:'stolen'}));
- const rename=writeBatch(a);rename.delete(claim(a));rename.set(claim(a,'b'.repeat(64)),{childId:'child',parentId:'PARENT'});
+ const rename=writeBatch(a);rename.set(claim(a,'b'.repeat(64)),{childId:'child',parentId:'PARENT'});
  rename.update(meta(a),{name:'Khung đổi tên',claim:'b'.repeat(64),revision:2,updatedAt:serverTimestamp()});
  await assertSucceeds(rename.commit());
+ await assertFails(deleteDoc(claim(a)));
+ const impersonate=writeBatch(a);
+ impersonate.set(ref(a,'work_child_catalog','child-duplicate'),{...cat,claim:'a'.repeat(64),originClaim:'a'.repeat(64)});
+ impersonate.set(claim(a),{childId:'child-duplicate',parentId:'PARENT'});
+ await assertFails(impersonate.commit());
+ assert.equal((await getDocFromServer(claim(a))).data().childId,'child');
  assert.equal((await getDocFromServer(rate(a))).data().amount,12000);
  for(const db of [e,v]){
   assert.equal((await assertSucceeds(getDocFromServer(meta(db)))).data().name,'Khung đổi tên');

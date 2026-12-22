@@ -8557,23 +8557,18 @@ function AuthenticatedApp() {
     if (!scopeStillActive()) throw new DOMException('Dự án hoặc quyền truy cập đã đổi', 'AbortError');
     const rates = await readProjectTeamRates(activeProjectId,teamRateUid);
     if (!scopeStillActive()) throw new DOMException('Dự án hoặc quyền truy cập đã đổi', 'AbortError');
-    const output=new Map(selectTeamRates(rates,collectTeamRateItems(getProjectTeamRateItems(roomProgressList,computedWorkVolumes,floorPlans))));
-    const linkedParents=[...new Set<string>(roomProgressList.flatMap(room=>room.deletedAt?[]:(room.subItems||[])
-      .filter(stage=>stage.childCatalogId&&stage.workCategoryId).map(stage=>stage.workCategoryId!)))];
-    if(linkedParents.length){
-      const {readProjectChildCatalog,readProjectChildCatalogRates}=await import('./lib/projectChildCatalogStore');
-      const {currentChildCatalogRate,childCatalogPaymentRateKey}=await import('./utils/projectChildCatalog');
-      for(const parent of linkedParents){
-        if (!scopeStillActive()) throw new DOMException('Dự án hoặc quyền truy cập đã đổi', 'AbortError');
-        const [items,prices]=await Promise.all([readProjectChildCatalog(activeProjectId,teamRateUid,parent),readProjectChildCatalogRates(activeProjectId,teamRateUid,parent)]);
-        if (!scopeStillActive()) throw new DOMException('Dự án hoặc quyền truy cập đã đổi', 'AbortError');
-        for(const item of items){
-          const price=currentChildCatalogRate(item,prices);
-          if(price?.amount!=null)output.set(childCatalogPaymentRateKey(item.parentId,item.id,item.unit),price.amount);
-        }
-      }
+    const output=new Map<string,number|null>(selectTeamRates(rates,collectTeamRateItems(getProjectTeamRateItems(roomProgressList,computedWorkVolumes,floorPlans))));
+    const {readChildCatalogBackup}=await import('./lib/projectChildCatalogStore');
+    const {currentChildCatalogRate,childCatalogPaymentRateKey}=await import('./utils/projectChildCatalog');
+    // The same project-admin scope used for payment rates also guards catalog prices.
+    // Catalog metadata can resolve approved legacy names even before a room is linked.
+    const {items,rates:prices}=await readChildCatalogBackup(activeProjectId,teamRateUid);
+    if (!scopeStillActive()) throw new DOMException('Dự án hoặc quyền truy cập đã đổi', 'AbortError');
+    for(const item of items){
+      const price=currentChildCatalogRate(item,prices);
+      if(price)output.set(childCatalogPaymentRateKey(item.parentId,item.id,item.unit),price.amount);
     }
-    return output;
+    return Object.assign(output,{catalogItems:items});
   } : undefined;
 
   return (

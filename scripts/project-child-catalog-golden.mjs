@@ -30,3 +30,23 @@ assert.throws(()=>linkStageToCatalog({...stage,volumeUnit:'Bộ'},child.parentId
 assert.throws(()=>linkStageToCatalog(stage,'foreign-parent',child,true));
 assert.equal(currentChildCatalogRate(child,[{...price,parentId:'foreign'}]),undefined);
 console.log('PASS catalog stable child refs/rates before room; duplicate and wrong-parent/unit guards; legacy preview only; room stage/draft values unchanged');
+
+const reserved={...renamed,legacyDisplayApproved:true};
+assert.throws(()=>validateChildCatalogEdit(undefined,{...child,id:'reused-origin'},[reserved]), /Tên và ĐVT/);
+assert.throws(()=>validateChildCatalogEdit(undefined,{...child,id:'reused-current',name:renamed.name,originName:renamed.name},[reserved]), /Tên và ĐVT/);
+console.log('PASS old/current alias reserved even after rename');
+const {readChildCatalogBackupProject,planMissingChildCatalogRestore}=await import('../src/utils/projectChildCatalog.ts');
+const saved={projectId:'p1',items:[renamed],rates:[{...price,amount:null}]};
+const raw={projectChildCatalogBackup:{schemaVersion:1,projects:[saved]}};
+const parsed=readChildCatalogBackupProject(raw,'p1');
+assert.deepEqual(parsed,saved);
+assert.equal(readChildCatalogBackupProject(raw,'other'),undefined);
+const missingPlan=planMissingChildCatalogRestore(parsed,{projectId:'p1',items:[],rates:[]},new Set(['parent-1']));
+assert.equal(missingPlan.additions[0].id,child.id);
+assert.equal(missingPlan.additions[0].originName,child.originName);
+assert.equal(missingPlan.rates[0].amount,null);
+const protectedPlan=planMissingChildCatalogRestore(parsed,{projectId:'p1',items:[renamed],rates:[{...price,amount:0}]},new Set(['parent-1']));
+assert.equal(protectedPlan.rates.length,0);
+assert.throws(()=>planMissingChildCatalogRestore(parsed,{projectId:'p1',items:[],rates:[]},new Set()),/Thiếu hạng mục chính/);
+assert.throws(()=>readChildCatalogBackupProject({projectChildCatalogBackup:{schemaVersion:1,projects:[{...saved,rates:[{...price,unit:'m'}]}]}},'p1'),/không khớp/);
+console.log('PASS JSON catalog restore: exact project and IDs, explicit stopped rate, no overwrite 0/null, missing parent and unit conflict rejected');

@@ -17,7 +17,7 @@ const catalogMetadata=(id:string,value:Record<string,unknown>):ProjectChildCatal
    ...(typeof legacyDisplayApproved==='boolean'?{legacyDisplayApproved}:{})} as ProjectChildCatalogItem;
 };
 const cleanKey=(value:string)=>value.trim().normalize('NFC').toLocaleLowerCase('vi-VN').replace(/\s+/g,' ');
-const claimKey=(item:ProjectChildCatalogItem)=>digest(JSON.stringify([item.parentId,cleanKey(item.name),cleanKey(normalizeUnit(item.unit)||item.unit)]));
+const claimKey=(item:ProjectChildCatalogItem,name=item.name)=>digest(JSON.stringify([item.parentId,cleanKey(name),cleanKey(normalizeUnit(item.unit)||item.unit)]));
 export async function readProjectChildCatalog(projectId:string,uid:string,parentId:string) {
   uidGuard(projectId,uid);
   const rows=await getDocsFromServer(query(collection(db,'projects',projectId,CAT),where('parentId','==',parentId)));
@@ -36,33 +36,40 @@ export async function readProjectChildCatalogRates(projectId:string,uid:string,p
 /** Call from scoped project admin. Same-name claim and metadata move atomically. */
 export async function writeProjectChildCatalog(projectId:string,uid:string,next:ProjectChildCatalogItem,expected?:ProjectChildCatalogItem) {
   uidGuard(projectId,uid);
-  validateChildCatalogEdit(expected,next,[]);
+  // Read historical aliases too: an older client may have released its origin
+  // claim before this version. Transaction reservations also protect concurrent writes.
+  const siblings=await readProjectChildCatalog(projectId,uid,next.parentId);
+  validateChildCatalogEdit(expected,next,siblings);
   if(expected&&expected.unit!==next.unit)throw Error('Không đổi ĐVT đã lưu.');
   if(expected?.archived)throw Error('Mục đã lưu trữ; hãy tạo mục mới.');
   const after=await claimKey(next);
+  const origin=await claimKey(next,next.originName);
   const before=expected?await claimKey(expected):undefined;
+  const keys=[...new Set([after,origin,...(before?[before]:[])])];
   uidGuard(projectId,uid);
   const child=doc(db,'projects',projectId,CAT,next.id);
-  const newClaim=doc(db,'projects',projectId,REG,after);
-  const oldClaim=before&&before!==after?doc(db,'projects',projectId,REG,before):undefined;
   await runTransaction(db,async tx=>{
     uidGuard(projectId,uid);
-    const current=await tx.get(child), claimed=await tx.get(newClaim);
-    const old=oldClaim?await tx.get(oldClaim):undefined;
+    const current=await tx.get(child);
+    const claims=await Promise.all(keys.map(async key=>{
+      const ref=doc(db,'projects',projectId,REG,key);
+      return {key,ref,snapshot:await tx.get(ref)};
+    }));
     if(current.exists()!==!!expected || current.data()?.revision!==expected?.revision
-      || (expected && (current.data()?.parentId!==expected.parentId || current.data()?.name!==expected.name || current.data()?.unit!==expected.unit)))
+      || (expected && (current.data()?.parentId!==expected.parentId || current.data()?.name!==expected.name || current.data()?.originName!==expected.originName || current.data()?.unit!==expected.unit)))
       throw Error('Danh mục vừa được cập nhật. Hãy mở lại.');
-    if(!next.archived && claimed.exists() && claimed.data().childId!==next.id)
-      throw Error('Tên và ĐVT này đã có trong cùng hạng mục chính.');
-    if(old?.data()?.childId===next.id && oldClaim) tx.delete(oldClaim);
-    if(next.archived) {
-      if(claimed.data()?.childId===next.id) tx.delete(newClaim);
-    } else {
-      tx.set(newClaim,{childId:next.id,parentId:next.parentId});
+    for(const {key,snapshot} of claims)if(!next.archived&&(key===after||key===origin)&&snapshot.exists()&&snapshot.data()?.childId!==next.id)
+      throw Error('Tên hiện hành hoặc tên lịch sử và ĐVT này đã có trong cùng hạng mục chính.');
+    for(const {key,ref,snapshot} of claims){
+      if(!next.archived&&(key===after||key===origin)){
+        tx.set(ref,{childId:next.id,parentId:next.parentId});
+      }else if(snapshot.data()?.childId===next.id){
+        tx.delete(ref);
+      }
     }
     tx.set(child,{parentId:next.parentId,name:next.name.trim(),originName:next.originName.trim(),unit:next.unit.trim(),archived:next.archived,
       ...(next.legacyDisplayApproved!==undefined?{legacyDisplayApproved:next.legacyDisplayApproved}:{}),
-      revision:next.revision,claim:after,updatedAt:serverTimestamp(),updatedByUid:uid});
+      revision:next.revision,claim:after,originClaim:origin,updatedAt:serverTimestamp(),updatedByUid:uid});
   });
 }
 export async function writeProjectChildCatalogRate(projectId:string,uid:string,item:ProjectChildCatalogItem,
@@ -121,4 +128,35 @@ export async function readChildCatalogBackup(projectId:string,uid:string) {
       return {childId:row.id,parentId,unit,amount,revision};
     }),
   };
+}
+
+/** Explicit same-project JSON recovery, only after the project restore has
+ * confirmed its master rows. No rate or catalog document already present is replaced. */
+export async function restoreMissingChildCatalog(saved:import('../utils/projectChildCatalog').ChildCatalogBackupProject,projectId:string,uid:string){
+  uidGuard(projectId,uid);
+  if(saved.projectId!==projectId)throw Error('Không phục hồi danh mục/đơn giá sang ID dự án khác.');
+  const {planMissingChildCatalogRestore}=await import('../utils/projectChildCatalog');
+  const {isActiveRecord}=await import('../utils/linkageIntegrity');
+  const parentSnapshot=await getDocsFromServer(collection(db,'projects',projectId,'work_volumes'));
+  const parents=new Set(parentSnapshot.docs.filter(row=>isActiveRecord(row.data())).map(row=>String(row.data().workCategoryId||row.id)));
+  const live=await readChildCatalogBackup(projectId,uid);
+  const plan=planMissingChildCatalogRestore(saved,live,parents);
+  const items=[...live.items];let created=0,prices=0;
+  for(const item of plan.additions){
+    uidGuard(projectId,uid);
+    await writeProjectChildCatalog(projectId,uid,item);
+    items.push(item);created++;
+  }
+  const byId=new Map(items.map(x=>[x.id,x]));
+  for(const r of plan.rates){
+    uidGuard(projectId,uid);
+    // CAS expected=0; a concurrent new price (including 0 or null) causes failure, not overwrite.
+    await writeProjectChildCatalogRate(projectId,uid,byId.get(r.childId)!,r.amount,0);prices++;
+  }
+  const verified=await readChildCatalogBackup(projectId,uid);
+  for(const item of plan.additions)if(!verified.items.some(x=>x.id===item.id&&x.parentId===item.parentId&&x.originName===item.originName&&x.unit===item.unit))
+    throw Error('Chưa xác minh lại được hạng mục con '+item.name);
+  for(const r of plan.rates)if(!verified.rates.some(x=>x.childId===r.childId&&x.parentId===r.parentId&&x.unit===r.unit&&x.amount===r.amount))
+    throw Error('Chưa xác minh lại được đơn giá '+r.childId);
+  return {created,prices,protected:plan.protected,skipped:plan.skipped.length};
 }
