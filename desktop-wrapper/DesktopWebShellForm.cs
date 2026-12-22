@@ -1108,7 +1108,10 @@ namespace QLTCAnPhu
             string signature = group.ToString() + "|" + radius;
             if (signature == railClipSignature && toolbarPanel.Region != null) return;
             using (var path = new GraphicsPath()) {
-                int d = radius * 2;
+                // Keep a one-physical-pixel antialias fringe inside the HWND,
+                // then paint subpixel coverage for the exact visual radius.
+                int clipRadius = Math.Max(2, radius - 1);
+                int d = clipRadius * 2;
                 path.AddArc(group.Left, group.Top, d, d, 180, 90);
                 path.AddArc(group.Right-d, group.Top, d, d, 270, 90);
                 path.AddArc(group.Right-d, group.Bottom-d, d, d, 0, 90);

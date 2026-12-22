@@ -23,7 +23,7 @@ jobs:
         run: |
           if ($env:GITHUB_REF -ne 'refs/heads/qa/dev-exe-toolbar-rail-test-20261222') { throw 'Wrong candidate branch' }
           if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Exact SHA mismatch' }
-          if ((git rev-parse HEAD^) -ne '2ec447020e3cfb7b7562b26de08a093de896fbc9') { throw 'Unexpected candidate base' }
+          if ((git rev-parse HEAD^) -ne 'c8ea4ef53403dff2f225e05bf4f6608adce26c23') { throw 'Unexpected candidate base' }
           $allowed = @('.github/workflows/hnl-dev-exe-toolbar-rail-test-20261222.yml','desktop-wrapper/DesktopWebShellForm.cs','scripts/windows-rail-toolbar-runtime-golden.ps1')
           $actual = @(git diff --name-only HEAD^ HEAD)
           if (Compare-Object ($allowed | Sort-Object) ($actual | Sort-Object)) { throw 'Unexpected source files' }
