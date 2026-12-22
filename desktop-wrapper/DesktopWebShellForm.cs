@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -65,6 +67,7 @@ namespace QLTCAnPhu
         private static bool UseRailToolbar { get { return Program.IsDevBuild(); } }
         private bool railToolbarActive, railToolbarBusy, railWebActive;
         private int railLeft, railHeight, railSmokeStep;
+        private string railClipSignature = string.Empty;
         private Color railBackground = Color.Empty;
         private string railSmokePixelSignature = string.Empty;
         private int railSmokePixelAttempts;
@@ -1053,30 +1056,41 @@ namespace QLTCAnPhu
             if (!railToolbarActive || railBackground.IsEmpty) return;
             toolbarPanel.BackColor = railBackground;
             navPanel.BackColor = railBackground;
-            bool dark = railBackground.GetBrightness() < 0.45f;
-            foreach (Control control in navPanel.Controls) {
-                Button button = control as Button; if (button == null) continue;
-                string tag = button.Tag as string ?? string.Empty;
-                button.BackColor = railBackground;
-                button.ForeColor = tag == "toolbar-icon-success" ? (dark ? Color.FromArgb(125,225,177) : Color.FromArgb(22,126,84)) :
-                    tag == "toolbar-icon-warning" ? (dark ? Color.FromArgb(255,215,128) : Color.FromArgb(175,110,12)) :
-                    (dark ? Color.FromArgb(210,220,235) : Color.FromArgb(71,85,105));
-                button.FlatAppearance.BorderColor = railBackground;
-                button.FlatAppearance.MouseOverBackColor = dark ? Color.FromArgb(43,51,63) : Color.FromArgb(239,244,250);
-                button.FlatAppearance.MouseDownBackColor = dark ? Color.FromArgb(49,58,71) : Color.FromArgb(228,236,246);
-            }
             toolbarPanel.Invalidate();
+        }
+
+        private void ClearRailToolbarClip()
+        {
+            railClipSignature = string.Empty;
+            if (toolbarPanel != null && toolbarPanel.Region != null) toolbarPanel.Region = null;
+        }
+
+        private void UpdateRailToolbarClip()
+        {
+            if (!railToolbarActive) { ClearRailToolbarClip(); return; }
+            // A WinForms HWND cannot use alpha to reveal a sibling WebView HWND.
+            // Keep exact A3 geometry and exclude the blank strip from the native
+            // window region entirely; WebView paints and receives input there.
+            var rectangles = new List<Rectangle>();
+            foreach (Control control in navPanel.Controls) {
+                if (!control.Visible || control.Width < 1 || control.Height < 1) continue;
+                Point p = toolbarPanel.PointToClient(control.PointToScreen(Point.Empty));
+                rectangles.Add(new Rectangle(p, control.Size));
+            }
+            if (rectangles.Count == 0) return;
+            string signature = string.Join(";", rectangles.Select(r => r.ToString()).ToArray());
+            if (signature == railClipSignature && toolbarPanel.Region != null) return;
+            var region = new Region(); region.MakeEmpty();
+            foreach (Rectangle rect in rectangles) region.Union(rect);
+            toolbarPanel.Region = region;
+            railClipSignature = signature;
         }
 
         private void LayoutRailToolbar()
         {
             if (!railToolbarActive) return;
-            // WinForms child HWNDs cannot alpha-composite a sibling WebView2 HWND.
-            // Expose the real web glass band; cover only the native button group.
-            int width = CalculateToolbarActionsWidth() + RailPixels(compactChrome ? 8 : 10) + 8;
-            int left = Math.Max(railLeft, contentHost.ClientSize.Width - width);
-            Rectangle next = new Rectangle(left, 0, Math.Max(1, contentHost.ClientSize.Width - left), railHeight);
-            if (toolbarPanel.Bounds != next) toolbarPanel.Bounds = next;
+            toolbarPanel.Bounds = new Rectangle(Math.Max(0, railLeft), 0,
+                Math.Max(1, contentHost.ClientSize.Width - railLeft), railHeight);
             PositionToolbarActions();
             ApplyRailColor();
             toolbarPanel.BringToFront();
@@ -1089,7 +1103,7 @@ namespace QLTCAnPhu
                 enabled = false;
             if (enabled == railToolbarActive)
             {
-                if (enabled)
+                if (enabled && (railLeft != left || railHeight != height))
                 {
                     railLeft = left; railHeight = height;
                     LayoutRailToolbar();
@@ -1113,6 +1127,7 @@ namespace QLTCAnPhu
                 }
                 else
                 {
+                    ClearRailToolbarClip();
                     contentHost.Controls.Remove(toolbarPanel);
                     toolbarPanel.Dock = DockStyle.Fill;
                     rootLayout.Controls.Add(toolbarPanel, 0, 0);
@@ -1141,7 +1156,7 @@ namespace QLTCAnPhu
                 if (IsDisposed || !railWebActive) return;
                 string[] fields = (result ?? "").Split('|');
                 int left, cssHeight, railTop, contentLeft, rgb, shellLeft, seamWidth;
-                if (fields.Length < 11 || fields[0] != "RAIL_OK" || !int.TryParse(fields[1], out left) ||
+                if (fields.Length < 9 || fields[0] != "RAIL_OK" || !int.TryParse(fields[1], out left) ||
                     !int.TryParse(fields[2], out cssHeight) || !int.TryParse(fields[3], out railTop) ||
                     !int.TryParse(fields[4], out contentLeft) || !int.TryParse(fields[5], out rgb) ||
                     !int.TryParse(fields[7], out shellLeft) || !int.TryParse(fields[8], out seamWidth) ||
@@ -1169,18 +1184,22 @@ namespace QLTCAnPhu
                     if (control.Visible) visible++;
                 Rectangle bounds = toolbarPanel.RectangleToScreen(toolbarPanel.ClientRectangle);
                 Rectangle host = contentHost.RectangleToScreen(contentHost.ClientRectangle);
-                if (webHost.Top != 0 || toolbarPanel.Top != 0 || toolbarPanel.Left <= railLeft ||
-                    bounds.Left <= host.Left + railLeft || bounds.Right != host.Right ||
+                if (webHost.Top != 0 || toolbarPanel.Top != 0 || toolbarPanel.Left != railLeft ||
+                    bounds.Left != host.Left + railLeft || bounds.Right != host.Right ||
                     !toolbarPanel.Visible || floatingToolsButton != null ||
                     visible != (compactChrome ? 1 : 4) || toolbarPanel.Height != RailToolbarHeight() ||
-                    bounds.Left <= host.Left + int.Parse(fields[7]) + int.Parse(fields[8]) || toolbarPanel.BackColor != railBackground || int.Parse(fields[8]) < 1 || bounds.Width > host.Width / 3 || fields[10] != "GLASS")
+                    bounds.Left != host.Left + int.Parse(fields[7]) + int.Parse(fields[8]) || toolbarPanel.BackColor != railBackground || int.Parse(fields[8]) < 1)
                     throw new InvalidOperationException("GEOMETRY");
-                Point exposedBorder = new Point(host.Left + int.Parse(fields[7]), bounds.Top + bounds.Height / 2);
+                Point exposedBorder = new Point(bounds.Left - 1, bounds.Top + bounds.Height / 2);
+                double dpr = double.Parse(fields[6], System.Globalization.CultureInfo.InvariantCulture);
+                Point transparentSample = new Point(host.Left + (int)Math.Round(185*dpr), bounds.Top + 5);
+                if (toolbarPanel.Region == null || toolbarPanel.Region.IsVisible(toolbarPanel.PointToClient(transparentSample)) || WindowFromPoint(transparentSample) == toolbarPanel.Handle)
+                    throw new InvalidOperationException("BLANK_STRIP_NOT_TRANSPARENT");
                 if (WindowFromPoint(exposedBorder) == toolbarPanel.Handle)
                     throw new InvalidOperationException("DOM_BORDER_COVERED");
                 string pixelSignature = railSmokeStep + "|" + fields[1] + "|" + fields[2] + "|" + fields[6];
                 if (pixelSignature != railSmokePixelSignature) { railSmokePixelSignature = pixelSignature; railSmokePixelAttempts = 0; return; }
-                if (!VerifyRailFixturePixels(bounds, fields)) {
+                if (!VerifyRailFixturePixels(bounds, fields) || !VerifyTransparentFixturePixel(transparentSample)) {
                     if (++railSmokePixelAttempts < 12) return;
                     throw new InvalidOperationException("DOM_BORDER_PIXEL_MISMATCH");
                 }
@@ -1220,13 +1239,9 @@ namespace QLTCAnPhu
                     if (railSmokeStep == 3) { if (double.Parse(fields[6], System.Globalization.CultureInfo.InvariantCulture) < railSmokeBaseDpr * 1.2) return; railSmokeStep = 4; SaveRailFixtureSnapshot(marker, "toolbar-125.png"); embeddedRuntime.SetRailFixtureZoom(1.5); return; }
                     if (railSmokeStep == 4) { if (double.Parse(fields[6], System.Globalization.CultureInfo.InvariantCulture) < railSmokeBaseDpr * 1.45) return; railSmokeStep = 5; SaveRailFixtureSnapshot(marker, "toolbar-150.png"); embeddedRuntime.SetRailFixtureZoom(1.0); return; }
                     if (double.Parse(fields[6], System.Globalization.CultureInfo.InvariantCulture) > railSmokeBaseDpr * 1.1) return;
-                    if (railSmokeStep == 5) { railSmokeStep = 6; embeddedRuntime.SetRailFixtureDark(true); return; }
-                    if (railSmokeStep == 6) { if (railBackground.GetBrightness() >= 0.45f) return; SaveRailFixtureSnapshot(marker, "toolbar-glass-dark.png"); railSmokeStep = 7; embeddedRuntime.SetRailFixtureDark(false); return; }
-                    if (railBackground.GetBrightness() < 0.45f) return;
-                    SaveRailFixtureSnapshot(marker, "toolbar-glass-light.png");
                     railSmokeFinished = true;
                     WriteWebViewSmokeMarker("READY|" + Program.GetReleaseTag() +
-                        "|RAIL_LAYOUT_OK|BUTTONS_OK|HIT_OK|COMPACT_OK|MENU_OK|SEAM_ZOOM_OK|DOM_PIXELS_OK|GLASS_LIGHT_DARK_OK|CSS=" + fields[2] + "|RAIL=" + fields[3]);
+                        "|RAIL_LAYOUT_OK|BUTTONS_OK|HIT_OK|COMPACT_OK|MENU_OK|SEAM_ZOOM_OK|DOM_PIXELS_OK|TRANSPARENT_PIXELS_OK|CSS=" + fields[2] + "|RAIL=" + fields[3]);
                     embeddedRuntime.AllowCiRuntimeProbe();
                 }
             }
@@ -1237,17 +1252,28 @@ namespace QLTCAnPhu
             }
         }
 
+        private bool VerifyTransparentFixturePixel(Point sample)
+        {
+            try {
+                using (var bitmap = new Bitmap(1, 1))
+                using (Graphics graphics = Graphics.FromImage(bitmap)) {
+                    graphics.CopyFromScreen(sample, Point.Empty, bitmap.Size);
+                    return bitmap.GetPixel(0,0).ToArgb() == Color.FromArgb(144,180,232).ToArgb();
+                }
+            } catch { return false; }
+        }
+
         private bool VerifyRailFixturePixels(Rectangle toolbarBounds, string[] fields)
         {
             try {
                 int width = int.Parse(fields[8]);
-                int x = contentHost.RectangleToScreen(contentHost.ClientRectangle).Left + int.Parse(fields[7]);
+                int x = toolbarBounds.Left - width;
                 int top = toolbarBounds.Top;
                 int split = toolbarBounds.Bottom;
                 using (var bitmap = new Bitmap(width, toolbarBounds.Height + 12))
                 using (Graphics g = Graphics.FromImage(bitmap)) {
                     g.CopyFromScreen(x, top, 0, 0, bitmap.Size);
-                    int expected = unchecked((int)0xff000000) | int.Parse(fields[9]);
+                    int expected = Color.FromArgb(203, 213, 225).ToArgb();
                     for (int i=0; i<width; i++) {
                         int above = bitmap.GetPixel(i, Math.Max(2, toolbarBounds.Height / 2)).ToArgb();
                         int below = bitmap.GetPixel(i, toolbarBounds.Height + 5).ToArgb();
@@ -1299,7 +1325,9 @@ namespace QLTCAnPhu
 
             int x = Math.Max(8, toolbarPanel.ClientSize.Width - preferred - right);
             navPanel.Location = new Point(x, railToolbarActive ? 0 : (UseRailToolbar ? RailPixels(compactChrome ? 1 : 3) : (compactChrome ? 2 : 4)));
+            navPanel.PerformLayout();
             navPanel.BringToFront();
+            if (UseRailToolbar) UpdateRailToolbarClip();
         }
 
         private void ShowNativeToolsMenu(ContextMenuStrip menu, Control owner)
@@ -2819,16 +2847,6 @@ namespace QLTCAnPhu
             webViewType.GetProperty("ZoomFactor").SetValue(webView, zoom, null);
         }
 
-        internal void SetRailFixtureDark(bool dark)
-        {
-            if (coreWebView2 == null || string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HNL_QLTC_WEBVIEW2_PROBE_FILE"))) return;
-            string color = dark ? "#0f172a" : "#f8fafc";
-            string rail = dark ? "#1e293b" : "#ffffff";
-            string border = dark ? "#475569" : "#cbd5e1";
-            string script = "(function(){var s=document.querySelector('[data-hnl-app-shell=true]'),r=document.querySelector('[data-hnl-nav-surface=desktop]');if(!s||!r)return;s.style.background='" + color + "';s.style.borderLeftColor='" + border + "';r.style.background='" + rail + "';r.style.borderRightColor='" + border + "';})()";
-            coreWebView2.GetType().GetMethod("ExecuteScriptAsync", new[] { typeof(string) }).Invoke(coreWebView2, new object[] { script });
-        }
-
         internal void MeasureRailToolbar(int nativeHeight, Action<string> completed)
         {
             try
@@ -2864,12 +2882,13 @@ namespace QLTCAnPhu
                     h.style.cssText='position:sticky;top:0;height:56px;background:#172554;color:white;padding:12px;box-sizing:border-box';
                     h.textContent='HNL QLTC DEV — TEST layout, dữ liệu mô phỏng';
                     var main=document.createElement('main');main.style.padding='24px';main.innerHTML='<h1>Kiểm tra thanh trên Windows</h1><p>Không kết nối Firebase. Rail bên trái là DOM thật trong WebView2.</p><button>Kiểm tra vùng nội dung</button>';
-                    var shell=document.createElement('div');shell.setAttribute('data-hnl-app-shell','true');shell.style.cssText='box-sizing:border-box;border-left:1px solid #cbd5e1;min-height:100vh;background:#f8fafc';
+                    var shell=document.createElement('div');shell.setAttribute('data-hnl-app-shell','true');shell.style.cssText='box-sizing:border-box;border-left:1px solid #cbd5e1;min-height:100vh';
                      shell.appendChild(h);shell.appendChild(main);f.appendChild(r);f.appendChild(shell);
+                     var proof=document.createElement('div');proof.style.cssText='position:fixed;left:160px;top:0;width:50px;height:16px;background:#90b4e8;pointer-events:none;z-index:1';proof.setAttribute('aria-hidden','true');f.appendChild(proof);
                     document.body.style.margin='0';document.body.appendChild(f);
                   }
                   var html=document.documentElement;
-                  var cleanup=function(){html.removeAttribute('data-hnl-native-rail-toolbar');html.style.removeProperty('--hnl-native-rail-top');var panel=document.getElementById('hnl-native-glass-band');if(panel)panel.remove();};
+                  var cleanup=function(){html.removeAttribute('data-hnl-native-rail-toolbar');html.style.removeProperty('--hnl-native-rail-top');};
                   var root=document.querySelector('[data-hnl-desktop-native=true]');
                   var rail=document.querySelector('[data-hnl-nav-surface=desktop]');
                   var shell=root && root.querySelector('[data-hnl-app-shell=true]');
@@ -2913,23 +2932,14 @@ namespace QLTCAnPhu
                   var edge=Math.round(finalRail.right*dpr);
                   var bg=getComputedStyle(rail).backgroundColor.match(/^rgb\(\s*(\d+),\s*(\d+),\s*(\d+)\s*\)$/);
                   if(!bg || contentLeft!==edge){cleanup();return 'INACTIVE';}
+                  var rgb=Number(bg[1])*65536+Number(bg[2])*256+Number(bg[3]);
                   var sb=shell.getBoundingClientRect(), st=getComputedStyle(shell);
-                  var bc=st.backgroundColor.match(/^rgb\(\s*(\d+),\s*(\d+),\s*(\d+)\s*\)$/)||bg;
-                  var borderColor=st.borderLeftColor.match(/^rgb\(\s*(\d+),\s*(\d+),\s*(\d+)\s*\)$/);
-                  if(!borderColor){cleanup();return 'INACTIVE';}
-                  var rgb=Number(bc[1])*65536+Number(bc[2])*256+Number(bc[3]);
-                  var borderRgb=Number(borderColor[1])*65536+Number(borderColor[2])*256+Number(borderColor[3]);
                   var shellLeft=Math.round(sb.left*dpr);
                   var border=parseFloat(st.borderLeftWidth)||0;
                   // Preserve WebView's own border pixels, not a separately painted imitation.
                   var inner=Math.ceil((sb.left+border)*dpr-0.001), seamWidth=inner-shellLeft;
                   if(shellLeft<edge || sb.top*dpr>0.5 || sb.bottom*dpr<nativeHeight+2 || st.borderLeftStyle!=='solid' || seamWidth<1 || seamWidth>8){cleanup();return 'INACTIVE';}
-                  var panel=document.getElementById('hnl-native-glass-band');
-                  if(!panel){panel=document.createElement('div');panel.id='hnl-native-glass-band';panel.setAttribute('aria-hidden','true');document.body.appendChild(panel);}
-                  panel.style.cssText='position:fixed;z-index:20;pointer-events:none;top:0;right:0;left:'+(inner/dpr)+'px;height:'+offset+'px;background:rgba('+bc[1]+','+bc[2]+','+bc[3]+',0.80);backdrop-filter:blur(6px);';
-                  var ps=getComputedStyle(panel);
-                  if(ps.pointerEvents!=='none'||Math.abs(panel.getBoundingClientRect().height*dpr-nativeHeight)>1||ps.backdropFilter==='none'){cleanup();return 'INACTIVE';}
-                  return 'RAIL_OK|'+inner+'|'+Math.round(actual*dpr)+'|'+Math.round(finalRail.top*dpr)+'|'+contentLeft+'|'+rgb+'|'+dpr+'|'+shellLeft+'|'+seamWidth+'|'+borderRgb+'|GLASS';
+                  return 'RAIL_OK|'+inner+'|'+Math.round(actual*dpr)+'|'+Math.round(finalRail.top*dpr)+'|'+contentLeft+'|'+rgb+'|'+dpr+'|'+shellLeft+'|'+seamWidth;
                 })()";
                 var task = execute.Invoke(core, new object[] { script }) as System.Threading.Tasks.Task<string>;
                 if (task == null) { completed(null); return; }
