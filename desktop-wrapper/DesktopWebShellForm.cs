@@ -68,6 +68,8 @@ namespace QLTCAnPhu
         private bool railToolbarActive, railToolbarBusy, railWebActive;
         private int railLeft, railHeight, railSmokeStep;
         private string railClipSignature = string.Empty;
+        private Rectangle railGroupBounds = Rectangle.Empty;
+        private Color railBackdrop = Color.Empty;
         private Color railBackground = Color.Empty;
         private string railSmokePixelSignature = string.Empty;
         private int railSmokePixelAttempts;
@@ -177,6 +179,7 @@ namespace QLTCAnPhu
             // apply a second right-anchor adjustment and clip the native action group.
             navPanel.Anchor = AnchorStyles.Top;
             toolbarPanel.Controls.Add(navPanel);
+            navPanel.Paint += PaintRailGroupSeparators;
             toolbarPanel.Resize += delegate { PositionToolbarActions(); };
 
             syncButton = MakeToolbarButton(string.Empty, 30);
@@ -968,7 +971,7 @@ namespace QLTCAnPhu
                 moreMenu = BuildMoreMenu();
             }
 
-            if (owner == floatingToolsButton && moreMenu.Visible)
+            if ((owner == floatingToolsButton || (UseRailToolbar && owner == moreButton)) && moreMenu.Visible)
             {
                 moreMenu.Close(ToolStripDropDownCloseReason.CloseCalled);
                 return;
@@ -1062,6 +1065,11 @@ namespace QLTCAnPhu
         private void ClearRailToolbarClip()
         {
             railClipSignature = string.Empty;
+            railGroupBounds = Rectangle.Empty;
+            if (navPanel != null) foreach (Control control in navPanel.Controls) {
+                RoundedToolbarButton button = control as RoundedToolbarButton;
+                if (button != null) button.SetRailCorners(false, false, 0, Color.Empty);
+            }
             if (toolbarPanel != null && toolbarPanel.Region != null) toolbarPanel.Region = null;
         }
 
@@ -1078,12 +1086,43 @@ namespace QLTCAnPhu
                 rectangles.Add(new Rectangle(p, control.Size));
             }
             if (rectangles.Count == 0) return;
-            string signature = string.Join(";", rectangles.Select(r => r.ToString()).ToArray());
+            rectangles.Sort((a,b) => a.Left.CompareTo(b.Left));
+            Rectangle group = rectangles[0]; foreach (Rectangle rect in rectangles) group = Rectangle.Union(group, rect);
+            int radius = Math.Min(RailPixels(4), Math.Max(1, group.Height / 3));
+            railGroupBounds = group;
+            foreach (Control control in navPanel.Controls) {
+                RoundedToolbarButton button = control as RoundedToolbarButton;
+                if (button == null) continue;
+                Point p = toolbarPanel.PointToClient(control.PointToScreen(Point.Empty));
+                button.SetRailCorners(control.Visible && p.X == group.Left, control.Visible && p.X + control.Width == group.Right, radius, railBackdrop);
+            }
+            string signature = group.ToString() + "|" + radius;
             if (signature == railClipSignature && toolbarPanel.Region != null) return;
-            var region = new Region(); region.MakeEmpty();
-            foreach (Rectangle rect in rectangles) region.Union(rect);
-            toolbarPanel.Region = region;
+            using (var path = new GraphicsPath()) {
+                int d = radius * 2;
+                path.AddArc(group.Left, group.Top, d, d, 180, 90);
+                path.AddArc(group.Right-d, group.Top, d, d, 270, 90);
+                path.AddArc(group.Right-d, group.Bottom-d, d, d, 0, 90);
+                path.AddArc(group.Left, group.Bottom-d, d, d, 90, 90);
+                path.CloseFigure();
+                toolbarPanel.Region = new Region(path);
+            }
             railClipSignature = signature;
+            navPanel.Invalidate();
+        }
+
+        private void PaintRailGroupSeparators(object sender, PaintEventArgs e)
+        {
+            if (!railToolbarActive || navPanel == null || railGroupBounds.IsEmpty) return;
+            var buttons = navPanel.Controls.Cast<Control>().Where(c => c.Visible).OrderBy(c => c.Left).ToArray();
+            using (var brush = new SolidBrush(Color.FromArgb(42, theme.Border))) {
+                for (int i=0; i+1<buttons.Length; i++) {
+                    int gap=buttons[i+1].Left-buttons[i].Right;
+                    if (gap < 1) continue;
+                    int h=Math.Max(2, buttons[i].Height/2);
+                    e.Graphics.FillRectangle(brush, buttons[i].Right+(gap-1)/2, buttons[i].Top+(buttons[i].Height-h)/2, 1, h);
+                }
+            }
         }
 
         private void LayoutRailToolbar()
@@ -1155,11 +1194,11 @@ namespace QLTCAnPhu
                 railToolbarBusy = false;
                 if (IsDisposed || !railWebActive) return;
                 string[] fields = (result ?? "").Split('|');
-                int left, cssHeight, railTop, contentLeft, rgb, shellLeft, seamWidth;
-                if (fields.Length < 9 || fields[0] != "RAIL_OK" || !int.TryParse(fields[1], out left) ||
+                int left, cssHeight, railTop, contentLeft, rgb, shellLeft, seamWidth, backdropRgb;
+                if (fields.Length < 10 || fields[0] != "RAIL_OK" || !int.TryParse(fields[1], out left) ||
                     !int.TryParse(fields[2], out cssHeight) || !int.TryParse(fields[3], out railTop) ||
                     !int.TryParse(fields[4], out contentLeft) || !int.TryParse(fields[5], out rgb) ||
-                    !int.TryParse(fields[7], out shellLeft) || !int.TryParse(fields[8], out seamWidth) ||
+                    !int.TryParse(fields[7], out shellLeft) || !int.TryParse(fields[8], out seamWidth) || !int.TryParse(fields[9], out backdropRgb) || backdropRgb < 0 || backdropRgb > 0xffffff ||
                     cssHeight != height || railTop != 0 || contentLeft > shellLeft || rgb < 0 || rgb > 0xffffff ||
                     seamWidth < 1 || seamWidth > 8 || left != shellLeft + seamWidth)
                 {
@@ -1167,8 +1206,10 @@ namespace QLTCAnPhu
                     return;
                 }
                 railBackground = Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
+                railBackdrop = Color.FromArgb(255, (backdropRgb >> 16) & 255, (backdropRgb >> 8) & 255, backdropRgb & 255);
                 SetRailToolbarLayout(true, left, height);
                 ApplyRailColor();
+                UpdateRailToolbarClip();
                 if (railSmokeRequested && !railSmokeFinished && railToolbarActive)
                     VerifyRailToolbarSmoke(fields);
             });
@@ -1199,7 +1240,7 @@ namespace QLTCAnPhu
                     throw new InvalidOperationException("DOM_BORDER_COVERED");
                 string pixelSignature = railSmokeStep + "|" + fields[1] + "|" + fields[2] + "|" + fields[6];
                 if (pixelSignature != railSmokePixelSignature) { railSmokePixelSignature = pixelSignature; railSmokePixelAttempts = 0; return; }
-                if (!VerifyRailFixturePixels(bounds, fields) || !VerifyTransparentFixturePixel(transparentSample)) {
+                if (!VerifyRailFixturePixels(bounds, fields) || !VerifyTransparentFixturePixel(transparentSample) || !VerifyRoundedRailGroupPixels()) {
                     if (++railSmokePixelAttempts < 12) return;
                     throw new InvalidOperationException("DOM_BORDER_PIXEL_MISMATCH");
                 }
@@ -1220,7 +1261,8 @@ namespace QLTCAnPhu
                     SaveRailFixtureSnapshot(marker, "toolbar-normal.png");
                     moreButton.PerformClick();
                     if (!moreMenu.Visible) throw new InvalidOperationException("MENU_OPEN");
-                    moreMenu.Close(ToolStripDropDownCloseReason.CloseCalled);
+                    moreButton.PerformClick();
+                    if (moreMenu.Visible) throw new InvalidOperationException("MENU_TOGGLE_CLOSE");
                     railSmokeStep = 1;
                     compactButton.PerformClick();
                 }
@@ -1241,7 +1283,7 @@ namespace QLTCAnPhu
                     if (double.Parse(fields[6], System.Globalization.CultureInfo.InvariantCulture) > railSmokeBaseDpr * 1.1) return;
                     railSmokeFinished = true;
                     WriteWebViewSmokeMarker("READY|" + Program.GetReleaseTag() +
-                        "|RAIL_LAYOUT_OK|BUTTONS_OK|HIT_OK|COMPACT_OK|MENU_OK|SEAM_ZOOM_OK|DOM_PIXELS_OK|TRANSPARENT_PIXELS_OK|CSS=" + fields[2] + "|RAIL=" + fields[3]);
+                        "|RAIL_LAYOUT_OK|BUTTONS_OK|HIT_OK|COMPACT_OK|MENU_OK|SEAM_ZOOM_OK|DOM_PIXELS_OK|TRANSPARENT_PIXELS_OK|ROUNDED_GROUP_OK|CSS=" + fields[2] + "|RAIL=" + fields[3]);
                     embeddedRuntime.AllowCiRuntimeProbe();
                 }
             }
@@ -1250,6 +1292,29 @@ namespace QLTCAnPhu
                 railSmokeFinished = true;
                 WriteWebViewSmokeMarker("FAIL|RAIL_TOOLBAR_" + ex.Message);
             }
+        }
+
+        private bool VerifyRoundedRailGroupPixels()
+        {
+            try {
+                if (railGroupBounds.IsEmpty || toolbarPanel.Region == null) return false;
+                Point[] corners = { new Point(railGroupBounds.Left, railGroupBounds.Top), new Point(railGroupBounds.Right-1, railGroupBounds.Top), new Point(railGroupBounds.Left, railGroupBounds.Bottom-1), new Point(railGroupBounds.Right-1, railGroupBounds.Bottom-1) };
+                foreach (Point corner in corners) if (toolbarPanel.Region.IsVisible(corner)) return false;
+                Point screen = toolbarPanel.PointToScreen(railGroupBounds.Location);
+                using (var bmp = new Bitmap(railGroupBounds.Width,railGroupBounds.Height))
+                using (Graphics g = Graphics.FromImage(bmp)) {
+                    g.CopyFromScreen(screen, Point.Empty, bmp.Size);
+                    int back=railBackdrop.ToArgb(), group=railBackground.ToArgb();
+                    if (bmp.GetPixel(0,0).ToArgb()!=back || bmp.GetPixel(bmp.Width-1,0).ToArgb()!=back || bmp.GetPixel(0,bmp.Height-1).ToArgb()!=back || bmp.GetPixel(bmp.Width-1,bmp.Height-1).ToArgb()!=back) return false;
+                    int r=Math.Min(RailPixels(4),bmp.Height/3);
+                    bool aa=false;
+                    for (int y=0;y<r;y++) for(int x=0;x<r;x++) {
+                        int color=bmp.GetPixel(x,y).ToArgb();
+                        if(color!=back && color!=group) aa=true;
+                    }
+                    return aa;
+                }
+            } catch { return false; }
         }
 
         private bool VerifyTransparentFixturePixel(Point sample)
@@ -1297,6 +1362,15 @@ namespace QLTCAnPhu
                 {
                     g.CopyFromScreen(area.Location, Point.Empty, area.Size);
                     image.Save(Path.Combine(Path.GetDirectoryName(marker), name), ImageFormat.Png);
+                    if (!railGroupBounds.IsEmpty) {
+                        Rectangle closeup = toolbarPanel.RectangleToScreen(railGroupBounds); closeup.Inflate(8, 3);
+                        closeup.Intersect(area);
+                        using (var crop = new Bitmap(closeup.Width,closeup.Height))
+                        using (Graphics cg = Graphics.FromImage(crop)) {
+                            cg.CopyFromScreen(closeup.Location,Point.Empty,crop.Size);
+                            crop.Save(Path.Combine(Path.GetDirectoryName(marker),Path.GetFileNameWithoutExtension(name)+"-closeup.png"),ImageFormat.Png);
+                        }
+                    }
                 }
             }
             catch { }
@@ -2381,6 +2455,41 @@ namespace QLTCAnPhu
             private ToolbarGlyph glyph;
             private string fallbackText = string.Empty;
             private const int Radius = 7;
+            private bool railCornerLeft, railCornerRight;
+            private int railCornerRadius;
+            private Color railCornerBackdrop;
+
+            internal void SetRailCorners(bool left, bool right, int radius, Color backdrop)
+            {
+                if (railCornerLeft == left && railCornerRight == right && railCornerRadius == radius && railCornerBackdrop == backdrop) return;
+                railCornerLeft=left; railCornerRight=right; railCornerRadius=radius; railCornerBackdrop=backdrop; Invalidate();
+            }
+
+            private void PaintRailCornerAntialias(Graphics graphics, Color fill)
+            {
+                if (railCornerRadius <= 0 || railCornerBackdrop.IsEmpty || (!railCornerLeft && !railCornerRight)) return;
+                int r=Math.Min(railCornerRadius,Math.Min(Width/2,Height/2));
+                if(r<1)return;
+                // Coverage-sample only the four outer group corners; native Region
+                // already exposes the genuinely transparent exterior. No bitmap icon.
+                var previousSmoothing=graphics.SmoothingMode; var previousOffset=graphics.PixelOffsetMode;
+                graphics.SmoothingMode=SmoothingMode.None; graphics.PixelOffsetMode=PixelOffsetMode.None;
+                for(int cy=0;cy<2;cy++) for(int cx=0;cx<2;cx++) {
+                    if(cx==0&&!railCornerLeft||cx==1&&!railCornerRight)continue;
+                    for(int y=0;y<r;y++) for(int x=0;x<r;x++) {
+                        int inside=0;
+                        for(int sy=0;sy<4;sy++)for(int sx=0;sx<4;sx++) {
+                            double dx=r-(x+(sx+0.5)/4.0),dy=r-(y+(sy+0.5)/4.0);
+                            if(dx*dx+dy*dy<=r*r)inside++;
+                        }
+                        if(inside==16)continue;
+                        double a=inside/16.0;
+                        Color c=Color.FromArgb((int)Math.Round(fill.R*a+railCornerBackdrop.R*(1-a)),(int)Math.Round(fill.G*a+railCornerBackdrop.G*(1-a)),(int)Math.Round(fill.B*a+railCornerBackdrop.B*(1-a)));
+                        using(var b=new SolidBrush(c))graphics.FillRectangle(b,cx==0?x:Width-1-x,cy==0?y:Height-1-y,1,1);
+                    }
+                }
+                graphics.SmoothingMode=previousSmoothing; graphics.PixelOffsetMode=previousOffset;
+            }
 
             private const string ToolbarSyncOkAssetBase64 = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAEXElEQVR42u2Yy09cVRzHv79zHzMDM0B51aiLmjRGk5q2idIWYwgbo1EKLQ6vtLGaSkxc1P/gdnYu3NSFkdRKoYUaRsDGFFo2yMaNJt26MHFlTFMGKDJT5p7Hz8UMiGlEU2aA4vnsZnIzcz6/xzm/cwGLxWKxWCwWi8VisVgsFovFYrFYLBbL/wPniVlpEAhchINzBwQOnAPm5niTp2lvpSkIxCPfcWkk3V0vP5Z00JXSDcNtB3XUOw8YeKt64B599ysYBAJv5ed3d6nMtrhonVO1V99qEhXRKUTdOgiAl/O/Cdd7+X4yfa9o8dhBELtdvu7a26+IishtgOrMcj5vlvIPURl5Rkv1JgiM71u2tI+J3Sy/f/jkMRHx74Bpnwm1IiKfCA6YwRq/AwDuN+6xFliTH+loMr64zUz7WBoFwGGwpCrfN0vh6OIvh88CAFIps3cCUJRvvNZ2nKPeFP+VeYeZJSU8X+fCG0s/HzmDiyneav+XvgWCQIADAYAwlnQeK/OjJ49x1J9mU5AH4DCzFFW+z1k1utR7sw9IoRTy5a+A/3pMrWV+qOMEVzhTzKhhaRQRHGMK8siqkfneiTOFgSjFpZAv3RwQQCAFUzdy+gURcT5h4FnW6usMTX5aqIhNFrxe9qeOI0rTbFDN0ihQMfOJiG+y4fWF3smzpZYvVQUQGDg4/Yb/4EHsR1ETe8msSFClC728einTM/kxxpIOkmnzyMKL8g1ftTcj7t5iRo2RhbInQFJV1OeVcDjTN/FuOeRLswcEAYHAf8wnngZwSC2sKiO1UourIVX4F+pGOi6hK62RToq/ja9rmR/pOIHEetlrInIASKqK+JwLh8opX/IKWFqM/oSYf4gfSgkiF4CiuOfxyuqlTN/NQiV0pQ1mWxy0zqmG66dfRQS32FA1S60hhGBjJMV9Hzl5NdM3+d6/ttDuuA0GYqH/iqrsePEHCO4k10lAsyaCC2mUSESbK9ufr811j09hoN/DOxOqYbi9GTFnyhhRDWk0hBAAq2LPDy70fft+ueVLewoEgUAqZRoG249w3LkDEo2cN4oEOQxWIuF5nFWfz3ePf9Rwo7OZPEyzoSodKk0kBKiw25ucupLpGj+/HfKlPwbXNrXhU4cREzNMopFDo0DsANCi0neRC9MMfg2e+xSvKl3ch6So9n2TlV9muic+2C758swBG4LAMWcGJBo5VKrYbkZUuA7nNVgbU/x/RYmIx9nwcqZnov8fT4wnJgAbglA/1HmUKmkGQL3OF0ZaMDQIgkDEYElx3+dseDnTu/3y5Z0E14Iw2nkUHs+AqJ7zXAhCQVBT3Pc4Fw7Md49/uBPy5b0Ot84pzLa4833jdyHV6wTMi5jrglkSkRHVEY+z8oudlN+e2+DGdohjnFz3OdYME5rPMj3fXNhJ+e19rwegerC9Zv9kV1vtSEfT+mWJ99ob3M3mhM0+7xDbG30GIZ0siHelNSwWi8VisVgsFovFsjP8CSdoPxHxIfdAAAAAAElFTkSuQmCC";
             private const string ToolbarReloadAssetBase64 = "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";
@@ -2551,6 +2660,7 @@ namespace QLTCAnPhu
                     Rectangle focus = Rectangle.Inflate(rect, -4, -4);
                     ControlPaint.DrawFocusRectangle(pevent.Graphics, focus, ForeColor, fill);
                 }
+                PaintRailCornerAntialias(pevent.Graphics, fill);
             }
 
             private static Image LoadToolbarAsset(string base64)
@@ -2939,7 +3049,9 @@ namespace QLTCAnPhu
                   // Preserve WebView's own border pixels, not a separately painted imitation.
                   var inner=Math.ceil((sb.left+border)*dpr-0.001), seamWidth=inner-shellLeft;
                   if(shellLeft<edge || sb.top*dpr>0.5 || sb.bottom*dpr<nativeHeight+2 || st.borderLeftStyle!=='solid' || seamWidth<1 || seamWidth>8){cleanup();return 'INACTIVE';}
-                  return 'RAIL_OK|'+inner+'|'+Math.round(actual*dpr)+'|'+Math.round(finalRail.top*dpr)+'|'+contentLeft+'|'+rgb+'|'+dpr+'|'+shellLeft+'|'+seamWidth;
+                  var back=st.backgroundColor.match(/^rgb\(\s*(\d+),\s*(\d+),\s*(\d+)\s*\)$/)||getComputedStyle(root).backgroundColor.match(/^rgb\(\s*(\d+),\s*(\d+),\s*(\d+)\s*\)$/)||bg;
+                  var backdrop=Number(back[1])*65536+Number(back[2])*256+Number(back[3]);
+                  return 'RAIL_OK|'+inner+'|'+Math.round(actual*dpr)+'|'+Math.round(finalRail.top*dpr)+'|'+contentLeft+'|'+rgb+'|'+dpr+'|'+shellLeft+'|'+seamWidth+'|'+backdrop;
                 })()";
                 var task = execute.Invoke(core, new object[] { script }) as System.Threading.Tasks.Task<string>;
                 if (task == null) { completed(null); return; }

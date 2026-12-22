@@ -9,7 +9,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     env:
-      QLCT_RELEASE_TAG: 6.3.0-dev-toolbar-rail-A5-test
+      QLCT_RELEASE_TAG: 6.3.0-dev-toolbar-rail-A6-test
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,7 +23,7 @@ jobs:
         run: |
           if ($env:GITHUB_REF -ne 'refs/heads/qa/dev-exe-toolbar-rail-test-20261222') { throw 'Wrong candidate branch' }
           if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Exact SHA mismatch' }
-          if ((git rev-parse HEAD^) -ne 'e62acec0cbe6a672584f9067b05b7e9cb2a655b9') { throw 'Unexpected candidate base' }
+          if ((git rev-parse HEAD^) -ne 'ee73c875f2ffe0153e77cf1d0d824aa4c4e48210') { throw 'Unexpected candidate base' }
           $allowed = @('.github/workflows/hnl-dev-exe-toolbar-rail-test-20261222.yml','desktop-wrapper/DesktopWebShellForm.cs','scripts/windows-rail-toolbar-runtime-golden.ps1')
           $actual = @(git diff --name-only HEAD^ HEAD)
           if (Compare-Object ($allowed | Sort-Object) ($actual | Sort-Object)) { throw 'Unexpected source files' }
