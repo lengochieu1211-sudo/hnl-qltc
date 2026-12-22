@@ -9,7 +9,7 @@ try{
   page.on('pageerror',e=>{errors.push(e.message);console.error(e.stack);});
   await ctx.route('**/*',r=>/^http:\/\/127\.0\.0\.1:(4814|4815)\//.test(r.request().url())?r.continue():r.abort());
   await page.goto('http://127.0.0.1:4815/.catalog-ui-test/?role='+role);
-  await page.getByRole('button',{name:'Danh mục hạng mục con',exact:true}).first().click({timeout:12000});
+  await page.getByRole('button',{name:role==='ADMIN'?'Hạng mục con & đơn giá':'Hạng mục con',exact:true}).first().click({timeout:12000});
   const panel=page.getByRole('dialog',{name:'Danh mục hạng mục con',exact:true});
   if(role==='ADMIN'){
    await panel.getByRole('button',{name:'Thêm hạng mục con'}).click();
@@ -50,7 +50,7 @@ try{
    await rateGrid.getByRole('button',{name:/Lưu thay đổi.*0/}).waitFor();
    await page.waitForFunction(()=>[...document.querySelectorAll('[data-column-key=price] input')].some(x=>/^13[., ]?000$/.test(x.value)));
    await page.goto(quickUrl);
-   await page.getByRole('button',{name:'Danh mục hạng mục con',exact:true}).first().click();
+   await page.getByRole('button',{name:role==='ADMIN'?'Hạng mục con & đơn giá':'Hạng mục con',exact:true}).first().click();
    await page.getByRole('dialog',{name:'Danh mục hạng mục con'}).getByText(/Khung mẫu mới.*13[., ]?000/).waitFor();
    console.log('PASS existing Khối lượng Quick Edit price tab formula updates same catalog store');
 

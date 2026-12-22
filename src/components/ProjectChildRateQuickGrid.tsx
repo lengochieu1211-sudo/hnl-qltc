@@ -28,9 +28,9 @@ export function ProjectChildRateQuickGrid({projectId,workVolumes,onClose,onTabCh
   return {__rowKey:item.id,parent:lookup.get(item.parentId)||'',name:item.name,unit:item.unit,price:rate?.amount??''};
  }),[data,lookup,projectId]);
  const columns:QuickGridColumn[]=[
-  {key:'parent',label:'Hạng mục chính',editable:false,width:230},
-  {key:'name',label:'Hạng mục con',editable:false,width:220},
-  {key:'unit',label:'ĐVT',editable:false,width:90},
+  {key:'parent',label:'Hạng mục chính',editable:false,width:200},
+  {key:'name',label:'Hạng mục con',editable:false,width:195},
+  {key:'unit',label:'ĐVT',editable:false,width:75},
   {key:'price',label:'Đơn giá hiện hành (VNĐ)',editable:true,type:'number',width:155,allowExpression:true,allowBlankExpression:true,
    resolveExpression:value=>{
     const amount=evaluateMathExpression(String(value??''));

@@ -3688,7 +3688,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     { key: 'mainUnit', label: 'Đơn vị chính', editable:false, width:105 },
     { key: 'subItemName', label: 'Hạng mục con', editable: canManageStructure, width: 230 },
     ...(quickChildCatalog?.projectId===currentProjectId ? [{
-      key:'childCatalogChoice',label:'Chọn hạng mục con từ danh mục',type:'select' as const,width:200,
+      key:'childCatalogChoice',label:'Hạng mục con từ danh mục',type:'select' as const,width:190,
       editable:(row:QuickGridRow)=>canManageStructure&&!!row.__subItemId&&!!row.__subWritable&&!!row.__catalogParentId,
       optionsForRow:(row:QuickGridRow)=>[
         {value:'',label:'Không liên kết'},

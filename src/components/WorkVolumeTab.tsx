@@ -144,10 +144,20 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
   const { t } = useLanguage();
   const [volumeQuickTab,setVolumeQuickTab]=useState('volume');
   const [catalogParent,setCatalogParent]=useState<WorkVolume>();
+  const catalogReturnFocus=useRef<HTMLElement|null>(null);
   useEffect(()=>setCatalogParent(undefined),[currentProjectId,isActive]);
-  const catalogEntry=(item:WorkVolume)=>currentProjectId&&<button type="button"
-    className="mt-1 rounded border border-indigo-200 px-2 py-1 text-xs font-semibold text-indigo-700"
-    onClick={event=>{event.stopPropagation();setCatalogParent(item);}}>Danh mục hạng mục con</button>;
+  const catalogEntry=(item:WorkVolume)=>isActive&&currentProjectId&&<button type="button"
+    data-hnl-child-catalog-entry={item.workCategoryId||item.id}
+    aria-haspopup="dialog"
+    className="mt-1 inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-left text-[12px] font-semibold leading-4 text-indigo-800 hover:bg-indigo-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 sm:min-h-8"
+    onClick={event=>{
+      event.stopPropagation();
+      const current=workVolumes.find(row=>!row.deletedAt&&row.id===item.id&&(row.workCategoryId||row.id)===(item.workCategoryId||item.id));
+      if(current){catalogReturnFocus.current=event.currentTarget;setCatalogParent(current);}
+    }}>
+    <Layers3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+    <span>{catalogAdminEnabled&&hasStructureManageAccess?'Hạng mục con & đơn giá':'Hạng mục con'}</span>
+  </button>;
   const effectiveRole = userRole || getCurrentUserRole();
   const hasFinancialAccess = canViewFinancials(effectiveRole);
   const hasStructureManageAccess = canManageWorkVolumeStructure(effectiveRole);
@@ -1382,7 +1392,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                 {renderVolumeSelection(item)}
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0 flex-1"><h4 className="font-bold text-slate-900 [overflow-wrap:anywhere]">{item.title}</h4><div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-slate-600">{item.floor} · {item.category || 'Chung'} {renderVolumeStatus(item,isDone)}</div>{renderVolumeDueDate(item,isDone)}</div>
+                    <div className="min-w-0 flex-1"><h4 className="font-bold text-slate-900 [overflow-wrap:anywhere]">{item.title}</h4><div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-slate-600">{item.floor} · {item.category || 'Chung'} {renderVolumeStatus(item,isDone)}</div>{catalogEntry(item)}{renderVolumeDueDate(item,isDone)}</div>
                     <span data-hnl-volume-progress className="shrink-0 font-bold text-blue-600">{itemPercent}%</span>
                   </div>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
@@ -1390,7 +1400,6 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                     <span>TH: <strong data-hnl-volume-actual className="text-slate-900">{formatDecimal(item.actual)}</strong> {item.unit}</span>
                     <span data-hnl-volume-remaining>{renderVolumeRemaining(item,true)}</span>
                   </div>
-                  {catalogEntry(item)}
                   {item.subItems?.length ? <div className="break-words text-[10px] text-slate-500">Hạng mục con: {item.subItems.join(', ')}</div> : null}
                   <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-1.5">
                     {hasFinancialAccess && <span className="text-[10px] text-slate-600">Đơn giá: {formatVND(item.unitPrice)} · Thành tiền: {formatVND((item.actual ?? 0) * (item.unitPrice ?? 0))}</span>}
@@ -1449,6 +1458,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                           </span>
                         </div>
                         <h4 className="text-xs font-bold text-slate-900 leading-snug [overflow-wrap:anywhere]">{item.title}</h4>
+                        {catalogEntry(item)}
                         {canReorderVolumes && (
                           <MoveOrderControls
                             showDragHandle
@@ -1509,7 +1519,6 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                       </div>
                     </div>
 
-                    {catalogEntry(item)}
                     {/* Sub-items pulled from apartments */}
                     {item.subItems && item.subItems.length > 0 && (
                       <div className="flex flex-wrap gap-1 pt-1 border-t border-slate-100">
@@ -1653,6 +1662,12 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                   required
                 />
               </div>
+
+              {editingVolume && (
+                <div className="lg:col-span-6" data-hnl-child-catalog-context="parent-edit">
+                  {catalogEntry(editingVolume)}
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 lg:col-span-6 items-start">
                 <div className="flex flex-col min-w-0">
@@ -1908,6 +1923,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                   Tổng danh mục: <strong>{formatDecimal(detailVolumeTarget.actual)}</strong> / {formatDecimal(detailVolumeTarget.planned)} {detailVolumeTarget.unit}
                   {' · '}Phân bổ qua Căn / Phòng: <strong>{formatDecimal(detailBreakdown.totalActual)}</strong> / {formatDecimal(detailBreakdown.totalAssigned)} {detailVolumeTarget.unit}
                 </p>
+                <div data-hnl-child-catalog-context="parent-detail">{catalogEntry(detailVolumeTarget)}</div>
               </div>
               <button type="button" onClick={() => setDetailVolumeTarget(null)} className="p-2 rounded-xl hover:bg-slate-100 text-slate-500" aria-label="Đóng chi tiết khối lượng">
                 <X className="w-4 h-4" />
@@ -2100,7 +2116,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
 
       {isActive&&currentProjectId&&catalogParent&&<div key={currentProjectId+'|'+(catalogParent.workCategoryId||catalogParent.id)}><ProjectChildCatalogPanel
         projectId={currentProjectId} parentId={catalogParent.workCategoryId||catalogParent.id}
-        title={catalogParent.title} rooms={roomProgressList} onRatesChanged={onCatalogRatesChanged} canEdit={catalogAdminEnabled&&hasStructureManageAccess}
+        title={catalogParent.title} rooms={roomProgressList} returnFocusRef={catalogReturnFocus} onRatesChanged={onCatalogRatesChanged} canEdit={catalogAdminEnabled&&hasStructureManageAccess}
         onOpenLegacyRates={onOpenCatalogLegacyRates?()=>{
           onOpenCatalogLegacyRates(catalogParent.workCategoryId||catalogParent.id);
           setCatalogParent(undefined);

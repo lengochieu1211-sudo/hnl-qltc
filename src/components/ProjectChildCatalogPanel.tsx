@@ -6,9 +6,11 @@ import { getCurrentRealFirebaseUser } from '../lib/firebase';
 import { evaluateMathExpression, formatDecimal } from '../utils/numberUtils';
 import { readProjectTeamRates } from '../lib/projectTeamRateStore';
 import { teamRateKey, type TeamRateVersion } from '../utils/projectTeamRates';
-import { Check, Pencil, X } from 'lucide-react';
-export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,rooms,onRatesChanged,onOpenLegacyRates,onClose }:{
-  projectId:string;parentId:string;title:string;canEdit:boolean;rooms:RoomProgressItem[];onRatesChanged?:()=>void;onOpenLegacyRates?:()=>void;onClose:()=>void;
+import { Banknote, Check, Edit3, X } from 'lucide-react';
+import { SettingsFeatureSheet } from './SettingsFeatureSheet';
+import { rateControlClass, rateSecondaryClass, rateEditIconClass } from './projectRateControlClasses';
+export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,rooms,onRatesChanged,onOpenLegacyRates,onClose,returnFocusRef }:{
+  projectId:string;parentId:string;title:string;canEdit:boolean;rooms:RoomProgressItem[];onRatesChanged?:()=>void;onOpenLegacyRates?:()=>void;onClose:()=>void;returnFocusRef?:React.RefObject<HTMLElement|null>;
 }){
  const uid=getCurrentRealFirebaseUser()?.uid||'';
  const [rows,setRows]=useState<ProjectChildCatalogItem[]>([]);
@@ -61,35 +63,39 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
    && teamRateKey(row.categoryId,row.originChildName||row.childName,row.unit)===billingKey):[];
  const legacyAmount=exactLegacy.length===1?exactLegacy[0].amount:undefined;
  const currentAmount=editing?rates.find(row=>row.childId===editing.id)?.amount:undefined;
- return <div role="dialog" aria-modal="true" aria-label="Danh mục hạng mục con" className="fixed inset-0 z-[220] flex items-end justify-center bg-slate-950/50 p-2 sm:items-center">
-  <div className="max-h-[92vh] w-full max-w-xl space-y-3 overflow-auto rounded-xl bg-white p-4 text-slate-900">
-   <div className="flex items-center justify-between gap-3"><h2 className="font-bold">Danh mục hạng mục con · {title}</h2><button type="button" disabled={busy} onClick={onClose}>Đóng</button></div>
-   {error&&<p role="alert" className="text-sm text-rose-700">{error}</p>}
+ const fieldClass=rateControlClass+' mt-[4px] block font-medium disabled:bg-slate-50 disabled:text-slate-500';
+ return <SettingsFeatureSheet open sheetKey="project-child-catalog" icon={Banknote}
+   title="Danh mục hạng mục con" description={title}
+   bodyClassName="space-y-3 text-[13px] leading-5" manageBrowserHistory={false} returnFocusRef={returnFocusRef}
+   beforeClose={()=>!busy&&(!draft||window.confirm('Đóng và bỏ phần đang nhập?'))} onClose={onClose}>
+   {error&&<p role="alert" className="break-words text-[12px] leading-5 text-rose-700">{error}</p>}
    {busy&&<p role="status">Đang xử lý…</p>}
    <div className="space-y-2">{rows.filter(row=>!row.archived).map(row=>{
     const price=canEdit?rates.find(x=>x.childId===row.id):undefined;
     return <div key={row.id} className="flex items-center justify-between gap-2 border-b py-1">
-     <span>{row.name} · {row.unit}{canEdit&&price?.amount!=null?` · ${formatDecimal(price.amount)} đ`:''}</span>
-     {canEdit&&<button type="button" disabled={busy} aria-label={`Sửa ${row.name}`} className="rounded p-1.5 text-indigo-700 hover:bg-indigo-50" onClick={()=>begin(row)}><Pencil className="h-4 w-4" /></button>}
+     <span className="min-w-0 break-words text-[13px] leading-5">{row.name} · {row.unit}{canEdit&&price?.amount!=null?` · ${formatDecimal(price.amount)} đ`:''}</span>
+     {canEdit&&<button type="button" disabled={busy} aria-label={`Sửa ${row.name}`} className={rateEditIconClass} onClick={()=>begin(row)}><Edit3 className="h-4 w-4" aria-hidden="true" /></button>}
     </div>;
    })}</div>
+   {!busy&&!error&&!draft&&rows.every(row=>row.archived)&&<p className="text-[13px] text-slate-600">Hạng mục chính này chưa có mục con trong danh mục.</p>}
    {canEdit&&!draft&&<div className="flex flex-wrap items-center gap-3">
-    <button type="button" disabled={busy} onClick={()=>begin()}>Thêm hạng mục con</button>
+    <button type="button" disabled={busy} className={rateSecondaryClass} onClick={()=>begin()}>Thêm hạng mục con</button>
     {onOpenLegacyRates&&<button type="button" disabled={busy} onClick={onOpenLegacyRates}
-      className="rounded border border-slate-200 px-2 py-1 text-xs">Đơn giá cũ chưa chuyển danh mục</button>}
+      className={rateSecondaryClass}>Đơn giá cũ chưa chuyển danh mục</button>}
    </div>}
+   {!canEdit&&!busy&&!error&&<p className="text-[12px] leading-5 text-slate-600">Chỉ xem. Cần quyền quản lý đã xác minh của công trình để sửa danh mục và đơn giá.</p>}
    {canEdit&&draft&&<form onSubmit={save} className="grid gap-2">
-    <label>Tên <input value={draft.name} maxLength={200} required onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
-    <label>ĐVT <input value={draft.unit} maxLength={50} required disabled={!!editing} onChange={e=>setDraft({...draft,unit:e.target.value})}/></label>
-    <label>Đơn giá hiện hành (đ) <input placeholder="VD: 12000*2" className="rounded border border-slate-300 px-2 py-1.5 text-sm" value={draft.amount} onChange={e=>setDraft({...draft,amount:e.target.value})}/></label>
+    <label className="min-w-0 text-[13px] font-semibold">Tên <input className={fieldClass} value={draft.name} maxLength={200} required onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
+    <label className="min-w-0 text-[13px] font-semibold">ĐVT <input className={fieldClass} value={draft.unit} maxLength={50} required disabled={!!editing} onChange={e=>setDraft({...draft,unit:e.target.value})}/></label>
+    <label className="min-w-0 text-[13px] font-semibold">Đơn giá hiện hành (đ) <input placeholder="VD: 12000*2" className={fieldClass} value={draft.amount} onChange={e=>setDraft({...draft,amount:e.target.value})}/></label>
     {exactLegacy.length>1&&<p role="status" className="text-xs text-amber-800">Có nhiều giá lịch sử trùng tên/ĐVT. Không tự nhập giá.</p>}
     {exactLegacy.length===1&&legacyAmount!=null&&<div className="text-xs">Giá cũ: {formatDecimal(legacyAmount)} đ
       {currentAmount==null&&<button type="button" disabled={busy} className="ml-2 rounded border px-2 py-1"
         onClick={()=>setDraft({...draft,amount:String(legacyAmount)})}>Dùng giá cũ</button>}
     </div>}
     <div className="flex gap-3"><button disabled={busy} aria-label="Lưu danh mục" title="Lưu danh mục"
-      className="rounded bg-emerald-700 p-2 text-white"><Check className="h-4 w-4" /></button>
-      <button type="button" disabled={busy} aria-label="Hủy sửa danh mục" className="rounded border p-2" onClick={()=>setDraft(undefined)}><X className="h-4 w-4" /></button></div>
+      data-hnl-inline-edit-action="save" className="disabled:opacity-50"><Check aria-hidden="true" /></button>
+      <button type="button" disabled={busy} aria-label="Hủy sửa danh mục" data-hnl-inline-edit-action="cancel" className="disabled:opacity-50" onClick={()=>setDraft(undefined)}><X aria-hidden="true" /></button></div>
    </form>}
    {canEdit&&preview.length>0&&<details className="rounded border border-slate-200 p-2">
     <summary>Xem trước liên kết cũ ({preview.length})</summary>
@@ -99,6 +105,5 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
     </li>)}</ul>
    </details>}
    <p className="text-xs text-slate-600">Không đổi ĐVT của mục đã tạo; thêm mục mới nếu khác ĐVT. Đổi tên danh mục không đổi tên cũ trong căn hoặc khóa của các kỳ thanh toán đã lưu.</p>
-  </div>
- </div>;
+ </SettingsFeatureSheet>;
 }

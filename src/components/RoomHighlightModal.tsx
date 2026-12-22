@@ -2387,14 +2387,14 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                             </div>
 
                             {!structureReadOnly && catalogProjectId && catalogParentId && !catalogParentId.startsWith('legacy-') && (
-                              <div className="flex flex-wrap items-center gap-2 text-xs">
-                                <button type="button" className="rounded border border-indigo-200 px-2 py-1 text-indigo-700"
+                              <div className="flex min-w-0 flex-wrap items-center gap-2 text-[12px] leading-4">
+                                <button type="button" className="min-h-8 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[12px] font-semibold leading-4 text-indigo-800 hover:bg-indigo-100"
                                   onClick={()=>void openCatalogPicker(item.id,catalogParentId)}>Chọn từ danh mục</button>
                                 {item.childCatalogId&&<span className="text-indigo-800">Đã liên kết danh mục</span>}
                                 {catalogPicker?.id===item.id&&catalogPicker.parentId===catalogParentId&&<>
                                   {catalogPicker.error?<span role="alert">{catalogPicker.error}</span>:catalogPicker.rows.length===0
                                     ?<span>Chưa có mục để chọn</span>
-                                    :<select value="" aria-label="Chọn hạng mục con trong danh mục" onChange={event=>{
+                                    :<select value="" aria-label="Chọn hạng mục con trong danh mục" className="min-h-9 min-w-0 max-w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-[13px] font-medium leading-5 text-slate-800 sm:max-w-64" onChange={event=>{
                                       const choice=catalogPicker.rows.find(row=>row.id===event.target.value);
                                       if(!choice)return;
                                       try {

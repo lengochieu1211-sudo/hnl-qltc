@@ -8,6 +8,9 @@ import '../src/index.css';
 import '../src/styles/desktopWorkspace.css';
 import '../src/styles/desktopWorkspaceDeep.css';
 import '../src/styles/desktopWorkspaceCompact.css';
+import '../src/styles/desktopWorkspacePro.css';
+import '../src/styles/desktopWorkspaceGeminiModules.css';
+if(innerWidth>=1024){document.documentElement.dataset.hnlPcWorkspace='modern';document.documentElement.dataset.hnlPcWorkspacePro='gemini';document.getElementById('root')!.setAttribute('data-hnl-desktop-design','modern');}
 const viewer=new URL(location.href).searchParams.get('role')==='VIEWER';
 const noop=()=>{throw Error('Unexpected work-volume write');};
 const main={id:'PARENT',workCategoryId:'PARENT',title:'Mẫu nhóm khung',floor:'Tầng 1',category:'Vách',unit:'m²',planned:10,actual:0,unitPrice:0,status:'Chưa thi công'};

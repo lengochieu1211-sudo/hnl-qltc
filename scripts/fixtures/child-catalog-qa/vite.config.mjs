@@ -1,3 +1,4 @@
+import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import {defineConfig} from 'vite';
 export default defineConfig({plugins:[{
@@ -10,4 +11,4 @@ export default defineConfig({plugins:[{
   if(id.endsWith('/src/components/RoomHighlightModal.tsx') || id.endsWith('/src/components/FloorPlanDefectTab.tsx'))return code.replace("import { getCurrentRealFirebaseUser } from '../lib/firebase'","import { getCurrentRealFirebaseUser } from '/.catalog-ui-test/auth.ts'");
   if(id.endsWith('/src/components/ProjectChildCatalogPanel.tsx') || id.endsWith('/src/components/ProjectChildRateQuickGrid.tsx'))return code.replace("from '../lib/firebase'","from '/.catalog-ui-test/auth.ts'");
  }
-},react()]});
+},react(),tailwindcss()]});
