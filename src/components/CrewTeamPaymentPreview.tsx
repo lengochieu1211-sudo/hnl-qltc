@@ -112,7 +112,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
     });
   },[report,quickOpen,locale]);
   const quickColumns:QuickGridColumn[]=[
-    {key:'label',label:'Dòng thanh toán',width:210,editable:false},
+    {key:'label',label:'Dòng thanh toán',width:210,editable:false,wrapReadOnly:true},
     ...([['B','Mô tả phát sinh',160],['C','ĐVT',68],['D','KL kỳ này',100],['E','KL lũy kế',105],['F','Đơn giá (đ)',115],['H','% căn',80],['G','Thành tiền / Đã ứng',128],['I','Thanh toán (đ)',128]] as const)
       .map(([key,label,width]):QuickGridColumn=>({key,label,width,type:'text',inputMode:'text',editable:r=>Boolean((r.cells as Record<string,TeamPaymentCell>)[key]),
         validate:(value,row)=>{

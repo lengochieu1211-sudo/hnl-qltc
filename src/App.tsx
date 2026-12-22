@@ -8976,6 +8976,10 @@ function AuthenticatedApp() {
               roleResolved={isProjectRoleResolved}
               currentUserUid={getCurrentRealFirebaseUser()?.uid || ''}
               onOpenTeamRateSheet={openTeamRateSheet}
+              renderTeamRateQuick={teamRateScope ? controls=><ProjectTeamRateSheet key={teamRateScope+'-quick'} projectId={activeProjectId} uid={teamRateUid} projectName={projectName}
+                rooms={roomProgressList} floorPlans={floorPlans} workVolumes={computedWorkVolumes} quickEdit={controls} onClose={controls.onClose}
+                canAccess={()=>teamRateAccessRef.current===teamRateScope&&activeProjectIdRef.current===activeProjectId&&getCurrentRealFirebaseUser()?.uid===teamRateUid}
+                onRatesChanged={()=>setTeamRateRefreshKey(k=>k+1)}/> : undefined}
               loadTeamPaymentRates={loadTeamPaymentRates}
               teamRateRefreshKey={teamRateRefreshKey}
               teamAdvanceDrafts={teamAdvanceDrafts}

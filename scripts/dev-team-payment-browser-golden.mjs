@@ -268,14 +268,25 @@ try{
   pass('Overwrite same stable ID, no new history document',[second.length,second[0].name,decode(second[0].fields.revision)],[1,first[0].name,2]);
   const quickGrid=page.locator('[data-hnl-pc-v32-window="quick-grid"]');
   const setProjectPrice=async(value,display)=>{
-   await rateSheet.getByRole('button',{name:'Bảng chỉnh nhanh',exact:true}).click();
+   pass('Unit price sheet no longer has separate quick edit button',await rateSheet.getByRole('button',{name:'Bảng chỉnh nhanh',exact:true}).count(),0);
+   await rateSheet.getByRole('button',{name:'Đóng Đơn giá thi công'}).click();
+   await page.locator('[data-hnl-team-statistics-close]').click();
+   await page.locator('[data-hnl-crew-directory-data] [data-hnl-action-menu-trigger]').click();
+   await page.getByRole('menuitem',{name:'Bảng chỉnh nhanh',exact:true}).click();
+   await quickGrid.getByRole('button',{name:'Đơn giá thi công',exact:true}).click();
+   pass('Price quick edit is project-wide without team or period selectors',await quickGrid.locator('[data-hnl-payment-quick-scope]').count(),0);
    const row=quickGrid.locator('tbody tr').filter({has:page.locator('input[value="Lắp khung"]')}).first();
    const cell=row.locator('[data-column-key="price"]');
    await cell.dblclick();
    await cell.locator('input').fill(value);
    await cell.locator('input').press('Tab');
    await quickGrid.getByRole('button',{name:/Lưu giá chung/}).click();
+   await quickGrid.locator('[data-column-key="price"] input').first().waitFor({state:'visible',timeout:30000});
+   await page.waitForFunction(expected=>Array.from(document.querySelectorAll('[data-hnl-pc-v32-window="quick-grid"] [data-column-key="price"] input')).some(el=>el.value.replace(/\D/g,'')===expected),display.replace(/\D/g,''));
+   await quickGrid.getByRole('button',{name:'Đóng',exact:true}).click();
    await quickGrid.waitFor({state:'hidden'});
+   await page.locator('[data-hnl-team-statistics-action] button').first().click();
+   await page.locator('[data-hnl-open-project-team-rates="team"]').click();
    await grid.getByText(display,{exact:false}).waitFor({timeout:30000});
   };
   await setProjectPrice('=125.000+100','125.100');
@@ -529,7 +540,10 @@ try{
    const quickScope=page.locator('[data-hnl-payment-quick-scope]');
    await quickScope.getByLabel('Kỳ thanh toán').fill('2026-12-15');
    const quickPayment=page.locator('[data-hnl-pc-v32-window="quick-grid"]');
-   const qr=quickPayment.locator('tbody tr').filter({has:page.locator('input[value*="QA-R101"]')}).first();
+   await quickPayment.locator('[data-hnl-quick-wrap-label]').first().waitFor();
+   pass('Locked payment labels wrap without clipping or widening their cells',
+     await quickPayment.locator('[data-hnl-quick-wrap-label]').evaluateAll(nodes=>nodes.length>0&&nodes.every(el=>getComputedStyle(el).whiteSpace==='normal'&&el.scrollWidth<=el.clientWidth+1&&el.scrollHeight<=el.clientHeight+1&&el.textContent===el.title)),true);
+   const qr=quickPayment.locator('tbody tr').filter({has:page.locator('[data-hnl-quick-wrap-label]').filter({hasText:'QA-R101'})}).first();
    for(const [col,value] of [['H','=40+40%'],['D','=3/2']]){
     const cell=qr.locator('[data-column-key="'+col+'"]');
     await cell.dblclick();
@@ -591,7 +605,7 @@ try{
    const quickDate=quickScope.getByLabel('Kỳ thanh toán');
    pass('With several teams no team is preselected',await teamPicker.inputValue(),'');
    await quickPayment.getByText('Chọn đội để xem bảng Thanh toán.',{exact:true}).waitFor();
-   const amountCell=quickPayment.locator('tbody tr').filter({has:page.locator('input[value*="ĐÃ ỨNG KỲ TRƯỚC"]')}).locator('[data-column-key="G"]');
+   const amountCell=quickPayment.locator('tbody tr').filter({has:page.locator('[data-hnl-quick-wrap-label]').filter({hasText:'ĐÃ ỨNG KỲ TRƯỚC'})}).locator('[data-column-key="G"]');
    const editQuickAdvance=async(value,save)=>{
      await amountCell.dblclick();
      await amountCell.locator('input').fill(value);
@@ -603,8 +617,8 @@ try{
    const currentAmount=()=>amountCell.locator('input').inputValue();
    await teamPicker.selectOption(secondTeam.id);
    await quickDate.fill('2026-12-15');
-   await quickPayment.locator('input[value*="QA-R201"]').first().waitFor();
-   pass('The same work label is scoped to the selected team rooms',await quickPayment.locator('input[value*="QA-R101"]').count(),0);
+   await quickPayment.locator('[data-hnl-quick-wrap-label]').filter({hasText:'QA-R201'}).first().waitFor();
+   pass('The same work label is scoped to the selected team rooms',await quickPayment.locator('[data-hnl-quick-wrap-label]').filter({hasText:'QA-R101'}).count(),0);
    await editQuickAdvance('=30.000+4.000',true);
    await quickDate.fill('2026-12-16');
    await editQuickAdvance('=50.000+6.000',true);
