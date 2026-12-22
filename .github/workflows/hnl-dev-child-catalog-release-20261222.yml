@@ -15,7 +15,7 @@ jobs:
   dev-child-catalog-release:
     runs-on: ubuntu-24.04
     timeout-minutes: 85
-    if: github.event.before == '8f2ba277012751718ab627933ad87adb6777a916'
+    if: github.event.before == '9329cd140ac9060e68573490ec75a836644b33ef'
     env:
       VITE_APP_ENV: DEV
       VITE_RUNTIME_BACKEND: firebase-only
@@ -52,17 +52,20 @@ jobs:
           test "$GITHUB_REF" = refs/heads/dev
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           base='8f2ba277012751718ab627933ad87adb6777a916'
-          test "$(jq -r .before "$GITHUB_EVENT_PATH")" = "$base"
-          test "$(git rev-parse HEAD^1)" = "$base"
+          published_source='9329cd140ac9060e68573490ec75a836644b33ef'
+          test "$(jq -r .before "$GITHUB_EVENT_PATH")" = "$published_source"
+          test "$(git rev-parse HEAD^1)" = "$published_source"
+          test "$(git rev-parse "$published_source^{tree}")" = '4ef12e719bf85e8621da60f66d4924d9064c9d26'
+          test "$(git diff --name-only "$published_source" HEAD)" = '.github/workflows/hnl-dev-child-catalog-release-20261222.yml'
           test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$GITHUB_SHA"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = '70f3e1f16821be5707236d297ad9d87cc840e6f1'
           curl --fail --silent --show-error --retry 3 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls/697" > "$RUNNER_TEMP/catalog-pr.json"
           head="$(node --input-type=module - "$RUNNER_TEMP/catalog-pr.json" <<'NODE'
           import fs from 'node:fs';
           const p=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
-          if(p.number!==697||p.merged!==true||p.merge_commit_sha!==process.env.GITHUB_SHA||
+          if(p.number!==697||p.merged!==true||p.merge_commit_sha!=='9329cd140ac9060e68573490ec75a836644b33ef'||
               p.base?.ref!=='dev'||p.head?.ref!=='qa/dev-child-catalog-20261222'||
-              p.head?.repo?.full_name!=='lengochieu1211-sudo/hnl-qltc'||!/^[a-f0-9]{40}$/.test(p.head?.sha))throw Error('Exact reviewed PR not verified');
+              p.head?.repo?.full_name!=='lengochieu1211-sudo/hnl-qltc'||p.head?.sha!=='415ff9739c736e04676b964239cfa8e3a9b6b3bc')throw Error('Exact reviewed PR not verified');
           process.stdout.write(p.head.sha);
           NODE
           )"
@@ -71,12 +74,12 @@ jobs:
             test "$(git rev-parse FETCH_HEAD)" = "$head"
           fi
           git merge-base --is-ancestor "$base" "$head"
-          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$head^{tree}")"
+          test "$(git rev-parse "$published_source^{tree}")" = "$(git rev-parse "$head^{tree}")"
           echo "CATALOG_PR_HEAD=$head" >> "$GITHUB_ENV"
           echo "CATALOG_STATE=$RUNNER_TEMP/child-catalog-release-state" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/child-catalog-release-state"
           git show "$base:firestore.rules" > "$RUNNER_TEMP/child-catalog-release-state/prior-source.rules"
-          git diff --name-only "$base" HEAD | LC_ALL=C sort > "$RUNNER_TEMP/actual-catalog-files"
+          git diff --name-only "$base" "$published_source" | LC_ALL=C sort > "$RUNNER_TEMP/actual-catalog-files"
           cat <<'PATHS' | LC_ALL=C sort > "$RUNNER_TEMP/expected-catalog-files"
           .github/scripts/hnl-dev-child-catalog-state.mjs
           .github/workflows/firebase-hosting-pull-request.yml
@@ -122,24 +125,35 @@ jobs:
           fetch_json() { curl --fail --silent --show-error --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$1"; }
           read_gate() {
             local workflow="$1" branch="$2" event="$3" target="$4"
-            fetch_json "$api/workflows/$workflow/runs?branch=$branch&event=$event&head_sha=$target&per_page=10" |
+            fetch_json "$api/workflows/$workflow/runs?event=$event&head_sha=$target&per_page=10" |
               TARGET="$target" EVENT="$event" BRANCH="$branch" node --input-type=module -e '
                 let s=""; for await(const c of process.stdin)s+=c;
                 const r=(JSON.parse(s).workflow_runs||[]).find(x=>x.head_sha===process.env.TARGET&&x.event===process.env.EVENT&&x.head_branch===process.env.BRANCH&&(process.env.EVENT!=="pull_request"||x.pull_requests?.some(p=>p.number===697)) );
                 process.stdout.write(!r?"pending":r.status!=="completed"?"pending":r.conclusion);
               '
           }
-          for workflow in build.yml hnl-dev-child-catalog-qa-20261222.yml; do
-            state="$(read_gate "$workflow" qa/dev-child-catalog-20261222 pull_request "$CATALOG_PR_HEAD")"
-            echo "Exact PR gate $workflow: $state"
-            test "$state" = success
+          test "$CATALOG_PR_HEAD" = '415ff9739c736e04676b964239cfa8e3a9b6b3bc'
+          for pair in 51073682834:build.yml 51073683103:hnl-dev-child-catalog-qa-20261222.yml; do
+            id="${pair%%:*}"
+            workflow="${pair#*:}"
+            fetch_json "$api/runs/$id" | RUN_ID="$id" WORKFLOW="$workflow" node --input-type=module -e '
+              let s="";for await(const c of process.stdin)s+=c;
+              const r=JSON.parse(s);
+              if(String(r.id)!==process.env.RUN_ID||r.head_sha!==process.env.CATALOG_PR_HEAD||
+                r.head_branch!=="qa/dev-child-catalog-20261222"||r.event!=="pull_request"||
+                r.path!==".github/workflows/"+process.env.WORKFLOW||r.repository?.full_name!==process.env.GITHUB_REPOSITORY||
+                r.status!=="completed"||r.conclusion!=="success")throw Error("Exact approved PR run was not successful");
+            '
+            echo "Verified immutable PR run $id ($workflow)"
           done
           for i in $(seq 1 180); do
             pending=0
-            for workflow in build.yml dev-deliverables.yml; do
-              state="$(read_gate "$workflow" dev push "$GITHUB_SHA")"
-              echo "Exact merged gate $workflow: $state"
-              case "$state" in success) ;; pending) pending=1 ;; *) exit 1 ;; esac
+            for target in '9329cd140ac9060e68573490ec75a836644b33ef' "$GITHUB_SHA"; do
+              for workflow in build.yml dev-deliverables.yml; do
+                state="$(read_gate "$workflow" dev push "$target")"
+                echo "Exact DEV gate $target $workflow: $state"
+                case "$state" in success) ;; pending) pending=1 ;; *) exit 1 ;; esac
+              done
             done
             if [ "$pending" = 0 ]; then exit 0; fi
             sleep 15
