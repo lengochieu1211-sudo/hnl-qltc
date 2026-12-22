@@ -1,0 +1,136 @@
+name: PROD scoped durable payment cells rules release
+on:
+  push:
+    branches: [qa/prod-payment-cells-rules-release-20261222]
+    paths:
+      - .github/workflows/prod-payment-cells-rules-release-20261222.yml
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+concurrency:
+  group: hnl-qltc-prod-payment-cells-rules-release
+  cancel-in-progress: false
+jobs:
+  exact-ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CANDIDATE: '5404099bc3fc933d5d1863387073935104c559ed'
+      BASE: '55eca8217355ef85a59dad6931c8180d9bd881ac'
+    steps:
+      - name: Require exact scoped PR and completed CI; no production credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = 'lengochieu1211-sudo/hnl-qltc'
+          test "$GITHUB_REF" = 'refs/heads/qa/prod-payment-cells-rules-release-20261222'
+          API="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          get(){ curl -fsS --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$API/$1"; }
+          for i in $(seq 1 75); do
+            get pulls/693 > "$RUNNER_TEMP/pr.json"
+            get git/ref/heads/main > "$RUNNER_TEMP/main.json"
+            get "actions/runs?head_sha=$CANDIDATE&event=pull_request&per_page=100" > "$RUNNER_TEMP/pr-runs.json"
+            get "actions/runs?head_sha=$CANDIDATE&event=push&per_page=100" > "$RUNNER_TEMP/push-runs.json"
+            set +e
+            node - <<'NODE'
+          const fs=require('fs'),read=f=>JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/'+f,'utf8'));
+          const p=read('pr.json'),m=read('main.json'),pr=read('pr-runs.json').workflow_runs||[],push=read('push-runs.json').workflow_runs||[];
+          const sha=process.env.CANDIDATE,base=process.env.BASE;
+          if(p.state!=='open'||p.head.sha!==sha||p.base.sha!==base||m.object.sha!==base)process.exit(4);
+          const must=['Build','Build HNL QLTC Windows EXE','Build HNL QLTC Android APK','HNL QLTC durable payment candidate QA','HNL Team Subitem Detail UI and XLSX Golden'];
+          const exact=pr.filter(r=>r.head_sha===sha);
+          if(exact.some(r=>r.status==='completed'&&!['success','skipped','neutral'].includes(r.conclusion)))process.exit(5);
+          if(!must.every(n=>exact.some(r=>r.name===n&&r.status==='completed'&&r.conclusion==='success'))||exact.some(r=>r.status!=='completed'))process.exit(3);
+          const qa=push.filter(r=>r.head_sha===sha&&r.name==='HNL QLTC durable payment candidate QA');
+          if(qa.some(r=>r.status==='completed'&&r.conclusion!=='success'))process.exit(5);
+          if(!qa.some(r=>r.status==='completed'&&r.conclusion==='success'))process.exit(3);
+          console.log('EXACT_CANDIDATE_ALL_REQUIRED_CI_PASS',sha);
+          NODE
+            e=$?
+            set -e
+            if [ "$e" = 0 ]; then exit 0; fi
+            if [ "$e" != 3 ]; then echo 'Candidate moved or failed, refuse deploy'; exit 1; fi
+            sleep 12
+          done
+          exit 1
+  scoped-rules:
+    needs: exact-ci
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 15
+    env:
+      CANDIDATE: '5404099bc3fc933d5d1863387073935104c559ed'
+      BASE: '55eca8217355ef85a59dad6931c8180d9bd881ac'
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify only the approved rule block and wildcard exclusions
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$BASE"
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/prod-payment-cells-rules-release-20261222.yml'
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          git fetch --depth=1 origin "$CANDIDATE"
+          test "$(git rev-parse FETCH_HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse FETCH_HEAD^{tree})" = 'e862ae9b8b8d937bc761f6eb2951596e6ded2c7f'
+          git show "$CANDIDATE:firestore.rules" > "$RUNNER_TEMP/candidate.rules"
+          node - <<'NODE'
+          const fs=require('fs'),p=process.env.RUNNER_TEMP;
+          const base=fs.readFileSync('firestore.rules','utf8'),next=fs.readFileSync(p+'/candidate.rules','utf8');
+          const a=next.indexOf('      // Payment drafts are separate'),b=next.indexOf('      // Shared current project payment rates.',a);
+          if(a<0||b<=a)throw Error('Expected rule block missing');
+          const chunk=next.slice(a,b), exclusion=" && collectionName != 'team_payment_cells'";
+          if(!chunk.includes('allow get, list: if canAdminOperate(projectId);')||!chunk.includes('allow delete: if false;'))throw Error('Unexpected rate permission');
+          if(next.split(exclusion).length!==5||next.replace(chunk,'').split(exclusion).join('')!==base)throw Error('Unexpected out-of-scope changes in rules');
+          console.log('SCOPED_PAYMENT_CELL_RULE_DIFF_VERIFIED');
+          NODE
+      - name: Recheck baseline, back up exact old immutable ruleset, release private payment cell rules only, verify
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_COM_EXAMPLE_QLCT_61329 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin refs/heads/qa/prod-durable-payment-20261222 | cut -f1)" = "$CANDIDATE"
+          umask 077
+          export CLOUDSDK_CONFIG="$RUNNER_TEMP/hnl-rules-prod-gcloud"
+          CREDS="$RUNNER_TEMP/hnl-rules-prod-credentials.json"
+          trap 'rm -rf "$CLOUDSDK_CONFIG" "$CREDS" "$RUNNER_TEMP/hnl-rule-release.json" "$RUNNER_TEMP/hnl-rule-source.json"' EXIT
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$CREDS"
+          node -e "const a=require(process.argv[1]);if(a.type!=='service_account'||a.project_id!=='com-example-qlct-61329')process.exit(1)" "$CREDS"
+          gcloud auth activate-service-account --key-file="$CREDS" --quiet >/dev/null 2>&1
+          TOKEN="$(gcloud auth print-access-token)"
+          echo "::add-mask::$TOKEN"
+          ROOT='https://firebaserules.googleapis.com/v1'
+          read_live(){
+            curl -fsS --retry 3 -H "Authorization: Bearer $TOKEN" "$ROOT/projects/com-example-qlct-61329/releases/cloud.firestore" > "$RUNNER_TEMP/hnl-rule-release.json"
+            RULESET="$(node -e 'const j=require(process.argv[1]);if(!/^projects\/com-example-qlct-61329\/rulesets\/[A-Za-z0-9_-]+$/.test(j.rulesetName||""))process.exit(1);process.stdout.write(j.rulesetName)' "$RUNNER_TEMP/hnl-rule-release.json")"
+            curl -fsS --retry 3 -H "Authorization: Bearer $TOKEN" "$ROOT/$RULESET" > "$RUNNER_TEMP/hnl-rule-source.json"
+          }
+          compare_live(){
+            node - "$1" <<'NODE'
+          const fs=require('fs'),crypto=require('crypto');
+          const j=require(process.env.RUNNER_TEMP+'/hnl-rule-source.json');
+          if(!Array.isArray(j.source?.files)||j.source.files.length!==1||typeof j.source.files[0].content!=='string')throw Error('Unexpected live rules');
+          const normalize=s=>s.replace(/\r\n/g,'\n').trimEnd(),hash=s=>crypto.createHash('sha256').update(s).digest('hex');
+          const live=normalize(j.source.files[0].content),wanted=normalize(fs.readFileSync(process.argv[2],'utf8'));
+          if(live!==wanted)process.exit(1);
+          console.log('VERIFIED_RULES_SHA256',hash(live));
+          NODE
+          }
+          read_live
+          compare_live firestore.rules
+          echo "PROD_RULES_PRIOR_IMMUTABLE_BACKUP=$RULESET"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$BASE"
+          test "$(git ls-remote origin refs/heads/qa/prod-durable-payment-20261222 | cut -f1)" = "$CANDIDATE"
+          cp "$RUNNER_TEMP/candidate.rules" firestore.rules
+          export GOOGLE_APPLICATION_CREDENTIALS="$CREDS"
+          npx --yes firebase-tools@13.35.1 deploy --only firestore:rules --config firebase.json --project com-example-qlct-61329 --non-interactive
+          read_live
+          compare_live firestore.rules
+          echo "PROD_PAYMENT_RULES_LIVE_VERIFIED $CANDIDATE $RULESET"
