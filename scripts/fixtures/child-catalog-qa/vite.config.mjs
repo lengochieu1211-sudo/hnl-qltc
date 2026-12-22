@@ -1,0 +1,13 @@
+import react from '@vitejs/plugin-react';
+import {defineConfig} from 'vite';
+export default defineConfig({plugins:[{
+ name:'fixture-only-auth',
+ enforce:'pre',
+ transform(code,id){
+  if(id.endsWith('/src/lib/firebaseBase.ts'))return code.replace(/let dbInstance: any;[\s\S]+?export const db = dbInstance;/, "import { db as fixtureDb } from '/.catalog-ui-test/auth.ts';\nexport const db = fixtureDb;").replace('if (FIREBASE_EMULATOR_ENABLED) {\n  connectFirestoreEmulator(db,', 'if (false) {\n  connectFirestoreEmulator(db,');
+  if(id.endsWith('/src/lib/projectChildCatalogStore.ts'))return code.replace("from './firebase'","from '/.catalog-ui-test/auth.ts'");
+  if(id.endsWith('/src/lib/projectTeamRateStore.ts'))return code.replace("from './firebaseBase'","from '/.catalog-ui-test/auth.ts'");
+  if(id.endsWith('/src/components/RoomHighlightModal.tsx') || id.endsWith('/src/components/FloorPlanDefectTab.tsx'))return code.replace("import { getCurrentRealFirebaseUser } from '../lib/firebase'","import { getCurrentRealFirebaseUser } from '/.catalog-ui-test/auth.ts'");
+  if(id.endsWith('/src/components/ProjectChildCatalogPanel.tsx') || id.endsWith('/src/components/ProjectChildRateQuickGrid.tsx'))return code.replace("from '../lib/firebase'","from '/.catalog-ui-test/auth.ts'");
+ }
+},react()]});

@@ -65,7 +65,7 @@ export function RoomSidecarDemoBridge({ projectId, ...props }: Props) {
     return () => { cancelled = true; };
   }, [migrated, projectId, roomId, key]);
 
-  if (!migrated) return <RoomHighlightModal {...props} />;
+  if (!migrated) return <RoomHighlightModal {...props} catalogProjectId={projectId} />;
   const current = verified?.key === key ? verified : null;
   if (!current) {
     return <div role="dialog" aria-label="Đối chiếu tiến độ Căn / Phòng" className="fixed inset-0 z-[210] flex items-center justify-center bg-slate-950/60 p-4">

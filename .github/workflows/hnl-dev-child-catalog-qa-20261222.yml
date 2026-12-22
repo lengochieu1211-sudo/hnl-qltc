@@ -1,0 +1,57 @@
+name: DEV child catalog and Quick Edit (emulator only)
+on:
+  pull_request:
+    branches: [dev]
+permissions:
+  contents: read
+jobs:
+  catalog-emulator:
+    if: ${{ github.head_ref == 'qa/dev-child-catalog-20261222' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - name: Typecheck and stable catalog / payment contract
+        run: |
+          npm run typecheck
+          node --import tsx scripts/project-child-catalog-golden.mjs
+          node --import tsx scripts/project-child-catalog-payment-golden.mjs
+          node --import tsx scripts/team-payment-excel-golden.ts
+      - name: Install pinned browser and Firestore emulator
+        run: |
+          # These three test-only packages have no additional dependencies beyond
+          # each other and the exact installed firebase peer. Keep npm ci's lock intact.
+          mkdir -p "$RUNNER_TEMP/catalog-test-deps"
+          for pkg in playwright@1.56.1 playwright-core@1.56.1 @firebase/rules-unit-testing@5.0.0; do
+            id="${pkg%@*}"
+            filename="$(npm pack "$pkg" --silent --pack-destination "$RUNNER_TEMP/catalog-test-deps")"
+            mkdir -p "node_modules/$id"
+            tar -xzf "$RUNNER_TEMP/catalog-test-deps/$filename" -C "node_modules/$id" --strip-components=1
+          done
+          node node_modules/playwright/cli.js install --with-deps chromium --only-shell
+          curl --fail --location --retry 2 --max-time 90 'https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.19.8.jar' --output "$RUNNER_TEMP/firestore-catalog.jar"
+          printf '9b43a6daa590678de9b7df6d68260395  %s\n' "$RUNNER_TEMP/firestore-catalog.jar" | md5sum --check --strict -
+          printf 'FIRESTORE_EMULATOR_JAR=%s\n' "$RUNNER_TEMP/firestore-catalog.jar" >> "$GITHUB_ENV"
+      - name: Actual UI and rules on loopback
+        run: bash scripts/fixtures/child-catalog-qa/run.sh
+      - name: Firebase canonical rules (local emulator)
+        run: npm run test:rules
+      - name: Production build output, no deploy
+        run: npm run build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: catalog-synthetic-ui-evidence
+          path: .catalog-ui-output/
+          include-hidden-files: true

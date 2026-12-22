@@ -1,3 +1,5 @@
+import { readProjectChildCatalogList } from '../lib/projectChildCatalogStore';
+import { linkStageToCatalog, type ProjectChildCatalogItem } from '../utils/projectChildCatalog';
 import { orderRoomCategories, orderRoomChildren } from '../utils/roomCategoryOrder';
 import { roomFormulaCategoryKey } from '../utils/roomQuantityAutoUpdate';
 import { TableRowNumberHeader, TableRowNumberCell } from './TableRowNumber';
@@ -3549,7 +3551,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
           __recordId:room.id,__groupKey:room.id,__groupPrimary:rows.length===0,
           __categoryGroupKey:JSON.stringify([room.id,group.categoryKey]),__categoryPrimary:index===0,
           __floorPrimary:rows.length===0&&quickPrimaryRoomIdByFloor.get(room.floorId)===room.id,
-          __floorId:floor?.id||room.floorId,__structureGroupId:floor?resolveFloorStructureGroupId(floor,normalizedStructureConfig):'',__subItemId:subItem?.id||'',
+          __floorId:floor?.id||room.floorId,__structureGroupId:floor?resolveFloorStructureGroupId(floor,normalizedStructureConfig):'',__subItemId:subItem?.id||'',__catalogParentId:subGroup.workCategoryId||'',
           __revision:room.revision??null,__updatedAt:room.updatedAt,
           __floorOriginalName:floor?.floorName||'',__floorRevision:floor?.revision??null,__floorUpdatedAt:floor?.updatedAt??null,__structureToken:structureToken,
           __category:group.category,__mainWritable:group.writable&&!roomLocked,
@@ -3561,7 +3563,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
           __subFormulaConflict:!!(subItem&&readRoomQuantityFormula(room,subGroup,subItem)?.conflict),
           structureGroup:groupId,floorName:floor?.floorName||room.floorName||'',roomName:room.roomName,
           mainCategory:group.category,mainVolume:mainRaw,mainUnit:group.unit,
-          subItemName:subItem?.name||'',subVolume:subRaw,subUnit:subItem?subUnit:'',
+          subItemName:subItem?.name||'',childCatalogChoice:subItem?.childCatalogId||'',subVolume:subRaw,subUnit:subItem?subUnit:'',
           subTeamName:subItem?.assignedTeam||(subItem?.teamId?teams.find(t=>t.id===subItem.teamId)?.name:'')||room.assignedTeam||'',
           progress:subItem?.status||room.frameStatus,inspection:subItem?.inspectionStatus||room.inspectionStatus||'Chưa nghiệm thu',
           targetDate:subItem?.targetDate||room.targetBoardDate||room.targetFrameDate||'',defectCount:roomDefectCount,
@@ -3649,6 +3651,21 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     [showQuickEdit, normalizedStructureConfig.groups],
   );
 
+  const [quickChildCatalog,setQuickChildCatalog]=useState<{projectId:string;uid:string;rows:ProjectChildCatalogItem[]}>();
+  const quickCatalogScopeRef=useRef({projectId:currentProjectId,canManageStructure});
+  quickCatalogScopeRef.current={projectId:currentProjectId,canManageStructure};
+  useEffect(()=>{
+    let active=true;
+    setQuickChildCatalog(undefined);
+    const uid=getCurrentRealFirebaseUser()?.uid;
+    if(showQuickEdit&&quickEditMode==='rooms'&&canManageStructure&&currentProjectId&&uid){
+      void readProjectChildCatalogList(currentProjectId,uid)
+        .then(rows=>{if(active)setQuickChildCatalog({projectId:currentProjectId,uid,rows:rows.filter(item=>!item.archived)});})
+        .catch(()=>{/* Current unlinked rows and manual entries remain usable. */});
+    }
+    return()=>{active=false;};
+  },[showQuickEdit,quickEditMode,canManageStructure,currentProjectId]);
+
   const roomQuickColumns = React.useMemo<QuickGridColumn[]>(() => showQuickEdit ? [
     {
       key: 'structureGroup',
@@ -3670,6 +3687,17 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     { key: 'mainVolume', label: 'Khối lượng chính', editable: row=>canManageStructure&&Boolean(row.__categoryPrimary&&row.__mainWritable), type: 'number', width: 145, allowExpression:true, resolveExpression:resolveQuickMain, syncGroupKey:row=>String(row.__categoryGroupKey||''), placeholder:'VD: S hoặc L*2.8' },
     { key: 'mainUnit', label: 'Đơn vị chính', editable:false, width:105 },
     { key: 'subItemName', label: 'Hạng mục con', editable: canManageStructure, width: 230 },
+    ...(quickChildCatalog?.projectId===currentProjectId ? [{
+      key:'childCatalogChoice',label:'Chọn hạng mục con từ danh mục',type:'select' as const,width:200,
+      editable:(row:QuickGridRow)=>canManageStructure&&!!row.__subItemId&&!!row.__subWritable&&!!row.__catalogParentId,
+      optionsForRow:(row:QuickGridRow)=>[
+        {value:'',label:'Không liên kết'},
+        ...quickChildCatalog.rows.filter(item=>item.parentId===row.__catalogParentId)
+          .map(item=>({value:item.id,label:item.name+' · '+item.unit})),
+        ...(row.childCatalogChoice&&!quickChildCatalog.rows.some(item=>item.id===row.childCatalogChoice&&item.parentId===row.__catalogParentId)
+          ? [{value:String(row.childCatalogChoice),label:'Liên kết cũ cần đối chiếu'}] : []),
+      ],
+    }] : []),
     { key: 'subVolume', label: 'Khối lượng con', editable:row=>canManageStructure&&Boolean(row.__subWritable), type:'number', width:145, allowExpression:true, resolveExpression:resolveQuickSub, placeholder:'VD: KL*2' },
     { key:'subUnit',label:'Đơn vị con',editable:row=>canManageStructure&&Boolean(row.__subWritable),width:125,suggestions:['Theo chính','m²','m','md','m³','Cái','Thanh','Bộ'],validate:(value,row)=>row.__subWritable&&String(value??'').trim().length>24?'Đơn vị tối đa 24 ký tự':null },
     { key: 'subTeamName', label: 'Đội thi công hạng mục phụ', editable: canManageStructure, type: 'select', options: quickTeamOptions, width: 190 },
@@ -3687,7 +3715,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     },
     { key: 'targetDate', label: 'Hạn hoàn thành', editable: canManageStructure, type: 'date', width: 135 },
     { key: 'defectCount', label: 'Defect', editable: false, type: 'number', width: 85 },
-  ] : [], [showQuickEdit, canManageStructure, normalizedStructureConfig.enabled, normalizedStructureConfig.label, quickStructureGroupOptions, quickWorkCategoryOptionsByFloor, quickTeamOptions]);
+  ] : [], [quickChildCatalog,currentProjectId,showQuickEdit, canManageStructure, normalizedStructureConfig.enabled, normalizedStructureConfig.label, quickStructureGroupOptions, quickWorkCategoryOptionsByFloor, quickTeamOptions]);
 
   const defectQuickColumns = React.useMemo<QuickGridColumn[]>(() => showQuickEdit ? [
     { key: 'structureGroup', label: normalizedStructureConfig.label || 'Khu/Khối', editable: false, width: 145 },
@@ -3734,6 +3762,21 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     if (!canManageStructure) return;
     const dirtyRowKeys = new Set(Array.from(dirtyCellKeys).map((key) => key.split('::')[0]));
     const dirtyRows = rows.filter((row) => dirtyRowKeys.has(row.__rowKey));
+
+    const childLinkRows=dirtyRows.filter(row=>dirtyCellKeys.has(row.__rowKey+'::childCatalogChoice'));
+    let freshCatalog:ProjectChildCatalogItem[]=[];
+    if(childLinkRows.length){
+      if([...dirtyCellKeys].some(key=>!key.endsWith('::childCatalogChoice')))
+        throw Error('Lưu riêng liên kết danh mục; không trộn với tên, ĐVT, khối lượng hoặc công thức.');
+      const uid=getCurrentRealFirebaseUser()?.uid;
+      if(!uid||quickChildCatalog?.uid!==uid||quickChildCatalog.projectId!==currentProjectId)
+        throw Error('Không xác minh được danh mục hiện tại; mở lại bảng.');
+      freshCatalog=await readProjectChildCatalogList(currentProjectId,uid);
+      const live=quickLatestRef.current;
+      if(quickCatalogScopeRef.current.projectId!==currentProjectId||!quickCatalogScopeRef.current.canManageStructure
+         ||live.roomProgressList!==roomProgressList||live.workVolumes!==workVolumes||live.lockedRoomIds!==lockedRoomIds)
+        throw Error('Dự án hoặc dữ liệu phòng đã thay đổi; mở lại bảng.');
+    }
 
     const categoryRows=dirtyRows.filter(row=>dirtyCellKeys.has(row.__rowKey+'::mainCategory'));
     if(categoryRows.some(row=>quickRoomById.get(String(row.__recordId||''))?.workCategory)){
@@ -3862,6 +3905,22 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
           };
           next.subItems = [...(next.subItems || []), sub];
         }
+        if(dirtyCellKeys.has(row.__rowKey+'::childCatalogChoice')){
+          if(!row.__subWritable || lockedRoomIds.has(existing.id) || isRoomQuantityLocked(existing,sub))
+            throw Error('Hạng mục bị khóa hoặc đã nghiệm thu.');
+          const choice=String(row.childCatalogChoice||'');
+          const parent=resolveRoomQuantityGroup(existing,String(row.__category||''),workVolumes,sub).workCategoryId;
+          if(!parent||parent!==row.__catalogParentId)throw Error('Hạng mục chính đã đổi; không thể lưu liên kết cũ.');
+          if(choice){
+            const item=freshCatalog.find(entry=>entry.id===choice&&entry.parentId===parent&&!entry.archived);
+            if(!item)throw Error('Không còn hạng mục con này trong danh mục của hạng mục chính.');
+            const linked=linkStageToCatalog(sub,parent,item,true);
+            sub.childCatalogId=linked.childCatalogId;
+            sub.workCategoryId=parent;
+          }else delete sub.childCatalogId;
+        }
+        if(sub.childCatalogId&&(dirtyCellKeys.has(row.__rowKey+'::subItemName')||dirtyCellKeys.has(row.__rowKey+'::subUnit')))
+          throw Error('Bỏ liên kết danh mục và lưu riêng trước khi đổi tên hoặc ĐVT con.');
         if(dirtyCellKeys.has(row.__rowKey+'::subItemName'))sub.name = name || sub.name;
         const teamName = String(row.subTeamName || '').trim();
         const team = quickTeamByName.get(teamName.toLocaleLowerCase('vi-VN'));
@@ -3896,6 +3955,18 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     const changingUnits=dirtyRows.some(row=>dirtyCellKeys.has(row.__rowKey+'::subUnit'));
     const confirmed = await confirmAsync(`Lưu thay đổi cho ${changedRooms.length} Căn / Phòng${floorChangeCount ? ` và ${floorChangeCount} Tầng/Khu-Khối` : ''}? floorId, ID Căn, highlight, Defect và lịch sử được giữ nguyên.${changingUnits?' Đổi đơn vị không tự quy đổi khối lượng; công thức cũ chuyển nhập tay nếu không nhập công thức mới.':''}`);
     if (!confirmed) return false;
+    if(childLinkRows.some(row=>!!row.childCatalogChoice)){
+      const uid=getCurrentRealFirebaseUser()?.uid;
+      if(!uid||uid!==quickChildCatalog?.uid)throw Error('Phiên đăng nhập đã thay đổi.');
+      const verified=await readProjectChildCatalogList(currentProjectId,uid);
+      for(const row of childLinkRows){
+        if(!row.childCatalogChoice)continue;
+        const old=freshCatalog.find(item=>item.id===row.childCatalogChoice&&item.parentId===row.__catalogParentId);
+        const next=verified.find(item=>item.id===row.childCatalogChoice&&item.parentId===row.__catalogParentId&&!item.archived);
+        if(!old||!next||old.revision!==next.revision)throw Error('Danh mục vừa đổi. Mở lại bảng trước khi lưu.');
+      }
+    }
+    if(childLinkRows.length&&quickCatalogScopeRef.current.projectId!==currentProjectId)throw Error('Dự án đã thay đổi.');
     const live=quickLatestRef.current;
     if(!live.canManageStructure||live.roomProgressList!==roomProgressList||live.floorPlans!==floorPlans||live.workVolumes!==workVolumes||live.lockedRoomIds!==lockedRoomIds||quickStructureToken(live.normalizedStructureConfig)!==quickStructureToken(normalizedStructureConfig))throw Error('Dữ liệu/quyền đã thay đổi trong lúc xác nhận. Mở lại bảng và kiểm tra.');
 

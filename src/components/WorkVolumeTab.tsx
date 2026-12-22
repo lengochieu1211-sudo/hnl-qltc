@@ -1,3 +1,5 @@
+import { ProjectChildRateQuickGrid } from './ProjectChildRateQuickGrid';
+import { ProjectChildCatalogPanel } from './ProjectChildCatalogPanel';
 import { TableRowNumberHeader, TableRowNumberCell } from './TableRowNumber';
 import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import { ExpressionDisplayInput } from './ExpressionDisplayInput';
@@ -90,6 +92,9 @@ interface WorkVolumeTabProps {
   structureConfig: ProjectStructureConfig;
   projectName?: string;
   currentProjectId?: string;
+  catalogAdminEnabled?: boolean;
+  onCatalogRatesChanged?: () => void;
+  onOpenCatalogLegacyRates?: (parentId:string) => void;
   userRole?: UserRole;
   onAddWorkVolume: (item: Omit<WorkVolume, 'id'>) => void;
   onSaveWorkVolume?: (item: Omit<WorkVolume, 'id'> & { id?: string }) => void;
@@ -117,6 +122,9 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
   structureConfig,
   projectName,
   currentProjectId,
+  catalogAdminEnabled = false,
+  onCatalogRatesChanged,
+  onOpenCatalogLegacyRates,
   userRole,
   onAddWorkVolume,
   onSaveWorkVolume,
@@ -134,6 +142,12 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
   canRedo,
 }) => {
   const { t } = useLanguage();
+  const [volumeQuickTab,setVolumeQuickTab]=useState('volume');
+  const [catalogParent,setCatalogParent]=useState<WorkVolume>();
+  useEffect(()=>setCatalogParent(undefined),[currentProjectId,isActive]);
+  const catalogEntry=(item:WorkVolume)=>currentProjectId&&<button type="button"
+    className="mt-1 rounded border border-indigo-200 px-2 py-1 text-xs font-semibold text-indigo-700"
+    onClick={event=>{event.stopPropagation();setCatalogParent(item);}}>Danh mục hạng mục con</button>;
   const effectiveRole = userRole || getCurrentUserRole();
   const hasFinancialAccess = canViewFinancials(effectiveRole);
   const hasStructureManageAccess = canManageWorkVolumeStructure(effectiveRole);
@@ -1128,7 +1142,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
             <DataManagementMenu
               fillMobile
               triggerLabel="Quản lý dữ liệu"
-              onQuickEdit={quickEditEnabled ? (() => setShowQuickEdit(true)) : undefined}
+              onQuickEdit={quickEditEnabled ? (() => {setVolumeQuickTab('volume');setShowQuickEdit(true);}) : undefined}
               onExportEdit={() => import('../utils/excelExport').then(({ exportWorkVolumesTemplate }) => exportWorkVolumesTemplate(workVolumes, projectName, hasFinancialAccess))}
               onImportFile={hasStructureManageAccess ? handleImportExcelWorkVolumes : undefined}
               onDownloadTemplate={() => import('../utils/excelExport').then(({ exportWorkVolumesTemplate }) => exportWorkVolumesTemplate([], projectName, hasFinancialAccess))}
@@ -1344,7 +1358,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                 return <tr key={item.id} data-hnl-volume-catalog-row={item.id} className={`border-t border-slate-100 align-top ${selected ? 'bg-indigo-50' : 'bg-white'}`} {...volumeDragProps(item)}>
                   <TableRowNumberCell index={index} selected={selected}/>
                   {hasStructureManageAccess && <td className="px-2 py-1.5 text-center">{renderVolumeSelection(item)}</td>}
-                  <td className="max-w-64 px-2 py-1.5 font-semibold text-slate-900 break-words">{item.title}<div className="mt-0.5 text-[10px] font-normal text-slate-500">{item.category || 'Chung'}{item.subItems?.length ? ' · '+item.subItems.join(', ') : ''}</div>{renderVolumeOrder(item,index)}</td>
+                  <td className="max-w-64 px-2 py-1.5 font-semibold text-slate-900 break-words">{item.title}<div className="mt-0.5 text-[10px] font-normal text-slate-500">{item.category || 'Chung'}{item.subItems?.length ? ' · '+item.subItems.join(', ') : ''}</div>{renderVolumeOrder(item,index)}{catalogEntry(item)}</td>
                   <td className="max-w-40 px-2 py-1.5 break-words">{item.floor}</td>
                   <td className="px-2 py-1.5 whitespace-nowrap">{item.unit}</td>
                   <td data-hnl-volume-planned className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">{formatDecimal(item.planned)}</td>
@@ -1375,6 +1389,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                     <span>TH: <strong data-hnl-volume-actual className="text-slate-900">{formatDecimal(item.actual)}</strong> {item.unit}</span>
                     <span data-hnl-volume-remaining>{renderVolumeRemaining(item,true)}</span>
                   </div>
+                  {catalogEntry(item)}
                   {item.subItems?.length ? <div className="break-words text-[10px] text-slate-500">Hạng mục con: {item.subItems.join(', ')}</div> : null}
                   <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-1.5">
                     {hasFinancialAccess && <span className="text-[10px] text-slate-600">Đơn giá: {formatVND(item.unitPrice)} · Thành tiền: {formatVND((item.actual ?? 0) * (item.unitPrice ?? 0))}</span>}
@@ -1493,6 +1508,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                       </div>
                     </div>
 
+                    {catalogEntry(item)}
                     {/* Sub-items pulled from apartments */}
                     {item.subItems && item.subItems.length > 0 && (
                       <div className="flex flex-wrap gap-1 pt-1 border-t border-slate-100">
@@ -1571,8 +1587,13 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
       </React.Suspense>}
 
       {quickEditEnabled && showQuickEdit && <React.Suspense fallback={null}>
-      <LazyQuickEditGridModal
+      {volumeQuickTab==='catalog-rates' && catalogAdminEnabled && hasStructureManageAccess && hasFinancialAccess && currentProjectId
+        ? <ProjectChildRateQuickGrid projectId={currentProjectId} workVolumes={workVolumes}
+            onTabChange={setVolumeQuickTab} onRatesChanged={onCatalogRatesChanged} onClose={()=>setShowQuickEdit(false)} />
+        : <LazyQuickEditGridModal
         open={showQuickEdit}
+        tabs={catalogAdminEnabled&&hasStructureManageAccess&&hasFinancialAccess?[{key:'volume',label:'Khối lượng'},{key:'catalog-rates',label:'Đơn giá hạng mục con'}]:undefined}
+        activeTab="volume" onTabChange={setVolumeQuickTab}
         title="Bảng chỉnh nhanh · Khối lượng"
         subtitle="Khu/Khối tự đồng bộ từ các tầng đã gán. KL đã làm là dữ liệu thực tế chỉ đọc."
         columns={quickEditColumns}
@@ -1596,7 +1617,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
         })}
         onClose={() => setShowQuickEdit(false)}
         onSave={saveQuickEditRows}
-      />
+      />}
       </React.Suspense>}
 
       {/* Add / Edit Work Volume Modal */}
@@ -2076,6 +2097,14 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
         </div>
       )}
 
+      {isActive&&currentProjectId&&catalogParent&&<div key={currentProjectId+'|'+(catalogParent.workCategoryId||catalogParent.id)}><ProjectChildCatalogPanel
+        projectId={currentProjectId} parentId={catalogParent.workCategoryId||catalogParent.id}
+        title={catalogParent.title} rooms={roomProgressList} onRatesChanged={onCatalogRatesChanged} canEdit={catalogAdminEnabled&&hasStructureManageAccess}
+        onOpenLegacyRates={onOpenCatalogLegacyRates?()=>{
+          onOpenCatalogLegacyRates(catalogParent.workCategoryId||catalogParent.id);
+          setCatalogParent(undefined);
+        }:undefined}
+        onClose={()=>setCatalogParent(undefined)} /></div>}
     </div>
   );
 };

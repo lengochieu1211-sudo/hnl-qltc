@@ -1,0 +1,47 @@
+import {subscribeConfirm} from '../src/utils/confirmAsync';
+import {ProjectTeamRateSheet} from '../src/components/ProjectTeamRateSheet';
+import {RoomHighlightModal} from '../src/components/RoomHighlightModal';
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {WorkVolumeTab} from '../src/components/WorkVolumeTab';
+import '../src/index.css';
+import '../src/styles/desktopWorkspace.css';
+import '../src/styles/desktopWorkspaceDeep.css';
+import '../src/styles/desktopWorkspaceCompact.css';
+const viewer=new URL(location.href).searchParams.get('role')==='VIEWER';
+const noop=()=>{throw Error('Unexpected work-volume write');};
+const main={id:'PARENT',workCategoryId:'PARENT',title:'Mẫu nhóm khung',floor:'Tầng 1',category:'Vách',unit:'m²',planned:10,actual:0,unitPrice:0,status:'Chưa thi công'};
+const picked=new URL(location.href).searchParams.get('room');
+if(new URL(location.href).searchParams.has('room-grid')){
+ const {FloorPlanDefectTab}=await import('../src/components/FloorPlanDefectTab');
+ const stop=subscribeConfirm(req=>{if(req)queueMicrotask(()=>req.resolve(true));});
+ const seed:any={id:'quick-room',floorId:'F1',floorName:'Tầng 1',roomName:'Căn nhanh',workCategory:'Mẫu nhóm khung',workCategoryId:'PARENT',workVolume:10,categoryVolumes:{'Mẫu nhóm khung':10},volumeUnit:'m²',x:10,y:10,width:20,height:20,updatedAt:1,quantityFormulaSettings:{'sub:quick-stage':{expression:'5*3',auto:false,categoryKey:'id:PARENT',unit:'m²',value:15}},subItems:[{id:'quick-stage',name:'Khung mẫu',category:'Mẫu nhóm khung',workCategoryId:'PARENT',workVolume:15,volumeUnit:'m²',status:'Đang làm',inspectionStatus:'Chưa nghiệm thu'}]};
+ const floor:any={id:'F1',floorName:'Tầng 1',imageUrl:'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/>'),uploadedAt:'2026-11-30'};
+ function R(){const [room,setRoom]=React.useState(()=>JSON.parse(sessionStorage.getItem('test-room')||JSON.stringify(seed)));
+ return <FloorPlanDefectTab projectId="p-catalog" isActive roleResolved userRole="ADMIN" quickEditEnabled floorPlans={[floor]} structureConfig={{enabled:false,label:'Khu',groups:[],defaultGroupId:''}} roomProgressList={[room]} defects={[]} workVolumes={[{...main,floorId:'F1'} as any]} onAddFloorPlan={noop} onUpdateFloorPlan={noop} onAddDefect={noop} onUpdateDefectStatus={noop} onDeleteDefect={noop} onSaveRoomProgress={noop} onDeleteRoomProgress={noop} onBatchSaveRooms={rows=>{if(rows.length!==1)throw Error('Unexpected room count');sessionStorage.setItem('test-room',JSON.stringify(rows[0]));setRoom(rows[0]);}}/>;}
+ createRoot(document.getElementById('root')!).render(<R/>);
+ } else if(picked){
+ const room:any={id:picked,floorId:'F1',floorName:'Tầng 1',roomName:'Căn '+picked,workCategory:'Mẫu nhóm khung',
+   workCategoryId:'PARENT',workVolume:10,categoryVolumes:{'Mẫu nhóm khung':10},volumeUnit:'m²',
+   x:10,y:10,width:20,height:20,frameStatus:'Đang làm',boardStatus:'Chưa làm',inspectionStatus:'Chưa nghiệm thu',
+   updatedAt:1,subItems:[{id:'stage-'+picked,name:'Khung mẫu',category:'Mẫu nhóm khung',workCategoryId:'PARENT',status:'Đang làm',
+    inspectionStatus:'Chưa nghiệm thu',workVolume:15,volumeUnit:'m²'}]};
+ createRoot(document.getElementById('root')!).render(<RoomHighlightModal isOpen onClose={()=>{}} catalogProjectId="p-catalog"
+  floorId="F1" floorName="Tầng 1" roomItem={room} childSuggestionRooms={[room]} workVolumes={[{...main,floorId:'F1'} as any]}
+  onSaveRoom={(payload)=>{document.body.dataset.saved=JSON.stringify(payload);}} onDeleteRoom={noop}/>);
+ } else {
+ function View(){
+ const [legacy,setLegacy]=React.useState('');
+ const stages:any=[{id:'legacy-stage',name:'Giá cũ mẫu',category:'Mẫu nhóm khung',workCategoryId:'PARENT',status:'Đang làm',workVolume:15,volumeUnit:'m²'},
+ {id:'other-stage',name:'Ngoài nhóm mẫu',category:'Nhóm khác',workCategoryId:'OTHER',status:'Đang làm',workVolume:10,volumeUnit:'m²'}];
+ const floor:any={id:'F1',floorName:'Tầng 1'};
+ const parents:any=[{...main,floorId:'F1'},{...main,id:'OTHER',workCategoryId:'OTHER',title:'Nhóm khác',floorId:'F1'}];
+ const rooms:any=[{id:'legacy-room',floorId:'F1',floorName:'Tầng 1',roomName:'Căn lịch sử',workCategory:'Mẫu nhóm khung',workCategoryId:'PARENT',
+ workVolume:15,volumeUnit:'m²',categoryVolumes:{'Mẫu nhóm khung':15,'Nhóm khác':10},subItems:stages}];
+ return <>
+ <WorkVolumeTab workVolumes={[parents[0]]} floorPlans={[floor]} roomProgressList={rooms} structureConfig={{enabled:false,label:'Khu',groups:[],defaultGroupId:''}} currentProjectId="p-catalog" userRole={viewer?'VIEWER':'ADMIN'} catalogAdminEnabled={!viewer} onOpenCatalogLegacyRates={!viewer?setLegacy:undefined} onAddWorkVolume={noop} onUpdateActualVolume={noop} onDeleteWorkVolume={noop}/>
+ {legacy&&<ProjectTeamRateSheet projectId="p-catalog" uid="owner" projectName="Mẫu" floorPlans={[floor]} rooms={rooms} workVolumes={parents} parentFilterId={legacy} onClose={()=>setLegacy('')}/>}
+ </>;
+ }
+ createRoot(document.getElementById('root')!).render(<View/>);
+ }

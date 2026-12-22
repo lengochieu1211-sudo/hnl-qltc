@@ -23,7 +23,7 @@ import { parseLegacyTimestamp, formatDateTime, toLocalDateInputValue } from './u
 import { AppLockOverlay } from './components/AppLockOverlay';
 import { AppAuthGate } from './components/AppAuthGate';
 import { SecurityModal } from './components/SecurityModal';
-import { getStoredPinLockConfig, applyRemotePinReset, logAuditAction, getCurrentUserRole, setCurrentUserRole, UserRole, canEditProjectData, canManageProjects, canManageWorkVolumeStructure, canManageFloorPlanStructure, canManageMaterialNorms, canManageTeams, canManageChecklistStructure, canDeleteBusinessData, canDeleteCrewRecord, canManageBackups, canUseGlobalUndoRedo, canEditWarehouseData, canEditDefectData, canEditChecklistData, canEditCrewData, canImportData } from './utils/securityUtils';
+import { getStoredPinLockConfig, applyRemotePinReset, logAuditAction, getCurrentUserRole, setCurrentUserRole, UserRole, canEditProjectData, canManageProjects, canManageWorkVolumeStructure, canViewFinancials, canManageFloorPlanStructure, canManageMaterialNorms, canManageTeams, canManageChecklistStructure, canDeleteBusinessData, canDeleteCrewRecord, canManageBackups, canUseGlobalUndoRedo, canEditWarehouseData, canEditDefectData, canEditChecklistData, canEditCrewData, canImportData } from './utils/securityUtils';
 import { cacheVerifiedProjectRole, getCachedVerifiedProjectRole, getRememberedVerifiedAuthIdentity, rememberVerifiedAuthIdentity } from './utils/offlineAccess';
 import { loadVerifiedOfflineBusinessSnapshot, saveVerifiedOfflineBusinessSnapshot } from './lib/verifiedOfflineBusinessSnapshot';
 import { applyVerifiedOfflineWorkingDelta, buildVerifiedOfflineWorkingDelta, clearVerifiedOfflineWorkingDelta, loadVerifiedOfflineWorkingDelta, saveVerifiedOfflineWorkingDelta } from './lib/verifiedOfflineWorkingState';
@@ -685,12 +685,12 @@ function AuthenticatedApp() {
   // an explicit online Import writes it through the Firestore validation path.
   const [businessDataSource, setBusinessDataSource] = useState<'cloud' | 'firestore-cache' | 'verified-offline-snapshot' | 'legacy-migration-fallback' | 'empty'>('empty');
   const [isExportPdfOpen, setIsExportPdfOpen] = useState(false);
-  const [teamRateSheetScope, setTeamRateSheetScope] = useState('');
   const [teamRateRefreshKey,setTeamRateRefreshKey] = useState(0);
+  const [legacyCatalogRateParent,setLegacyCatalogRateParent] = useState<{scope:string;parentId:string}>();
+  useEffect(()=>setLegacyCatalogRateParent(undefined),[activeProjectId]);
   const [paymentHistoryScope,setPaymentHistoryScope]=useState<{key:string;editing:boolean}|null>(null);
 
   const teamRateAccessRef = useRef('');
-  useEffect(() => { setTeamRateSheetScope(''); }, [activeProjectId]);
   const [isMaterialNormOpen, setIsMaterialNormOpen] = useState(false);
   const [materialNormInitialTab, setMaterialNormInitialTab] = useState<'material' | 'equipment'>('material');
   const [materialNormInitialTarget, setMaterialNormInitialTarget] = useState<{ name: string; unit: string } | undefined>();
@@ -8540,7 +8540,6 @@ function AuthenticatedApp() {
     && projectRoleSource === 'cloud' && teamRateUid && activeProjectId
     ? JSON.stringify([activeProjectId,teamRateUid]) : '';
   teamRateAccessRef.current = teamRateScope;
-  const openTeamRateSheet = teamRateScope ? () => setTeamRateSheetScope(teamRateScope) : undefined;
   const renderTeamRateRestore = teamRateScope ? () => (
     <React.Suspense fallback={<p role="status" className="text-xs">Đang mở khôi phục đơn giá…</p>}>
       <ProjectTeamRateSheet key={teamRateScope} projectId={activeProjectId} uid={teamRateUid} projectName={projectName}
@@ -8558,7 +8557,23 @@ function AuthenticatedApp() {
     if (!scopeStillActive()) throw new DOMException('Dự án hoặc quyền truy cập đã đổi', 'AbortError');
     const rates = await readProjectTeamRates(activeProjectId,teamRateUid);
     if (!scopeStillActive()) throw new DOMException('Dự án hoặc quyền truy cập đã đổi', 'AbortError');
-    return selectTeamRates(rates,collectTeamRateItems(getProjectTeamRateItems(roomProgressList,computedWorkVolumes,floorPlans)));
+    const output=new Map(selectTeamRates(rates,collectTeamRateItems(getProjectTeamRateItems(roomProgressList,computedWorkVolumes,floorPlans))));
+    const linkedParents=[...new Set<string>(roomProgressList.flatMap(room=>room.deletedAt?[]:(room.subItems||[])
+      .filter(stage=>stage.childCatalogId&&stage.workCategoryId).map(stage=>stage.workCategoryId!)))];
+    if(linkedParents.length){
+      const {readProjectChildCatalog,readProjectChildCatalogRates}=await import('./lib/projectChildCatalogStore');
+      const {currentChildCatalogRate,childCatalogPaymentRateKey}=await import('./utils/projectChildCatalog');
+      for(const parent of linkedParents){
+        if (!scopeStillActive()) throw new DOMException('Dự án hoặc quyền truy cập đã đổi', 'AbortError');
+        const [items,prices]=await Promise.all([readProjectChildCatalog(activeProjectId,teamRateUid,parent),readProjectChildCatalogRates(activeProjectId,teamRateUid,parent)]);
+        if (!scopeStillActive()) throw new DOMException('Dự án hoặc quyền truy cập đã đổi', 'AbortError');
+        for(const item of items){
+          const price=currentChildCatalogRate(item,prices);
+          if(price?.amount!=null)output.set(childCatalogPaymentRateKey(item.parentId,item.id,item.unit),price.amount);
+        }
+      }
+    }
+    return output;
   } : undefined;
 
   return (
@@ -8904,6 +8919,9 @@ function AuthenticatedApp() {
               currentProjectId={activeProjectId}
               userRole={currentUserRole}
               onAddWorkVolume={handleAddWorkVolume}
+              catalogAdminEnabled={isProjectRoleResolved && projectRoleAllowed && projectRoleSource === 'cloud' && canManageWorkVolumeStructure(currentUserRole) && canViewFinancials(currentUserRole)}
+              onCatalogRatesChanged={()=>setTeamRateRefreshKey(k=>k+1)}
+              onOpenCatalogLegacyRates={teamRateScope ? parentId=>setLegacyCatalogRateParent({scope:teamRateScope,parentId}) : undefined}
               onSaveWorkVolume={handleSaveWorkVolume}
               onImportWorkVolumes={handleImportWorkVolumes}
               onReorderWorkVolumes={handleReorderWorkVolumes}
@@ -9038,11 +9056,6 @@ function AuthenticatedApp() {
               userRole={currentUserRole}
               roleResolved={isProjectRoleResolved}
               currentUserUid={getCurrentRealFirebaseUser()?.uid || ''}
-              onOpenTeamRateSheet={openTeamRateSheet}
-              renderTeamRateQuick={teamRateScope ? controls=><ProjectTeamRateSheet key={teamRateScope+'-quick'} projectId={activeProjectId} uid={teamRateUid} projectName={projectName}
-                rooms={roomProgressList} floorPlans={floorPlans} workVolumes={computedWorkVolumes} quickEdit={controls} onClose={controls.onClose}
-                canAccess={()=>teamRateAccessRef.current===teamRateScope&&activeProjectIdRef.current===activeProjectId&&getCurrentRealFirebaseUser()?.uid===teamRateUid}
-                onRatesChanged={()=>setTeamRateRefreshKey(k=>k+1)}/> : undefined}
               loadTeamPaymentRates={loadTeamPaymentRates}
               teamRateRefreshKey={teamRateRefreshKey}
               teamAdvanceDrafts={teamAdvanceDrafts}
@@ -9432,11 +9445,15 @@ function AuthenticatedApp() {
           </React.Suspense>
         )}
 
-        {teamRateScope && teamRateSheetScope === teamRateScope && (
+        {teamRateScope && legacyCatalogRateParent?.scope === teamRateScope && (
           <React.Suspense fallback={null}>
-            <ProjectTeamRateSheet key={teamRateScope} projectId={activeProjectId} uid={teamRateUid} projectName={projectName}
+            <ProjectTeamRateSheet key={teamRateScope+'|legacy|'+legacyCatalogRateParent.parentId}
+              projectId={activeProjectId} uid={teamRateUid} projectName={projectName}
               rooms={roomProgressList} floorPlans={floorPlans} workVolumes={computedWorkVolumes}
-              onClose={() => {setTeamRateSheetScope('');setTeamRateRefreshKey(k=>k+1);}} />
+              parentFilterId={legacyCatalogRateParent.parentId}
+              canAccess={()=>teamRateAccessRef.current===teamRateScope&&activeProjectIdRef.current===activeProjectId&&getCurrentRealFirebaseUser()?.uid===teamRateUid}
+              onRatesChanged={()=>setTeamRateRefreshKey(k=>k+1)}
+              onClose={()=>setLegacyCatalogRateParent(undefined)} />
           </React.Suspense>
         )}
 

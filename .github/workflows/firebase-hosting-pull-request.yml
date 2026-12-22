@@ -12,7 +12,8 @@ jobs:
     # preview remains optional: when no separate DEV project is configured this
     # job is skipped instead of making every PR red. If configured, the isolation
     # gate below still refuses the production project.
-    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && vars.HNL_QLTC_DEV_PROJECT_ID != '' }}
+    # This exact rules-changing catalog PR runs on emulator only; do not apply live DEV rules on PR open.
+    if: ${{ github.head_ref != 'qa/dev-child-catalog-20261222' && github.event.pull_request.head.repo.full_name == github.repository && vars.HNL_QLTC_DEV_PROJECT_ID != '' }}
     runs-on: ubuntu-latest
     env:
       VITE_APP_ENV: DEV
