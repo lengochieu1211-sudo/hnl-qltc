@@ -1,13 +1,26 @@
+import { evaluateInputArithmetic, isInputArithmetic } from './inputArithmetic.ts';
+
 export type TeamAdvanceDraft = { period: string; amounts: Readonly<Record<string, number>>; cells?: Readonly<Record<string, TeamPaymentCellValues>>; history?: Readonly<Record<string, TeamPaymentHistory>> };
 export type TeamAdvanceInput = { period: string; amount?: number };
 export const isAdvanceAmount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 9_999_999_999_999;
 
-export function parseAdvanceAmount(raw: string, preset: 'dot_comma'|'comma_dot' = 'dot_comma'): number | null {
-  const input = raw.trim();
-  const grouped = preset==='comma_dot' ? /^\d{1,3}(?:,\d{3})+$/ : /^\d{1,3}(?:\.\d{3})+$/;
-  if (!/^\d+$/.test(input) && !grouped.test(input)) return null;
-  const value = Number(input.replace(preset==='comma_dot' ? /,/g : /\./g,''));
+type InputNumberPreset = 'dot_comma'|'comma_dot';
+
+function parsePaymentNumberToken(input: string, preset: InputNumberPreset, fractional = true): number | null {
+  const en=preset==='comma_dot';
+  const whole=en?/^(?:\d+|\d{1,3}(?:,\d{3})+)$/ : /^(?:\d+|\d{1,3}(?:\.\d{3})+)$/;
+  const decimal=en?/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/ : /^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/;
+  if (!(fractional ? decimal : whole).test(input)) return null;
+  const value=Number(en?input.replace(/,/g,''):input.replace(/\./g,'').replace(',','.'));
+  return Number.isFinite(value) && value <= 9_999_999_999_999 ? value : null;
+}
+
+export function parseAdvanceAmount(raw: string, preset: InputNumberPreset = 'dot_comma'): number | null {
+  const input=raw.trim();
+  const value=isInputArithmetic(input)
+    ? evaluateInputArithmetic(input, token=>parsePaymentNumberToken(token,preset))
+    : parsePaymentNumberToken(input,preset,false);
   return isAdvanceAmount(value) ? value : null;
 }
 
@@ -34,10 +47,11 @@ export function parsePaymentCell(raw:string, type:TeamPaymentCellType, preset:'d
     return value!==null?{ok:true as const,value}:{ok:false as const};
   }
   if(type==='percent')clean=clean.replace(/%$/,'').trim();
-  const en=preset==='comma_dot';
-  const pattern=en?/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/:/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/;
-  if(!pattern.test(clean))return {ok:false as const};
-  const number=Number(en?clean.replace(/,/g,''):clean.replace(/\./g,'').replace(',','.'));
+  const parsed=isInputArithmetic(clean)
+    ? evaluateInputArithmetic(clean, token=>parsePaymentNumberToken(token,preset))
+    : parsePaymentNumberToken(clean,preset);
+  if(parsed===null || parsed<0 || parsed>(type==='percent'?100:9_999_999_999))return {ok:false as const};
+  const number=Number(parsed.toFixed(2));
   const value=type==='percent'?number/100:number;
   return isPaymentCellValue(value,type)?{ok:true as const,value}:{ok:false as const};
 }
