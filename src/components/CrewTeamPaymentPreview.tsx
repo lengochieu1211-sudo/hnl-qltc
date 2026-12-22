@@ -184,7 +184,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
 
                 const editable=report.editable.get(columns[c]+(i+1));
                 const isEditing=Boolean(editable&&cellEdit?.cell.key===editable.key);
-                const style=`${cell} ${c>=3?'whitespace-nowrap text-right tabular-nums':''} ${editable?'bg-amber-50':''} ${kind==='detail'&&c===1?'pl-5 text-slate-700':''}`;
+                const style=`${cell} ${c===0?'text-center align-middle tabular-nums':c>=3?'whitespace-nowrap text-right tabular-nums':''} ${editable?'bg-amber-50':''} ${kind==='detail'&&c===1?'pl-5 text-slate-700':''}`;
                 const title=kind==='summaryInput'?'Đã ứng kỳ trước (VNĐ)':String(report.rows[report.headerRow-1][c]);
                 const content=editable&&isEditing&&cellEdit ? <div className="flex min-w-[110px] items-center">
                   <input autoFocus data-hnl-payment-edit-input aria-label={'Sửa '+title} aria-invalid={cellEdit.error}

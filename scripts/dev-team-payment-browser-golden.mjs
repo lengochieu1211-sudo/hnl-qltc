@@ -372,6 +372,7 @@ try{
   }
   await page.setViewportSize({width:1440,height:900});
   pass('All payment column titles are horizontally and vertically centered', await grid.locator('thead th').evaluateAll(cells=>cells.length===9&&cells.every(el=>{const css=getComputedStyle(el);return css.textAlign==='center'&&css.verticalAlign==='middle';})),true);
+  pass('Payment serial numbers are centered even when descriptions wrap', await grid.locator('tbody [data-hnl-payment-preview-col="A"]').evaluateAll(cells=>cells.some(el=>el.textContent.trim())&&cells.every(el=>{const css=getComputedStyle(el);return css.textAlign==='center'&&css.verticalAlign==='middle';})),true);
   const advanceCell=grid.locator('[data-hnl-payment-preview-kind="summaryInput"] [data-hnl-payment-preview-col="G"]');
   const advanceButton=advanceCell.locator('[data-hnl-payment-cell]');
   const paymentCell=grid.locator('[data-hnl-payment-preview-kind="summaryFinal"] [data-hnl-payment-preview-col="G"]');
