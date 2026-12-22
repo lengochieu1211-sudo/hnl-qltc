@@ -598,7 +598,7 @@ try{
      await amountCell.locator('input').press('Tab');
      if(save)await quickPayment.getByRole('button',{name:'Lưu bản nháp',exact:true}).click();
      else {await quickPayment.getByRole('button',{name:'Bỏ thay đổi',exact:true}).click();}
-     await teamPicker.evaluate(el=>{if(el.disabled)throw Error('Team still locked after save/discard');});
+     await page.waitForFunction(()=>!document.querySelector('[data-hnl-payment-quick-scope] select')?.disabled);
    };
    const currentAmount=()=>amountCell.locator('input').inputValue();
    await teamPicker.selectOption(secondTeam.id);

@@ -2816,7 +2816,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                   <DataManagementMenu
                     fillMobile
                     triggerLabel="Quản lý dữ liệu"
-                    onQuickEdit={quickEditEnabled ? (() => { setQuickEditMode('teams'); setShowQuickEdit(true); }) : undefined}
+                    onQuickEdit={quickEditEnabled ? (() => { setQuickPaymentTeamId(''); setQuickPaymentPeriod(''); setQuickEditMode('teams'); setShowQuickEdit(true); }) : undefined}
                     onExportEdit={() => handleExportTeamsTemplate(false)}
                     onImportFile={canImportTeams ? handleImportExcelTeams : undefined}
                     onDownloadTemplate={() => handleExportTeamsTemplate(true)}
