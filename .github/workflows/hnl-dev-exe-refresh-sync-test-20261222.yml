@@ -23,9 +23,11 @@ jobs:
         run: |
           if ($env:GITHUB_REF -ne 'refs/heads/qa/dev-exe-refresh-sync-test-20261222') { throw 'Wrong candidate branch' }
           if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Exact SHA mismatch' }
-          if ((git rev-parse HEAD^) -ne 'ee73c875f2ffe0153e77cf1d0d824aa4c4e48210') { throw 'Unexpected candidate base' }
+          $base = 'ee73c875f2ffe0153e77cf1d0d824aa4c4e48210'
+          git merge-base --is-ancestor $base HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Unexpected candidate base' }
           $allowed = @('.github/workflows/hnl-dev-exe-refresh-sync-test-20261222.yml','desktop-wrapper/DesktopWebShellForm.cs','src/App.tsx','src/components/QuickEditGridModal.tsx','src/lib/chatService.ts','src/utils/desktopRefreshGate.ts','scripts/desktop-launcher-golden.mjs','scripts/desktop-refresh-sync-golden.mjs')
-          $actual = @(git diff --name-only HEAD^ HEAD)
+          $actual = @(git diff --name-only $base HEAD)
           if (Compare-Object ($allowed | Sort-Object) ($actual | Sort-Object)) { throw 'Unexpected source files' }
           node scripts/desktop-launcher-golden.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -61,7 +63,7 @@ jobs:
           $text = [regex]::Replace($text, '(Environment\.GetFolderPath\(Environment\.SpecialFolder\.MyDocuments\),\s*)"HNL QLTC"', '$1"HNL QLTC DEV TEST Refresh Sync"')
           $text = $text.Replace('return IsDevBuild() ? "HNL QLTC DEV" : "HNL QLTC";','return IsDevBuild() ? "HNL QLTC DEV TEST Refresh Sync" : "HNL QLTC";')
           if ($text -notmatch 'https://hnl-qltc-dev\.web\.app/\?app=desktop&env=dev' -or $text -match 'https://hnlqltc\.web\.app/') { throw 'DEV URL isolation failed' }
-          if ($text -notmatch 'QLTCAnPhuDEVRefreshSyncQA' -or $text -notmatch 'HNL QLTC DEV TEST Refresh Sync' -or $text -notmatch 'HNL QLTC DEV TEST A') { throw 'TEST profile/workspace/title isolation failed' }
+          if ($text -notmatch 'QLTCAnPhuDEVRefreshSyncQA' -or $text -notmatch 'HNL QLTC DEV TEST Refresh Sync' -or $text -notmatch 'return IsDevBuild\(\) \? "HNL QLTC DEV TEST Refresh Sync"') { throw 'TEST profile/workspace/title isolation failed' }
           if ($text -match 'private const string (HostingHealthUrl|R2HealthUrl|AiHealthUrl) = "https://(hnlqltc\.web\.app|hnl-qltc-r2-gateway\.lengochieu1211\.workers\.dev|hnl-qltc-ai-gateway\.lengochieu1211\.workers\.dev)') { throw 'PROD endpoint remains' }
           [System.IO.File]::WriteAllText((Resolve-Path $path),$text,(New-Object System.Text.UTF8Encoding($true)))
       - name: Build portable single-file DEV TEST EXE
