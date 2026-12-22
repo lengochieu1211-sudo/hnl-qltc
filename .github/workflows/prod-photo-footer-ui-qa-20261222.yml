@@ -1,0 +1,54 @@
+name: PROD scoped full photo and form footer QA
+on:
+  push:
+    branches: [qa/prod-photo-footer-preview-20261222, qa/prod-photo-footer-20261222]
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/prod-photo-footer-ui-qa-20261222.yml
+permissions:
+  contents: read
+jobs:
+  photo-footer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      DEV_AUTO_TEST_ENV: isolated-emulator
+      HNL_QA_RATE_SIZING_DIRECT_FIXTURE: '1'
+      VITE_APP_ENV: DEV
+      VITE_USE_FIREBASE_EMULATORS: 'true'
+      VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+      VITE_FIREBASE_EMULATOR_HOST: 127.0.0.1
+      VITE_RUNTIME_BACKEND: firebase-only
+      VITE_HNL_AI_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Preserve infrastructure and isolate form and fit changes
+        run: |
+          git diff --exit-code HEAD^ HEAD -- .firebaserc firebase.json firebase.prod.json firestore.rules storage.rules cloudflare/ package.json package-lock.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm run typecheck && npm run lint && npx tsx scripts/ui-entry-ux-golden.ts && node --experimental-strip-types scripts/warehouse-photo-golden.mjs && node scripts/team-source-voucher-golden.mjs
+      - run: npm install --no-save --package-lock=false playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/image-viewer-fit-browser.mjs
+      - run: npx -y firebase-tools@14.12.0 emulators:exec --project demo-hnl-qltc-dev --only auth,firestore "node scripts/prod-photo-footer-browser.mjs"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prod-photo-footer-synthetic-evidence
+          path: |
+            runtime-evidence/image-viewer-fit/
+            runtime-evidence/prod-photo-footer/
+          if-no-files-found: warn
