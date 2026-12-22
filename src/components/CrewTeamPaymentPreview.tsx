@@ -140,21 +140,21 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
     {quickOpen&&createPortal(<QuickEditGridModal open title="Bảng chỉnh nhanh Thanh toán" subtitle={team.name+' · '+activePeriod.split('-').reverse().join('/')+' · Chỉ lưu bản nháp'}
       rows={quickRows} columns={quickColumns} canAddRows={false} canDeleteRows={false} requireCanonicalRows mobileKeyboardFriendly
       onClose={()=>setQuickOpen(false)} onSave={saveQuick} saveLabel="Lưu bản nháp"/>,document.body)}
-    <div data-hnl-payment-toolbar style={compactCellEditing?{display:'none'}:undefined} className="space-y-2.5 lg:flex lg:flex-wrap lg:items-end lg:justify-between lg:gap-x-4 lg:gap-y-2 lg:space-y-0 lg:rounded-xl lg:border lg:border-indigo-100 lg:bg-indigo-50 lg:p-3">
-    <div data-hnl-payment-heading className="flex min-w-0 flex-wrap items-start justify-between gap-2 rounded-xl border border-indigo-100 bg-indigo-50 p-3 text-slate-800 lg:flex-nowrap lg:items-end lg:gap-3 lg:border-0 lg:bg-transparent lg:p-0">
-      <div className="min-w-0">
-        <h3 className="text-sm font-bold text-slate-900">Phiếu tạm ứng</h3>
-        <p className="mt-0.5">{team.name} · Tạm tính</p>
+    <div data-hnl-payment-toolbar style={compactCellEditing?{display:'none'}:undefined} className="space-y-2.5 lg:flex lg:flex-nowrap lg:items-center lg:justify-between lg:gap-x-4 lg:gap-y-2 lg:space-y-0 lg:rounded-xl lg:border lg:border-indigo-100 lg:bg-indigo-50 lg:p-3">
+    <div data-hnl-payment-heading className="flex min-w-0 flex-wrap items-start justify-between gap-2 rounded-xl border border-indigo-100 bg-indigo-50 p-3 text-slate-800 lg:flex-1 lg:flex-nowrap lg:items-center lg:gap-4 lg:border-0 lg:bg-transparent lg:p-0">
+      <div className="min-w-0 lg:flex lg:items-center lg:gap-2.5">
+        <h3 className="text-sm font-bold text-slate-900 lg:shrink-0 lg:whitespace-nowrap">Phiếu tạm ứng</h3>
+        <p className="mt-0.5 lg:mt-0 lg:truncate" title={team.name+' · Tạm tính'}>{team.name} · Tạm tính</p>
       </div>
-      <div className="flex flex-wrap items-end justify-end gap-1.5">
+      <div className="flex flex-wrap items-end justify-end gap-1.5 lg:shrink-0 lg:flex-nowrap lg:items-center">
       <button type="button" disabled={Boolean(cellEdit)||loading} className="min-h-11 whitespace-nowrap rounded-lg border border-indigo-200 bg-white px-2.5 text-[13px] font-semibold text-indigo-700 disabled:opacity-50" onClick={()=>setQuickOpen(true)}>Bảng chỉnh nhanh</button>
       <button type="button" disabled={loading} onClick={()=>{setDate(teamRateVietnamDate());setRetry(n=>n+1);}}
         className="min-h-11 shrink-0 whitespace-nowrap rounded-lg border border-indigo-200 bg-white px-3 text-[12px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50">Tải lại giá</button>
       </div>
     </div>
     <div className="flex flex-wrap items-end gap-2 rounded-xl border border-slate-200 bg-white p-3 lg:flex-none lg:gap-x-3 lg:border-0 lg:bg-transparent lg:p-0" data-hnl-payment-advance-editor>
-      <label className="block text-[12px] font-semibold text-slate-700">Kỳ thanh toán
-        <input data-hnl-payment-period className="mt-1 block min-h-10 min-w-0 max-w-full rounded-lg border border-slate-300 px-2 text-[13px]" type="date" value={advanceDraft.period} disabled={Boolean(cellEdit)}
+      <label className="block text-[12px] font-semibold text-slate-700 lg:flex lg:items-center lg:gap-2 lg:whitespace-nowrap"><span>Kỳ thanh toán</span>
+        <input data-hnl-payment-period className="mt-1 block min-h-10 min-w-0 max-w-full rounded-lg border border-slate-300 px-2 text-[13px] lg:mt-0 lg:min-h-11" type="date" value={advanceDraft.period} disabled={Boolean(cellEdit)}
           onChange={e=>{if(isAdvancePeriod(e.target.value))onAdvanceDraftChange({...advanceDraft,period:e.target.value});}}/>
       </label>
     </div>
@@ -167,7 +167,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
       <table className="w-full min-w-[900px] border-collapse text-left text-[12px] sm:text-[13px]" data-hnl-team-payment-preview-table="true">
         <thead className="bg-slate-100 font-bold text-slate-900">
           <tr>{report.rows[report.headerRow-1].slice(0,9).map((value,i)=>
-            <th scope="col" key={columns[i]} className={`border-b border-r border-slate-200 px-2.5 py-2 ${i>=3?'min-w-[80px] text-right':i===1?'w-[31%]':'whitespace-nowrap'}`}>{value}</th>)}</tr>
+            <th scope="col" key={columns[i]} className={`border-b border-r border-slate-200 px-2.5 py-2 text-center align-middle ${i>=3?'min-w-[80px]':i===1?'w-[31%]':'whitespace-nowrap'}`}>{value}</th>)}</tr>
         </thead>
         <tbody className="text-slate-800">
           {report.rows.map((row,i)=>{

@@ -362,13 +362,16 @@ try{
    const box=node=>node.getBoundingClientRect();
    const left=box(el.querySelector('[data-hnl-payment-heading]'));
    const right=box(el.querySelector('[data-hnl-payment-advance-editor]'));
-   return {oneRow:left.right<=right.left&&Math.abs(left.bottom-right.bottom)<=2,stacked:left.bottom<right.top,fit:el.scrollWidth<=el.clientWidth+1};
+   const reload=[...el.querySelectorAll('button')].find(b=>b.textContent.trim()==='Tải lại giá');
+   const centers=[el.querySelector('h3'),el.querySelector('[data-hnl-payment-heading] p'),reload,el.querySelector('label span'),el.querySelector('[data-hnl-payment-period]')].map(node=>{const {top,bottom}=box(node);return (top+bottom)/2;});
+   return {oneRow:left.right<=right.left&&Math.max(...centers)-Math.min(...centers)<=2,stacked:left.bottom<right.top,fit:el.scrollWidth<=el.clientWidth+1};
   });
   for(const width of [1440,1280,1024]){
    await page.setViewportSize({width,height:900});
    pass('Desktop payment header is one row at '+width,await paymentToolbarLayout(),{oneRow:true,stacked:false,fit:true});
   }
   await page.setViewportSize({width:1440,height:900});
+  pass('All payment column titles are horizontally and vertically centered', await grid.locator('thead th').evaluateAll(cells=>cells.length===9&&cells.every(el=>{const css=getComputedStyle(el);return css.textAlign==='center'&&css.verticalAlign==='middle';})),true);
   const advanceCell=grid.locator('[data-hnl-payment-preview-kind="summaryInput"] [data-hnl-payment-preview-col="G"]');
   const advanceButton=advanceCell.locator('[data-hnl-payment-cell]');
   const paymentCell=grid.locator('[data-hnl-payment-preview-kind="summaryFinal"] [data-hnl-payment-preview-col="G"]');
