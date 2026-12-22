@@ -165,6 +165,37 @@ try{
  for(const [row,c,expected] of [[firstDetail(),'H','50%'],[firstDetail(),'D','5'],[item(),'F','125.000'],[extra(),'B','Phát sinh thử'],[extra(),'C','m²'],[extra(),'D','3'],[extra(),'F','20.000'],[extra(),'H','80%'],[advance(),'G','250.000']])
    pass('After reload '+c+' '+expected,(await cell(row,c).innerText()).trim(),expected);
  await page.screenshot({path:dir+'/reloaded-desktop.png'});
+ const resultFile=page.waitForEvent('download',{timeout:60000});
+ await page.locator('[data-hnl-team-statistics-excel]').click();
+ const out=await resultFile;await out.saveAs(dir+'/payment-reloaded.xlsx');
+ const workbook=XLSX.read(fs.readFileSync(dir+'/payment-reloaded.xlsx'),{type:'buffer',cellFormula:true});
+ pass('All original sheets plus payment remain after reload',[workbook.SheetNames.length,workbook.SheetNames.at(-1)],[10,'Thanh Toán']);
+ const ws=workbook.Sheets['Thanh Toán'];
+ const rowFor=(value)=>Number(Object.keys(ws).find(k=>/^B\\d+$/.test(k)&&ws[k].v===value)?.slice(1));
+ const detailRow=rowFor('Tầng QA / QA-R101'),extraRow=rowFor('Phát sinh thử'),itemRow=rowFor('Lắp khung'),advanceRow=rowFor('TỔNG ĐÃ ỨNG KỲ TRƯỚC');
+ pass('Excel after reload contains all persisted edited values',[ws['H'+detailRow].v,ws['D'+detailRow].v,ws['F'+itemRow].v,ws['C'+extraRow].v,ws['D'+extraRow].v,ws['F'+extraRow].v,ws['H'+extraRow].v,ws['G'+advanceRow].v],[0.5,5,125000,'m²',3,20000,0.8,250000]);
+ await page.locator('[data-hnl-team-statistics-close]').click();
+ await page.locator('[data-hnl-crew-directory-data] button').first().click();
+ await page.getByRole('menuitem',{name:'Bảng chỉnh nhanh',exact:true}).click();
+ const quick=page.locator('[data-hnl-pc-v32-window="quick-grid"]');
+ await quick.getByRole('button',{name:'Thanh toán',exact:true}).click();
+ await page.locator('[data-hnl-payment-quick-scope]').getByLabel('Kỳ thanh toán').fill('2026-12-15');
+ await quick.locator('[data-hnl-quick-wrap-label]').first().waitFor();
+ const qr=quick.locator('tbody tr').filter({has:page.locator('[data-hnl-quick-wrap-label]').filter({hasText:'QA-R101'})}).first();
+ for(const [col,value] of [['H','80'],['D','1,5']]){
+   const c=qr.locator('[data-column-key="'+col+'"]');await c.dblclick();await c.locator('input').fill(value);await c.locator('input').press('Tab');
+ }
+ await quick.getByRole('button',{name:/Lưu bản nháp/}).click();
+ for(let i=0;i<100;i++){
+   const rows=await cloudCells();
+   if(rows.some(r=>r.period==='2026-12-15'&&r.kind==='percent'&&r.value===0.8&&r.cellKey.includes('QA-R101'))&&rows.some(r=>r.period==='2026-12-15'&&r.kind==='qty'&&r.value===1.5&&r.cellKey.includes('QA-R101')))break;
+   await wait(100);
+ }
+ let qrCloud=await cloudCells();
+ pass('Quick grid commits same room percent and qty atomically',[qrCloud.find(r=>r.period==='2026-12-15'&&r.kind==='percent'&&r.cellKey.includes('QA-R101'))?.value,qrCloud.find(r=>r.period==='2026-12-15'&&r.kind==='qty'&&r.cellKey.includes('QA-R101'))?.value],[0.8,1.5]);
+ await quick.getByRole('button',{name:'Đóng',exact:true}).click();await quick.waitFor({state:'hidden'});
+ await reopen();await period().fill('2026-12-15');
+ pass('Normal payment table immediately agrees with quick grid',[(await cell(firstDetail(),'H').innerText()).trim(),(await cell(firstDetail(),'D').innerText()).trim()],['80%','1,5']);
  const pc=page;
  const phone=await browser.newContext({viewport:{width:393,height:852}});
  await phone.addInitScript(()=>localStorage.setItem('app_number_format_preset','dot_comma'));
@@ -174,9 +205,15 @@ try{
  await page.locator('[data-hnl-auth-gate="signed-out"]').waitFor({state:'hidden',timeout:60000});
  await page.evaluate(id=>{sessionStorage.setItem('active_project_id',id);localStorage.setItem('active_project_id',id)},pid);await page.reload();
  await reopen();await period().fill('2026-12-15');
- pass('Second phone browser sees saved percent',(await cell(firstDetail(),'H').innerText()).trim(),'50%');
+ pass('Second phone browser sees saved percent',(await cell(firstDetail(),'H').innerText()).trim(),'80%');
  pass('Second phone browser sees saved advance',(await cell(advance(),'G').innerText()).trim(),'250.000');
  await page.screenshot({path:dir+'/synced-phone.png'});
+ await edit(advance(),'G','251000','251.000');
+ const phonePage=page;page=pc;
+ for(let i=0;i<100&&(await cell(advance(),'G').innerText()).trim()!=='251.000';i++)await wait(100);
+ pass('PC sees second-device edit without reload',(await cell(advance(),'G').innerText()).trim(),'251.000');
+ page=phonePage;
+ await edit(advance(),'G','250000','250.000');
  // A second Admin client tries same-cell stale update after the first device committed.
  const conflict=await page.evaluate(async({pid,uid,teamId})=>{
    const m=await import('/src/lib/teamPaymentDraftStore.ts');
@@ -200,6 +237,15 @@ try{
  const deniedWrite=await fetch(root+'/projects/'+pid+'/team_payment_cells/cell-'+'a'.repeat(64),{method:'PATCH',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({fields:{kind:{stringValue:'advance'}}})});
  pass('Viewer cannot write payment cells',deniedWrite.status,403);
  await viewer.close();
+ const editorCtx=await browser.newContext();await editorCtx.route('**/*',r=>{try{return ['localhost','127.0.0.1'].includes(new URL(r.request().url()).hostname)?r.continue():r.abort()}catch{return r.abort()}});
+ page=await editorCtx.newPage();await page.goto(web);
+ const editorToken=await page.evaluate(async()=>{const m=await import('/src/lib/firebaseBase.ts');if(!m.FIREBASE_EMULATOR_ENABLED)throw Error('NOT_EMULATOR');await m.signInWithEmulatorTestAccount('EDITOR');return m.auth.currentUser.getIdToken()});
+ const outsiderRead=await fetch(root+'/projects/'+pid+'/team_payment_cells',{headers:{Authorization:'Bearer '+editorToken}});
+ pass('Nonmember cannot read private payment drafts',outsiderRead.status,403);
+ await seed(docPath('members','editor@hnl.test'),{email:'editor@hnl.test',role:'EDITOR',active:true,assignedAt:Date.now()});
+ const editorRead=await fetch(root+'/projects/'+pid+'/team_payment_cells',{headers:{Authorization:'Bearer '+editorToken}});
+ pass('Project editor cannot read private payment drafts',editorRead.status,403);
+ await editorCtx.close();
  report.status='PASS';
  }catch(e){report.status='FAIL';report.error=String(e?.stack||e);if(page){console.log('SYNTHETIC_UI_DIAGNOSTIC '+(await page.locator('body').innerText().catch(()=>'' )).slice(0,10000));await page.screenshot({path:dir+'/failure.png'}).catch(()=>{});}throw e}
  finally{fs.writeFileSync(dir+'/report.json',JSON.stringify(report,null,2));if(browser)await browser.close();if(server)server.kill('SIGTERM')}
