@@ -68,6 +68,9 @@ namespace QLTCAnPhu
         private bool railToolbarActive, railToolbarBusy, railWebActive;
         private int railLeft, railHeight, railSmokeStep, railRightGutter;
         private int railScrollbarAttempts;
+        private int railSmokeLocalScanCompleted;
+        private string railSmokeLocalScanError;
+        private Size railSmokeOriginalSize;
         private string railClipSignature = string.Empty;
         private Rectangle railGroupBounds = Rectangle.Empty;
         private Color railBackdrop = Color.Empty;
@@ -429,6 +432,10 @@ namespace QLTCAnPhu
             }
 
             webHost.BringToFront();
+            // ShowWebApp also serves the native scan/open and tray entry points.
+            // Raising the WebView HWND must not bury the already-active rail overlay.
+            if (UseRailToolbar && railToolbarActive && toolbarPanel.Parent == contentHost)
+                toolbarPanel.BringToFront();
             SetNavigationState(true);
             if (!webInitializationStarted)
             {
@@ -1167,6 +1174,8 @@ namespace QLTCAnPhu
                     railLeft = left; railHeight = height;
                     LayoutRailToolbar();
                 }
+                else if (enabled && toolbarPanel.Parent == contentHost && contentHost.Controls.GetChildIndex(toolbarPanel) != 0)
+                    toolbarPanel.BringToFront();
                 return;
             }
             rootLayout.SuspendLayout();
@@ -1324,9 +1333,49 @@ namespace QLTCAnPhu
                         SaveRailFixtureSnapshot(marker,"toolbar-scrollbar-clicked.png"); railSmokeStep=7; embeddedRuntime.ResetRailFixtureScroll(); return;
                     }
                     if (int.Parse(fields[11]) > 0) return;
+                    if (!string.IsNullOrEmpty(railSmokeLocalScanError)) throw new InvalidOperationException("LOCAL_SCAN_"+railSmokeLocalScanError);
+                    if (railSmokeStep == 7) {
+                        if (maintenanceRunning != 0) return;
+                        if (localStore == null || !localStore.IsReady) throw new InvalidOperationException("LOCAL_STORE_NOT_READY");
+                        // Workspace is unique for the isolated TEST build, and Exports does
+                        // not enqueue upload preparation. Never touch a real project.
+                        File.WriteAllText(Path.Combine(Program.DesktopPaths.Exports,"rail-ci-scan-proof.txt"),"Synthetic local scan proof only");
+                        syncButton.PerformClick();
+                        if (syncMenu == null || !syncMenu.Visible) throw new InvalidOperationException("LOCAL_SCAN_MENU_OPEN");
+                        var item = syncMenu.Items.Cast<ToolStripItem>().FirstOrDefault(i=>i.Text=="Quét tệp local & mở ứng dụng");
+                        if (item==null) throw new InvalidOperationException("LOCAL_SCAN_MENU_ITEM");
+                        item.PerformClick(); if(syncMenu.Visible)syncMenu.Close(ToolStripDropDownCloseReason.CloseCalled);
+                        AssertNativeToolbarButtons("LOCAL_SCAN_MENU_RETURN");
+                        railSmokeStep=8; return;
+                    }
+                    if (railSmokeStep == 8) {
+                        if (railSmokeLocalScanCompleted<1||maintenanceRunning!=0) return;
+                        SaveRailFixtureSnapshot(marker,"toolbar-local-scan-menu-return.png");
+                        moreButton.PerformClick();
+                        var homeMenu=moreMenu.Items.Cast<ToolStripItem>().OfType<ToolStripMenuItem>().SelectMany(i=>i.DropDownItems.Cast<ToolStripItem>()).FirstOrDefault(i=>i.Text=="Mở màn hình công cụ");
+                        if(homeMenu==null)throw new InvalidOperationException("LOCAL_HOME_MENU_ITEM");
+                        homeMenu.PerformClick(); if(moreMenu.Visible)moreMenu.Close(ToolStripDropDownCloseReason.CloseCalled);
+                        if(railToolbarActive || railWebActive || toolbarPanel.Parent!=rootLayout)throw new InvalidOperationException("LOCAL_HOME_STATE");
+                        AssertNativeToolbarButtons("LOCAL_HOME_SCREEN");
+                        SaveRailFixtureSnapshot(marker,"toolbar-local-home.png");
+                        Button scan=FindButtonByCaption(homeHost,"Quét tệp local & mở ứng dụng");
+                        if(scan==null||!scan.Visible)throw new InvalidOperationException("LOCAL_HOME_SCAN_BUTTON");
+                        railSmokeStep=9; scan.PerformClick(); return;
+                    }
+                    if(railSmokeStep==9){
+                        if(railSmokeLocalScanCompleted<2||maintenanceRunning!=0)return;
+                        AssertNativeToolbarButtons("LOCAL_HOME_SCAN_RETURN");
+                        SaveRailFixtureSnapshot(marker,"toolbar-local-home-return.png");
+                        railSmokeOriginalSize=Size; Size=new Size(Math.Max(MinimumSize.Width,Width-24),Math.Max(MinimumSize.Height,Height-16)); railSmokeStep=10;return;
+                    }
+                    if(railSmokeStep==10){
+                        AssertNativeToolbarButtons("LOCAL_SCAN_RESIZED");
+                        Size=railSmokeOriginalSize;railSmokeStep=11;return;
+                    }
+                    AssertNativeToolbarButtons("LOCAL_SCAN_RESTORED");
                     railSmokeFinished = true;
                     WriteWebViewSmokeMarker("READY|" + Program.GetReleaseTag() +
-                        "|RAIL_LAYOUT_OK|BUTTONS_OK|HIT_OK|COMPACT_OK|MENU_OK|SEAM_ZOOM_OK|DOM_PIXELS_OK|TRANSPARENT_PIXELS_OK|ROUNDED_GROUP_OK|SCROLLBAR_GAP_OK|SCROLLBAR_CLICK_OK|GAP="+clearGap+"|GUTTER="+gutter+"|CSS=" + fields[2] + "|RAIL=" + fields[3]);
+                        "|RAIL_LAYOUT_OK|BUTTONS_OK|HIT_OK|COMPACT_OK|MENU_OK|SEAM_ZOOM_OK|DOM_PIXELS_OK|TRANSPARENT_PIXELS_OK|ROUNDED_GROUP_OK|SCROLLBAR_GAP_OK|SCROLLBAR_CLICK_OK|LOCAL_SCAN_MENU_OK|LOCAL_SCAN_HOME_OK|LOCAL_SCAN_RESIZE_OK|GAP="+clearGap+"|GUTTER="+gutter+"|CSS=" + fields[2] + "|RAIL=" + fields[3]);
                     embeddedRuntime.AllowCiRuntimeProbe();
                 }
             }
@@ -1335,6 +1384,23 @@ namespace QLTCAnPhu
                 railSmokeFinished = true;
                 WriteWebViewSmokeMarker("FAIL|RAIL_TOOLBAR_" + ex.Message);
             }
+        }
+
+        private void AssertNativeToolbarButtons(string stage)
+        {
+            int count=0;
+            foreach(Control button in navPanel.Controls) {
+                if(!button.Visible)continue;count++;
+                Rectangle r=button.RectangleToScreen(button.ClientRectangle);
+                if(WindowFromPoint(new Point(r.Left+r.Width/2,r.Top+r.Height/2))!=button.Handle)throw new InvalidOperationException(stage+"_ZORDER");
+            }
+            if(count!=4)throw new InvalidOperationException(stage+"_COUNT_"+count);
+        }
+
+        private static Button FindButtonByCaption(Control root,string caption)
+        {
+            foreach(Control item in root.Controls){Button b=item as Button;if(b!=null&&b.Text==caption)return b;Button found=FindButtonByCaption(item,caption);if(found!=null)return found;}
+            return null;
         }
 
         private bool VerifyRoundedRailGroupPixels()
@@ -2118,6 +2184,10 @@ namespace QLTCAnPhu
                         {
                             if (IsDisposed || Disposing) return;
                             RefreshSyncStatus();
+                            if (railSmokeRequested && !railSmokeFinished && !showMessage && railSmokeStep>=7) {
+                                if (failure != null || result == null || result.IndexedFiles < 1) railSmokeLocalScanError = failure == null ? "INDEX_EMPTY" : failure.Message;
+                                else railSmokeLocalScanCompleted++;
+                            }
                             if (!showMessage) return;
                             if (failure != null)
                             {

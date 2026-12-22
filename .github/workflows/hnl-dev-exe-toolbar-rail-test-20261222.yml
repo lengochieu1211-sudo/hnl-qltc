@@ -1,7 +1,7 @@
 name: HNL QLTC Windows DEV TEST Option A rail toolbar
 on:
   push:
-    branches: [qa/dev-exe-toolbar-rail-test-20261222]
+    branches: [qa/dev-exe-a7-local-scan-test-20261222]
 permissions:
   contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     env:
-      QLCT_RELEASE_TAG: 6.3.0-dev-toolbar-rail-A7-test
+      QLCT_RELEASE_TAG: 6.3.0-dev-toolbar-rail-A7-local-scan-test
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,9 +21,9 @@ jobs:
       - name: Exact isolated native TEST source
         shell: pwsh
         run: |
-          if ($env:GITHUB_REF -ne 'refs/heads/qa/dev-exe-toolbar-rail-test-20261222') { throw 'Wrong candidate branch' }
+          if ($env:GITHUB_REF -ne 'refs/heads/qa/dev-exe-a7-local-scan-test-20261222') { throw 'Wrong candidate branch' }
           if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Exact SHA mismatch' }
-          if ((git rev-parse HEAD^) -ne '837f23ef628852df1f64ed7c4fdae32b1ae423af') { throw 'Unexpected candidate base' }
+          if ((git rev-parse HEAD^) -ne '0f7649ce4adfa9a9311385f41a45b4d65dd0f42f') { throw 'Unexpected candidate base' }
           $allowed = @('.github/workflows/hnl-dev-exe-toolbar-rail-test-20261222.yml','desktop-wrapper/DesktopWebShellForm.cs','scripts/windows-rail-toolbar-runtime-golden.ps1')
           $actual = @(git diff --name-only HEAD^ HEAD)
           if (Compare-Object ($allowed | Sort-Object) ($actual | Sort-Object)) { throw 'Unexpected source files' }
@@ -39,13 +39,13 @@ jobs:
           $text = $text.Replace('private const string HostingHealthUrl = "https://hnlqltc.web.app/";', 'private const string HostingHealthUrl = "https://hnl-qltc-dev.web.app/";')
           $text = $text.Replace('private const string R2HealthUrl = "https://hnl-qltc-r2-gateway.lengochieu1211.workers.dev/health";', 'private const string R2HealthUrl = "https://hnl-qltc-r2-gateway-dev.lengochieu1211.workers.dev/health";')
           $text = $text.Replace('private const string AiHealthUrl = "https://hnl-qltc-ai-gateway.lengochieu1211.workers.dev/health";', 'private const string AiHealthUrl = "https://hnl-qltc-ai-gateway-dev.lengochieu1211.workers.dev/health";')
-          $text = $text.Replace('"QLTCAnPhu"', '"QLTCAnPhuDEVToolbarRailA"')
-          $text = $text.Replace('                "HNL QLTC"'+[Environment]::NewLine+'            );', '                "HNL QLTC DEV TEST Toolbar A"'+[Environment]::NewLine+'            );')
+          $text = $text.Replace('"QLTCAnPhu"', '"QLTCAnPhuDEVToolbarA7LocalScan"')
+          $text = $text.Replace('                "HNL QLTC"'+[Environment]::NewLine+'            );', '                "HNL QLTC DEV TEST A7 Local Scan"'+[Environment]::NewLine+'            );')
           # Normalize only the exact workspace-root literal even if checkout line endings differ.
-          $text = [regex]::Replace($text, '(Environment\.GetFolderPath\(Environment\.SpecialFolder\.MyDocuments\),\s*)"HNL QLTC"', '$1"HNL QLTC DEV TEST Toolbar A"')
+          $text = [regex]::Replace($text, '(Environment\.GetFolderPath\(Environment\.SpecialFolder\.MyDocuments\),\s*)"HNL QLTC"', '$1"HNL QLTC DEV TEST A7 Local Scan"')
           $text = $text.Replace('return IsDevBuild() ? "HNL QLTC DEV" : "HNL QLTC";','return IsDevBuild() ? "HNL QLTC DEV TEST A" : "HNL QLTC";')
           if ($text -notmatch 'https://hnl-qltc-dev\.web\.app/\?app=desktop&env=dev' -or $text -match 'https://hnlqltc\.web\.app/') { throw 'DEV URL isolation failed' }
-          if ($text -notmatch 'QLTCAnPhuDEVToolbarRailA' -or $text -notmatch 'HNL QLTC DEV TEST Toolbar A' -or $text -notmatch 'HNL QLTC DEV TEST A') { throw 'TEST profile/workspace/title isolation failed' }
+          if ($text -notmatch 'QLTCAnPhuDEVToolbarA7LocalScan' -or $text -notmatch 'HNL QLTC DEV TEST A7 Local Scan' -or $text -notmatch 'HNL QLTC DEV TEST A') { throw 'TEST profile/workspace/title isolation failed' }
           if ($text -match 'private const string (HostingHealthUrl|R2HealthUrl|AiHealthUrl) = "https://(hnlqltc\.web\.app|hnl-qltc-r2-gateway\.lengochieu1211\.workers\.dev|hnl-qltc-ai-gateway\.lengochieu1211\.workers\.dev)') { throw 'PROD endpoint remains' }
           [System.IO.File]::WriteAllText((Resolve-Path $path),$text,(New-Object System.Text.UTF8Encoding($true)))
       - name: Build portable single-file DEV TEST EXE

@@ -17,7 +17,7 @@ $env:HNL_QLTC_WEBVIEW2_PROBE_FILE = $probe
 $process = $null
 try {
   $process = Start-Process -FilePath $launcher -PassThru
-  $deadline = (Get-Date).AddSeconds(47)
+  $deadline = (Get-Date).AddSeconds(65)
   while ((Get-Date) -lt $deadline) {
     if ($process.HasExited) {
       throw "Desktop EXE exited before WebView2 became ready. ExitCode=$($process.ExitCode)"
@@ -34,7 +34,7 @@ try {
   if (-not (Test-Path -LiteralPath $marker)) { throw 'Timed out waiting for embedded WebView2 READY marker.' }
   $final = (Get-Content -Raw -LiteralPath $marker).Trim()
   if (-not $final.StartsWith('READY|')) { throw "Unexpected WebView2 marker: $final" }
-  if ($Channel -ne 'DEV' -or $final -notmatch '\|RAIL_LAYOUT_OK\|BUTTONS_OK\|HIT_OK\|COMPACT_OK\|MENU_OK\|SEAM_ZOOM_OK\|DOM_PIXELS_OK\|TRANSPARENT_PIXELS_OK\|ROUNDED_GROUP_OK\|SCROLLBAR_GAP_OK\|SCROLLBAR_CLICK_OK\|GAP=\d+\|GUTTER=\d+\|CSS=\d+\|RAIL=0\|PID=') { throw "DEV rail toolbar layout or hit-test evidence missing: $final" }
+  if ($Channel -ne 'DEV' -or $final -notmatch '\|RAIL_LAYOUT_OK\|BUTTONS_OK\|HIT_OK\|COMPACT_OK\|MENU_OK\|SEAM_ZOOM_OK\|DOM_PIXELS_OK\|TRANSPARENT_PIXELS_OK\|ROUNDED_GROUP_OK\|SCROLLBAR_GAP_OK\|SCROLLBAR_CLICK_OK\|LOCAL_SCAN_MENU_OK\|LOCAL_SCAN_HOME_OK\|LOCAL_SCAN_RESIZE_OK\|GAP=\d+\|GUTTER=\d+\|CSS=\d+\|RAIL=0\|PID=') { throw "DEV rail toolbar layout or hit-test evidence missing: $final" }
 
   $probeDeadline = (Get-Date).AddSeconds(25)
   $popupReady = $false
