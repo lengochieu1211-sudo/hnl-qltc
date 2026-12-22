@@ -1,4 +1,5 @@
 import { paymentDraftHistory, replayPaymentCell } from './utils/teamPaymentAdvance';
+import { useTeamPaymentDraftSync } from './lib/useTeamPaymentDraftSync';
 import { assertMaterialCatalogDeletionAllowed, localMaterialOrderRows, sameMaterialDeletionTarget } from './lib/materialCatalogDeletion';
 import { materialDeletionError, materialDeletionWarnings } from './utils/materialCatalogDeletion';
 import { mergeMaterialNormUpserts } from './utils/materialNormImportDelta';
@@ -686,7 +687,7 @@ function AuthenticatedApp() {
   const [teamRateSheetScope, setTeamRateSheetScope] = useState('');
   const [teamRateRefreshKey,setTeamRateRefreshKey] = useState(0);
   const [paymentHistoryScope,setPaymentHistoryScope]=useState<{key:string;editing:boolean}|null>(null);
-  const [teamAdvanceDrafts,setTeamAdvanceDrafts] = useState<ReadonlyMap<string,import('./utils/teamPaymentAdvance').TeamAdvanceDraft>>(()=>new Map());
+
   const teamRateAccessRef = useRef('');
   useEffect(() => { setTeamRateSheetScope(''); }, [activeProjectId]);
   const [isMaterialNormOpen, setIsMaterialNormOpen] = useState(false);
@@ -4054,26 +4055,24 @@ function AuthenticatedApp() {
   };
 
   const currentPaymentUserUid=getCurrentRealFirebaseUser()?.uid || '';
+  const paymentCloudScope=isProjectRoleResolved&&projectRoleAllowed&&projectRoleSource==='cloud'&&currentUserRole==='ADMIN'&&activeProjectId&&currentPaymentUserUid ? JSON.stringify([activeProjectId,currentPaymentUserUid]):'';
+  const paymentSync=useTeamPaymentDraftSync(paymentCloudScope);
+  const teamAdvanceDrafts=paymentSync.drafts;
   const paymentHistoryPrefix=JSON.stringify([activeProjectId,currentPaymentUserUid]).slice(0,-1)+',';
   const paymentHistoryActive=Boolean(visibleTab==='crew'&&isProjectRoleResolved&&currentUserRole==='ADMIN'&&currentPaymentUserUid
     &&paymentHistoryScope?.key.startsWith(paymentHistoryPrefix));
   const activePaymentDraft=paymentHistoryActive&&paymentHistoryScope?teamAdvanceDrafts.get(paymentHistoryScope.key):undefined;
   const paymentHistory=activePaymentDraft?paymentDraftHistory(activePaymentDraft):null;
-  const canUndoShared=paymentHistoryActive?Boolean(!paymentHistoryScope?.editing&&paymentHistory?.undo.length)
+  const canUndoShared=paymentHistoryActive?Boolean(paymentSync.ready&&!paymentSync.saving&&!paymentHistoryScope?.editing&&paymentHistory?.undo.length)
     :isProjectRoleResolved&&canUseGlobalUndoRedo(currentUserRole)&&past.length>0;
-  const canRedoShared=paymentHistoryActive?Boolean(!paymentHistoryScope?.editing&&paymentHistory?.redo.length)
+  const canRedoShared=paymentHistoryActive?Boolean(paymentSync.ready&&!paymentSync.saving&&!paymentHistoryScope?.editing&&paymentHistory?.redo.length)
     :isProjectRoleResolved&&canUseGlobalUndoRedo(currentUserRole)&&future.length>0;
   const runSharedHistory = (direction:'undo'|'redo') => {
     if(!paymentHistoryActive||!paymentHistoryScope){runScopedHistoryStep(direction);return;}
     // While payment is open, never fall through to project/business history.
-    if(paymentHistoryScope.editing)return;
-    const key=paymentHistoryScope.key;
-    setTeamAdvanceDrafts(previous=>{
-      const draft=previous.get(key);
-      if(!draft)return previous;
-      const next=replayPaymentCell(draft,direction);
-      return next===draft?previous:new Map(previous).set(key,next);
-    });
+    if(paymentHistoryScope.editing||!paymentSync.ready||paymentSync.saving)return;
+    const key=paymentHistoryScope.key,draft=teamAdvanceDrafts.get(key);
+    if(draft){const next=replayPaymentCell(draft,direction);if(next!==draft)void paymentSync.change(key,next,draft);}
   };
   const handleUndo = () => runSharedHistory('undo');
   const handleRedo = () => runSharedHistory('redo');
@@ -4102,7 +4101,7 @@ function AuthenticatedApp() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [past, present, future, paymentHistoryActive, paymentHistoryScope]);
+  }, [past, present, future, paymentHistoryActive, paymentHistoryScope, teamAdvanceDrafts, paymentSync.ready, paymentSync.saving]);
 
   // Create the Cloud project automatically once a real Google account is connected.
   // Without this bootstrap, a new project can get stuck waiting for Cloud snapshots
@@ -8984,7 +8983,10 @@ function AuthenticatedApp() {
               teamRateRefreshKey={teamRateRefreshKey}
               teamAdvanceDrafts={teamAdvanceDrafts}
               onPaymentHistoryScope={setPaymentHistoryScope}
-              onTeamAdvanceDraftChange={(key,draft)=>setTeamAdvanceDrafts(previous=>new Map(previous).set(key,draft))}
+              onTeamAdvanceDraftChange={paymentSync.change}
+              paymentDraftReady={paymentSync.ready}
+              paymentDraftSaving={paymentSync.saving}
+              paymentDraftError={paymentSync.error}
               projectName={projectName}
               projectLocation={projectLocation}
               contractorName={contractorName}

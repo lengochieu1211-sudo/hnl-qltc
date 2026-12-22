@@ -147,7 +147,10 @@ interface CrewTabProps {
   teamRateRefreshKey?: number;
   teamAdvanceDrafts?: ReadonlyMap<string,TeamAdvanceDraft>;
   onPaymentHistoryScope?: (scope:{key:string;editing:boolean}|null)=>void;
-  onTeamAdvanceDraftChange?: (key:string,draft:TeamAdvanceDraft)=>void;
+  onTeamAdvanceDraftChange?: (key:string,draft:TeamAdvanceDraft,expected:TeamAdvanceDraft)=>Promise<boolean>;
+  paymentDraftReady?: boolean;
+  paymentDraftSaving?: boolean;
+  paymentDraftError?: string;
   onOpenExportPdf?: () => void;
   onExportExcel?: () => void;
   /** Open a current-project source voucher by immutable ID; navigation only. */
@@ -285,6 +288,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
   teamRateRefreshKey,
   teamAdvanceDrafts,
   onTeamAdvanceDraftChange,
+  paymentDraftReady=false,paymentDraftSaving=false,paymentDraftError='',
   onPaymentHistoryScope,
   onOpenExportPdf,
   onExportExcel,
@@ -1738,6 +1742,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
   const handleExportTeamStats = async (teamName?: string) => {
     const matchingTeams=teamName ? teams.filter(t=>isTeamMatch(teamName,t)) : [];
     const draftKey=matchingTeams.length===1 ? paymentDraftKey(matchingTeams[0].id) : '';
+    if(draftKey&&(!paymentDraftReady||paymentDraftSaving)){alert('Chưa đồng bộ xong thanh toán. Vui lòng thử lại sau.');return;}
     const draft=draftKey ? teamAdvanceDrafts?.get(draftKey) : undefined;
     const paymentAdvance=draft ? {period:draft.period,amount:draft.amounts[draft.period]} : undefined;
     const { exportTeamStatisticsToExcel } = await import('../utils/excelExport');
@@ -4187,7 +4192,8 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                         projectName={projectName || 'Công Trình'} loadRates={loadTeamPaymentRates} refreshKey={teamRateRefreshKey}
                         onEditingChange={setPaymentCellEditing} compactCellEditing={Boolean(paymentKeyboardFrame)}
                         advanceDraft={teamAdvanceDrafts?.get(paymentDraftKey(team.id)) ?? {period:teamRateVietnamDate(),amounts:{}}}
-                        onAdvanceDraftChange={draft=>{const key=paymentDraftKey(team.id);if(key)onTeamAdvanceDraftChange?.(key,draft);}} />
+                        draftReady={paymentDraftReady} draftSaving={paymentDraftSaving} draftError={paymentDraftError}
+                        onAdvanceDraftChange={(draft,expected)=>{const key=paymentDraftKey(team.id);return key&&onTeamAdvanceDraftChange?onTeamAdvanceDraftChange(key,draft,expected):Promise.resolve(false);}} />
                     </React.Suspense>
                   ) : <p role="alert" className="text-[13px] text-amber-800">Tên đội chưa xác định được duy nhất. Kiểm tra danh mục đội trước khi xem hoặc tải bảng Thanh toán.</p>
                 )}
@@ -4868,7 +4874,8 @@ export const CrewTab: React.FC<CrewTabProps> = ({
           main={quickStat.teamRoomDetails||[]} children={quickStat.teamSubItemDetails||[]}
           projectName={projectName||'Công Trình'} loadRates={loadTeamPaymentRates} refreshKey={teamRateRefreshKey}
           advanceDraft={{...quickPaymentDraft,amounts:quickPaymentDraft?.amounts??{},period:quickPeriod}}
-          onAdvanceDraftChange={draft=>{if(isActive&&canReadTeamPayment&&quickPaymentKey&&draft.period===quickPeriod)onTeamAdvanceDraftChange?.(quickPaymentKey,draft);}}
+          draftReady={paymentDraftReady} draftSaving={paymentDraftSaving} draftError={paymentDraftError}
+          onAdvanceDraftChange={(draft,expected)=>isActive&&canReadTeamPayment&&quickPaymentKey&&draft.period===quickPeriod&&onTeamAdvanceDraftChange?onTeamAdvanceDraftChange(quickPaymentKey,draft,expected):Promise.resolve(false)}
           quickEdit={{tabs:quickTabs,activeTab:'payment',onTabChange:switchDirectoryQuickTab,renderScopeControls:renderPaymentScope,onClose:()=>setShowQuickEdit(false)}}/>
         : <LazyQuickEditGridModal open title="Bảng chỉnh nhanh" tabs={quickTabs} activeTab="payment" onTabChange={switchDirectoryQuickTab}
           renderScopeControls={renderPaymentScope} emptyText="Chọn đội để xem bảng Thanh toán."

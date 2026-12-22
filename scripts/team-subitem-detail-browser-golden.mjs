@@ -20,7 +20,9 @@ async function readDownload(page,button,label,expected){
  const bytes=fs.readFileSync(await download.path());
  assert(bytes.length>1000,label+': Excel empty');
  const wb=XLSX.read(bytes,{type:'buffer',cellStyles:true,cellFormula:true});
- assert.equal(wb.SheetNames.length,9,label+': retain eight existing sheets plus 09');
+ assert.equal(wb.SheetNames.length,expected===12?10:9,label+': retain 01–09; append payment only for a single team');
+ if(expected===12)assert.equal(wb.SheetNames.at(-1),'Thanh Toán',label+': single-team payment sheet remains present');
+ else assert(!wb.Sheets['Thanh Toán'],label+': aggregate export must not expose another team payment');
  assert(wb.SheetNames.slice(0,8).every((s,i)=>s.startsWith('0'+(i+1)+'-')),label+': existing sheet ordering');
  const ws=wb.Sheets['09-Chi tiết hạng mục con'];
  assert(ws,label+': missing stage worksheet');
@@ -74,7 +76,7 @@ try{
   }
   await main.scrollIntoViewIfNeeded();await page.screenshot({path:folder+'/'+label+'.png'});
   await readDownload(page,page.getByTitle('Tải báo cáo Excel thống kê chi tiết cho đội thi công này'),label+'-single',12);
-  await page.getByTitle('Đóng',{exact:true}).click();
+  await page.locator('[data-hnl-team-statistics-close]').click();
   await page.getByRole('button',{name:/Quản lý dữ liệu|^Dữ liệu$/}).first().click();
   await readDownload(page,page.getByText('Báo cáo chi tiết tất cả đội',{exact:true}),label+'-all',13);
   checks.push({viewport:label,names:'PASS',quantities:'PASS',singleExcel:'PASS',allExcel:'PASS'});await ctx.close();
