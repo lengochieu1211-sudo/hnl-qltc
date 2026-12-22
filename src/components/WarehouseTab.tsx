@@ -54,6 +54,7 @@ import type { WarehouseUnitRenameInput } from '../lib/warehouseUnitMigration';
 import { SettingsFeatureSheet } from './SettingsFeatureSheet';
 import { WarehouseVoucherShareSheet } from './WarehouseVoucherShareSheet';
 import { WarehouseVoucherDetailSheet } from './WarehouseVoucherDetailSheet';
+import { ContextBackButton } from './ContextBackButton';
 import { WarehouseReportActions } from './WarehouseReportActions';
 import { WarehouseOrderSheet } from './WarehouseOrderSheet';
 import { TableRowNumberHeader, TableRowNumberCell } from './TableRowNumber';
@@ -238,6 +239,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
   const [showWarehouseOrder, setShowWarehouseOrder] = useState(false);
   const [voucherShareOpen, setVoucherShareOpen] = useState(false);
   const [singleVoucherExportId,setSingleVoucherExportId] = useState<string | undefined>();
+  const crewVoucherEditorKeyRef = useRef<string | null>(null);
   useEffect(()=>{setSingleVoucherExportId(undefined);setVoucherShareOpen(false);},[focusVoucher?.token,currentProjectId]);
   // Draft images remain in-memory, never in R2/Firestore until the ledger commits.
   const [pendingVoucherPhotos, setPendingVoucherPhotos] = useState<File[]>([]);
@@ -1653,7 +1655,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
   };
 
   const openEditInventory = (item: InventoryItem) => {
-    if (!hasEditAccess) return;
+    if (!hasEditAccess || !onUpdateInventory || item.deletedAt != null || !inventory.some(row => row.id === item.id && row.deletedAt == null)) return;
     setPendingVoucherPhotos([]);
     setEditingInventory(item);
     const editingKind: InventoryItemKind = item.itemKind === 'equipment' ? 'equipment' : 'material';
@@ -1698,6 +1700,10 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!hasEditAccess || inventorySaveInFlightRef.current) return;
+    if (editingInventory && (!onUpdateInventory || editingInventory.deletedAt != null || !inventory.some(row => row.id === editingInventory.id && row.deletedAt == null))) {
+      alert('Phiếu đã thay đổi hoặc không còn quyền sửa. Hãy đồng bộ trước khi tiếp tục.');
+      return;
+    }
     const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
     const keepOpen = !editingInventory && submitter?.value === 'continue';
     const finalMaterialName = itemKind === 'equipment'
@@ -1902,6 +1908,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         setQuickAddMessage('');
         setNotes('');
         alert(editingInventory ? 'Đã cập nhật phiếu kho thành công!' : `Đã thêm phiếu ${type === 'in' ? 'nhập kho' : 'xuất kho'} thành công!`);
+        if (isCrewVoucherFocus && editingInventory?.id === directCrewVoucher?.id) onContextReturn?.();
       }
     } catch (err: any) {
       alert(`Không thể ghi giao dịch kho: ${err?.message || String(err)}`);
@@ -2553,6 +2560,33 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
 
   const isCrewVoucherFocus = Boolean(isActive && roleResolved && focusVoucher && focusVoucher.projectId===currentProjectId && onContextReturn);
   const directCrewVoucher = isCrewVoucherFocus ? inventory.find(row=>row.id===focusVoucher?.id && row.type==='out' && row.deletedAt==null) || null : null;
+  // Match DEV: use the existing warehouse editor, never create a new voucher from a deep link.
+  // This PROD version has no atomic transfer editor; linked transfer rows remain read-only.
+  const directCrewVoucherCanEdit = Boolean(directCrewVoucher && hasEditAccess && onUpdateInventory && !(directCrewVoucher as InventoryItem & {warehouseTransferId?:string}).warehouseTransferId);
+  const crewVoucherEditorKey = isCrewVoucherFocus && focusVoucher ? `${currentProjectId}:${focusVoucher.token}:${focusVoucher.id}` : null;
+  const isEditingCrewVoucher = Boolean(isCrewVoucherFocus && editingInventory && editingInventory.id===focusVoucher?.id);
+  useEffect(()=>{
+    if(!crewVoucherEditorKey){
+      if(crewVoucherEditorKeyRef.current && editingInventory?.id && crewVoucherEditorKeyRef.current.endsWith(':'+editingInventory.id)){
+        setShowAddForm(false);setEditingInventory(null);setPendingVoucherPhotos([]);
+      }
+      crewVoucherEditorKeyRef.current=null;return;
+    }
+    if(!directCrewVoucherCanEdit || !directCrewVoucher){
+      crewVoucherEditorKeyRef.current=null;
+      if(isEditingCrewVoucher){setShowAddForm(false);setEditingInventory(null);setPendingVoucherPhotos([]);}
+      return;
+    }
+    if(crewVoucherEditorKeyRef.current===crewVoucherEditorKey)return;
+    crewVoucherEditorKeyRef.current=crewVoucherEditorKey;
+    openEditInventory(directCrewVoucher);
+  },[crewVoucherEditorKey,directCrewVoucherCanEdit,directCrewVoucher,isEditingCrewVoucher,editingInventory?.id]);
+  const closeOriginalVoucherForm=()=>{
+    if (inventorySaveInFlightRef.current) return;
+    if (pendingVoucherPhotos.length > 0 && !window.confirm('Hủy phiếu chưa lưu và bỏ các ảnh đã chọn?')) return;
+    setPendingVoucherPhotos([]);setShowAddForm(false);setEditingInventory(null);
+    if(isEditingCrewVoucher) onContextReturn?.();
+  };
   return (
     <div data-hnl-workspace-module="warehouse" className="p-4 space-y-4 pb-24 w-full max-w-6xl mx-auto">
       <DesktopWorkspaceMetrics eyebrow="VẬT TƯ · NHẬP XUẤT"
@@ -3713,7 +3747,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         {journalPageCount > 1 && renderJournalNavigation('bottom')}
       </div>
 
-      {isCrewVoucherFocus && !voucherShareOpen && <WarehouseVoucherDetailSheet
+      {isCrewVoucherFocus && !voucherShareOpen && !directCrewVoucherCanEdit && !isEditingCrewVoucher && <WarehouseVoucherDetailSheet
         voucher={directCrewVoucher ? displayNames.forPresentation(directCrewVoucher) : null}
         projectId={currentProjectId} projectName={projectName} projectLocation={projectLocation} contractorName={contractorName}
         teamName={teams.find(team=>team.id===directCrewVoucher?.sourceTeamId)?.name}
@@ -3805,25 +3839,18 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
 
       {/* Add Form Modal */}
       {hasEditAccess && showAddForm && (
-        <div className="hnl-ios-safe-modal fixed inset-y-0 right-0 left-0 lg:left-[84px] bg-slate-900/60 backdrop-blur-xs z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div className={`hnl-ios-safe-modal fixed inset-y-0 right-0 left-0 lg:left-[84px] bg-slate-900/60 backdrop-blur-xs ${isEditingCrewVoucher?'z-[110]':'z-50'} flex items-end sm:items-center justify-center p-0 sm:p-4`}>
           <div className="hnl-ios-safe-dialog bg-white w-full sm:max-w-2xl lg:max-w-[1100px] rounded-t-3xl sm:rounded-2xl max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] overflow-hidden flex flex-col shadow-2xl animate-in slide-in-from-bottom duration-200">
             <div className="shrink-0 flex items-center justify-between border-b border-slate-100 px-5 lg:px-6 pt-5 lg:pt-6 pb-3">
               <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                 <PackageCheck className="w-5 h-5 text-blue-600" />
-                {editingInventory ? 'Chỉnh sửa phiếu kho' : 'Tạo phiếu nhập / xuất kho'}
+                {isEditingCrewVoucher ? `PHIẾU XUẤT KHO · ${editingInventory?.id}` : editingInventory ? 'Chỉnh sửa phiếu kho' : 'Tạo phiếu nhập / xuất kho'}
               </h3>
-              <button
-                onClick={() => {
-                  if (pendingVoucherPhotos.length > 0 && !window.confirm('Hủy phiếu chưa lưu và bỏ các ảnh đã chọn?')) return;
-                  setPendingVoucherPhotos([]); setShowAddForm(false); setEditingInventory(null);
-                }}
-                className="w-8 h-8 bg-slate-100 rounded-full flex items-center justify-center font-bold text-slate-500 hover:bg-slate-200"
-              >
-                ✕
-              </button>
+              {isEditingCrewVoucher ? <ContextBackButton label="Thống kê đội" onClick={closeOriginalVoucherForm}/> :
+                <button type="button" onClick={closeOriginalVoucherForm} className="w-8 h-8 bg-slate-100 rounded-full flex items-center justify-center font-bold text-slate-500 hover:bg-slate-200">✕</button>}
             </div>
 
-            <form data-hnl-pc-v3-form="warehouse" onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 lg:px-6 pb-5 lg:pb-6 pt-4 grid grid-cols-1 lg:grid-cols-6 gap-3 text-xs">
+            <form data-hnl-pc-v3-form="warehouse" data-hnl-original-voucher-editor={isEditingCrewVoucher?editingInventory?.id:undefined} onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 lg:px-6 pb-5 lg:pb-6 pt-4 grid grid-cols-1 lg:grid-cols-6 gap-3 text-xs">
               {/* Warehouse item kind: share a desktop row with voucher type, stacked on touch layouts. */}
               <div data-hnl-v35-voucher-group="item-kind" className="lg:col-span-3 min-w-0">
                 <label className="block text-slate-700 font-bold mb-1">Loại hàng</label>

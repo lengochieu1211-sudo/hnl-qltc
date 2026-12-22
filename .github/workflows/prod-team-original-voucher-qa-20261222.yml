@@ -1,0 +1,52 @@
+name: PROD original team warehouse voucher editor QA
+on:
+  push:
+    branches: [qa/prod-team-original-voucher-20261222]
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/prod-team-original-voucher-qa-20261222.yml
+permissions:
+  contents: read
+jobs:
+  original-voucher:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DEV_AUTO_TEST_ENV: isolated-emulator
+      HNL_QA_RATE_SIZING_DIRECT_FIXTURE: '1'
+      VITE_APP_ENV: DEV
+      VITE_USE_FIREBASE_EMULATORS: 'true'
+      VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+      VITE_FIREBASE_EMULATOR_HOST: 127.0.0.1
+      VITE_RUNTIME_BACKEND: firebase-only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exact isolated scope
+        run: |
+          test "$(git diff --name-only 43858f3adebd7448423f24bd8678e6d5accd7cd6 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/prod-team-original-voucher-qa-20261222.yml' 'scripts/prod-team-original-voucher-browser.mjs' 'src/components/WarehouseTab.tsx' | LC_ALL=C sort)"
+          git diff --exit-code 43858f3adebd7448423f24bd8678e6d5accd7cd6 HEAD -- .firebaserc firebase.json firebase.prod.json firestore.rules storage.rules cloudflare/ package.json package-lock.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm run typecheck && npm run lint && npm run test:warehouse-ledger && npm run test:warehouse-recovery && node scripts/team-source-voucher-golden.mjs
+      - run: npm install --no-save --package-lock=false playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - name: Actual team-to-voucher original editor, PC and phone, Admin and Viewer
+        run: npx -y firebase-tools@14.12.0 emulators:exec --project demo-hnl-qltc-dev --only auth,firestore "node scripts/prod-team-original-voucher-browser.mjs"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: original-voucher-synthetic-browser-evidence
+          path: runtime-evidence/prod-team-voucher/
+          if-no-files-found: warn
