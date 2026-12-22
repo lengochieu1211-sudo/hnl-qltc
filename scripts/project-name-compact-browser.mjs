@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {spawn} from 'node:child_process';
 import {chromium} from 'playwright';
-const project='demo-hnl-qltc-dev', pid='qa-header-compact-only', web='http://127.0.0.1:4179';
+const project='demo-hnl-qltc-dev', pid='qa-persist-payment-project', web='http://127.0.0.1:4179';
 assert.equal(process.env.DEV_AUTO_TEST_ENV,'isolated-emulator');
 assert.equal(process.env.VITE_APP_ENV,'DEV');
 assert.equal(process.env.VITE_USE_FIREBASE_EMULATORS,'true');
@@ -41,14 +41,43 @@ try{
  await page.locator('[data-hnl-auth-gate="signed-out"]').waitFor({state:'hidden',timeout:60000});
  const who=await page.evaluate(async()=>{const {auth,FIREBASE_EMULATOR_ENABLED,FIREBASE_EMULATOR_PROJECT_ID}=await import('/src/lib/firebaseBase.ts');return {uid:auth.currentUser?.uid,email:auth.currentUser?.email,project:auth.app.options.projectId,emulator:FIREBASE_EMULATOR_ENABLED,envProject:FIREBASE_EMULATOR_PROJECT_ID}});
  assert(who.uid);assert.equal(who.email,'admin@hnl.test');assert.equal(who.project,project);assert.equal(who.envProject,project);assert(who.emulator);
- const projectName='QA Header Compact Synthetic';
+ const projectName='QA Isolated Team Payment';
  const fields={id:{stringValue:pid},name:{stringValue:projectName},ownerUid:{stringValue:who.uid},ownerEmail:{stringValue:who.email},schemaVersion:{integerValue:'3'},dataSchemaVersion:{integerValue:'6'},createdAt:{integerValue:String(Date.now())},updatedAt:{integerValue:String(Date.now())}};
  const seeded=await fetch(root+'/projects/'+pid,{method:'PATCH',headers,body:JSON.stringify({fields})});assert(seeded.ok,'seed '+await seeded.text());
+ const team={id:'TEAM-QA-PAY',name:'Đội QA Thanh Toán',leader:'QA',defaultCount:2};
+ const category={id:'CAT-QA',workCategoryId:'CAT-QA',title:'Trần QA',floor:'Tầng QA',floorId:'F-QA',category:'Trần',unit:'m²',planned:70,actual:0,unitPrice:987654,status:'Đang thi công'};
+ const floor={id:'F-QA',floorName:'Tầng QA',imageUrl:'',uploadedAt:'2026-12-21'};
+ const room=(id,qty,status)=>({id,floorId:floor.id,floorName:floor.floorName,roomName:id,workCategory:category.title,workCategoryId:category.id,teamId:team.id,assignedTeam:team.name,workVolume:qty,volumeUnit:'m²',x:10,y:10,width:10,height:10,frameStatus:status,boardStatus:'Chưa làm',subItems:[{id:'SUB-'+id,name:'Lắp khung',category:category.title,workCategoryId:category.id,status,inspectionStatus:'Chưa nghiệm thu',teamId:team.id,assignedTeam:team.name,workVolume:qty,volumeUnit:'m²'}]});
+ const equipment={id:'QA-EQUIPMENT-ISSUE',type:'out',itemKind:'equipment',materialName:'Áo công nhân ngắn tay',unit:'Cái',quantity:33,sourceTeamId:team.id,date:'2026-12-15',location:'Kho QA',handler:'QA'};
+ const material={id:'QA-MATERIAL-ISSUE',type:'out',itemKind:'material',materialName:'Vật tư thử',unit:'Cái',quantity:5,sourceTeamId:team.id,date:'2026-12-15',location:'Kho QA',handler:'QA',notes:'Phiếu vật tư gốc'};
+ const payload={inventory:[{...equipment,id:'QA-EQUIPMENT-RECEIPT',type:'in',date:'2026-12-14',sourceTeamId:undefined},equipment,{...material,id:'QA-MATERIAL-RECEIPT',type:'in',date:'2026-12-14',sourceTeamId:undefined,quantity:10},material],materialNorms:[],workVolumes:[category],floorPlans:[floor],defects:[],roomProgressList:[room('QA-R101',12,'Đang làm'),room('QA-R102',8,'Đã hoàn thành'),room('QA-R103',50,'Chưa làm')],checklist:[],crewRecords:[],teams:[team]};
+ if(process.env.HNL_QA_RATE_SIZING_DIRECT_FIXTURE==='1'){
+   // The rate sizing test needs fixtures, not the unrelated full project restore path.
+   // The root endpoint is hard-coded to the loopback emulator and browser login/rules stay active.
+   const encodeValue=v=>Array.isArray(v)?{arrayValue:{values:v.map(encodeValue)}}:
+     v && typeof v==='object'?{mapValue:{fields:encodeFields(v)}}:encode(v);
+   const encodeFields=o=>Object.fromEntries(Object.entries(o).filter(([,v])=>v!==undefined).map(([k,v])=>[k,encodeValue(v)]));
+   // V6 live projects use schemaVersion 3 root + subcollections; contract prices are private financial records.
+   const businessVolumes=payload.workVolumes.map(({unitPrice,...row})=>row);
+   const privateFinancials=payload.workVolumes.map(row=>({id:row.id,projectId:pid,workVolumeId:row.id,unitPrice:row.unitPrice,updatedAt:Date.now()}));
+   for(const [collection,docs] of [['teams',payload.teams],['rooms',payload.roomProgressList],['work_volumes',businessVolumes],['work_volume_financials',privateFinancials],['floor_plans',payload.floorPlans],['inventory',payload.inventory]]){
+     for(const doc of docs){
+       const r=await fetch(root+'/'+docPath(collection,doc.id),{method:'PATCH',headers,body:JSON.stringify({fields:encodeFields(doc)})});
+       assert(r.ok,'Synthetic rate fixture '+collection+'/'+doc.id+' '+await r.text());
+     }
+   }
+ } else {
+ await page.evaluate(async({pid,payload})=>{
+   const {saveProjectToCloud,auth,FIREBASE_EMULATOR_ENABLED}=await import('/src/lib/firebaseBase.ts');
+   if(!FIREBASE_EMULATOR_ENABLED||auth.app.options.projectId!=='demo-hnl-qltc-dev')throw Error('NOT_EMULATOR');
+   await saveProjectToCloud({id:pid,name:'QA Isolated Team Payment',payload});
+ },{pid,payload});
+ }
  const cloudName=async()=>{const res=await fetch(root+'/projects/'+pid,{headers});assert(res.ok);return (await res.json()).fields.name.stringValue;};
  await page.evaluate(id=>{sessionStorage.setItem('active_project_id',id);localStorage.setItem('active_project_id',id)},pid);await page.reload();
  const header=page.locator('[data-hnl-global-header]'),name=header.locator('[data-hnl-project-name-display]'),editor=header.locator('[data-hnl-project-name-editor]');
  const input=editor.getByRole('textbox',{name:'Tên dự án'}),save=editor.getByRole('button',{name:'Lưu tên dự án'}),cancel=editor.getByRole('button',{name:'Hủy đổi tên dự án'});
- await name.getByText(projectName,{exact:true}).waitFor({timeout:60000});
+ await name.getByText(projectName,{exact:true}).waitFor({timeout:90000});
  const fixtureContext=await browser.newContext({viewport:{width:393,height:850},locale:'vi-VN'});
  await fixtureContext.route('**/*',r=>r.request().url().startsWith(web+'/')?r.continue():r.abort());const refPage=await fixtureContext.newPage();
  for(const width of [320,360,393]){
@@ -82,5 +111,5 @@ try{
  await name.click();await input.fill(projectName);await input.press('Enter');await name.getByText(projectName,{exact:true}).waitFor();
  pass('PC input compact, existing Enter/Escape and layout preserved',{actual:pc,reference:refPc.input});
  await fixtureContext.close();await context.close();report.status='PASS';
-}catch(e){report.status='FAIL';report.error=String(e.stack||e);throw e;}
+}catch(e){report.status='FAIL';report.error=String(e.stack||e);try{const p=browser?.contexts()?.[0]?.pages()?.[0];if(p){report.body=(await p.locator('body').innerText()).slice(0,3500);await p.screenshot({path:dir+'/failure.png'});}}catch{};throw e;}
 finally{fs.writeFileSync(dir+'/report.json',JSON.stringify(report,null,2));if(browser)await browser.close();if(server)server.kill();}

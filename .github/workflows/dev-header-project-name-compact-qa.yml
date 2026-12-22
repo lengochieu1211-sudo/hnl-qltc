@@ -31,9 +31,10 @@ jobs:
         run: |
           test "$GITHUB_REF" = refs/heads/qa/dev-header-project-name-compact-20261222
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = b58d226b81c9004b5e0aabc02fd7013d1c928665
+          test "$(git rev-parse HEAD^)" = cb92ccb591bb6cecd18b38cce4251ed23443e054
+          git merge-base --is-ancestor b58d226b81c9004b5e0aabc02fd7013d1c928665 HEAD
           EXPECTED="$(printf '%s\n' '.github/workflows/dev-header-project-name-compact-qa.yml' 'src/components/GoogleAuthHeader.tsx' 'scripts/dev-team-payment-browser-golden.mjs' 'scripts/team-payment-durable-browser.mjs' 'scripts/project-name-compact-browser.mjs' | sort)"
-          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$EXPECTED"
+          test "$(git diff --name-only b58d226b81c9004b5e0aabc02fd7013d1c928665 HEAD | sort)" = "$EXPECTED"
           git diff --exit-code HEAD^ HEAD -- firestore.rules storage.rules .firebaserc firebase.json .github/dev-release-approval.json
       - run: npm ci
       - run: npm run typecheck && npm run lint
