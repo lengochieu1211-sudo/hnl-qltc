@@ -889,7 +889,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
   };
 
   return (
-    <div data-hnl-pc-v32-window="quick-grid" data-hnl-ios-quick-grid-safe="true" onKeyDown={handleGridHistoryKeyDown} className="fixed inset-0 z-[180] bg-slate-950/55 backdrop-blur-[1px] flex items-stretch sm:p-3" style={{
+    <div data-hnl-native-refresh-unsaved={hasChanges ? "true" : undefined} data-hnl-pc-v32-window="quick-grid" data-hnl-ios-quick-grid-safe="true" onKeyDown={handleGridHistoryKeyDown} className="fixed inset-0 z-[180] bg-slate-950/55 backdrop-blur-[1px] flex items-stretch sm:p-3" style={{
       paddingTop: 'max(0.75rem, env(safe-area-inset-top))',
       paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))',
       paddingLeft: 'max(0.75rem, env(safe-area-inset-left))',

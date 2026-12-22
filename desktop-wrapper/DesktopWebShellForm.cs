@@ -197,7 +197,7 @@ namespace QLTCAnPhu
             reloadButton.Tag = "toolbar-icon";
             SetToolbarGlyph(reloadButton, ToolbarGlyph.Reload);
             ((RoundedToolbarButton)reloadButton).FallbackText = "Tải";
-            reloadButton.AccessibleName = "Tải lại HNL QLTC (có xác nhận để bảo vệ dữ liệu chưa lưu)";
+            reloadButton.AccessibleName = "Tải lại HNL QLTC sau khi kiểm tra đồng bộ";
             reloadButton.Click += delegate { ConfirmNativeReload(); };
             navPanel.Controls.Add(reloadButton);
 
@@ -230,7 +230,7 @@ namespace QLTCAnPhu
                 ShowAlways = true
             };
             chromeToolTip.SetToolTip(syncButton, "Hàng đợi tệp trên máy; trạng thái Firebase/R2 xem trong ứng dụng");
-            chromeToolTip.SetToolTip(reloadButton, "Tải lại WebView2 (sẽ hỏi xác nhận trước khi mất nội dung chưa lưu)");
+            chromeToolTip.SetToolTip(reloadButton, "Kiểm tra trạng thái đồng bộ trước khi tải lại");
             chromeToolTip.SetToolTip(moreButton, "Công cụ và tùy chọn khác");
             chromeToolTip.SetToolTip(compactButton, "Thu gọn thanh trên và ẩn thanh trạng thái dưới");
 
@@ -1769,40 +1769,31 @@ namespace QLTCAnPhu
             if (UseRailToolbar) RefreshRailToolbar();
         }
 
-        // An explicit WebView reload destroys the current React in-memory form state.
-        // The native shell cannot prove whether Firebase, R2 or an open form is clean,
-        // so require an opt-in confirmation even when the local file queue is empty.
+        private bool reloadProbeBusy;
         private void ConfirmNativeReload()
         {
+            if (reloadProbeBusy) return;
             int localWaiting = -1;
             if (localStore != null && localStore.IsReady && !localStore.IsOperationBusy)
             {
                 try { localWaiting = localStore.CountQueuePending() + localStore.CountQueueReady(); }
-                catch (Exception) { localWaiting = -1; } // Fail closed: never claim Cloud is clean.
+                catch (Exception) { }
             }
-
-            string queueNote = localWaiting < 0
-                ? "Chưa xác minh được hàng đợi tệp trên máy."
-                : localWaiting == 0
-                    ? "Không có tệp local chờ xử lý (KHÔNG có nghĩa Cloud đã đồng bộ)."
-                    : "Còn " + localWaiting + " tệp local đang chờ xử lý.";
-
-            DialogResult answer = MessageBox.Show(
-                this,
-                "Tải lại cửa sổ làm việc HNL QLTC?\n\n" +
-                "Nhật ký quân số, chứng từ kho hoặc form đang nhập CHƯA BẤM LƯU có thể bị mất.\n" +
-                "Nếu đang ngoại tuyến, trang có thể không tải lại được.\n" +
-                "Trạng thái Firebase/R2 chưa được xác minh bởi thanh công cụ Windows.\n\n" +
-                queueNote + "\n\nChỉ tiếp tục sau khi đã lưu dữ liệu và kiểm tra đồng bộ trong ứng dụng.",
-                "Xác nhận tải lại WebView2",
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Warning,
-                MessageBoxDefaultButton.Button2);
-            if (answer != DialogResult.Yes) return;
-
-            ShowWebApp();
-            if (embeddedRuntime != null && embeddedRuntime.IsReady)
-                embeddedRuntime.Reload();
+            if (localWaiting != 0 || embeddedRuntime == null || !embeddedRuntime.IsReady)
+            {
+                MessageBox.Show(this, localWaiting > 0
+                    ? "Còn " + localWaiting + " tệp local chờ xử lý. Chờ xong rồi thử lại."
+                    : "Chưa xác minh được trạng thái lưu hoặc ứng dụng chưa sẵn sàng. Trang hiện tại được giữ nguyên.",
+                    "Kiểm tra trước khi tải lại", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            reloadProbeBusy = true;
+            embeddedRuntime.RequestSafeReload(delegate(bool accepted) {
+                reloadProbeBusy = false;
+                if (!accepted) MessageBox.Show(this,
+                    "Trang này chưa hỗ trợ kiểm tra đồng bộ hoặc chưa sẵn sàng. Trang hiện tại được giữ nguyên.",
+                    "Kiểm tra trước khi tải lại", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            });
         }
 
         private ContextMenuStrip BuildSyncMenu()
@@ -2956,6 +2947,38 @@ namespace QLTCAnPhu
                 });
             }
             catch { completed(null); }
+        }
+
+        internal void RequestSafeReload(Action<bool> completed)
+        {
+            try
+            {
+                object core = coreWebView2;
+                Uri uri;
+                if (core == null || !Program.IsDevBuild()
+                    || !Uri.TryCreate(ReadStringProperty(core, "Source"), UriKind.Absolute, out uri)
+                    || uri.Scheme != "https" || uri.Port != 443
+                    || (uri.Host != "hnl-qltc-dev.web.app" && uri.Host != "hnl-qltc-dev.firebaseapp.com"))
+                { completed(false); return; }
+                MethodInfo execute = core.GetType().GetMethod("ExecuteScriptAsync", new[] { typeof(string) });
+                if (execute == null) { completed(false); return; }
+                const string script = @"(function(){
+                  if(window.top!==window || (location.origin!=='https://hnl-qltc-dev.web.app' &&
+                    location.origin!=='https://hnl-qltc-dev.firebaseapp.com') ||
+                    typeof window.hNLRequestSafeReloadV1!=='function') return false;
+                  window.hNLRequestSafeReloadV1(); return true;
+                })()";
+                var task = execute.Invoke(core, new object[] { script }) as System.Threading.Tasks.Task<string>;
+                if (task == null) { completed(false); return; }
+                task.ContinueWith(delegate(System.Threading.Tasks.Task<string> t) {
+                    try {
+                        bool accepted = t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion && t.Result == "true";
+                        if (!host.IsDisposed && host.IsHandleCreated)
+                            host.BeginInvoke((MethodInvoker)delegate { completed(accepted); });
+                    } catch { }
+                });
+            }
+            catch { completed(false); }
         }
 
         internal void Reload()

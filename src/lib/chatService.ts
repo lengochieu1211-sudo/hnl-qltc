@@ -33,16 +33,20 @@ const CHAT_LOCAL_QUEUE_ACK_MS = 1200;
 let chatOutboxFlushPromise: Promise<void> | null = null;
 
 // PROD account safety: fail closed for pending Chat writes or unreadable outbox.
-export async function hasPendingChatOutboxForCurrentUser(): Promise<boolean> {
+export async function getChatRefreshOutboxState(): Promise<'clean' | 'pending' | 'unknown'> {
   const uid = getCurrentRealFirebaseUser()?.uid;
-  if (!uid || chatOutboxFlushPromise) return true;
+  if (!uid) return 'unknown';
+  if (chatOutboxFlushPromise) return 'pending';
   try {
     const rows = await listChatOutbox();
-    if (getCurrentRealFirebaseUser()?.uid !== uid) return true;
-    return rows.some((row) => row.id.startsWith(uid + '_'));
+    if (getCurrentRealFirebaseUser()?.uid !== uid) return 'unknown';
+    return chatOutboxFlushPromise || rows.some((row) => row.id.startsWith(uid + '_')) ? 'pending' : 'clean';
   } catch {
-    return true;
+    return 'unknown';
   }
+}
+export async function hasPendingChatOutboxForCurrentUser(): Promise<boolean> {
+  return (await getChatRefreshOutboxState()) !== 'clean';
 }
 
 
