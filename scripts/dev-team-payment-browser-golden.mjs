@@ -39,7 +39,7 @@ try{
  await page.locator('[data-hnl-auth-gate="signed-out"]').waitFor({state:'hidden',timeout:60000});
  const who=await page.evaluate(async()=>{const {auth,FIREBASE_EMULATOR_ENABLED,FIREBASE_EMULATOR_PROJECT_ID}=await import('/src/lib/firebaseBase.ts');return {uid:auth.currentUser?.uid,email:auth.currentUser?.email,project:auth.app.options.projectId,emulator:FIREBASE_EMULATOR_ENABLED,envProject:FIREBASE_EMULATOR_PROJECT_ID}});
  assert(who.uid);assert.equal(who.email,'admin@hnl.test');assert.equal(who.project,project);assert.equal(who.envProject,project);assert(who.emulator);
- const uid=who.uid;await seed('projects/'+pid,{id:pid,name:'QA Isolated Team Payment',ownerUid:uid,ownerEmail:who.email,createdAt:Date.now(),updatedAt:Date.now()});
+ const uid=who.uid;await seed('projects/'+pid,{id:pid,name:'QA Isolated Team Payment',ownerUid:uid,ownerEmail:who.email,schemaVersion:3,dataSchemaVersion:6,createdAt:Date.now(),updatedAt:Date.now()});
 
  const team={id:'TEAM-QA-PAY',name:'Đội QA Thanh Toán',leader:'QA',defaultCount:2};
  const category={id:'CAT-QA',workCategoryId:'CAT-QA',title:'Trần QA',floor:'Tầng QA',floorId:'F-QA',category:'Trần',unit:'m²',planned:70,actual:0,unitPrice:987654,status:'Đang thi công'};
@@ -53,7 +53,10 @@ try{
    const encodeValue=v=>Array.isArray(v)?{arrayValue:{values:v.map(encodeValue)}}:
      v && typeof v==='object'?{mapValue:{fields:encodeFields(v)}}:encode(v);
    const encodeFields=o=>Object.fromEntries(Object.entries(o).filter(([,v])=>v!==undefined).map(([k,v])=>[k,encodeValue(v)]));
-   for(const [collection,docs] of [['teams',payload.teams],['rooms',payload.roomProgressList],['work_volumes',payload.workVolumes],['floor_plans',payload.floorPlans],['inventory',payload.inventory]]){
+   // V6 live projects use schemaVersion 3 root + subcollections; contract prices are private financial records.
+   const businessVolumes=payload.workVolumes.map(({unitPrice,...row})=>row);
+   const privateFinancials=payload.workVolumes.map(row=>({id:row.id,projectId:pid,workVolumeId:row.id,unitPrice:row.unitPrice,updatedAt:Date.now()}));
+   for(const [collection,docs] of [['teams',payload.teams],['rooms',payload.roomProgressList],['work_volumes',businessVolumes],['work_volume_financials',privateFinancials],['floor_plans',payload.floorPlans],['inventory',payload.inventory]]){
      for(const doc of docs){
        const r=await fetch(root+'/'+docPath(collection,doc.id),{method:'PATCH',headers,body:JSON.stringify({fields:encodeFields(doc)})});
        assert(r.ok,'Synthetic rate fixture '+collection+'/'+doc.id+' '+await r.text());
@@ -714,6 +717,7 @@ try{
     const jsonPath=dir+'/team-rate-backup.json';await actualDownload.saveAs(jsonPath);
     const data=JSON.parse(fs.readFileSync(jsonPath,'utf8'));
     const records=data.teamPaymentRateBackup.projects.find(p=>p.projectId===pid).records;
+    pass('Canonical JSON includes original isolated contract price',data.data.workVolumes.find(row=>row.id===category.id)?.unitPrice,987654);
     pass('Actual main project JSON exports exactly one stable price',[data.teamPaymentRateBackup.schemaVersion,records.length,records[0].amount,records[0].stageRefs.length],[1,1,125000,3]);
     const ratePath=docPath('team_payment_rates',records[0].id);
     const before=await get(ratePath);
