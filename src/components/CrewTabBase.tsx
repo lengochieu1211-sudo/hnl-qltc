@@ -305,15 +305,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
   const canManageTeamDirectory = roleResolved && canManageTeams(userRole);
   const canImportTeams = roleResolved && canImportData(userRole) && canManageTeams(userRole);
   // Navigation Tabs: 'logs' (Daily logs) or 'teams' (Manage team directory)
-  const [activeSubTab, setActiveSubTab] = useState<'logs' | 'teams' | 'payment'>('logs');
-  const [quickPaymentTeamId,setQuickPaymentTeamId]=useState('');
-  const [quickPaymentPeriod,setQuickPaymentPeriod]=useState('');
-  useEffect(()=>{
-    setShowQuickEdit(false);setQuickPaymentTeamId('');setQuickPaymentPeriod('');
-  },[projectId,currentUserUid]);
-  useEffect(()=>{
-    if(!canReadTeamPayment&&quickEditMode==='payment')setQuickEditMode('teams');
-  },[canReadTeamPayment,quickEditMode]);
+  const [activeSubTab, setActiveSubTab] = useState<'logs' | 'teams'>('logs');
   useFormatSettings();
   const [selectedRecordIds, setSelectedRecordIds] = useState<string[]>([]);
   const normalizedStructureConfig = useMemo(() => normalizeStructureGroupConfig(structureConfig), [structureConfig]);
@@ -792,7 +784,16 @@ export const CrewTab: React.FC<CrewTabProps> = ({
   const [showCrewReportShare, setShowCrewReportShare] = useState(false);
   const [showQuickEdit, setShowQuickEdit] = useState(false);
   const [showTeamTemplatePicker, setShowTeamTemplatePicker] = useState(false);
-  const [quickEditMode, setQuickEditMode] = useState<'logs' | 'teams'>('logs');
+  const [quickEditMode, setQuickEditMode] = useState<'logs' | 'teams' | 'payment'>('logs');
+  const [quickPaymentTeamId,setQuickPaymentTeamId]=useState('');
+  const [quickPaymentPeriod,setQuickPaymentPeriod]=useState('');
+  useEffect(()=>{
+    setShowQuickEdit(false);setQuickPaymentTeamId('');setQuickPaymentPeriod('');
+  },[projectId,currentUserUid]);
+  useEffect(()=>{
+    if(!canReadTeamPayment&&quickEditMode==='payment')setQuickEditMode('teams');
+  },[canReadTeamPayment,quickEditMode]);
+
 
   useEffect(() => {
     if (!isActive) return;
