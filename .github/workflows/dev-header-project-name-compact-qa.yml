@@ -1,0 +1,49 @@
+name: DEV project name compact editor QA (NO DEPLOY)
+on:
+  push:
+    branches: [qa/dev-header-project-name-compact-20261222]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      DEV_AUTO_TEST_ENV: isolated-emulator
+      VITE_APP_ENV: DEV
+      VITE_RUNTIME_BACKEND: firebase-only
+      VITE_USE_FIREBASE_EMULATORS: 'true'
+      VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+      VITE_FIREBASE_EMULATOR_HOST: 127.0.0.1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Exact isolated scope
+        run: |
+          test "$GITHUB_REF" = refs/heads/qa/dev-header-project-name-compact-20261222
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = b58d226b81c9004b5e0aabc02fd7013d1c928665
+          EXPECTED="$(printf '%s\n' '.github/workflows/dev-header-project-name-compact-qa.yml' 'src/components/GoogleAuthHeader.tsx' 'scripts/dev-team-payment-browser-golden.mjs' 'scripts/team-payment-durable-browser.mjs' 'scripts/project-name-compact-browser.mjs' | sort)"
+          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$EXPECTED"
+          git diff --exit-code HEAD^ HEAD -- firestore.rules storage.rules .firebaserc firebase.json .github/dev-release-approval.json
+      - run: npm ci
+      - run: npm run typecheck && npm run lint
+      - run: npm install --no-save --package-lock=false playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - name: Real authenticated header and actual Khu / Khối component on loopback only
+        run: npx -y firebase-tools@14.12.0 emulators:exec --project demo-hnl-qltc-dev --only auth,firestore "node scripts/project-name-compact-browser.mjs"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: project-name-compact-browser-evidence
+          path: runtime-evidence/project-name-compact/
+          if-no-files-found: warn

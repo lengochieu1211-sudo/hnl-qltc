@@ -158,7 +158,7 @@ export const GoogleAuthHeader: React.FC<GoogleAuthHeaderProps> = ({
                     </span>
                   )}
                   {isEditingProject ? (
-                    <div data-hnl-project-name-editor className="flex min-w-0 flex-1 basis-full items-center gap-1 sm:basis-auto">
+                    <div data-hnl-project-name-editor className="flex min-w-0 flex-1 basis-full items-center gap-2 sm:basis-auto">
                       <input type="text" aria-label="Tên dự án" value={tempProjectName}
                         onChange={e=>setTempProjectName(e.target.value)}
                         onBlur={e=>{
@@ -169,11 +169,11 @@ export const GoogleAuthHeader: React.FC<GoogleAuthHeaderProps> = ({
                           if(e.key==='Enter'){e.preventDefault();commitProjectName();}
                           else if(e.key==='Escape'){e.stopPropagation();cancelProjectName();}
                         }}
-                        className="h-9 min-w-0 flex-1 rounded-lg border border-blue-400 bg-slate-800 px-2 text-[16px] font-semibold text-white outline-none sm:text-[13px]" autoFocus />
+                        className="min-w-0 flex-1 rounded-lg border border-indigo-300 bg-slate-800 px-2 py-1.5 text-xs font-bold text-white outline-none" autoComplete="off" spellCheck={false} autoFocus />
                       <button type="button" aria-label="Lưu tên dự án" title="Lưu" disabled={!tempProjectName.trim()}
-                        onClick={commitProjectName} className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-white disabled:opacity-40 lg:hidden"><Check aria-hidden="true" className="h-4 w-4"/></button>
+                        onClick={commitProjectName} className="inline-flex shrink-0 items-center justify-center bg-emerald-600 text-white p-1.5 rounded-lg hover:bg-emerald-700 disabled:opacity-40 lg:hidden"><Check aria-hidden="true" className="w-3.5 h-3.5"/></button>
                       <button type="button" aria-label="Hủy đổi tên dự án" title="Hủy"
-                        onClick={cancelProjectName} className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-700 text-white lg:hidden"><X aria-hidden="true" className="h-4 w-4"/></button>
+                        onClick={cancelProjectName} className="inline-flex shrink-0 items-center justify-center bg-slate-200 text-slate-700 p-1.5 rounded-lg hover:bg-slate-300 lg:hidden"><X aria-hidden="true" className="w-3.5 h-3.5"/></button>
                     </div>
                   ) : (
                     <h1 data-hnl-project-name-display
