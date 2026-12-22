@@ -94,6 +94,15 @@ namespace QLTCAnPhu
             StartPosition = FormStartPosition.CenterScreen;
             MinimumSize = new Size(980, 680);
             Size = new Size(1280, 820);
+            if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HNL_QLTC_WEBVIEW2_SMOKE_FILE")) &&
+                !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HNL_QLTC_WEBVIEW2_PROBE_FILE"))) {
+                // CI desktops can be smaller than the default app window; capture all four
+                // corners of the actual native group inside the screen, never clipped.
+                Rectangle work=Screen.PrimaryScreen.WorkingArea;
+                StartPosition=FormStartPosition.Manual;
+                MinimumSize=new Size(Math.Min(980,work.Width-16),Math.Min(680,work.Height-16));
+                Bounds=new Rectangle(work.Left+8,work.Top+8,Math.Min(1280,work.Width-16),Math.Min(820,work.Height-16));
+            }
             Font = new Font("Segoe UI", 10F, FontStyle.Regular, GraphicsUnit.Point);
             AutoScaleMode = AutoScaleMode.Dpi;
             try
