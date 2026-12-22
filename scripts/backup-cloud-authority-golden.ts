@@ -62,9 +62,12 @@ assert.equal(
 assert.equal(withLocalPending.updatedAt, 9000);
 
 const appSource = fs.readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+assert.match(appSource,/buildFirebaseOnlyCanonicalBackupSnapshot = async \(projectId = activeProjectId\)/,'Capture active project at start');
+assert.match(appSource,/projectId !== activeProjectId \|\| projectId !== activeProjectIdRef\.current \|\| switchingProjectRef\.current/,'Fail closed if the active project changes');
+assert.match(appSource,/fetchProjectFromCloud\(projectId, \{ serverOnly: true \}\);\s*assertActiveSnapshotScope\(\)/,'Recheck scope after canonical Firestore read');
 assert.match(
   appSource,
-  /fetchProjectFromCloud\(activeProjectId,\s*\{\s*serverOnly:\s*true\s*\}\)/,
+  /fetchProjectFromCloud\(projectId,\s*\{\s*serverOnly:\s*true\s*\}\)/,
   'Single-project backup must fetch the active project from the Firestore server.',
 );
 assert.match(

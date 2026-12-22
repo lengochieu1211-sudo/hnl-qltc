@@ -86,9 +86,11 @@ for(const file of ['src/components/WarehouseTab.tsx','src/components/WarehouseOr
 const orderUI=readFileSync(new URL('../src/components/WarehouseOrderSheet.tsx',import.meta.url),'utf8');
 const catalogUI=readFileSync(new URL('../src/components/WarehouseTab.tsx',import.meta.url),'utf8');
 assert.match(orderUI,/parseValue=\{parseOrderWeight\}/, 'Per-unit kg must use the weight-specific decimal parser');
-assert.match(orderUI,/onFocus=\{\(\)=>\{focused\.current=true;setError\(false\);setText\(expression\|\|format\(value\)\);\}\}/,
-  'Focusing an order input must reveal its saved formula');
-assert.match(orderUI,/setText\(format\(number\)\)/, 'Blurring a valid formula must show its calculated number');
+assert.match(orderUI,/setText\(expression \|\| \(value===null\|\|\(emptyAsBlank&&value===0\)\?'':formatWarehouseOrderEditableNumber\(value,field\)\)\)/,
+  'The pencil opens the saved formula or exact unrounded number');
+assert.match(orderUI, /onCommit\(number,isWarehouseOrderExpression\(raw\)\?raw:undefined\)/, 'Explicit Save commits the calculated number and retains the formula');
+assert.match(orderUI, /data-hnl-order-number-value=\{field\}/, 'Locked display shows formatted evaluated quantity, not the raw equation');
+assert.doesNotMatch(orderUI, /onBlur=/, 'Blur must never commit a draft');
 assert.match(orderUI,/quantityExpression/, 'Order UI must persist quantity formula separately from evaluated number');
 assert.match(orderUI,/kgPerUnitExpression/, 'Order UI must persist weight formula separately from evaluated number');
 assert.doesNotMatch(orderUI,/Tỷ trọng KL \(%\)/,'Order should not show percentage weight column');
