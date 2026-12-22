@@ -1,3 +1,6 @@
+import { getCurrentRealFirebaseUser } from '../lib/firebase';
+import { readProjectChildCatalog } from '../lib/projectChildCatalogStore';
+import { linkStageToCatalog, type ProjectChildCatalogItem } from '../utils/projectChildCatalog';
 import React, { useState, useEffect } from 'react';
 import { FIREBASE_ONLY_RUNTIME } from '../config/runtimeArchitecture';
 import { buildProjectChildSuggestions } from '../utils/floorChildQuantities';
@@ -54,6 +57,7 @@ import { MoveOrderControls } from './MoveOrderControls';
 import { ContactMenu } from './ContactMenu';
 
 interface RoomHighlightModalProps {
+  catalogProjectId?: string;
   isOpen: boolean;
   onClose: () => void;
   contextReturnLabel?: string;
@@ -144,6 +148,7 @@ const ChildStageNameSuggestions: React.FC<{ options: string[]; currentName: stri
 
 export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
   isOpen,
+  catalogProjectId,
   onClose,
   roomItem,
   initialPos,
@@ -266,6 +271,22 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
   const childSuggestionGroupId = (name: string, items: RoomSubItem[]) => {
     const identities = [...new Set(items.filter(item => item.workCategoryId).map(item => childCategoryId(name, item.workCategoryId)).filter(Boolean))];
     return identities.length === 1 ? identities[0] : childCategoryId(name);
+  };
+
+  const [catalogPicker,setCatalogPicker]=useState<{id:string;parentId:string;rows:ProjectChildCatalogItem[];error?:string}>();
+  const catalogGeneration=React.useRef(0);
+  useEffect(()=>{catalogGeneration.current++;setCatalogPicker(undefined);},[catalogProjectId,roomItem?.id,isOpen]);
+  const openCatalogPicker=async(id:string,parentId:string)=>{
+    if(!catalogProjectId||structureReadOnly)return;
+    const uid=getCurrentRealFirebaseUser()?.uid||'';
+    const token=++catalogGeneration.current;
+    setCatalogPicker({id,parentId,rows:[]});
+    try{
+      const rows=await readProjectChildCatalog(catalogProjectId,uid,parentId);
+      if(catalogGeneration.current===token)setCatalogPicker({id,parentId,rows:rows.filter(row=>!row.archived)});
+    }catch(error){
+      if(catalogGeneration.current===token)setCatalogPicker({id,parentId,rows:[],error:error instanceof Error?error.message:'Không đọc được danh mục.'});
+    }
   };
 
   const [renamingCategory, setRenamingCategory] = useState<string | null>(null);
@@ -1277,12 +1298,16 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
       ? Object.fromEntries(Object.entries(patch).filter(([key]) => ['status', 'inspectionStatus', 'targetDate', 'assignedTeam', 'teamId'].includes(key))) as Partial<RoomSubItem>
       : patch;
     if (Object.keys(effectivePatch).length === 0) return;
-    if (!structureReadOnly && Object.keys(effectivePatch).some(key => key === 'name' || key === 'volumeUnit')) {
+    if (!structureReadOnly && Object.keys(effectivePatch).some(key => key === 'name' || key === 'volumeUnit' || key === 'childCatalogId')) {
       roomDraftDirtyRef.current = true;
     }
     setSubItems(prev => prev.map(item => {
       if (item.id !== id) return item;
-      const next = applyProgressPatch(item, effectivePatch);
+      const detach = item.childCatalogId && !Object.prototype.hasOwnProperty.call(effectivePatch,'childCatalogId')
+        && (('name' in effectivePatch && effectivePatch.name!==item.name)
+          || ('volumeUnit' in effectivePatch && effectivePatch.volumeUnit!==item.volumeUnit)
+          || ('workCategoryId' in effectivePatch && effectivePatch.workCategoryId!==item.workCategoryId));
+      const next = applyProgressPatch(item, detach?{...effectivePatch,childCatalogId:undefined}:effectivePatch);
       const wasFinal = item.status === 'Đã hoàn thành' || item.inspectionStatus === 'Đạt nghiệm thu';
       const nowFinal = next.status === 'Đã hoàn thành' || next.inspectionStatus === 'Đạt nghiệm thu';
       const cat = item.category || workCategory || '';
@@ -2271,6 +2296,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                   <div className="space-y-3">
                     {itemsInCat.map((item, childIndex) => {
                       const originalIndex = subItems.findIndex(s => s.id === item.id);
+                      const catalogParentId = childCategoryId(catName, item.workCategoryId);
                       const suggestedUnits = (childSuggestions?.units(item.name, childCategoryId(catName, item.workCategoryId)) || [])
                         .filter(unit => !['m²','m','md','m³','Cái','Thanh','__main__','__custom__'].includes(unit)
                           && !areSameUnit(unit, item.volumeUnit));
@@ -2359,6 +2385,33 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                 )}
                               </div>
                             </div>
+
+                            {!structureReadOnly && catalogProjectId && catalogParentId && !catalogParentId.startsWith('legacy-') && (
+                              <div className="flex flex-wrap items-center gap-2 text-xs">
+                                <button type="button" className="rounded border border-indigo-200 px-2 py-1 text-indigo-700"
+                                  onClick={()=>void openCatalogPicker(item.id,catalogParentId)}>Chọn từ danh mục</button>
+                                {item.childCatalogId&&<span className="text-indigo-800">Đã liên kết danh mục</span>}
+                                {catalogPicker?.id===item.id&&catalogPicker.parentId===catalogParentId&&<>
+                                  {catalogPicker.error?<span role="alert">{catalogPicker.error}</span>:catalogPicker.rows.length===0
+                                    ?<span>Chưa có mục để chọn</span>
+                                    :<select value="" aria-label="Chọn hạng mục con trong danh mục" onChange={event=>{
+                                      const choice=catalogPicker.rows.find(row=>row.id===event.target.value);
+                                      if(!choice)return;
+                                      try {
+                                        const existingStage=Boolean(roomItem?.subItems?.some(row=>row.id===item.id))
+                                          || Number(item.workVolume??0)!==0 || !!quantityDrafts['sub:'+item.id];
+                                        const linked=linkStageToCatalog(item,catalogParentId,choice,existingStage);
+                                        handleUpdateSubItem(item.id,{childCatalogId:linked.childCatalogId,name:linked.name,
+                                          volumeUnit:linked.volumeUnit,workCategoryId:catalogParentId});
+                                        setCatalogPicker(undefined);
+                                      } catch(e) { setCatalogPicker({...catalogPicker,error:e instanceof Error?e.message:'Chưa liên kết.'}); }
+                                    }}>
+                                      <option value="">Chọn tên và ĐVT</option>
+                                      {catalogPicker.rows.map(row=><option key={row.id} value={row.id}>{row.name} · {row.unit}</option>)}
+                                    </select>}
+                                </>}
+                              </div>
+                            )}
 
                             {/* Quantity and team are separate business sections. */}
                             <div data-hnl-sub-quantity-group="true" className="bg-emerald-50/40 p-2 rounded-xl border border-emerald-100 text-[10.5px]">

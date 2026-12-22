@@ -154,6 +154,25 @@ try {
     id: 'WV-RULE-1', projectId: pid, workVolumeId: 'WV-RULE-1', unitPrice: 110000, updatedAt: Date.now(),
   }));
   await expectAllowed('ADMIN reads isolated work-volume financial record', () => getDoc(workVolumeFinancialRef));
+  const catalogRef=doc(db,'projects',pid,'work_child_catalog','child-demo');
+  const catalogClaim=doc(db,'projects',pid,'work_child_catalog_registry','c'.repeat(64));
+  const catalogRate=doc(db,'projects',pid,'work_child_catalog_rates','child-demo');
+  const catalogData={parentId:'WV-RULE-1',name:'Khung',originName:'Khung',unit:'m²',archived:false,revision:1,claim:'c'.repeat(64),
+    updatedAt:serverTimestamp(),updatedByUid:ownerUid};
+  await expectDenied('Child catalog requires existing atomic name claim',()=>setDoc(catalogRef,catalogData));
+  await expectAllowed('Admin claims and creates child metadata atomically',()=>{
+    const batch=writeBatch(db);
+    batch.set(catalogRef,catalogData);batch.set(catalogClaim,{childId:'child-demo',parentId:'WV-RULE-1'});
+    return batch.commit();
+  });
+  await expectAllowed('Admin sets child price before room references exist',()=>setDoc(catalogRate,
+    {parentId:'WV-RULE-1',unit:'m²',amount:12000,revision:1,updatedAt:serverTimestamp(),updatedByUid:ownerUid}));
+  await expectDenied('Prices cannot leak into member-readable catalog metadata via generic match',()=>updateDoc(catalogRef,
+    {amount:12000,revision:2,updatedAt:serverTimestamp()}));
+  await expectDenied('Admin cannot change child unit in place',()=>updateDoc(catalogRef,{unit:'Bộ',revision:2,updatedAt:serverTimestamp()}));
+  await expectDenied('Catalog price outside project scope denied',()=>getDocFromServer(doc(db,'projects',pid+'-other','work_child_catalog_rates','child-demo')));
+  await expectDenied('Catalog child claim cannot be stolen',()=>updateDoc(catalogClaim,{childId:'another'}));
+
   const teamRateRef = doc(db, 'projects', pid, 'team_payment_rates', 'current-'+'a'.repeat(64));
   const teamRatePayload = {kind:'current',categoryId:'WV-RULE-1',childName:'Lắp khung',originChildName:'Lắp khung',unit:'m²',amount:125000,
     stageRefs:['["R1","S1"]'],revision:1,updatedAt:serverTimestamp(),updatedByUid:ownerUid};
@@ -436,11 +455,19 @@ try {
   await expectAllowed('EDITOR reads work-volume master definition', () => getDoc(workVolumeRef));
   await expectDenied('EDITOR cannot read isolated work-volume financial record', () => getDoc(workVolumeFinancialRef));
   await expectDenied('EDITOR cannot read a team rate', () => getDocFromServer(teamRateRef));
+  await expectAllowed('EDITOR can read child catalog metadata only',()=>getDocFromServer(catalogRef));
+  await expectDenied('EDITOR cannot read child catalog price',()=>getDocFromServer(catalogRate));
+  await expectDenied('EDITOR cannot update child metadata',()=>updateDoc(catalogRef,
+    {name:'Không được sửa',revision:2,updatedAt:serverTimestamp(),updatedByUid:auth.currentUser.uid}));
+
   await expectDenied('EDITOR cannot list team rates', () => getDocsFromServer(collection(db,'projects',pid,'team_payment_rates')));
   await expectDenied('EDITOR cannot create a team rate', () => setDoc(doc(db,'projects',pid,'team_payment_rates','current-'+'c'.repeat(64)),{...teamRatePayload,updatedByUid:auth.currentUser.uid}));
   await expectDenied('EDITOR cannot update a team rate', () => updateDoc(teamRateRef,{amount:5,revision:5,updatedAt:serverTimestamp(),updatedByUid:auth.currentUser.uid}));
   await signIn(viewerEmail);
   await expectDenied('VIEWER cannot read a team rate', () => getDocFromServer(teamRateRef));
+  await expectAllowed('VIEWER can read child catalog metadata only',()=>getDocFromServer(catalogRef));
+  await expectDenied('VIEWER cannot list child prices through generic match',()=>getDocsFromServer(collection(db,'projects',pid,'work_child_catalog_rates')));
+
   await expectDenied('VIEWER cannot list team rates', () => getDocsFromServer(collection(db,'projects',pid,'team_payment_rates')));
   await signIn(editorEmail);
 
@@ -1342,6 +1369,8 @@ try {
   };
   await expectAllowed('EDITOR saves own crew Trash receipt after tombstone', () => setDoc(ownCrewReceiptRef, ownCrewReceipt));
   await expectAllowed('EDITOR can retry the same immutable crew Trash receipt', () => setDoc(ownCrewReceiptRef, ownCrewReceipt));
+  await expectDenied('EDITOR crew Trash receipt access does not grant private catalog price', () => getDocFromServer(catalogRate));
+  await expectDenied('EDITOR crew Trash receipt access does not grant private catalog registry', () => getDocFromServer(catalogClaim));
   await expectDenied('EDITOR cannot read protected own crew receipt', () => getDoc(ownCrewReceiptRef));
   await expectDenied('EDITOR cannot forge another crew Trash receipt', () => setDoc(doc(db, 'projects', pid, 'trash', 'TRASH-EDITOR-FORGED'), {
     ...ownCrewReceipt, id: 'TRASH-EDITOR-FORGED',

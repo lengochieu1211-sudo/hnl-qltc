@@ -1,3 +1,5 @@
+import { readChildCatalogBackup } from '../lib/projectChildCatalogStore';
+import { CHILD_CATALOG_BACKUP_KEY } from '../utils/projectChildCatalog';
 import { makeTeamRateBackupProject, TEAM_RATE_BACKUP_KEY } from '../utils/projectTeamRateBackup';
 import { readProjectTeamRates } from '../lib/projectTeamRateStore';
 import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
@@ -1508,10 +1510,13 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
       const rateProjectIds=[...new Set<string>(saveScope==='active'?[activeId]:saveScope==='selected'?selectedProjectIds:projects.map(p=>p.id))];
       if(!rateProjectIds.length || rateProjectIds.some(id=>!id)) throw new Error('Chưa chọn dự án sao lưu.');
       const rateProjects=[];
+      const childCatalogProjects=[];
       for(const id of rateProjectIds){
         const role=await fetchProjectUserRoleFromCloud(id,actor);
         if(!role.allowed || role.role!=='ADMIN') throw new Error('Chỉ ADMIN của từng dự án được sao lưu đơn giá. Hãy chọn lại phạm vi.');
-        rateProjects.push(makeTeamRateBackupProject(id,await readProjectTeamRates(id,actor.uid)));
+        const [legacy,catalog]=await Promise.all([readProjectTeamRates(id,actor.uid),readChildCatalogBackup(id,actor.uid)]);
+        rateProjects.push(makeTeamRateBackupProject(id,legacy));
+        childCatalogProjects.push(catalog);
       }
       // Allow the progress overlay to paint before large synchronous JSON work.
       await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
@@ -1631,6 +1636,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
       
       if(getCurrentRealFirebaseUser()?.uid!==actor.uid) throw new Error('Phiên đăng nhập đã thay đổi.');
       finalDataToExport[TEAM_RATE_BACKUP_KEY]={schemaVersion:1,projects:rateProjects};
+      finalDataToExport[CHILD_CATALOG_BACKUP_KEY]={schemaVersion:1,projects:childCatalogProjects};
       // Analyze export stats before encryption, without changing the backup payload.
       reportExport('packing', 'Đang đóng gói dữ liệu JSON', 'Đang thống kê danh mục và kiểm tra nội dung bản sao…');
       await new Promise<void>((resolve) => window.setTimeout(resolve, 0));

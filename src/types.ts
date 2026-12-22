@@ -294,6 +294,8 @@ export interface HighlightRegionRect { x: number; y: number; width: number; heig
 export type HighlightRegionShape = HighlightRegionRect | { kind: 'polygon'; drawMode: 'polygon' | 'freehand'; points: Point2D[] };
 
 export interface RoomSubItem {
+  /** Optional explicit project catalog reference; room stage ID remains independent. */
+  childCatalogId?: string;
   /** Optional independent highlight areas for this stage (union of rectangles). */
   highlightRegions?: HighlightRegionRect[];
   /** Optional advanced shape overlays. Legacy highlightRegions stay intact. */

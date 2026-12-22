@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import {buildTeamPaymentGroups} from '../src/utils/teamPaymentModel.ts';
+import {buildTeamPaymentForm} from '../src/utils/teamPaymentForm.ts';
+import {childCatalogPaymentRateKey} from '../src/utils/projectChildCatalog.ts';
+const team={id:'t',name:'Đội mẫu'};
+const room={id:'r',subItems:[{id:'s',name:'Lắp khung',workCategoryId:'p'}]};
+const row={teamId:'t',roomId:'r',subItemId:'s',workCategoryId:'p',workCategoryName:'Chính',floorName:'T1',roomName:'C1',name:'Lắp khung',unit:'m²',parentUnit:'m²',status:'Đang làm',quantity:2};
+const base={team,teams:[team],rooms:[room],main:[],children:[row],basis:'started',exportDate:'2026-12-22',projectName:'Mẫu'};
+const linked={...base,rooms:[{...room,subItems:[{...room.subItems[0],childCatalogId:'child'}]}]};
+const key=childCatalogPaymentRateKey('p','child','m2');
+const legacy=buildTeamPaymentGroups(base)[0].items[0], now=buildTeamPaymentGroups(linked)[0].items[0];
+assert.equal(now.catalogRateKey,key);
+assert.equal(legacy.draftKey,now.draftKey);
+assert.equal(legacy.details[0].draftKey,now.details[0].draftKey);
+const old={...linked,unitRates:new Map([[key,12000]])};
+const priceKey=JSON.stringify(['item',legacy.draftKey,'price']);
+const [priceRow]=buildTeamPaymentForm(old).rows.filter(r=>r[1]==='Lắp khung');
+assert.equal(priceRow[5],12000);
+const [overridden]=buildTeamPaymentForm({...old,cellValues:{[priceKey]:8000}}).rows.filter(r=>r[1]==='Lắp khung');
+assert.equal(overridden[5],8000);
+const mixed={...linked,rooms:[...linked.rooms,{id:'r2',subItems:[{id:'s2',name:'Lắp khung'}]}],children:[row,{...row,roomId:'r2',subItemId:'s2'}]};
+assert.equal(buildTeamPaymentGroups(mixed)[0].items[0].catalogRateConflict,true);
+assert.equal(buildTeamPaymentForm({...mixed,unitRates:new Map([[key,12000]])}).rows.find(r=>r[1]==='Lắp khung')[5],'');
+assert.equal(buildTeamPaymentForm({...mixed,unitRates:new Map([[key,12000],[legacy.rateKey,9500]])}).rows.find(r=>r[1]==='Lắp khung')[5],9500);
+
+console.log('PASS payment real form shares catalog default, preserves legacy keys and yellow overrides; mixed references stay blank');

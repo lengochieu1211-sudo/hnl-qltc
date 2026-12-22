@@ -51,6 +51,10 @@ export function buildTeamPaymentForm(opts:TeamPaymentOptions){
   r=push('meta',['Hạng mục: Theo chi tiết công việc của đội'],23);merge(r,0,8);
   r=push('meta',['Đội thi công: '+opts.team.name+(opts.team.leader&&opts.team.leader!==opts.team.name?' – '+opts.team.leader:'')],25);merge(r,0,8);
   r=push('note',['KL theo nhóm '+basisLabel[basis]+' trong phạm vi lọc. '+(basis==='started'?'Căn chưa thi công giữ KL giao, mặc định 0% và không tính giá trị. Căn đang hoặc đã thi công tạm tính 90% nếu chưa nhập. Chỉnh % ở từng căn; dòng hạng mục tự tổng hợp theo thành tiền. ':'')+'Ô vàng: kiểm tra KL, nhập KL kỳ này, kiểm tra đơn giá, tỷ lệ và đã ứng kỳ trước (0 nếu không có).'],basis==='started'?45:31);merge(r,0,8);
+  if(groups.some(group=>group.items.some(item=>item.catalogRateConflict))){
+    r=push('note',['Có dòng còn lẫn hạng mục đã liên kết và giá cũ. Giữ giá cũ nếu xác định được; nếu chưa có giá chắc chắn thì để trống. Đối chiếu các dòng này trước khi chốt.'],38);
+    merge(r,0,8);
+  }
   const headerRow=push('header',['STT','Mô tả','ĐVT','Khối lượng kỳ này','Khối lượng lũy kế','Đơn giá (VNĐ)','Thành tiền (VNĐ)','%','Thanh toán (VNĐ)'],38);
   const start=headerRow+1;
   for(const [gi,g] of groups.entries()){
@@ -58,7 +62,9 @@ export function buildTeamPaymentForm(opts:TeamPaymentOptions){
     const groupStart=rows.length+1;
     const itemGross:CachedAmount[]=[], itemPaid:CachedAmount[]=[];
     for(const [ii,item] of g.items.entries()){
-      const originalPrice=item.rateKey?opts.unitRates?.get(item.rateKey):undefined;
+      const catalogPrice=!item.catalogRateConflict && item.catalogRateKey ? opts.unitRates?.get(item.catalogRateKey) : undefined;
+      const legacyPrice=item.rateKey?opts.unitRates?.get(item.rateKey):undefined;
+      const originalPrice=isTeamUnitRate(catalogPrice)?catalogPrice:legacyPrice;
       const index=rows.length+1;
       const price=edited('F'+index,['item',item.draftKey,'price'],'money',isTeamUnitRate(originalPrice)?originalPrice:'');
       const itemRow=push('item',[ii+1,item.name,item.unit,'','',price,'','','','PAY'],Math.max(24,14+Math.ceil(item.name.length/50)*11));
