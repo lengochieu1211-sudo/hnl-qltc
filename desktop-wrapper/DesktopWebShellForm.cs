@@ -65,12 +65,17 @@ namespace QLTCAnPhu
         private static bool UseRailToolbar { get { return Program.IsDevBuild(); } }
         private bool railToolbarActive, railToolbarBusy, railWebActive;
         private int railLeft, railHeight, railSmokeStep;
+        private Color railBackground = Color.Empty, railSeamColor = Color.Empty;
+        private int railSeamWidth;
+        private double railSmokeBaseDpr = 1.0;
         private bool railSmokeFinished, railSmokeRequested;
         private readonly System.Windows.Forms.Timer railToolbarTimer;
         private FormWindowState restoreWindowState = FormWindowState.Normal;
         private int maintenanceRunning;
 
         private const float NormalHeaderHeight = 38F;
+        private const float RailNormalHeaderHeight = 32F;
+        private const float RailCompactHeaderHeight = 26F;
         private const float CompactHeaderHeight = 28F;
         private const float NormalFooterHeight = 0F;
 
@@ -116,6 +121,11 @@ namespace QLTCAnPhu
                 Tag = "header"
             };
             rootLayout.Controls.Add(toolbarPanel, 0, 0);
+            toolbarPanel.Paint += delegate(object sender, PaintEventArgs e) {
+                if (!railToolbarActive || railSeamWidth <= 0 || railSeamColor.IsEmpty) return;
+                using (var brush = new SolidBrush(railSeamColor))
+                    e.Graphics.FillRectangle(brush, 0, 0, railSeamWidth, toolbarPanel.ClientSize.Height);
+            };
 
             if (Icon != null)
             {
@@ -1034,12 +1044,29 @@ namespace QLTCAnPhu
             catch { return Math.Max(1, (int)Math.Round(logical)); }
         }
 
+        private int RailToolbarHeight()
+        {
+            int height = RailPixels(compactChrome ? RailCompactHeaderHeight : RailNormalHeaderHeight);
+            foreach (Control button in navPanel.Controls)
+                if (button.Visible) height = Math.Max(height, button.Height + button.Margin.Vertical);
+            return height;
+        }
+
+        private void ApplyRailColor()
+        {
+            if (!railToolbarActive || railBackground.IsEmpty) return;
+            toolbarPanel.BackColor = railBackground;
+            navPanel.BackColor = railBackground;
+            toolbarPanel.Invalidate();
+        }
+
         private void LayoutRailToolbar()
         {
             if (!railToolbarActive) return;
             toolbarPanel.Bounds = new Rectangle(Math.Max(0, railLeft), 0,
                 Math.Max(1, contentHost.ClientSize.Width - railLeft), railHeight);
             PositionToolbarActions();
+            ApplyRailColor();
             toolbarPanel.BringToFront();
         }
 
@@ -1087,27 +1114,36 @@ namespace QLTCAnPhu
                 rootLayout.ResumeLayout(true);
             }
             if (enabled) LayoutRailToolbar();
-            else PositionToolbarActions();
+            else { railBackground = Color.Empty; ApplyTheme(); PositionToolbarActions(); }
         }
 
         private void RefreshRailToolbar()
         {
             if (!UseRailToolbar || IsDisposed || !railWebActive || railToolbarBusy ||
                 embeddedRuntime == null || !embeddedRuntime.IsReady) return;
-            int height = RailPixels(compactChrome ? CompactHeaderHeight : NormalHeaderHeight);
+            int height = RailToolbarHeight();
             railToolbarBusy = true;
             embeddedRuntime.MeasureRailToolbar(height, delegate(string result)
             {
                 railToolbarBusy = false;
                 if (IsDisposed || !railWebActive) return;
                 string[] fields = (result ?? "").Split('|');
-                int left;
-                if (fields.Length < 4 || fields[0] != "RAIL_OK" || !int.TryParse(fields[1], out left))
+                int left, cssHeight, railTop, contentLeft, rgb, seamWidth, seamRgb;
+                if (fields.Length < 9 || fields[0] != "RAIL_OK" || !int.TryParse(fields[1], out left) ||
+                    !int.TryParse(fields[2], out cssHeight) || !int.TryParse(fields[3], out railTop) ||
+                    !int.TryParse(fields[4], out contentLeft) || !int.TryParse(fields[5], out rgb) ||
+                    !int.TryParse(fields[7], out seamWidth) || !int.TryParse(fields[8], out seamRgb) ||
+                    cssHeight != height || railTop != 0 || contentLeft != left || rgb < 0 || rgb > 0xffffff ||
+                    seamWidth < 0 || seamWidth > 8 || seamRgb < 0 || seamRgb > 0xffffff)
                 {
                     SetRailToolbarLayout(false, 0, 0);
                     return;
                 }
+                railBackground = Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
+                railSeamWidth = seamWidth;
+                railSeamColor = Color.FromArgb(255, (seamRgb >> 16) & 255, (seamRgb >> 8) & 255, seamRgb & 255);
                 SetRailToolbarLayout(true, left, height);
+                ApplyRailColor();
                 if (railSmokeRequested && !railSmokeFinished && railToolbarActive)
                     VerifyRailToolbarSmoke(fields);
             });
@@ -1126,8 +1162,15 @@ namespace QLTCAnPhu
                 if (webHost.Top != 0 || toolbarPanel.Top != 0 || toolbarPanel.Left != railLeft ||
                     bounds.Left != host.Left + railLeft || bounds.Right != host.Right ||
                     !toolbarPanel.Visible || floatingToolsButton != null ||
-                    visible != (compactChrome ? 1 : 4))
+                    visible != (compactChrome ? 1 : 4) || toolbarPanel.Height != RailToolbarHeight() ||
+                    bounds.Left != host.Left + int.Parse(fields[4]) || toolbarPanel.BackColor != railBackground || railSeamWidth < 1 || railSeamColor.ToArgb() != Color.FromArgb(203, 213, 225).ToArgb())
                     throw new InvalidOperationException("GEOMETRY");
+                using (var nativeStrip = new Bitmap(toolbarPanel.Width, toolbarPanel.Height))
+                {
+                    toolbarPanel.DrawToBitmap(nativeStrip, toolbarPanel.ClientRectangle);
+                    if (nativeStrip.GetPixel(0, toolbarPanel.Height / 2).ToArgb() != railSeamColor.ToArgb())
+                        throw new InvalidOperationException("SEAM_PAINT");
+                }
                 foreach (Control control in navPanel.Controls)
                 {
                     if (!control.Visible) continue;
@@ -1141,6 +1184,7 @@ namespace QLTCAnPhu
                 if (railSmokeStep == 0)
                 {
                     if (compactChrome) throw new InvalidOperationException("START_COMPACT");
+                    railSmokeBaseDpr = double.Parse(fields[6], System.Globalization.CultureInfo.InvariantCulture);
                     SaveRailFixtureSnapshot(marker, "toolbar-normal.png");
                     moreButton.PerformClick();
                     if (!moreMenu.Visible) throw new InvalidOperationException("MENU_OPEN");
@@ -1159,9 +1203,13 @@ namespace QLTCAnPhu
                 {
                     if (compactChrome) throw new InvalidOperationException("EXPAND");
                     SaveRailFixtureSnapshot(marker, "toolbar-restored.png");
+                    if (railSmokeStep == 2) { railSmokeStep = 3; embeddedRuntime.SetRailFixtureZoom(1.25); return; }
+                    if (railSmokeStep == 3) { if (double.Parse(fields[6], System.Globalization.CultureInfo.InvariantCulture) < railSmokeBaseDpr * 1.2) return; railSmokeStep = 4; SaveRailFixtureSnapshot(marker, "toolbar-125.png"); embeddedRuntime.SetRailFixtureZoom(1.5); return; }
+                    if (railSmokeStep == 4) { if (double.Parse(fields[6], System.Globalization.CultureInfo.InvariantCulture) < railSmokeBaseDpr * 1.45) return; railSmokeStep = 5; SaveRailFixtureSnapshot(marker, "toolbar-150.png"); embeddedRuntime.SetRailFixtureZoom(1.0); return; }
+                    if (double.Parse(fields[6], System.Globalization.CultureInfo.InvariantCulture) > railSmokeBaseDpr * 1.1) return;
                     railSmokeFinished = true;
                     WriteWebViewSmokeMarker("READY|" + Program.GetReleaseTag() +
-                        "|RAIL_LAYOUT_OK|BUTTONS_OK|HIT_OK|COMPACT_OK|MENU_OK|CSS=" + fields[2] + "|RAIL=" + fields[3]);
+                        "|RAIL_LAYOUT_OK|BUTTONS_OK|HIT_OK|COMPACT_OK|MENU_OK|SEAM_ZOOM_OK|CSS=" + fields[2] + "|RAIL=" + fields[3]);
                     embeddedRuntime.AllowCiRuntimeProbe();
                 }
             }
@@ -1209,10 +1257,10 @@ namespace QLTCAnPhu
             int right = UseRailToolbar ? RailPixels(compactChrome ? 8 : 10) : (compactChrome ? 8 : 10);
             int preferred = CalculateToolbarActionsWidth();
             navPanel.Width = preferred;
-            navPanel.Height = UseRailToolbar ? RailPixels(compactChrome ? 26 : 32) : (compactChrome ? 26 : 32);
+            navPanel.Height = railToolbarActive ? railHeight : (UseRailToolbar ? RailPixels(compactChrome ? 26 : 32) : (compactChrome ? 26 : 32));
 
             int x = Math.Max(8, toolbarPanel.ClientSize.Width - preferred - right);
-            navPanel.Location = new Point(x, UseRailToolbar ? RailPixels(compactChrome ? 1 : 3) : (compactChrome ? 2 : 4));
+            navPanel.Location = new Point(x, railToolbarActive ? 0 : (UseRailToolbar ? RailPixels(compactChrome ? 1 : 3) : (compactChrome ? 2 : 4)));
             navPanel.BringToFront();
         }
 
@@ -1963,6 +2011,7 @@ namespace QLTCAnPhu
         {
             Program.DesktopUiTheme.ApplyToForm(this, theme);
             if (floatingToolsButton != null) floatingToolsButton.SetTheme(theme);
+            ApplyRailColor();
         }
 
         private static void OpenFolder(string path)
@@ -2726,6 +2775,12 @@ namespace QLTCAnPhu
 
         // The TEST wrapper alone negotiates physical native pixels with Chromium's CSS pixels.
         // Never inject into arbitrary web pages, authentication popups or external protocols.
+        internal void SetRailFixtureZoom(double zoom)
+        {
+            if (webView == null || string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HNL_QLTC_WEBVIEW2_PROBE_FILE"))) return;
+            webViewType.GetProperty("ZoomFactor").SetValue(webView, zoom, null);
+        }
+
         internal void MeasureRailToolbar(int nativeHeight, Action<string> completed)
         {
             try
@@ -2761,7 +2816,8 @@ namespace QLTCAnPhu
                     h.style.cssText='position:sticky;top:0;height:56px;background:#172554;color:white;padding:12px;box-sizing:border-box';
                     h.textContent='HNL QLTC DEV — TEST layout, dữ liệu mô phỏng';
                     var main=document.createElement('main');main.style.padding='24px';main.innerHTML='<h1>Kiểm tra thanh trên Windows</h1><p>Không kết nối Firebase. Rail bên trái là DOM thật trong WebView2.</p><button>Kiểm tra vùng nội dung</button>';
-                    f.appendChild(r);f.appendChild(h);f.appendChild(main);
+                    var shell=document.createElement('div');shell.setAttribute('data-hnl-app-shell','true');shell.style.cssText='box-sizing:border-box;border-left:1px solid #cbd5e1;min-height:100vh';
+                     shell.appendChild(h);shell.appendChild(main);f.appendChild(r);f.appendChild(shell);
                     document.body.style.margin='0';document.body.appendChild(f);
                   }
                   var html=document.documentElement;
@@ -2803,7 +2859,18 @@ namespace QLTCAnPhu
                     (fixture && (!header || Math.abs(header.getBoundingClientRect().top-offset)>1))){
                     cleanup();return 'INACTIVE';
                   }
-                  return 'RAIL_OK|'+Math.round(finalRail.right*dpr)+'|'+Math.round(actual*dpr)+'|'+Math.round(finalRail.top*dpr);
+                  var rootBounds=root.getBoundingClientRect();
+                  var contentLeft=Math.round((rootBounds.left+(parseFloat(getComputedStyle(root).paddingLeft)||0))*dpr);
+                  var edge=Math.round(finalRail.right*dpr);
+                  var bg=getComputedStyle(rail).backgroundColor.match(/^rgb\(\s*(\d+),\s*(\d+),\s*(\d+)\s*\)$/);
+                  if(!bg || contentLeft!==edge){cleanup();return 'INACTIVE';}
+                  var rgb=Number(bg[1])*65536+Number(bg[2])*256+Number(bg[3]);
+                  var shell=root.querySelector('[data-hnl-app-shell=true]'), seamWidth=0, seamRgb=rgb;
+                  if(shell && Math.round(shell.getBoundingClientRect().left*dpr)===edge){
+                    var st=getComputedStyle(shell), c=st.borderLeftColor.match(/^rgb\(\s*(\d+),\s*(\d+),\s*(\d+)\s*\)$/);
+                    if(c && st.borderLeftStyle==='solid'){seamWidth=Math.round((parseFloat(st.borderLeftWidth)||0)*dpr);seamRgb=Number(c[1])*65536+Number(c[2])*256+Number(c[3]);}
+                  }
+                  return 'RAIL_OK|'+edge+'|'+Math.round(actual*dpr)+'|'+Math.round(finalRail.top*dpr)+'|'+contentLeft+'|'+rgb+'|'+dpr+'|'+seamWidth+'|'+seamRgb;
                 })()";
                 var task = execute.Invoke(core, new object[] { script }) as System.Threading.Tasks.Task<string>;
                 if (task == null) { completed(null); return; }
