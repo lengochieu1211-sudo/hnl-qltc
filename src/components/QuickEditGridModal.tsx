@@ -546,6 +546,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
   };
 
   const handleClose = async () => {
+    if(saving)return;
     if (hasChanges) {
       const confirmed = await confirmAsync('Có thay đổi chưa lưu trong Bảng chỉnh nhanh. Bỏ thay đổi và đóng?');
       if (!confirmed) return;
@@ -554,7 +555,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
   };
 
   const handleTabChange = async (key: string) => {
-    if (key === activeTab) return;
+    if (saving || key === activeTab) return;
     if (hasChanges) {
       const confirmed = await confirmAsync('Có thay đổi chưa lưu trong bảng hiện tại. Bỏ thay đổi và chuyển bảng?');
       if (!confirmed) return;
@@ -913,7 +914,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
             <h2 className="font-black text-slate-900 text-sm sm:text-base">▦ {title}</h2>
             <p className="text-[11px] text-slate-500 mt-0.5">{subtitle || 'Chỉnh trực tiếp theo dạng bảng. Thay đổi chỉ được ghi khi bấm Lưu.'}</p>
           </div>
-          <button type="button" onClick={() => { void handleClose(); }} className="shrink-0 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50">Đóng</button>
+          <button type="button" disabled={saving} onClick={() => { void handleClose(); }} className="shrink-0 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50">Đóng</button>
         </div>
 
         {tabs && tabs.length > 0 && (
@@ -922,7 +923,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
               <button
                 key={tab.key}
                 type="button"
-                onClick={() => { void handleTabChange(tab.key); }}
+                disabled={saving} onClick={() => { void handleTabChange(tab.key); }}
                 className={`shrink-0 rounded-lg px-3 py-1.5 text-[11px] font-extrabold border transition ${activeTab === tab.key ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}
               >
                 {tab.label}

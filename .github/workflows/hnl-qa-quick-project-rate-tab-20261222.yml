@@ -1,0 +1,68 @@
+name: HNL QLTC Quick Project Rate Tab QA
+on:
+  push:
+    branches: [qa/quick-project-rate-tab-20261222]
+    paths:
+      - .github/workflows/hnl-qa-quick-project-rate-tab-20261222.yml
+      - src/components/ProjectTeamRateSheet.tsx
+      - src/components/CrewTeamPaymentPreview.tsx
+      - src/components/CrewTabBase.tsx
+      - src/components/GoogleAuthHeader.tsx
+      - scripts/dev-team-payment-browser-golden.mjs
+      - src/components/GoogleConfigTab.tsx
+      - src/components/SettingsFeatureSheet.tsx
+permissions:
+  contents: read
+jobs:
+  isolated-rates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      DEV_AUTO_TEST_ENV: isolated-emulator
+      HNL_QA_TEST_HEADER_RENAME: '1'
+      HNL_QA_TEST_PROJECT_RATES: '1'
+      HNL_QA_RATE_SIZING_DIRECT_FIXTURE: '1'
+      HNL_QA_TEST_SETTINGS_TOUCH: '1'
+      HNL_QA_TEST_TEAM_ACTIONS: '1'
+      HNL_QA_TEST_WEB_PAYMENT: '1'
+      VITE_APP_ENV: DEV
+      VITE_USE_FIREBASE_EMULATORS: 'true'
+      VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+      VITE_FIREBASE_EMULATOR_HOST: 127.0.0.1
+      VITE_RUNTIME_BACKEND: firebase-only
+      FIREBASE_RULES_ATTEMPT_TIMEOUT_MS: '180000'
+      FIREBASE_RULES_MAX_ATTEMPTS: '2'
+      FIREBASE_RULES_STEP_BUDGET_MS: '480000'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm run typecheck && npm run lint
+      - run: npx tsx scripts/quick-edit-excel-golden.ts
+      - run: node --experimental-strip-types scripts/payment-input-arithmetic-golden.mjs && node --experimental-strip-types scripts/warehouse-order-golden.mjs
+      - run: node --experimental-strip-types scripts/project-team-rates-current-golden.mjs && node --experimental-strip-types scripts/team-payment-model-golden.mjs
+      - run: node --import tsx scripts/team-payment-excel-golden.ts && node --import tsx scripts/project-team-rates-golden.ts
+      - run: npm run test:crew-report-structure && npm run test:team-directory-integrity && npm run test:excel-security
+      - run: npm run test:rules
+      - run: npm run test:warehouse-ledger && npm run test:warehouse-recovery
+      - run: npx tsx scripts/warehouse-json-restore-golden.ts
+      - run: npm run build
+      - run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - name: Save project rate from team UI, check phone type and export actual XLSX
+        run: npx -y firebase-tools@14.12.0 emulators:exec --project demo-hnl-qltc-dev --only auth,firestore "node scripts/dev-team-payment-browser-golden.mjs"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: project-team-rates-synthetic-evidence
+          path: runtime-evidence/dev-team-payment
+          if-no-files-found: ignore

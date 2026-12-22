@@ -268,14 +268,25 @@ try{
   pass('Overwrite same stable ID, no new history document',[second.length,second[0].name,decode(second[0].fields.revision)],[1,first[0].name,2]);
   const quickGrid=page.locator('[data-hnl-pc-v32-window="quick-grid"]');
   const setProjectPrice=async(value,display)=>{
-   await rateSheet.getByRole('button',{name:'Bảng chỉnh nhanh',exact:true}).click();
+   pass('Unit price sheet no longer has separate quick edit button',await rateSheet.getByRole('button',{name:'Bảng chỉnh nhanh',exact:true}).count(),0);
+   await rateSheet.getByRole('button',{name:'Đóng Đơn giá thi công'}).click();
+   await page.locator('[data-hnl-team-statistics-close]').click();
+   await page.locator('[data-hnl-crew-directory-data] [data-hnl-action-menu-trigger]').click();
+   await page.getByRole('menuitem',{name:'Bảng chỉnh nhanh',exact:true}).click();
+   await quickGrid.getByRole('button',{name:'Đơn giá thi công',exact:true}).click();
+   pass('Price quick edit is project-wide without team or period selectors',await quickGrid.locator('[data-hnl-payment-quick-scope]').count(),0);
    const row=quickGrid.locator('tbody tr').filter({has:page.locator('input[value="Lắp khung"]')}).first();
    const cell=row.locator('[data-column-key="price"]');
    await cell.dblclick();
    await cell.locator('input').fill(value);
    await cell.locator('input').press('Tab');
    await quickGrid.getByRole('button',{name:/Lưu giá chung/}).click();
+   await quickGrid.locator('[data-column-key="price"] input').first().waitFor({state:'visible',timeout:30000});
+   await page.waitForFunction(expected=>Array.from(document.querySelectorAll('[data-hnl-pc-v32-window="quick-grid"] [data-column-key="price"] input')).some(el=>el.value.replace(/\D/g,'')===expected),display.replace(/\D/g,''));
+   await quickGrid.getByRole('button',{name:'Đóng',exact:true}).click();
    await quickGrid.waitFor({state:'hidden'});
+   await page.locator('[data-hnl-team-statistics-action] button').first().click();
+   await page.locator('[data-hnl-open-project-team-rates="team"]').click();
    await grid.getByText(display,{exact:false}).waitFor({timeout:30000});
   };
   await setProjectPrice('=125.000+100','125.100');
