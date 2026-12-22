@@ -521,7 +521,13 @@ try{
    await put('F'+active,'130.000');
    pass('Item percentage is read-only in the preview',await button('H'+active).count(),0);
 
-   await page.locator('[data-hnl-team-payment-preview]').getByRole('button',{name:'Bảng chỉnh nhanh',exact:true}).click();
+   pass('Payment preview has no duplicate quick edit button',await page.locator('[data-hnl-team-payment-preview]').getByRole('button',{name:'Bảng chỉnh nhanh',exact:true}).count(),0);
+   await page.locator('[data-hnl-team-statistics-close]').click();
+   await page.locator('[data-hnl-crew-directory-data] button').first().click();
+   await page.getByRole('button',{name:'Bảng chỉnh nhanh',exact:true}).click();
+   await page.locator('[data-hnl-pc-v32-window="quick-grid"]').getByRole('button',{name:'Thanh toán',exact:true}).click();
+   const quickScope=page.locator('[data-hnl-payment-quick-scope]');
+   await quickScope.getByLabel('Kỳ thanh toán').fill('2026-12-15');
    const quickPayment=page.locator('[data-hnl-pc-v32-window="quick-grid"]');
    const qr=quickPayment.locator('tbody tr').filter({has:page.locator('input[value*="QA-R101"]')}).first();
    for(const [col,value] of [['H','=40+40%'],['D','=3/2']]){
@@ -532,8 +538,14 @@ try{
    }
    pass('Quick payment does not create new rows or remove rooms',
     [await quickPayment.getByRole('button',{name:/Thêm dòng/}).count(),await quickPayment.getByRole('button',{name:/Xóa dòng/}).count()],[0,0]);
+   pass('Dirty payment grid locks team and period',[await quickScope.getByLabel('Đội',{exact:true}).isDisabled(),await quickScope.getByLabel('Kỳ thanh toán').isDisabled()],[true,true]);
    await quickPayment.getByRole('button',{name:/Lưu bản nháp/}).click();
+   await quickScope.getByLabel('Đội',{exact:true}).waitFor({state:'visible'});
+   await quickPayment.getByRole('button',{name:'Đóng',exact:true}).click();
    await quickPayment.waitFor({state:'hidden'});
+   await action.first().click();
+   await page.locator('[data-hnl-crew-payment-tab]').click();
+   await grid.waitFor({state:'visible'});
    pass('Quick payment saves percent and quantity into the same draft',[
     (await button('H'+(active+1)).innerText()).trim(),(await button('D'+(active+1)).innerText()).trim()],['80%','1,5']);
    await button('H'+(active+1)).focus();
