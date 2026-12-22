@@ -68,10 +68,10 @@ jobs:
       - run: npm ci
       - run: npm install --no-save --package-lock=false playwright@1.55.0
       - run: npx playwright install --with-deps chromium
-      - name: Real isolated HNL team flow with candidate rules
-        run: npx -y firebase-tools@14.12.0 emulators:exec --project demo-hnl-qltc-dev --only auth,firestore "node scripts/dev-team-payment-browser-golden.mjs"
       - name: Actual order component PC and phone editing
         run: node scripts/prod-scoped-order-browser.mjs
+      - name: Real isolated HNL team flow with candidate rules
+        run: npx -y firebase-tools@14.12.0 emulators:exec --project demo-hnl-qltc-dev --only auth,firestore "node scripts/dev-team-payment-browser-golden.mjs"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

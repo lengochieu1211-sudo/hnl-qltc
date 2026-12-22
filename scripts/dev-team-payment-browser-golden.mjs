@@ -699,6 +699,9 @@ try{
     const rateSheet=page.locator('[data-hnl-settings-sheet="project-team-rates"]');
     pass('Rate editor has no JSON controls',await rateSheet.locator('[data-hnl-rate-backup-panel]').count(),0);
     await rateSheet.getByRole('button',{name:'Đóng Đơn giá thi công'}).click();
+    await page.locator('[data-hnl-team-statistics-close]').click();
+    await page.locator('[data-hnl-nav-surface="desktop"] [data-hnl-nav-tab="config"]').click({timeout:30000});
+    await page.locator('[data-hnl-settings-surface]').waitFor({timeout:30000});
     await page.getByText('Trung tâm đồng bộ & sao lưu',{exact:true}).click({timeout:30000});
     await page.getByRole('button',{name:/Xuất bản sao JSON/}).click({timeout:30000});
     const scope=page.locator('[data-hnl-viewport-overlay="json-export-scope"]');
