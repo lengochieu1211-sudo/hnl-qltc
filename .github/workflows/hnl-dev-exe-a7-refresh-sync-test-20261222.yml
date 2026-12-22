@@ -1,7 +1,7 @@
-name: HNL QLTC Windows DEV TEST A7 + refresh sync guard
+name: HNL QLTC Windows DEV TEST A7 final combined
 on:
   push:
-    branches: [qa/dev-exe-a7-refresh-sync-test-20261222]
+    branches: [qa/dev-exe-a7-final-test-20261222]
 permissions:
   contents: read
 jobs:
@@ -9,7 +9,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     env:
-      QLCT_RELEASE_TAG: 6.3.0-dev-a7-refresh-sync-qa-test
+      QLCT_RELEASE_TAG: 6.3.0-dev-a7-final-qa-test
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,14 +21,17 @@ jobs:
       - name: Exact isolated native TEST source
         shell: pwsh
         run: |
-          if ($env:GITHUB_REF -ne 'refs/heads/qa/dev-exe-a7-refresh-sync-test-20261222') { throw 'Wrong candidate branch' }
+          if ($env:GITHUB_REF -ne 'refs/heads/qa/dev-exe-a7-final-test-20261222') { throw 'Wrong candidate branch' }
           if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Exact SHA mismatch' }
           $base = '0f7649ce4adfa9a9311385f41a45b4d65dd0f42f'
           git merge-base --is-ancestor $base HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Unexpected candidate base' }
-          $allowed = @('.github/workflows/hnl-dev-exe-a7-refresh-sync-test-20261222.yml','desktop-wrapper/DesktopWebShellForm.cs','src/App.tsx','src/components/QuickEditGridModal.tsx','src/lib/chatService.ts','src/utils/desktopRefreshGate.ts','scripts/desktop-launcher-golden.mjs','scripts/desktop-refresh-sync-golden.mjs')
+          $allowed = @('.github/workflows/hnl-dev-exe-a7-refresh-sync-test-20261222.yml','desktop-wrapper/DesktopWebShellForm.cs','src/App.tsx','src/components/QuickEditGridModal.tsx','src/lib/chatService.ts','src/utils/desktopRefreshGate.ts','scripts/desktop-launcher-golden.mjs','scripts/desktop-refresh-sync-golden.mjs','scripts/windows-rail-toolbar-runtime-golden.ps1')
           $actual = @(git diff --name-only $base HEAD)
           if (Compare-Object ($allowed | Sort-Object) ($actual | Sort-Object)) { throw 'Unexpected source files' }
+          if ((git rev-parse HEAD^) -ne '94f724819f7360b04955e9a557cd5554a034cc99') { throw 'Unexpected refresh candidate parent' }
+          $finalAllowed = @('.github/workflows/hnl-dev-exe-a7-refresh-sync-test-20261222.yml','desktop-wrapper/DesktopWebShellForm.cs','scripts/windows-rail-toolbar-runtime-golden.ps1')
+          if (Compare-Object ($finalAllowed | Sort-Object) (@(git diff --name-only HEAD^ HEAD) | Sort-Object)) { throw 'Unexpected final source scope' }
           node scripts/desktop-launcher-golden.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Exact web logic and application build; no cloud access or deploy
@@ -53,23 +56,23 @@ jobs:
           $path = './desktop-wrapper/QLTCAnPhuLauncher.cs'
           $text = Get-Content -Raw -LiteralPath $path
           $text = $text.Replace('private const string AppBaseUrl = "https://hnlqltc.web.app/?app=desktop";', 'private const string AppBaseUrl = "https://hnl-qltc-dev.web.app/?app=desktop&env=dev";')
-          $text = $text.Replace('private const string ProductName = "HNL QLTC Desktop";', 'private const string ProductName = "HNL QLTC DEV TEST Refresh Sync Desktop";')
+          $text = $text.Replace('private const string ProductName = "HNL QLTC Desktop";', 'private const string ProductName = "HNL QLTC DEV TEST A7 Final Desktop";')
           $text = $text.Replace('private const string HostingHealthUrl = "https://hnlqltc.web.app/";', 'private const string HostingHealthUrl = "https://hnl-qltc-dev.web.app/";')
           $text = $text.Replace('private const string R2HealthUrl = "https://hnl-qltc-r2-gateway.lengochieu1211.workers.dev/health";', 'private const string R2HealthUrl = "https://hnl-qltc-r2-gateway-dev.lengochieu1211.workers.dev/health";')
           $text = $text.Replace('private const string AiHealthUrl = "https://hnl-qltc-ai-gateway.lengochieu1211.workers.dev/health";', 'private const string AiHealthUrl = "https://hnl-qltc-ai-gateway-dev.lengochieu1211.workers.dev/health";')
-          $text = $text.Replace('"QLTCAnPhu"', '"QLTCAnPhuDEVRefreshSyncQA"')
-          $text = $text.Replace('                "HNL QLTC"'+[Environment]::NewLine+'            );', '                "HNL QLTC DEV TEST Refresh Sync"'+[Environment]::NewLine+'            );')
+          $text = $text.Replace('"QLTCAnPhu"', '"QLTCAnPhuDEVA7FinalQA"')
+          $text = $text.Replace('                "HNL QLTC"'+[Environment]::NewLine+'            );', '                "HNL QLTC DEV TEST A7 Final"'+[Environment]::NewLine+'            );')
           # Normalize only the exact workspace-root literal even if checkout line endings differ.
-          $text = [regex]::Replace($text, '(Environment\.GetFolderPath\(Environment\.SpecialFolder\.MyDocuments\),\s*)"HNL QLTC"', '$1"HNL QLTC DEV TEST Refresh Sync"')
-          $text = $text.Replace('return IsDevBuild() ? "HNL QLTC DEV" : "HNL QLTC";','return IsDevBuild() ? "HNL QLTC DEV TEST Refresh Sync" : "HNL QLTC";')
+          $text = [regex]::Replace($text, '(Environment\.GetFolderPath\(Environment\.SpecialFolder\.MyDocuments\),\s*)"HNL QLTC"', '$1"HNL QLTC DEV TEST A7 Final"')
+          $text = $text.Replace('return IsDevBuild() ? "HNL QLTC DEV" : "HNL QLTC";','return IsDevBuild() ? "HNL QLTC DEV TEST A7 Final" : "HNL QLTC";')
           if ($text -notmatch 'https://hnl-qltc-dev\.web\.app/\?app=desktop&env=dev' -or $text -match 'https://hnlqltc\.web\.app/') { throw 'DEV URL isolation failed' }
-          if ($text -notmatch 'QLTCAnPhuDEVRefreshSyncQA' -or $text -notmatch 'HNL QLTC DEV TEST Refresh Sync' -or $text -notmatch 'return IsDevBuild\(\) \? "HNL QLTC DEV TEST Refresh Sync"') { throw 'TEST profile/workspace/title isolation failed' }
+          if ($text -notmatch 'QLTCAnPhuDEVA7FinalQA' -or $text -notmatch 'HNL QLTC DEV TEST A7 Final' -or $text -notmatch 'return IsDevBuild\(\) \? "HNL QLTC DEV TEST A7 Final"') { throw 'TEST profile/workspace/title isolation failed' }
           if ($text -match 'private const string (HostingHealthUrl|R2HealthUrl|AiHealthUrl) = "https://(hnlqltc\.web\.app|hnl-qltc-r2-gateway\.lengochieu1211\.workers\.dev|hnl-qltc-ai-gateway\.lengochieu1211\.workers\.dev)') { throw 'PROD endpoint remains' }
           [System.IO.File]::WriteAllText((Resolve-Path $path),$text,(New-Object System.Text.UTF8Encoding($true)))
       - name: Build portable single-file DEV TEST EXE
         shell: pwsh
         run: ./desktop-wrapper/build-launcher.ps1
-      - name: Real Windows embedded WebView2 TEST geometry, native hit targets, compact and popup/download
+      - name: Real Windows A7 geometry, local-scan native entrypoints, scroll/compact, popup/download
         shell: pwsh
         run: ./scripts/windows-rail-toolbar-runtime-golden.ps1 -LauncherPath './HNL-QLTC-Windows.exe' -Channel DEV
       - name: Windows icon fidelity
@@ -78,24 +81,24 @@ jobs:
       - name: Mark artifact as TEST and record identity
         shell: pwsh
         run: |
-          Move-Item -LiteralPath './HNL-QLTC-Windows.exe' -Destination './HNL-QLTC-DEV-TEST-Refresh-Sync.exe'
-          $file = Get-Item './HNL-QLTC-DEV-TEST-Refresh-Sync.exe'
+          Move-Item -LiteralPath './HNL-QLTC-Windows.exe' -Destination './HNL-QLTC-DEV-TEST-A7-Final.exe'
+          $file = Get-Item './HNL-QLTC-DEV-TEST-A7-Final.exe'
           if ($file.Length -lt 4096) { throw 'Invalid portable EXE' }
           $hash = (Get-FileHash -Algorithm SHA256 $file.FullName).Hash
-          "Commit=$env:GITHUB_SHA\nSHA256=$hash\nBytes=$($file.Length)\nChannel=DEV TEST A\nNo DEV/PROD Hosting changes" | Set-Content -LiteralPath './HNL-QLTC-DEV-TEST-Refresh-Sync-identity.txt' -Encoding UTF8
+          "Commit=$env:GITHUB_SHA\nSHA256=$hash\nBytes=$($file.Length)\nChannel=DEV TEST A\nNo DEV/PROD Hosting changes" | Set-Content -LiteralPath './HNL-QLTC-DEV-TEST-A7-Final-identity.txt' -Encoding UTF8
           Write-Host "SHA256=$hash"
       - uses: actions/upload-artifact@v4
         with:
-          name: HNL-QLTC-DEV-TEST-Refresh-Sync
+          name: HNL-QLTC-DEV-TEST-A7-Final
           path: |
-            HNL-QLTC-DEV-TEST-Refresh-Sync.exe
-            HNL-QLTC-DEV-TEST-Refresh-Sync-identity.txt
+            HNL-QLTC-DEV-TEST-A7-Final.exe
+            HNL-QLTC-DEV-TEST-A7-Final-identity.txt
           if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: HNL-QLTC-TEST-Refresh-Sync-runtime-evidence
+          name: HNL-QLTC-TEST-A7-Final-runtime-evidence
           path: |
             webview2-runtime-evidence/**
             icon-golden-evidence/**
