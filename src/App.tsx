@@ -146,7 +146,7 @@ function restoreLocalOmittedImages(cloudItem: any, localItem: any): any {
   }
   return merged;
 }
-import { subscribeToProjectRealtime, saveProjectDiffsToCloud, commitEmptyRoomCategoryDetach, commitRoomMainCategoryChanges, commitQuickStructureGroupRename, commitDirectHighlightCas, commitNewCrewTeamAndLog, queueProjectDiffsToFirestoreOffline, saveProjectToCloud, getCloudPayload, getCurrentRealFirebaseUser, onAuthUserChanged, fetchProjectUserRoleFromCloud, subscribeProjectUserRoleRealtime, subscribeCurrentUserPinResetRealtime, signOutGoogle, fetchCurrentUserProjectsFromCloud, subscribeCurrentUserProjectsRealtime, subscribeProjectSharedSettings, fetchProjectSharedSettingsSnapshot, saveProjectSharedSettings, saveProjectAuditLog, loadProjectFromFirestoreCache, fetchProjectFromCloud, updateProjectPresence } from './lib/firebase';
+import { subscribeToProjectRealtime, saveProjectDiffsToCloud, commitEmptyRoomCategoryDetach, commitRoomMainCategoryChanges, commitRoomQuantityAdjustment, commitQuickStructureGroupRename, commitDirectHighlightCas, commitNewCrewTeamAndLog, queueProjectDiffsToFirestoreOffline, saveProjectToCloud, getCloudPayload, getCurrentRealFirebaseUser, onAuthUserChanged, fetchProjectUserRoleFromCloud, subscribeProjectUserRoleRealtime, subscribeCurrentUserPinResetRealtime, signOutGoogle, fetchCurrentUserProjectsFromCloud, subscribeCurrentUserProjectsRealtime, subscribeProjectSharedSettings, fetchProjectSharedSettingsSnapshot, saveProjectSharedSettings, saveProjectAuditLog, loadProjectFromFirestoreCache, fetchProjectFromCloud, updateProjectPresence } from './lib/firebase';
 import { REALTIME_STATE_KEYS, STATE_KEY_TO_CLOUD_NAME } from './config/realtimeCollections';
 import { getChatRefreshOutboxState, hasPendingChatOutboxForCurrentUser } from './lib/chatService';
 import { FIREBASE_ONLY_RUNTIME, LEGACY_LOCAL_BUSINESS_CACHE_WRITE_ENABLED, LEGACY_LOCAL_IMPORT_ENABLED } from './config/runtimeArchitecture';
@@ -172,6 +172,7 @@ import { validateRoomMainCategoryChange, type RoomMainCategoryChangeRequest } fr
 import { planQuickGroupRename,quickStructureToken,type QuickGroupRenameRequest } from './utils/quickGridStructureEdits';
 import { floorMetricSourceKey } from './utils/highlightMetricGeometry';
 import { recalculateLinkedRoomQuantities, previewFloorCalibrationQuantities } from './utils/roomQuantityAutoUpdate';
+import { planRoomQuantityAdjustment, assertQuantityAdjustmentApproved, type QuantityAdjustmentRequest } from './utils/roomQuantityAdjustment';
 import { validateHighlightLayerOrder } from './utils/highlightLayerOrder';
 import { remapDuplicatedHighlightOrder, remapDuplicatedRoomFormulaSettings } from './utils/floorPlanDuplicateMetadata';
 import { GoogleAuthHeader } from './components/GoogleAuthHeader';
@@ -7116,6 +7117,53 @@ function AuthenticatedApp() {
     });
   };
 
+  /** Map drag/redraw and calibration share one reviewed calculation pipeline.
+   * Ordinary edits retain local/offline saving; any accepted correction is a
+   * verified online transaction with an atomic append-only audit receipt. */
+  const handleCommitRoomQuantityAdjustment = async (request:QuantityAdjustmentRequest):Promise<void> => {
+    if(!isProjectRoleResolved||!canManageFloorPlanStructure(currentUserRole)||request.projectId!==activeProjectId||activeProjectIdRef.current!==activeProjectId||switchingProjectRef.current)
+      throw Error('Quyền hoặc dự án đã thay đổi. Chưa lưu.');
+    const {token,projectId,...input}=request;
+    const planFor=(data:typeof present)=>{
+      const floor=data.floorPlans.find(fp=>fp.id===input.floorId);
+      if(!floor)throw Error('Tầng đã thay đổi.');
+      const plan=planRoomQuantityAdjustment(input,floor,data.roomProgressList,data.workVolumes);
+      assertQuantityAdjustmentApproved(plan,token);return plan;
+    };
+    planFor(present);
+    if(!input.acceptedRoomIds.length){
+      updateAppData(prev=>{
+        try{
+          const plan=planFor(prev);
+          const floorPlans=input.kind==='calibration'?prev.floorPlans.map(fp=>fp.id===input.floorId?{...fp,highlightMetricCalibration:input.calibration,updatedAt:Math.max(Date.now(),Number(fp.updatedAt||0)+1),revision:Math.max(0,Number(fp.revision||0))+1}:fp):prev.floorPlans;
+          return {...prev,floorPlans,roomProgressList:prev.roomProgressList.map(r=>plan.changedRooms.has(r.id)?{...plan.changedRooms.get(r.id)!,updatedAt:Math.max(Date.now(),r.updatedAt+1)}:r)};
+        }catch(error){window.setTimeout(()=>alert(error instanceof Error?error.message:String(error)),0);return prev;}
+      });
+      return;
+    }
+    if(!FIREBASE_ONLY_RUNTIME||!isOnline||!cloudInitialReady||projectRoleSource!=='cloud'||!projectRoleAllowed||businessDataSource!=='cloud')
+      throw Error('Cần ADMIN đã xác minh, online và tải xong dữ liệu để điều chỉnh nghiệm thu.');
+    const pending=()=> (['roomProgressList','floorPlans','workVolumes'] as const).some(key=>Number(localDirtyRevisionRef.current[key]||0)>0);
+    if(pending())throw Error('Còn dữ liệu mặt bằng/khối lượng chưa đồng bộ. Chờ đồng bộ rồi thử lại.');
+    setDataCloudStatus({phase:'syncing',message:'Đang xác nhận điều chỉnh nghiệm thu trên Firestore...'});
+    try{
+      let saved:Awaited<ReturnType<typeof commitRoomQuantityAdjustment>>|undefined;
+      await queueCloudSave(async()=>{
+        if(activeProjectIdRef.current!==projectId||switchingProjectRef.current||pending())throw Error('Dự án hoặc dữ liệu chờ lưu đã thay đổi. Chưa lưu.');
+        saved=await commitRoomQuantityAdjustment(projectId,request);
+      });
+      if(!saved||activeProjectIdRef.current!==projectId)throw Error('Dự án đã chuyển trong lúc lưu; mở lại dự án nguồn để xác minh.');
+      const acknowledged=saved as Awaited<ReturnType<typeof commitRoomQuantityAdjustment>>;
+      const apply=(data:typeof present)=>{
+        const rooms=new Map(acknowledged.rooms.map(r=>[r.id,r]));
+        return {...data,roomProgressList:data.roomProgressList.map(r=>{const fresh=rooms.get(r.id);return fresh&&Number(fresh.revision||0)>=Number(r.revision||0)?fresh:r;}),
+          floorPlans:data.floorPlans.map(f=>acknowledged.floor?.id===f.id&&Number(acknowledged.floor.revision||0)>=Number(f.revision||0)?{...f,highlightMetricCalibration:acknowledged.floor.highlightMetricCalibration,revision:acknowledged.floor.revision,updatedAt:acknowledged.floor.updatedAt}:f)};
+      };
+      setPresent(apply);if(lastSyncedPresentRef.current)lastSyncedPresentRef.current=apply(lastSyncedPresentRef.current);
+      setDataCloudStatus({phase:'synced',lastSyncAt:Date.now(),message:'Firestore đã xác nhận điều chỉnh và lưu nhật ký.'});
+    }catch(error){setDataCloudStatus({phase:'conflict',message:error instanceof Error?error.message:String(error)});throw error;}
+  };
+
   const handleUpdateFloorPlanImage = async (id: string, imageUrl: string) => {
     if (!isProjectRoleResolved || !canManageFloorPlanStructure(currentUserRole) || (FIREBASE_ONLY_RUNTIME && businessDataSource === 'legacy-migration-fallback')) {
       throw new Error('Không đủ quyền thay bản vẽ hoặc dữ liệu đang ở chế độ chỉ đọc.');
@@ -8990,6 +9038,7 @@ function AuthenticatedApp() {
               onDeleteDefect={handleDeleteDefect}
               onDeleteMultipleDefects={handleDeleteMultipleDefects}
               onSaveRoomProgress={handleSaveRoomProgress}
+              onCommitRoomQuantityAdjustment={handleCommitRoomQuantityAdjustment}
               onSaveDirectHighlightShapes={handleSaveDirectHighlightShapes}
               onDetachEmptyRoomCategory={handleDetachEmptyRoomCategory}
               onChangeRoomMainCategories={handleChangeRoomMainCategories}

@@ -49,7 +49,7 @@ assert(app.includes('captureScopedUndoStep(prev, next, activeProjectIdRef.curren
 assert(app.includes('applyScopedUndoStep(present, step, direction, activeProjectIdRef.current)'), 'Undo/Redo checks project and conflicts');
 assert(app.includes('result.changedCollections.forEach((key) => {') && !app.includes('markAllLocalCollectionsDirty();'), 'Undo only marks affected collections dirty');
 assert(security.includes("return role === 'ADMIN';") && app.includes('canUseGlobalUndoRedo(currentUserRole)'), 'Global Undo remains ADMIN-only');
-assert(floor.includes("if (onBatchSaveRooms && modifiedRooms.length > 1)") && floor.includes('onBatchSaveRooms(modifiedRooms)'), 'Drag/resize commits multiroom changes as one history step');
+assert(floor.includes('void commitReviewedGeometry(modifiedRooms)') && app.includes('plan.changedRooms.has(r.id)') && app.includes('handleCommitRoomQuantityAdjustment'), 'Ordinary drag/resize commits multiroom changes as one history step; accepted rooms use explicit server receipt');
 assert(floor.includes("applySelectedRoomTransform('rotate90')") && floor.includes('resizeRoomHighlightToBounds'), 'Rotate/resize routes preserve room geometry');
 
 // All nine business lists participate in entity-scoped history. The warehouse

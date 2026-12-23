@@ -93,7 +93,7 @@ const recalculated=recalculateLinkedRoomQuantities(resized,floor,catalog);
 assert.equal(recalculated.categoryVolumes?.['Trần'],12);
 assert.equal(recalculated.workVolume,12);
 assert.equal(recalculated.subItems?.[0].workVolume,24);
-assert.equal(recalculated.subItems?.[1].workVolume,8);
+assert.equal(recalculated.subItems?.[1].workVolume,12,'Completed but not accepted follows formula');
 assert.equal(recalculated.subItems?.[2].workVolume,7);
 assert.equal(recalculated.quantityFormulaSettings?.['main:id:cat1'].value,12);
 assert.equal(recalculated.quantityFormulaSettings?.['sub:sub1'].value,24);
@@ -119,8 +119,8 @@ const linkedSnapshot=JSON.stringify(linked);
 const preview=previewFloorCalibrationQuantities(floor,newCalibration,[linked],catalog);
 assert.ok(preview);
 assert.equal(preview.changedRooms.size,1);
-assert.deepEqual(preview.changes.map(c=>[c.settingId,c.before,c.after]),[['main:id:cat1',8,32],['sub:sub1',16,64]]);
-assert.equal(preview.changedRooms.get(linked.id)?.subItems?.[1].workVolume,8);
+assert.deepEqual(preview.changes.map(c=>[c.settingId,c.before,c.after]),[['main:id:cat1',8,32],['sub:sub1',16,64],['sub:sub2',8,32]]);
+assert.equal(preview.changedRooms.get(linked.id)?.subItems?.[1].workVolume,32);
 assert.equal(preview.changedRooms.get(linked.id)?.subItems?.[2].workVolume,7);
 assert.equal(JSON.stringify(linked),linkedSnapshot);
 assert.equal(previewFloorCalibrationQuantities(floor,newCalibration,[linked,{...linked,id:'other',floorId:'other'}],catalog)?.token,preview.token);
@@ -240,7 +240,7 @@ const multi:RoomProgressItem={
   subItems:[...(resized.subItems||[]),
     {id:'wall-auto',name:'Tấm vách',category:'Vách',workCategoryId:'cat-wall',status:'Chưa làm',workVolume:32},
     {id:'wall-manual',name:'Nhập tay',category:'Vách',status:'Chưa làm',workVolume:7},
-    {id:'wall-accepted',name:'Đã nghiệm thu',category:'Vách',status:'Đã hoàn thành',workVolume:16},
+    {id:'wall-accepted',name:'Đã nghiệm thu',category:'Vách',status:'Đã hoàn thành',inspectionStatus:'Đạt nghiệm thu',workVolume:16},
     {id:'other-auto',name:'Khác',category:'Khác',status:'Chưa làm',workVolume:16}
   ],
   quantityFormulaSettings:{

@@ -67,7 +67,7 @@ export function roomGridMetricVariables(room:RoomProgressItem,floor:FloorPlan|un
   return vars;
 }
 export function isRoomQuantityLocked(room:RoomProgressItem,stage?:RoomSubItem) {
-  return !!(room.deletedAt||room.positionLocked||room.inspectionStatus==='Đạt nghiệm thu'||stage?.status==='Đã hoàn thành'||stage?.inspectionStatus==='Đạt nghiệm thu');
+  return !!(room.deletedAt||room.positionLocked||room.inspectionStatus==='Đạt nghiệm thu'||stage?.inspectionStatus==='Đạt nghiệm thu');
 }
 export function childGridUnit(value:unknown,mainUnit:string) {
   const raw=String(value??'').trim();
@@ -95,6 +95,7 @@ export function applyRoomGridQuantities(room:RoomProgressItem,floor:FloorPlan|un
       if(!original.writable||original.categoryKey!==requested.categoryKey)throw Error('Hạng mục con đã đổi nhóm.');
     }
     if(isRoomQuantityLocked(room,stage))throw Error('Khối lượng đã khóa hoặc đã chốt.');
+    if(stage?.status==='Đã hoàn thành'&&edit.unitDirty)throw Error('Không đổi ĐVT hạng mục đã hoàn thành.');
     const group=resolveRoomQuantityGroup(next,edit.category,catalog,stage);
     if(!group.writable)throw Error(group.reason);
     const id=stage?'sub:'+stage.id:'main:'+group.categoryKey;

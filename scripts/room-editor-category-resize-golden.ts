@@ -88,7 +88,7 @@ assert.match(modal,/subWorkCategoryId = roomCategoryIdForSave\(sCat,workVolumes,
 const app=fs.readFileSync('src/App.tsx','utf8');
 assert.ok(app.includes('recalculateLinkedRoomQuantities(candidate,prev.floorPlans.find(fp=>fp.id===candidate.floorId),prev.workVolumes)'));
 const map=fs.readFileSync('src/components/FloorPlanDefectTab.tsx','utf8');
-assert.ok(map.includes('modifiedRooms.forEach((r) => onSaveRoomProgress(r))'));
+assert.ok(map.includes('void commitReviewedGeometry(modifiedRooms)')&&map.includes('onCommitRoomQuantityAdjustment({...initial,token:pending.token,projectId:currentProjectId})'));
 console.log('PASS room category resize: floor-scoped ID, main S, child KL/S/P, saved/reloaded, shrink/grow, frozen/manual, ambiguity, stale calibration, original data and real save/drag wiring.');
 assert.match(modal,/const materialPreviewActive = isOpen && showMaterialEstimates;/);
 assert.match(modal,/const roomMaterialNeedResult = React\.useMemo\(\(\) => \{\s*if \(!materialPreviewActive\) return null;/);

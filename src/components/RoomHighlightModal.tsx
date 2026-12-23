@@ -868,7 +868,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
   const quantityLocked = structureReadOnly || roomItem?.positionLocked === true || roomItem?.inspectionStatus === 'Đạt nghiệm thu';
   const computeDraftFormula = (cat: string, expression: string, source: string, stage?: RoomSubItem) => {
     const fail = (reason: string) => ({ valid: false as const, reason });
-    if (quantityLocked || stage?.status === 'Đã hoàn thành' || stage?.inspectionStatus === 'Đạt nghiệm thu') return fail('Khối lượng đã khóa hoặc đã chốt.');
+    if (quantityLocked || stage?.inspectionStatus === 'Đạt nghiệm thu') return fail('Khối lượng đã khóa hoặc đã chốt.');
     const unit = normalizeUnit(stage?.volumeUnit || getCategorySourceUnit(cat));
     if (['area','perimeter','length'].includes(source) && !stage?.volumeUnit && !getBasicMeasureUnit(cat)) return fail('Chưa xác định ĐVT đo của hạng mục.');
     if ((source === 'area' && !areSameUnit(unit,'m²')) || ((source === 'perimeter' || source === 'length') && !isHighlightLengthUnit(unit)))
@@ -939,7 +939,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
   };
   const editQuantityInput = (cat:string, raw:string, stage?:RoomSubItem) => {
     const auto = hasLinkedQuantityVariables(raw);
-    if (quantityLocked || stage?.status==='Đã hoàn thành' || stage?.inspectionStatus==='Đạt nghiệm thu') return;
+    if (quantityLocked || stage?.inspectionStatus==='Đạt nghiệm thu') return;
     const id=formulaId(cat,stage);
     const refKey=stage?'sub:'+stage.id:'main:'+cat;
     let error:string|null=null;
@@ -1472,8 +1472,8 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
         continue;
       }
       const priorStage=stage && roomItem?.subItems?.find(s=>s.id===stage.id);
-      const validationStage=stage && (stage.status==='Đã hoàn thành'||stage.inspectionStatus==='Đạt nghiệm thu') &&
-        (!priorStage || (priorStage.status!=='Đã hoàn thành'&&priorStage.inspectionStatus!=='Đạt nghiệm thu'))
+      const validationStage=stage && stage.inspectionStatus==='Đạt nghiệm thu' &&
+        (!priorStage || priorStage.inspectionStatus!=='Đạt nghiệm thu')
         ? {...stage,status:priorStage?.status||'Chưa làm',inspectionStatus:priorStage?.inspectionStatus||'Chưa nghiệm thu'} : stage;
       const current = computeDraftFormula(measured.cat,measured.expression,measured.source,validationStage);
       const actual = stage ? stage.workVolume : categoryVolumes[measured.key];
@@ -2554,7 +2554,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                 {(() => {
                                   const input=getQuantityInput(catName,item);
                                   return <RoomQuantityCalculator label={'hạng mục con '+item.name} unit={fixedCatalogUnit?normalizeUnit(displayItem.unit):undefined} catalogUnit={fixedCatalogUnit} allowParent raw={input.raw} result={input.result} auto={input.auto} error={input.error} formulaWarning={input.warning} storedFormula={input.storedFormula}
-                                    disabled={quantityLocked || item.status==='Đã hoàn thành' || item.inspectionStatus==='Đạt nghiệm thu'}
+                                    disabled={quantityLocked || item.inspectionStatus==='Đạt nghiệm thu'}
                                     refreshKey={JSON.stringify([roomItem?.revision,roomItem?.updatedAt,getCategoryVolume(catName),item.volumeUnit,getCategorySourceUnit(catName)])}
                                     onEdit={raw=>editQuantityInput(catName,raw,item)}
                                     onRecalculate={()=>recalculateQuantityInput(catName,item)}/>;

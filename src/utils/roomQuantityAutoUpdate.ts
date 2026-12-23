@@ -27,13 +27,18 @@ export function roomCategoryIdForSave(cat:string,catalog:WorkVolume[],floorId:st
     (prior?.category && norm(prior.category)===norm(cat)?prior.id:undefined);
 }
 
+// Historical room-level acceptance can exist without matching child rows.
+export function roomAcceptanceFreezesAll(room:RoomProgressItem){
+ return room.inspectionStatus==='Đạt nghiệm thu'||((room.frameInspectionStatus==='Đạt nghiệm thu'||room.boardInspectionStatus==='Đạt nghiệm thu')&&!room.subItems?.some(s=>s.inspectionStatus==='Đạt nghiệm thu'));
+}
+
 /**
  * Recalculate opt-in settings only on an explicit authorized room/floor mutation.
  * No side effects, no network, no migration. A manually changed value, ambiguous
  * identity/unit, invalid calibration, locked room, or finalized stage stays intact.
  */
-export function recalculateLinkedRoomQuantities(room:RoomProgressItem,floor:FloorPlan|undefined,catalog:WorkVolume[]):RoomProgressItem {
-  if(!room.quantityFormulaSettings || room.deletedAt || room.positionLocked || room.inspectionStatus==='Đạt nghiệm thu' ||
+export function recalculateLinkedRoomQuantities(room:RoomProgressItem,floor:FloorPlan|undefined,catalog:WorkVolume[], options:{reviewAccepted?:boolean;evaluated?:Set<string>}={}):RoomProgressItem {
+  if(!room.quantityFormulaSettings || room.deletedAt || room.positionLocked || (roomAcceptanceFreezesAll(room)&&!options.reviewAccepted) ||
     !floor || floor.deletedAt || room.floorId!==floor.id) return room;
   const settings=room.quantityFormulaSettings;
   const volumes=room.categoryVolumes||{};
@@ -95,7 +100,8 @@ export function recalculateLinkedRoomQuantities(room:RoomProgressItem,floor:Floo
       if(!names.includes(name))continue;
       const c=floor.highlightMetricCalibration;
       if(!c||floor.imageOfflineStale)return null;
-      const m=measureBasicRoomQuantitySource({room,floor,source,image:{width:c.sourceWidthPx,height:c.sourceHeightPx}});
+      const measurementRoom=options.reviewAccepted&&room.inspectionStatus==='Đạt nghiệm thu'?{...room,inspectionStatus:'Chưa nghiệm thu' as const}:room;
+      const m=measureBasicRoomQuantitySource({room:measurementRoom,floor,source,image:{width:c.sourceWidthPx,height:c.sourceHeightPx}});
       if(!m.valid)return null;
       vars[name]=m.value;
     }
@@ -118,6 +124,7 @@ export function recalculateLinkedRoomQuantities(room:RoomProgressItem,floor:Floo
     if(!setting||setting.categoryKey!==resolved.categoryKey||setting.auto!==true)continue;
     const value=evaluate(setting,volumes[resolved.key],resolved.unit);
     if(value===null){failedMain.add(resolved.categoryKey);continue;}
+    options.evaluated?.add(id);
     if(value===volumes[resolved.key])continue;
     nextVolumes={...nextVolumes,[resolved.key]:value};
     nextSettings={...nextSettings,[id]:{...setting,value}};
@@ -125,7 +132,7 @@ export function recalculateLinkedRoomQuantities(room:RoomProgressItem,floor:Floo
   }
   let subChanged=false;
   const nextSubItems=room.subItems?.map((stage:RoomSubItem)=>{
-    if(stage.status==='Đã hoàn thành'||stage.inspectionStatus==='Đạt nghiệm thu')return stage;
+    if(stage.inspectionStatus==='Đạt nghiệm thu'&&!options.reviewAccepted)return stage;
     const id='sub:'+stage.id,setting=settings[id];
     if(!setting||setting.auto!==true)return stage;
     const resolved=resolve(stage.category||room.workCategory||'');
@@ -139,7 +146,9 @@ export function recalculateLinkedRoomQuantities(room:RoomProgressItem,floor:Floo
     if(failedMain.has(resolved.categoryKey)&&/\bKL\b/i.test(setting.expression))return stage;
     const unit=normalizeUnit(stage.volumeUnit||resolved.unit);
     const value=evaluate(setting,stage.workVolume,unit,nextVolumes[resolved.key],resolved.unit);
-    if(value===null||value===stage.workVolume)return stage;
+    if(value===null)return stage;
+    options.evaluated?.add(id);
+    if(value===stage.workVolume)return stage;
     subChanged=true;
     nextSettings={...nextSettings,[id]:{...setting,value}};
     return {...stage,workVolume:value};

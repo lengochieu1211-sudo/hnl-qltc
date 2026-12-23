@@ -59,6 +59,7 @@ import type { DirectHighlightCommitRequest } from '../utils/floorHighlightDirect
 import { canApplyDirectHighlightShapes, canApplyDirectHighlightQuantity, withDirectHighlightShapes, withDirectHighlightQuantity, verifyDirectHighlightMeasurement, isDirectPrimaryCategory } from '../utils/floorHighlightDirectShapes';
 import { floorMetricSourceKey } from '../utils/highlightMetricGeometry';
 import { roomCategoryMergePaths } from '../utils/roomFormulaRetention';
+import { planRoomQuantityAdjustment, assertQuantityAdjustmentApproved, geometryChanged, type QuantityAdjustmentRequest } from '../utils/roomQuantityAdjustment';
 const env = (import.meta as any).env || {};
 const p21DemoWriterGates = {
   roomSidecarDemo: String(env.VITE_P21_ROOM_SIDECAR_DEMO || '') === 'P21_LOCAL_EMULATOR_ONLY',
@@ -2322,6 +2323,70 @@ export async function commitDirectHighlightCas(projectId: string, request: Direc
     transaction.update(roomRef, sanitizePayloadForCloud(fields));
     return { ...changed, ...fields } as RoomProgressItem;
   }, { maxAttempts: 3 });
+}
+
+/** Confirmed accepted quantity correction: the geometry/calibration, quantities
+ * and append-only activity receipts commit together or not at all. No payment
+ * records, room identities, status, units or unrelated fields are rewritten. */
+export async function commitRoomQuantityAdjustment(projectId:string,request:QuantityAdjustmentRequest):Promise<{rooms:RoomProgressItem[];floor?:FloorPlan}>{
+  const user=getCurrentRealFirebaseUser();
+  if(!user||!user.email||user.isAnonymous||!projectId||projectId!==request.projectId||
+     (typeof navigator!=='undefined'&&!navigator.onLine)||[projectId,request.floorId].some(id=>!id||id.includes('/')))throw Error('Cần ADMIN đã đăng nhập và có mạng.');
+  const role=await fetchProjectUserRoleFromCloud(projectId,user);
+  if(role.verification!=='verified'||!role.allowed||role.role!=='ADMIN')throw Error('Chỉ ADMIN đã xác minh được điều chỉnh nghiệm thu.');
+  const parent=(name:string)=>collection(db,'projects',projectId,name);
+  const floorRef=doc(parent('floor_plans'),request.floorId);
+  const [roomList,workList]=await Promise.all([
+    getDocsFromServer(query(parent('rooms'),where('floorId','==',request.floorId))),
+    getDocsFromServer(parent('work_volumes')),
+  ]);
+  const existingRoomIds=roomList.docs.filter(d=>!d.data().deleted&&!d.data().deletedAt).map(d=>d.id);
+  const roomIds=request.kind==='geometry'?request.edits.map(e=>e.roomId):existingRoomIds;
+  const catalogIds=workList.docs.filter(d=>!d.data().deleted&&!d.data().deletedAt).map(d=>d.id);
+  if(roomIds.length>400||catalogIds.length>1000||roomIds.some(id=>!id||id.includes('/')))throw Error('Phạm vi quá lớn để điều chỉnh đồng thời an toàn.');
+  const roomRefs=roomIds.map(id=>doc(parent('rooms'),id));
+  const catalogRefs=catalogIds.map(id=>doc(parent('work_volumes'),id));
+  const receiptRefs=new Map(roomIds.map(id=>[id,doc(parent('activityLogs'))]));
+  return runTransaction(db,async tx=>{
+    const [floorSnap,roomReads,catalogReads]=await Promise.all([tx.get(floorRef),Promise.all(roomRefs.map(r=>tx.get(r))),Promise.all(catalogRefs.map(r=>tx.get(r)))]);
+    if(!floorSnap.exists()||floorSnap.data().deleted===true||roomReads.some(r=>!r.exists()||r.data()?.deleted===true)||catalogReads.some(r=>!r.exists()||r.data()?.deleted===true))throw Error('Mặt bằng hoặc danh mục đã thay đổi. Chưa lưu.');
+    const floor={...floorSnap.data(),id:floorSnap.id} as FloorPlan;
+    if(!floor.imageUrl&&(floor.imageAssetId||floor.storagePath||floor.cloudFileId||floor.driveFileId))floor.imageUrl='durable-image-source'; // Source key uses immutable image identity; do not persist placeholder.
+    const rooms=roomReads.map(r=>({...r.data(),id:r.id} as RoomProgressItem));
+    const catalog=catalogReads.map(r=>({...r.data(),id:r.id} as WorkVolume));
+    const {token,projectId:_projectId,...input}=request;
+    const plan=planRoomQuantityAdjustment(input,floor,rooms,catalog);
+    assertQuantityAdjustmentApproved(plan,token);
+    if(getCurrentRealFirebaseUser()?.uid!==user.uid)throw Error('Tài khoản đã đổi. Chưa lưu.');
+    const actor={updatedByUid:user.uid,updatedByEmail:normalizeEmail(user.email),updatedByDeviceId:getDeviceId(),updatedByDeviceName:getDeviceName()};
+    const now=Date.now();
+    let savedFloor:FloorPlan|undefined;
+    if(input.kind==='calibration'){
+      const fields={highlightMetricCalibration:input.calibration,revision:Math.max(0,Number(floor.revision||0))+1,updatedAt:Math.max(now,Number(floor.updatedAt||0)+1),...actor};
+      tx.update(floorRef,sanitizePayloadForCloud(fields));savedFloor={...floor,...fields};
+    }
+    const savedRooms:RoomProgressItem[]=[];
+    for(const [i,room] of rooms.entries()){
+      const next=plan.changedRooms.get(room.id);if(!next)continue;
+      const fields:Record<string,unknown>={revision:Math.max(0,Number(room.revision||0))+1,updatedAt:Math.max(now,Number(room.updatedAt||0)+1),...actor};
+      if(input.kind==='geometry'&&geometryChanged(room,next))Object.assign(fields,{x:next.x,y:next.y,width:next.width,height:next.height,points:next.points||[],isPolyline:!!next.isPolyline});
+      if(next.workVolume!==room.workVolume)fields.workVolume=next.workVolume;
+      if(next.categoryVolumes!==room.categoryVolumes)fields.categoryVolumes=next.categoryVolumes;
+      if(next.quantityFormulaSettings!==room.quantityFormulaSettings)fields.quantityFormulaSettings=next.quantityFormulaSettings;
+      if(next.subItems!==room.subItems)fields.subItems=next.subItems;
+      tx.update(roomRefs[i],sanitizePayloadForCloud(fields));
+      savedRooms.push({...next,...fields} as RoomProgressItem);
+      const rows=plan.changes.filter(c=>c.roomId===room.id);
+      const correction=input.acceptedRoomIds.includes(room.id);
+      const description=(correction?'Điều chỉnh nghiệm thu':'Cập nhật khối lượng liên kết')+' · '+room.roomName+' · '+(input.kind==='geometry'?'Highlight':'Đo tỷ lệ')+
+        (rows.length?' · '+rows.map(c=>c.label+': '+c.before+' → '+c.after+' '+c.unit).join('; '):' · KL giữ nguyên');
+      const beforeData={x:room.x,y:room.y,width:room.width,height:room.height,points:room.points||[],isPolyline:!!room.isPolyline,quantities:rows.map(c=>({settingId:c.settingId,label:c.label,unit:c.unit,value:c.before}))};
+      const afterData={x:next.x,y:next.y,width:next.width,height:next.height,points:next.points||[],isPolyline:!!next.isPolyline,quantities:rows.map(c=>({settingId:c.settingId,label:c.label,unit:c.unit,value:c.after}))};
+      const ref=receiptRefs.get(room.id)!;
+      tx.set(ref,sanitizePayloadForCloud({id:ref.id,projectId,userUid:user.uid,userEmail:normalizeEmail(user.email),userName:user.displayName||'',actorRole:'ADMIN',deviceId:getDeviceId(),deviceName:getDeviceName(),...getClientAuditContext(),module:'rooms',action:'UPDATE',recordId:room.id,description,details:description,beforeData,afterData,clientTimestamp:now,timestamp:now,createdAt:now,syncStatus:'SYNCED'}));
+    }
+    return {rooms:savedRooms,floor:savedFloor};
+  },{maxAttempts:3});
 }
 
 /** Explicit category correction for a bounded set of unstarted rooms. Replace

@@ -126,6 +126,8 @@ import { assertRoomFormulaSnapshotCurrent } from '../utils/roomFormulaRetention'
 import { canChangeRoomMainCategory, planRoomMainCategoryChange, resolveQuickCategoryRecord, type RoomMainCategoryChangeRequest } from '../utils/roomMainCategoryChange';
 import { prepareRoomPasteFormulaFields } from '../utils/floorPlanDuplicateMetadata';
 import { recalculateLinkedRoomQuantities, resolveRoomFormulaCategoryId } from '../utils/roomQuantityAutoUpdate';
+import { planRoomQuantityAdjustment,geometryEditFromRoom,roomHasAcceptedQuantity,type QuantityAdjustmentRequest,type QuantityAdjustmentPlan } from '../utils/roomQuantityAdjustment';
+import { QuantityAdjustmentDialog } from './QuantityAdjustmentDialog';
 const LazyQuickEditGridModal = React.lazy(() => import('./QuickEditGridModal').then((m) => ({ default: m.QuickEditGridModal })));
 import { UserRole, canManageFloorPlanStructure, canEditDefectData, canDeleteBusinessData } from '../utils/securityUtils';
 import { appendRuntimeDiagnostic } from '../lib/runtimeDiagnostics';
@@ -407,6 +409,7 @@ interface FloorPlanDefectTabProps {
   onDeleteDefect: (id: string) => void;
   onDeleteMultipleDefects?: (ids: string[]) => void;
   onSaveRoomProgress: (room: Omit<RoomProgressItem, 'id' | 'updatedAt'> & { id?: string }) => void;
+  onCommitRoomQuantityAdjustment?: (request:QuantityAdjustmentRequest)=>Promise<void>;
   onSaveDirectHighlightShapes?: (request: DirectHighlightCommitRequest) => Promise<void>;
   onDetachEmptyRoomCategory?: (request: EmptyRoomCategoryDetachRequest) => Promise<void>;
   onChangeRoomMainCategories?: (requests: RoomMainCategoryChangeRequest[]) => Promise<void>;
@@ -733,6 +736,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   onDeleteDefect,
   onDeleteMultipleDefects,
   onSaveRoomProgress,
+  onCommitRoomQuantityAdjustment,
   onSaveDirectHighlightShapes,
   onDetachEmptyRoomCategory,
   onChangeRoomMainCategories,
@@ -2466,9 +2470,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       window.setTimeout(() => setCopyNotification(null), 3500);
       return;
     }
-    onSaveRoomProgress({ ...current, ...geometry, points: geometry.points ?? [], isPolyline: geometry.isPolyline === true });
-    setCopyNotification('Đã gửi yêu cầu lưu hình dạng. Kiểm tra trạng thái đồng bộ để xác nhận lưu Cloud.');
-    window.setTimeout(() => setCopyNotification(null), 2500);
+    void commitReviewedGeometry([{ ...current, ...geometry, points: geometry.points ?? [], isPolyline: geometry.isPolyline === true }]);
   };
 
   // Download excel template or current room data for Room Highlights
@@ -3743,7 +3745,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     { key: 'subItemName', label: 'Hạng mục con', editable:(row)=>canManageStructure&&!row.__catalogParentId, width: 230 },
     ...(quickChildCatalog?.projectId===currentProjectId ? [{
       key:'childCatalogChoice',label:'Chọn hạng mục con',type:'select' as const,width:190,
-      editable:(row:QuickGridRow)=>canManageStructure&&Boolean(row.__subItemId?row.__subWritable:row.__mainWritable)&&!!row.__catalogParentId,
+      editable:(row:QuickGridRow)=>canManageStructure&&Boolean(row.__subItemId?row.__subWritable&&row.progress!=='Đã hoàn thành':row.__mainWritable)&&!!row.__catalogParentId,
       optionsForRow:(row:QuickGridRow)=>{
         const options=quickChoicesByParent.get(String(row.__catalogParentId))??[];
         const actualName=String(row.__subOriginalName||row.subItemName||''),actualUnit=String(row.__subOriginalUnit||'');
@@ -3758,7 +3760,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       },
     }] : []),
     { key: 'subVolume', label: 'Khối lượng con', editable:row=>canManageStructure&&Boolean(row.__subWritable), type:'number', width:145, allowExpression:true, resolveExpression:resolveQuickSub, placeholder:'VD: KL*2' },
-    { key:'subUnit',label:'Đơn vị con',editable:row=>canManageStructure&&Boolean(row.__subWritable)&&!row.__catalogParentId,width:125,suggestions:['Theo chính','m²','m','md','m³','Cái','Thanh','Bộ'],validate:(value,row)=>row.__subWritable&&String(value??'').trim().length>24?'Đơn vị tối đa 24 ký tự':null },
+    { key:'subUnit',label:'Đơn vị con',editable:row=>canManageStructure&&Boolean(row.__subWritable)&&row.progress!=='Đã hoàn thành'&&!row.__catalogParentId,width:125,suggestions:['Theo chính','m²','m','md','m³','Cái','Thanh','Bộ'],validate:(value,row)=>row.__subWritable&&String(value??'').trim().length>24?'Đơn vị tối đa 24 ký tự':null },
     { key: 'subTeamName', label: 'Đội thi công hạng mục phụ', editable: canManageStructure, type: 'select', options: quickTeamOptions, width: 190 },
     { key: 'progress', label: 'Tiến độ', editable: canManageStructure, type: 'select', options: ['Chưa làm', 'Đang làm', 'Đã hoàn thành'], width: 135 },
     {
@@ -3954,7 +3956,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         const selectedId=choiceDirty?String(row.childCatalogChoice||''):'';
         const choiceParent=choiceDirty?resolveRoomQuantityGroup(existing,String(row.__category||''),workVolumes,sub).workCategoryId:undefined;
         if(choiceDirty&&(!choiceParent||choiceParent!==row.__catalogParentId||
-          lockedRoomIds.has(existing.id)||isRoomQuantityLocked(existing,sub)||!(sub?row.__subWritable:row.__mainWritable)))
+          lockedRoomIds.has(existing.id)||isRoomQuantityLocked(existing,sub)||sub?.status==='Đã hoàn thành'||!(sub?row.__subWritable:row.__mainWritable)))
           throw Error('Phòng hoặc hạng mục bị khóa, đã nghiệm thu hoặc đổi mã chính.');
         const choice=selectedId&&choiceParent?buildQuickChildChoices(freshCatalog,choiceParent).find(item=>childChoiceValue(item)===selectedId):undefined;
         if(selectedId&&!choice)throw Error('Không còn mục con và ĐVT đã chọn; mở lại bảng.');
@@ -4389,10 +4391,49 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   const [draggingRoomsPreview, setDraggingRoomsPreview] = useState<Record<string, RoomProgressItem> | null>(null);
   const draggingRoomsPreviewRef = useRef<Record<string, RoomProgressItem> | null>(null);
 
+  const [geometryReview,setGeometryReview]=useState<{plan:QuantityAdjustmentPlan;projectId:string}|null>(null);
+  const geometryReviewRef=useRef<typeof geometryReview>(null);
+  const [geometryReviewBusy,setGeometryReviewBusy]=useState(false);
+  const [geometryReviewError,setGeometryReviewError]=useState('');
+  const clearGeometryReview=()=>{geometryReviewRef.current=null;setGeometryReview(null);setGeometryReviewError('');};
+  useEffect(()=>{if(geometryReviewRef.current&&(!canManageStructure||geometryReviewRef.current.projectId!==currentProjectId||geometryReviewRef.current.plan.input.floorId!==activeFloor?.id))clearGeometryReview()},[canManageStructure,currentProjectId,activeFloor?.id]);
+  const commitReviewedGeometry=async(candidates:RoomProgressItem[])=>{
+    if(!canManageStructure||!activeFloor||!candidates.length||geometryReviewRef.current)return;
+    try{
+      if(candidates.some(r=>lockedRoomIds.has(r.id)))throw Error('Có Highlight đang khóa vị trí.');
+      const initial={kind:'geometry' as const,floorId:activeFloor.id,edits:candidates.map(geometryEditFromRoom),acceptedRoomIds:[]};
+      const pending=planRoomQuantityAdjustment(initial,activeFloor,roomProgressList,workVolumes);
+      if(!pending.changedRooms.size)return;
+      if(!onCommitRoomQuantityAdjustment){
+        if(pending.acceptedGeometryIds.length)throw Error('Chưa hỗ trợ xác nhận điều chỉnh nghiệm thu trên phiên bản này.');
+        if(onBatchSaveRooms&&candidates.length>1)onBatchSaveRooms(candidates);else candidates.forEach(onSaveRoomProgress);
+        return;
+      }
+      if(pending.acceptedGeometryIds.length){
+        const plan=planRoomQuantityAdjustment({...initial,acceptedRoomIds:pending.acceptedGeometryIds},activeFloor,roomProgressList,workVolumes);
+        const review={plan,projectId:currentProjectId};
+        geometryReviewRef.current=review;setGeometryReview(review);setGeometryReviewError('');return;
+      }
+      await onCommitRoomQuantityAdjustment({...initial,token:pending.token,projectId:currentProjectId});
+      notifyDefectsOutsideTransformedRooms(candidates);
+    }catch(err){setCopyNotification(err instanceof Error?err.message:String(err));window.setTimeout(()=>setCopyNotification(null),4200);}
+  };
+  const confirmGeometryReview=async()=>{
+    if(!geometryReviewRef.current||!onCommitRoomQuantityAdjustment||geometryReviewBusy)return;
+    const {plan,projectId}=geometryReviewRef.current;
+    setGeometryReviewBusy(true);setGeometryReviewError('');
+    try{
+      await onCommitRoomQuantityAdjustment({...plan.input,token:plan.token,projectId});
+      notifyDefectsOutsideTransformedRooms([...plan.changedRooms.values()]);
+      clearGeometryReview();
+    }catch(err){setGeometryReviewError(err instanceof Error?err.message:String(err));}
+    finally{setGeometryReviewBusy(false)}
+  };
   const displayedFloorRooms = React.useMemo(() => {
+    if(geometryReview)return floorRooms.map(r=>geometryReview.plan.changedRooms.get(r.id)||r);
     if (!draggingRoomsPreview) return floorRooms;
     return floorRooms.map((r) => draggingRoomsPreview[r.id] || r);
-  }, [floorRooms, draggingRoomsPreview]);
+  }, [floorRooms, draggingRoomsPreview, geometryReview]);
 
   // Visual order only: business room list, color assignment and Defect linkage stay unchanged.
   const layerFloorRooms = React.useMemo(() => floorRooms.filter(room => room.deletedAt == null), [floorRooms]);
@@ -4572,9 +4613,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         return mirrorRoomHighlight(room, 'vertical');
       });
     if (transformed.length === 0) return;
-    if (onBatchSaveRooms && transformed.length > 1) onBatchSaveRooms(transformed);
-    else transformed.forEach((room) => onSaveRoomProgress(room));
-    notifyDefectsOutsideTransformedRooms(transformed);
+    void commitReviewedGeometry(transformed);
   };
 
   const toggleSelectedRoomLock = async () => {
@@ -5042,6 +5081,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       return;
     }
     const handleKeyDown = (e: KeyboardEvent) => {
+      if(geometryReviewRef.current)return;
       if (e.key === 'Escape' && isFullscreen && showFullscreenDisplaySettings) {
         e.preventDefault();
         e.stopPropagation();
@@ -5157,7 +5197,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
             const pdx = nx - room.x, pdy = ny - room.y;
             return { ...room, x: nx, y: ny, points: room.points?.map(pt => ({ x: Math.min(100, Math.max(0, Math.round((pt.x + pdx) * 10) / 10)), y: Math.min(100, Math.max(0, Math.round((pt.y + pdy) * 10) / 10)) })) };
           });
-          if (onBatchSaveRooms && moved.length > 1) onBatchSaveRooms(moved); else moved.forEach(onSaveRoomProgress);
+          void commitReviewedGeometry(moved);
         }
       }
 
@@ -5798,7 +5838,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     room: RoomProgressItem,
     handle: 'move' | 'rotate' | 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'w' | 'e' | number
   ) => {
-    if (isRoomCreationDrawing) return;
+    if (isRoomCreationDrawing || geometryReviewRef.current) return;
     // Defect placement has the highest interaction priority on the drawing.
     // Even if a room was selected before entering Add/Move Defect mode, tapping
     // one of its move/resize handles must place the Defect instead of dragging it.
@@ -6150,12 +6190,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       if (previewToCommit) {
         const modifiedRooms = Object.values(previewToCommit) as RoomProgressItem[];
         if (modifiedRooms.length > 0) {
-          if (onBatchSaveRooms && modifiedRooms.length > 1) {
-            onBatchSaveRooms(modifiedRooms);
-          } else {
-            modifiedRooms.forEach((r) => onSaveRoomProgress(r));
-          }
-          if (activeDragHandle === 'rotate') notifyDefectsOutsideTransformedRooms(modifiedRooms);
+          void commitReviewedGeometry(modifiedRooms);
         }
       }
 
@@ -6276,6 +6311,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       panStateRef.current.active = false;
       panStateRef.current.pointerId = null;
     }
+    if(activeDragHandle!==null){setActiveDragHandle(null);setDragStartInfo(null);setRotationPreview(null);setDraggingRoomsPreview(null);draggingRoomsPreviewRef.current=null;}
     setIsFreehandDrawing(false);
     setFreehandPoints([]);
     if (is2PointDragging) {
@@ -7959,7 +7995,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                         onClick={event => { event.stopPropagation(); event.currentTarget.closest('details')?.removeAttribute('open'); }}
                         className="rounded-lg bg-slate-100 px-2 py-1 font-bold text-slate-700 hover:bg-slate-200">✕</button>
                     </div>
-                    <p className="text-[11px] text-slate-600">Dùng chiều dài thực tế giữa 2 điểm trên ảnh mặt bằng để hiệu chuẩn. Không tự sửa KL đã lưu.</p>
+                    <p className="text-[11px] text-slate-600">Dùng chiều dài thực tế giữa 2 điểm trên ảnh mặt bằng để hiệu chuẩn. Xem trước KL liên kết trước khi xác nhận.</p>
                     <button type="button" data-hnl-map-calibration-start="true"
                       disabled={!activeFloor || !onUpdateFloorPlan || isCountDrawing || isShapeDrawing || isRoomCreationDrawing || drawTool !== 'none' || isDefectPinPlacementMode}
                       onClick={event => {
@@ -8889,6 +8925,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                   if (!active) setMetricCalibrationLaunch(null);
                 }}
                 onSave={(floorId, calibration, expectedPreviewToken)=>onUpdateFloorPlan(floorId,{highlightMetricCalibration:calibration},expectedPreviewToken)}
+                onCommitAdjustment={onCommitRoomQuantityAdjustment?request=>onCommitRoomQuantityAdjustment({...request,projectId:currentProjectId}):undefined}
                 objectSnapEnabled={objectSnapEnabled} objectSnapMidpoints={objectSnapMidpoints}
                 cadGridSnap={cadGridSnap} cadOrtho={cadOrtho} cadPolar={cadPolar}
               />)}
@@ -11340,6 +11377,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       />
       </React.Suspense>}
 
+      {geometryReview&&<QuantityAdjustmentDialog plan={geometryReview.plan} busy={geometryReviewBusy} error={geometryReviewError} onCancel={clearGeometryReview} onConfirm={()=>void confirmGeometryReview()}/>}
       <RoomSidecarDemoBridge
         projectId={currentProjectId}
         isOpen={isRoomModalOpen}
