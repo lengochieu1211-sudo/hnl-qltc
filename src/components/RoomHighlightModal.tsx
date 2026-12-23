@@ -60,7 +60,8 @@ import { validateInventoryOutProvenance } from '../utils/linkageIntegrity';
 import { MoveOrderControls } from './MoveOrderControls';
 import { ContactMenu } from './ContactMenu';
 
-const roomChildCategorySelectClass = 'mt-1 block w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[13px] font-normal text-slate-800 outline-none focus-visible:ring-2 focus-visible:ring-slate-500 cursor-pointer';
+// Hạng mục con and Đội thi công use one visual control style; only their layout differs.
+const roomStageSelectClass = 'w-full min-w-0 font-bold border border-slate-200 rounded-lg px-2 py-1.5 text-xs focus:ring-1 focus:ring-indigo-500 outline-none bg-white';
 const roomWorkCategorySelectClass = 'font-black text-[13px] text-indigo-950 bg-indigo-50/80 hover:bg-indigo-100 border border-indigo-200 rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-3xs';
 
 interface RoomHighlightModalProps {
@@ -2451,7 +2452,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                               <div className="min-w-0" data-hnl-room-catalog-chooser="true">
                                 <label htmlFor={`${childNameInputPrefix}-${item.id}`} className="block text-xs font-bold text-slate-700">Hạng mục con</label>
                                 <select id={`${childNameInputPrefix}-${item.id}`} aria-label="Chọn hạng mục con trong danh mục"
-                                  data-hnl-room-catalog-choice="true" className={roomChildCategorySelectClass}
+                                  data-hnl-room-catalog-choice="true" className={`mt-1 block ${roomStageSelectClass}`}
                                   disabled={quantityLocked||item.status==='Đã hoàn thành'||item.inspectionStatus==='Đạt nghiệm thu'}
                                   value={selectedChoice?.key??'__current__'}
                                   onFocus={()=>void loadCatalogParent(catalogParentId,Boolean(scopedCatalogState?.error))}
@@ -2644,7 +2645,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                               <select
                                 value={item.assignedTeam || ''}
                                 onChange={(e) => handleUpdateSubItem(item.id, { assignedTeam: e.target.value })}
-                                className="order-1 w-full min-w-0 xl:flex-1 font-bold border border-slate-200 rounded-lg px-2 py-1.5 text-xs focus:ring-1 focus:ring-indigo-500 outline-none bg-white"
+                                className={`order-1 xl:flex-1 ${roomStageSelectClass}`}
                               >
                                 <option value="">-- Chọn đội (Quân số) --</option>
                                 {displayTeams.map((t) => (

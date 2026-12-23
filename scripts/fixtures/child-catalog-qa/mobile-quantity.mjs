@@ -11,6 +11,14 @@ try{
   const picker=page.getByRole('combobox',{name:'Chọn hạng mục con trong danh mục'});
   await picker.locator('option').filter({hasText:'Khung mẫu mới'}).waitFor({state:'attached'});
   await picker.selectOption({label:'Khung mẫu mới'});
+  const stage=picker.locator('xpath=ancestor::*[@data-hnl-room-subitem-card]');
+  const team=stage.locator('[data-hnl-room-team-contact-row] select');
+  const controlStyle=locator=>locator.evaluate(el=>{
+   const c=getComputedStyle(el);
+   return Object.fromEntries(['fontFamily','fontSize','fontWeight','lineHeight','height','appearance','borderRadius','borderWidth','borderColor','paddingTop','paddingBottom','paddingLeft','paddingRight','color','backgroundColor','backgroundImage','backgroundSize','backgroundPosition'].map(key=>[key,c[key]]));
+  });
+  assert.deepEqual(await controlStyle(picker),await controlStyle(team),'Same control styling as Đội thi công at '+width);
+  console.log('PASS shared child/team select style '+width+'px '+JSON.stringify(await controlStyle(picker)));
   const calc=page.locator('[data-hnl-subitem-editable-quantity] > [data-hnl-catalog-unit-inline=true]').first();
   await calc.waitFor();
   assert.equal(await page.evaluate(()=>matchMedia('(pointer: coarse)').matches),touch,'Expected actual touch/fine-pointer mode');

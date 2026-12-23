@@ -77,7 +77,9 @@ try {
     return Object.fromEntries(['height','appearance','fontSize','fontWeight','lineHeight','paddingTop','paddingBottom','paddingLeft','paddingRight','borderRadius','borderWidth','borderColor','color','backgroundColor','boxShadow'].map(k=>[k,css[k]]));
    });
    const childStyle=await styleOf(picker),parentStyle=await styleOf(newStage.locator('xpath=ancestor::*[@data-hnl-room-category-group]').locator('[data-hnl-room-parent-category-choice]'));
-   assert.equal(childStyle.fontSize,parentStyle.fontSize);assert.equal(childStyle.height,parentStyle.height);assert.ok(Number(childStyle.fontWeight)<Number(parentStyle.fontWeight),'Child selector is neutral and subordinate');
+   const teamStyle=await styleOf(newStage.locator('[data-hnl-room-team-contact-row] select'));
+   assert.deepEqual(childStyle,teamStyle,'Child selector matches the existing team selector, not the main category');
+   assert.ok(Number(childStyle.fontWeight)<Number(parentStyle.fontWeight),'Child selector remains subordinate to main category');
    const roomPickerPx=parseFloat(childStyle.fontSize);
    const roomBox=await picker.boundingBox();
    assert.ok(roomBox&&roomBox.x>=0&&roomBox.x+roomBox.width<=width+1,'Room chooser stays within viewport');
