@@ -76,6 +76,31 @@ try{
  await page.getByRole('button',{name:'Xóa hạng mục chính '+aux,exact:true}).waitFor();
  assert.equal(await page.locator('[data-hnl-room-subitem-card]').count(),0,'No phantom legacy stages after save/reopen');
  assert.ok(await page.getByRole('button',{name:'Xóa hạng mục chính '+aux,exact:true}).isDisabled());
+ await page.goto('http://127.0.0.1:4815/.catalog-ui-test/?append-room=1&ghost-alias=1');
+ await page.getByRole('button',{name:'Xóa hạng mục chính '+aux,exact:true}).click();
+ await page.locator('[data-test-confirm-remove]').click();
+ await page.getByRole('button',{name:'Xóa hạng mục chính '+aux,exact:true}).waitFor({state:'detached'});
+ await page.locator('button[type=submit]').click();await page.waitForFunction(()=>!!document.body.dataset.saved);
+ const cleared=JSON.parse(await page.locator('body').getAttribute('data-saved'));
+ assert.deepEqual(cleared.categoryVolumes,{[old]:10});assert.deepEqual(cleared.categoryVolumeUnits,{[old]:'m²'});
+ assert.deepEqual(cleared.quantityFormulaSettings,{});assert.deepEqual(cleared.categoryHighlightRegions,{});assert.deepEqual(cleared.categoryHighlightTotalVolumes,{});assert.deepEqual(cleared.categoryHighlightAutoMode,{});
+ await page.locator('[data-test-verify-room-merge]').evaluate(el=>el.click());
+ await page.waitForFunction(()=>!!document.body.dataset.roomMerge,{},{timeout:30000});
+ const cloud=JSON.parse(await page.locator('body').getAttribute('data-room-merge'));
+ assert.equal(cloud.error,undefined,JSON.stringify(cloud));
+ for(const row of [cloud.removed,cloud.redone]){
+   assert.deepEqual(row.categoryVolumes,{[old]:10});
+   assert.deepEqual(row.categoryVolumeUnits,{[old]:'m²'});
+   assert.deepEqual(row.quantityFormulaSettings,{});assert.deepEqual(row.categoryHighlightRegions,{});
+   assert.deepEqual(row.categoryHighlightTotalVolumes,{});assert.deepEqual(row.categoryHighlightAutoMode,{});
+   assert.deepEqual(row.categoryOrder,['id:APPEND_OLD']);assert.equal(row.subItems.length,1);
+ }
+ assert.equal(cloud.undone.categoryVolumes[aux],4);assert.equal(cloud.undone.categoryVolumes.APPEND_AUX,4);
+ assert.equal(cloud.undone.quantityFormulaSettings['main:id:APPEND_AUX'].value,4);
+ assert.equal(cloud.undone.categoryOrder,null);
+ await page.locator('[data-test-reopen-append]').click();await page.locator('[data-hnl-room-category-group]').first().waitFor();
+ assert.deepEqual(await page.locator('[data-hnl-room-category-group]').evaluateAll(els=>els.map(x=>x.dataset.hnlRoomCategoryGroup)),[old]);
+ console.log('PASS ghost category aliases, formula, highlight and unit maps cleared with real emulator merge/readback, undo/redo, reopen');
  await page.goto('http://127.0.0.1:4815/.catalog-ui-test/?append-room=1&locked=1');
  await page.getByRole('button',{name:'Xóa hạng mục chính '+aux,exact:true}).waitFor();
  assert.ok(await page.getByRole('button',{name:'Xóa hạng mục chính '+aux,exact:true}).isDisabled());

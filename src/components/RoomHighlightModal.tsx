@@ -1479,8 +1479,8 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
       setCategoryVolumes(removeKeys);setVolumeStrings(removeKeys);
       setCategoryHighlightRegions(removeKeys);setCategoryHighlightTotalVolumes(removeKeys);setCategoryHighlightTotalShapes(removeKeys);setCategoryHighlightShapes(removeKeys);setCategoryHighlightAutoMode(removeKeys);
       setQuantityDrafts(prev=>Object.fromEntries(Object.entries(prev).filter(([key])=>!current.idsForFormulas.has(key))));
-      setRemappedFormulaSettings(prev=>Object.fromEntries(Object.entries(prev??roomItem?.quantityFormulaSettings??{}).filter(([key,value])=>keepFormula(key,value))));
-      for(const [key,measured] of Object.entries(formulaMeasuredRef.current))if(current.matchKey(measured.cat)||(measured.stageId&&current.ids.has(measured.stageId)))delete formulaMeasuredRef.current[key];
+      setRemappedFormulaSettings(prev=>Object.fromEntries(Object.entries<RoomQuantityFormulaSetting>(prev??roomItem?.quantityFormulaSettings??{}).filter(([key,value])=>keepFormula(key,value))));
+      for(const [key,measured] of Object.entries<DraftMeasurement>(formulaMeasuredRef.current))if(current.matchKey(measured.cat)||(measured.stageId&&current.ids.has(measured.stageId)))delete formulaMeasuredRef.current[key];
       if(workCategory.trim()===catName){
         const next=current.remaining[0];
         setWorkCategory(next);setWorkVolume(getCategoryVolume(next));setVolumeUnit(getCategorySourceUnit(next));

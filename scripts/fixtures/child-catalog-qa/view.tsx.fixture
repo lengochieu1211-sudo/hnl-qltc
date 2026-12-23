@@ -1,4 +1,4 @@
-import {doc,setDoc} from 'firebase/firestore';
+import {doc,setDoc,getDocFromServer,FieldPath} from 'firebase/firestore';
 import {db,getCurrentRealFirebaseUser} from './auth';
 import {cacheVerifiedProjectRole,rememberVerifiedAuthIdentity} from '../src/utils/offlineAccess';
 import {subscribeConfirm} from '../src/utils/confirmAsync';
@@ -63,13 +63,16 @@ try {
  const {readProjectChildCatalog}=await import('../src/lib/projectChildCatalogStore');
  const {captureScopedUndoStep,applyScopedUndoStep}=await import('../src/utils/undoRedoScoped');
  const {roomCategoryMergePaths}=await import('../src/utils/roomFormulaRetention');
- const removable=params.has('removable-primary');
+ const removable=params.has('removable-primary'),ghost=params.has('ghost-alias');
  const old={...main,id:'APPEND_OLD',workCategoryId:'APPEND_OLD',title:'Mục chính cũ',floorId:'F1'};
  const aux={...main,id:'APPEND_AUX',workCategoryId:'APPEND_AUX',title:'Mục chỉ có khối lượng',floorId:'F1'};
  const added={...main,id:'APPEND_NEW',workCategoryId:'APPEND_NEW',title:'Mục mới kiểm thử',unit:'Bộ',floorId:'F1'};
  const seed:any={id:'append-room-'+(params.has('manual')?'manual':'legacy'),floorId:'F1',floorName:'Tầng 1',roomName:'Căn kiểm tra thêm',
   workCategory:old.title,workCategoryId:old.id,workVolume:10,volumeUnit:'m²',
-  categoryVolumes:{[old.title]:10,[aux.title]:4},...(params.has('manual')?{categoryOrder:['id:APPEND_AUX','id:APPEND_OLD']}:{}),
+  categoryVolumes:{[old.title]:10,[aux.title]:4,...(ghost?{[aux.id]:4}:{})},...(params.has('manual')?{categoryOrder:['id:APPEND_AUX','id:APPEND_OLD']}:{}),
+  ...(ghost?{categoryVolumeUnits:{[old.title]:'m²',[aux.title]:'m²',[aux.id]:'m²'},quantityFormulaSettings:{'main:id:APPEND_AUX':{expression:'2+2',auto:false,categoryKey:'id:APPEND_AUX',unit:'m²',value:4}},
+    categoryHighlightRegions:{[aux.title]:{x:10,y:10,width:20,height:20},[aux.id]:{x:10,y:10,width:20,height:20}},
+    categoryHighlightTotalVolumes:{[aux.id]:4},categoryHighlightAutoMode:{[aux.title]:false}}:{}),
   x:10,y:10,width:20,height:20,positionLocked:params.has('locked'),frameStatus:removable?'Chưa làm':'Đang làm',boardStatus:'Chưa làm',inspectionStatus:'Chưa nghiệm thu',updatedAt:1,
   subItems:[{id:'legacy-implicit-child',name:'Khung cũ',workVolume:7,volumeUnit:'m²',status:removable?'Chưa làm':'Đang làm',inspectionStatus:'Chưa nghiệm thu',targetDate:'2026-12-31'}]};
  function AppendHarness(){
@@ -77,6 +80,17 @@ try {
   React.useEffect(()=>subscribeConfirm(setConfirm),[]);
   return <><button data-test-reopen-append onClick={()=>setOpen(true)}>Mở lại căn</button>
    <button data-test-read-append-catalog onClick={async()=>{document.body.dataset.appendCatalog=JSON.stringify(await readProjectChildCatalog('p-catalog','owner','APPEND_NEW'));}}>Đọc danh mục</button>
+   {ghost&&<button data-test-verify-room-merge onClick={async()=>{
+    try{
+      const history=JSON.parse(document.body.dataset.history||'null');if(!history)throw Error('Missing history');
+      const id='qa-ghost-main-category', ref=doc(db,'projects','p-catalog','rooms',id);
+      const pack=(x:any,revision:number)=>JSON.parse(JSON.stringify({...x,id,revision,updatedAt:revision}));
+      const initial=pack(history.before,1);await setDoc(ref,initial);
+      const write=async(x:any,revision:number)=>{const body=pack(x,revision);await setDoc(ref,body,{mergeFields:roomCategoryMergePaths(body).map(path=>new FieldPath(...path))});return (await getDocFromServer(ref)).data();};
+      const removed=await write(history.after,2),undone=await write(history.undo,3),redone=await write(history.redo,4);
+      document.body.dataset.roomMerge=JSON.stringify({removed,undone,redone});
+    }catch(e){document.body.dataset.roomMerge=JSON.stringify({error:String(e)});}
+   }}>Kiểm tra đồng bộ mô phỏng</button>}
    {open&&<RoomHighlightModal isOpen roomItem={room} structureReadOnly={params.has('readonly')} catalogProjectId="p-catalog" floorId="F1" floorName="Tầng 1" workVolumes={[old,aux,added] as any} childSuggestionRooms={[room]} onClose={()=>setOpen(false)} onSaveRoom={payload=>{
     const after={...room,...payload,updatedAt:2};
     const beforeState={roomProgressList:[room]},afterState={roomProgressList:[after]};
