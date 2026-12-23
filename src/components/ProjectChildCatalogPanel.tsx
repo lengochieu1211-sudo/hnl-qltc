@@ -1,7 +1,7 @@
 import "../styles/childCatalogCompact.css";
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { readProjectChildCatalog, readProjectChildCatalogRates, writeProjectChildCatalog, writeProjectChildCatalogRate } from '../lib/projectChildCatalogStore';
-import { currentChildCatalogRate, type ProjectChildCatalogItem, type ProjectChildCatalogRate } from '../utils/projectChildCatalog';
+import { catalogCurrentUnit, currentChildCatalogRate, type ProjectChildCatalogItem, type ProjectChildCatalogRate } from '../utils/projectChildCatalog';
 import type { FloorPlan, RoomProgressItem, WorkVolume, TeamInfo } from '../types';
 import { getCurrentRealFirebaseUser } from '../lib/firebase';
 import { evaluateMathExpression, formatDecimal } from '../utils/numberUtils';
@@ -60,7 +60,7 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
   const match=current?.billingKey?legacy.rows.get(current.billingKey):undefined;
   const fallback=!match?.shared&&!match?.conflict?match?.rate?.amount:undefined;
   const amount=price?price.amount:fallback;
-  setDraft({name:row?.name||'',unit:row?.unit||'',amount:amount==null?'':String(amount)});
+  setDraft({name:row?.name||'',unit:row?catalogCurrentUnit(row):'',amount:amount==null?'':String(amount)});
  };
  const beginRegistration=(row:CurrentProjectChildRow)=>{
   resetDraft();setRegistration(row);setError('');
@@ -81,11 +81,15 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
   const oldLegacy=legacyEdit?.row??registration;
   const renamedLegacy=!!oldLegacy&&draft.name.trim()!==oldLegacy.name;
   const currentRow=editing?inventory.rows.find(x=>x.catalog?.id===editing.id):undefined;
-  const approveExistingAlias=!!editing&&draft.name.trim()!==editing.name&&Boolean(currentRow?.unlinked);
-  if(approveExistingAlias&&!window.confirm(`Đổi tên hiển thị cho ${currentRow!.roomRefs.size} căn (${currentRow!.unlinkedRoomRefs.size} căn chưa liên kết ID)? Không đổi khối lượng và khóa thanh toán cũ.`))return;
-  if(oldLegacy&&unitKey(draft.unit)!==unitKey(oldLegacy.unit)){setError('Không tự đổi ĐVT lịch sử. Tạo mục mới nếu khác đơn vị.');return;}
+  const correctedUnit=normalizeUnit(draft.unit.trim());
+  if(!correctedUnit||correctedUnit.length>50){setError('ĐVT từ 1 đến 50 ký tự.');return;}
+  const originalCurrentUnit=editing?catalogCurrentUnit(editing):oldLegacy?.unit;
+  const unitChanged=!!originalCurrentUnit&&unitKey(correctedUnit)!==unitKey(originalCurrentUnit);
+  if(unitChanged&&!window.confirm(`Đổi ĐVT ${originalCurrentUnit} → ${correctedUnit} cho ${(currentRow??oldLegacy)?.roomRefs.size??0} căn? Giữ nguyên số khối lượng, ID, giá và kỳ thanh toán cũ. Không quy đổi. Tiếp tục?`))return;
+  const approveExistingAlias=!!editing&&(draft.name.trim()!==editing.name||unitChanged)&&Boolean(currentRow?.unlinked);
+  if(approveExistingAlias&&!unitChanged&&!window.confirm(`Đổi tên hiển thị cho ${currentRow!.roomRefs.size} căn (${currentRow!.unlinkedRoomRefs.size} căn chưa liên kết ID)? Không đổi khối lượng và khóa thanh toán cũ.`))return;
   if(renamedLegacy&&!window.confirm(`Đổi tên hiển thị hạng mục con cho ${oldLegacy!.roomRefs.size} căn đang dùng tên và ĐVT này? Không đổi khối lượng và khóa thanh toán cũ.`))return;
-  if(legacyEdit&&amount===null&&legacyEdit.previous?.amount==null&&!renamedLegacy&&!registerLegacy){resetDraft();return;}
+  if(legacyEdit&&amount===null&&legacyEdit.previous?.amount==null&&!renamedLegacy&&!unitChanged&&!registerLegacy){resetDraft();return;}
   if(legacyEdit&&legacyEdit.previous?.amount!=null&&amount===null&&!window.confirm('Ngừng áp giá hiện hành? Không đổi các kỳ thanh toán đã lưu.'))return;
   saving.current=true;setBusy(true);setError('');
   if(legacyEdit){
@@ -99,13 +103,13 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
     if(scopeRef.current!==scope||match?.shared||match?.conflict||rateIdentity(match?.rate)!==rateIdentity(legacyEdit.previous)
        ||next.unmatched.some(r=>r.kind==='current'&&[r.originChildName,r.childName].some(n=>teamRateKey(r.categoryId,n,r.unit)===item.key)))
      throw Error('Đơn giá đã thay đổi hoặc chưa xác định duy nhất. Kiểm tra lại trước khi lưu.');
-    if(renamedLegacy||registerLegacy){
+    if(renamedLegacy||unitChanged||registerLegacy){
      const latestCatalog=await readProjectChildCatalog(projectId,uid,parentId);
      const freshInventory=getCurrentProjectChildInventory(parentId,latestCatalog,rooms,workVolumes,floorPlans);
      const source=freshInventory.rows.find(r=>r.key===legacyEdit.row.key&&!r.catalog&&!r.issue);
      if(!source||source.roomRefs.size!==legacyEdit.row.roomRefs.size||source.stageRefs.size!==legacyEdit.row.stageRefs.size)throw Error('Danh sách căn đã đổi. Mở lại và xác nhận.');
-     const next:ProjectChildCatalogItem={id:crypto.randomUUID(),parentId,name:draft.name.trim(),originName:source.name,unit:source.unit,archived:false,revision:1,legacyDisplayApproved:true};
-     if(freshInventory.rows.some(r=>r.key!==source.key&&r.name.trim().normalize('NFC').toLocaleLowerCase('vi-VN')===next.name.normalize('NFC').toLocaleLowerCase('vi-VN')&&unitKey(r.unit)===unitKey(next.unit)))throw Error('Tên và ĐVT đã có. Không tự ghép hai mục.');
+     const next:ProjectChildCatalogItem={id:crypto.randomUUID(),parentId,name:draft.name.trim(),originName:source.name,unit:source.unit,archived:false,revision:1,legacyDisplayApproved:true,...(unitChanged?{displayUnit:correctedUnit}:{})};
+     if(freshInventory.rows.some(r=>r.key!==source.key&&r.name.trim().normalize('NFC').toLocaleLowerCase('vi-VN')===next.name.normalize('NFC').toLocaleLowerCase('vi-VN')&&[r.unit,r.displayUnit].some(u=>unitKey(u||'')===unitKey(correctedUnit))))throw Error('Tên và ĐVT đã có. Không tự ghép hai mục.');
      await writeProjectChildCatalog(projectId,uid,next);
      // Explicit registration creates one catalog price; the old payment record is retained.
      // A rename without registration keeps the original legacy edit behavior.
@@ -124,22 +128,24 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
   }
   const row:ProjectChildCatalogItem={id:editing?.id||crypto.randomUUID(),parentId,name:draft.name.trim(),originName:editing?.originName||registration?.name||draft.name.trim(),
    unit:editing?.unit||registration?.unit||normalizeUnit(draft.unit.trim()),archived:false,revision:(editing?.revision||0)+1,
-   ...((editing?.legacyDisplayApproved||renamedLegacy||approveExistingAlias)?{legacyDisplayApproved:true}:{})};
+   ...((editing?.legacyDisplayApproved||renamedLegacy||unitChanged||approveExistingAlias)?{legacyDisplayApproved:true}:{}),...(unitChanged?{displayUnit:correctedUnit}:editing?.displayUnit?{displayUnit:editing.displayUnit}:{})};
   let metadataSaved=false;
   try{
-   const changed=!editing||editing.name!==row.name;
+   const changed=!editing||editing.name!==row.name||unitChanged;
    if(changed){
     const fresh=await readProjectChildCatalog(projectId,uid,parentId);
     const now=getCurrentProjectChildInventory(parentId,fresh,rooms,workVolumes,floorPlans);
-    if(now.rows.some(x=>(!editing||x.catalog?.id!==editing.id)&&x.key!==registration?.key&&x.name.trim().normalize('NFC').toLocaleLowerCase('vi-VN')===row.name.normalize('NFC').toLocaleLowerCase('vi-VN')&&unitKey(x.unit)===unitKey(row.unit)))throw Error('Tên và ĐVT đã có. Không tự ghép hai mục.');
+    if(now.rows.some(x=>(!editing||x.catalog?.id!==editing.id)&&x.key!==registration?.key&&x.name.trim().normalize('NFC').toLocaleLowerCase('vi-VN')===row.name.normalize('NFC').toLocaleLowerCase('vi-VN')&&[x.unit,x.displayUnit].some(u=>unitKey(u||'')===unitKey(catalogCurrentUnit(row)))))throw Error('Tên và ĐVT đã có. Không tự ghép hai mục.');
    }
    if(changed){await writeProjectChildCatalog(projectId,uid,row,editing);metadataSaved=true;}
    if(scopeRef.current!==scope)throw Error('Dự án hoặc phiên đăng nhập đã đổi.');
    const old=rates.find(x=>x.childId===row.id);
-   if(amount!==(old?.amount??null)||(!old&&amount===null&&legacyAmount!=null)){
+   const initialAmount=old?old.amount:legacyAmount??null;
+   const priceChanged=editing?amount!==initialAmount:amount!==(old?.amount??null)||(!old&&amount===null&&legacyAmount!=null);
+   if(priceChanged){
     await writeProjectChildCatalogRate(projectId,uid,changed?row:editing!,amount,old?.revision||0);
    }
-   if(changed||amount!==(old?.amount??null)||(!old&&amount===null&&legacyAmount!=null))onRatesChanged?.();
+   if(changed||priceChanged)onRatesChanged?.();
    resetDraft();reload(x=>x+1);
   }catch(e){
    if(metadataSaved){setEditing(row);setRows(old=>[...old.filter(x=>x.id!==row.id),row]);}
@@ -163,11 +169,11 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
   const progress=quantities.get(row.key)!;
      const showQty=(n:number)=>progress.excluded>0&&!progress.lines.length?'—':qtyText(n);
      const showMoney=canEdit&&ready&&typeof effective==='number'&&Number.isFinite(effective)&&effective>=0&&!row.issue&&!progress.excluded&&!legacyBlocked&&!(row.unlinked>0&&rate&&legacyAmount!==undefined&&legacyAmount!==rate.amount);
-  return <SettingsFeatureSheet open sheetKey="project-child-catalog" icon={Layers3} title={'Chi tiết khối lượng · '+row.name} description={title+' · '+row.unit}
+  return <SettingsFeatureSheet open sheetKey="project-child-catalog" icon={Layers3} title={'Chi tiết khối lượng · '+row.name} description={title+' · '+(row.displayUnit||row.unit)}
    headerBackLabel="Danh mục hạng mục con" onHeaderBack={closeDetail} onClose={closeDetail}
    manageBrowserHistory={false} returnFocusRef={returnFocusRef} bodyClassName="space-y-2 text-xs">
-    <p className="text-slate-600">KL giao: <b>{showQty(progress.assigned)}</b> · Hoàn thành: <b>{showQty(progress.completed)}</b> · Đạt NT: <b>{showQty(progress.accepted)}</b> {row.unit}</p>
-    <div key={scope+row.key}><ProjectChildProgressDetail progress={progress} unit={row.unit} showGroup={progress.lines.some(line=>line.group!=='Toàn công trình')} amount={showMoney?effective!:undefined} initialView={restoreRef.current?.key===row.key?restoreRef.current.view:undefined} onOpenRoom={onOpenRoom?(roomId,floorId,view)=>onOpenRoom(row.key,roomId,floorId,view):undefined}/></div>
+    <p className="text-slate-600">KL giao: <b>{showQty(progress.assigned)}</b> · Hoàn thành: <b>{showQty(progress.completed)}</b> · Đạt NT: <b>{showQty(progress.accepted)}</b> {row.displayUnit||row.unit}</p>
+    <div key={scope+row.key}><ProjectChildProgressDetail progress={progress} unit={row.displayUnit||row.unit} showGroup={progress.lines.some(line=>line.group!=='Toàn công trình')} amount={showMoney?effective!:undefined} initialView={restoreRef.current?.key===row.key?restoreRef.current.view:undefined} onOpenRoom={onOpenRoom?(roomId,floorId,view)=>onOpenRoom(row.key,roomId,floorId,view):undefined}/></div>
   </SettingsFeatureSheet>;
  }
  return <SettingsFeatureSheet open sheetKey="project-child-catalog" icon={Banknote}
@@ -197,7 +203,7 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
      const status=row.issue==='missing-unit'?'Chưa rõ ĐVT':row.issue==='ambiguous'?'Tên trùng, cần đối chiếu':row.issue==='stale-link'?'Liên kết cần kiểm tra':row.catalog?(row.unlinked?'Có danh mục · Chưa liên kết hết':'Đã có trong danh mục'):'Từ nghiệm thu căn · Chưa liên kết';
      return <div role="row" key={row.key} data-hnl-current-child={row.catalog?'catalog':'room'} className={`grid items-center gap-x-2 gap-y-1 border-t border-slate-100 px-3 py-2 ${canEdit?'grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,2fr)_minmax(0,.65fr)_minmax(0,1.35fr)_minmax(0,1.8fr)_3.25rem]':'grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,2fr)_minmax(0,.65fr)_minmax(0,1.8fr)]'}`}>
       <span role="cell" className={`min-w-0 break-words font-semibold text-slate-800 ${canEdit?'col-span-2 lg:col-span-1':''}`}><button type="button" disabled={!ready} aria-haspopup="dialog" data-hnl-child-progress-open={row.key} aria-label={'Xem khối lượng '+row.name} className="inline-flex max-w-full items-center gap-1 text-left font-semibold hover:text-indigo-700 disabled:opacity-60" onClick={()=>setExpanded({scope,key:row.key})}><span className="min-w-0 break-words">{row.name}</span></button></span>
-      <span role="cell" className={`min-w-0 break-words text-slate-600 ${canEdit?'row-start-2 lg:row-auto':''}`}>{canEdit&&<span className="lg:hidden text-[12px]">ĐVT: </span>}{row.unit||'—'}</span>
+      <span role="cell" className={`min-w-0 break-words text-slate-600 ${canEdit?'row-start-2 lg:row-auto':''}`}>{canEdit&&<span className="lg:hidden text-[12px]">ĐVT: </span>}{row.displayUnit||row.unit||'—'}</span>
       {canEdit&&<span role="cell" className="col-span-2 row-start-2 min-w-0 break-words tabular-nums text-slate-800 lg:col-span-1 lg:row-auto">
         <span className="lg:hidden text-[12px] text-slate-600">Đơn giá: </span>{!ready?(busy?'Đang tải…':'Chưa xác minh'):effective!=null?formatDecimal(effective)+' đ':rate?.amount===null?'Ngừng áp giá':legacyBlocked?'Cần đối chiếu':'Chưa có'}
         {effective!=null&&!rate&&legacyAmount!=null&&<small className="block text-[11px] text-slate-500">Giá đang dùng ở căn</small>}
@@ -225,7 +231,7 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
    {canEdit&&draft&&<form onSubmit={save} className="grid gap-2">
     <div data-hnl-child-catalog-fields="true" className="grid min-w-0 gap-2">
     <label className="min-w-0 text-[13px] font-semibold">Tên <input className={fieldClass} value={draft.name} maxLength={200} required onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
-    <label className="min-w-0 text-[13px] font-semibold">ĐVT <input className={fieldClass} value={draft.unit} maxLength={50} required disabled={!!editing||!!legacyEdit||!!registration} onChange={e=>setDraft({...draft,unit:e.target.value})}/></label>
+    <label className="min-w-0 text-[13px] font-semibold">ĐVT <input className={fieldClass} value={draft.unit} maxLength={50} required onChange={e=>setDraft({...draft,unit:e.target.value})}/></label>
     <label className="min-w-0 text-[13px] font-semibold">Đơn giá hiện hành (đ) <input placeholder="VD: 12000*2" className={fieldClass} value={draft.amount} onChange={e=>setDraft({...draft,amount:e.target.value})}/></label>
     </div>
     {legacyEdit&&<label className="flex items-center gap-2 text-xs text-slate-600">
@@ -244,6 +250,6 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
     </div>
     {registration&&<p className="text-[12px] text-slate-600">Đổi tên hiển thị không thay đổi dữ liệu hoặc đơn giá lịch sử.</p>}
    </form>}
-   <p className="text-xs text-slate-600">ĐVT khác loại phải tạo mục mới. Đổi tên không thay đổi khóa của các kỳ thanh toán đã lưu.</p>
+   <p className="text-xs text-slate-600">Đổi ĐVT có xác nhận, giữ nguyên số KL và khóa thanh toán đã lưu.</p>
  </SettingsFeatureSheet>;
 }

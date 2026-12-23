@@ -53,7 +53,7 @@ try {
    const contact=existing.getByRole('button',{name:'Liên hệ',exact:true});
    await contact.waitFor();
    const nameSelect=existing.getByRole('combobox',{name:'Chọn hạng mục con trong danh mục'});
-   await nameSelect.locator('option').filter({hasText:'Khung mẫu mới'}).waitFor({state:'attached'});
+   await nameSelect.locator('option:not([disabled])').filter({hasText:/^Khung mẫu mới$/}).waitFor({state:'attached'});
    if(!mobile){
      const name=await nameSelect.boundingBox(), row=await existing.locator('[data-hnl-room-team-contact-row]').boundingBox(),btn=await contact.boundingBox(),team=await existing.locator('[data-hnl-room-team-contact-row] select').boundingBox();
      assert.ok(name&&row&&btn&&team);

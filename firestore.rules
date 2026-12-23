@@ -1103,8 +1103,11 @@ service cloud.firestore {
           let keys = ['parentId','name','originName','unit','archived','revision','claim','updatedAt','updatedByUid'];
           let claim = /databases/$(database)/documents/projects/$(projectId)/work_child_catalog_registry/$(d.claim);
           let originClaim = /databases/$(database)/documents/projects/$(projectId)/work_child_catalog_registry/$(d.get('originClaim',d.claim));
-          return d.keys().hasAll(keys) && d.keys().hasOnly(keys.concat(['legacyDisplayApproved','originClaim']))
+          let displayClaim = /databases/$(database)/documents/projects/$(projectId)/work_child_catalog_registry/$(d.get('displayClaim',d.claim));
+          return d.keys().hasAll(keys) && d.keys().hasOnly(keys.concat(['legacyDisplayApproved','originClaim','displayUnit','displayClaim']))
             && (!('legacyDisplayApproved' in d) || d.legacyDisplayApproved is bool)
+            && (('displayUnit' in d)==('displayClaim' in d))
+            && (!('displayUnit' in d) || (d.displayUnit is string && d.displayUnit.size()>0 && d.displayUnit.size()<=50 && d.displayClaim is string && d.displayClaim.matches('[a-f0-9]{64}')))
             && childId.size() <= 160 && d.parentId is string && d.parentId.size() > 0 && d.parentId.size() <= 160
             && d.name is string && d.name.size() > 0 && d.name.size() <= 200
             && d.originName is string && d.originName.size() > 0 && d.originName.size() <= 200
@@ -1115,7 +1118,8 @@ service cloud.firestore {
             && (d.archived || (existsAfter(claim) && getAfter(claim).data.childId == childId
                 && getAfter(claim).data.parentId == d.parentId
                 && existsAfter(originClaim) && getAfter(originClaim).data.childId == childId
-                && getAfter(originClaim).data.parentId == d.parentId));
+                && getAfter(originClaim).data.parentId == d.parentId
+                && (!('displayUnit' in d) || (existsAfter(displayClaim) && getAfter(displayClaim).data.childId==childId && getAfter(displayClaim).data.parentId==d.parentId))));
         }
         allow get, list: if isMember(projectId);
         allow create: if canAdminOperate(projectId) && validCatalogChild()
@@ -1123,6 +1127,7 @@ service cloud.firestore {
         allow update: if canAdminOperate(projectId) && validCatalogChild() && !resource.data.archived
           && request.resource.data.parentId == resource.data.parentId && request.resource.data.unit == resource.data.unit
           && request.resource.data.originName == resource.data.originName
+          && (!('displayUnit' in resource.data) || 'displayUnit' in request.resource.data)
           && (!('originClaim' in resource.data) || request.resource.data.originClaim == resource.data.originClaim)
           && request.resource.data.revision == resource.data.revision + 1;
         allow delete: if false;
@@ -1133,7 +1138,7 @@ service cloud.firestore {
           let child = /databases/$(database)/documents/projects/$(projectId)/work_child_catalog/$(d.childId);
           return claimId.matches('[a-f0-9]{64}') && d.keys().hasOnly(['childId','parentId'])
             && d.childId is string && d.parentId is string && existsAfter(child)
-            && (getAfter(child).data.claim == claimId || getAfter(child).data.get('originClaim','') == claimId) && getAfter(child).data.parentId == d.parentId
+            && (getAfter(child).data.claim == claimId || getAfter(child).data.get('originClaim','') == claimId || getAfter(child).data.get('displayClaim','') == claimId) && getAfter(child).data.parentId == d.parentId
             && !getAfter(child).data.archived;
         }
         allow get: if canAdminOperate(projectId);
@@ -1143,7 +1148,8 @@ service cloud.firestore {
         allow delete: if canAdminOperate(projectId)
           && (getAfter(/databases/$(database)/documents/projects/$(projectId)/work_child_catalog/$(resource.data.childId)).data.archived
             || (getAfter(/databases/$(database)/documents/projects/$(projectId)/work_child_catalog/$(resource.data.childId)).data.claim != claimId
-              && getAfter(/databases/$(database)/documents/projects/$(projectId)/work_child_catalog/$(resource.data.childId)).data.get('originClaim','') != claimId));
+              && getAfter(/databases/$(database)/documents/projects/$(projectId)/work_child_catalog/$(resource.data.childId)).data.get('originClaim','') != claimId
+              && getAfter(/databases/$(database)/documents/projects/$(projectId)/work_child_catalog/$(resource.data.childId)).data.get('displayClaim','') != claimId));
       }
       match /work_child_catalog_rates/{childId} {
         function validChildRate() {

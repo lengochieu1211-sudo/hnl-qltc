@@ -12,6 +12,7 @@ const compute=(rooms,catalog=[child],floors=[floor])=>{const src=prepareCurrentP
 const first=compute([a,b,c,a]).get('id:c');assert.deepEqual([first.assigned,first.completed,first.accepted,first.inProgress,first.excluded],[10,5,5,3,0]);assert.equal(first.lines.length,3);assert.deepEqual([first.lines[0].group,first.lines[0].floor,first.lines[0].team],['Khu A','Tầng 1','Đội 1']);
 const legacy=room('4',4,'Đã hoàn thành','Chưa nghiệm thu',{childCatalogId:undefined});
 const second=compute([a,b,c,legacy]).get('id:c');assert.deepEqual([second.assigned,second.completed,second.accepted,second.unlinked],[14,9,5,1]);
+assert.deepEqual(compute([a,b,c,legacy],[{...child,displayUnit:'m'}]).get('id:c'),second);
 assert.equal(compute([a,b,c,legacy],[{...child,legacyDisplayApproved:false}]).get('id:c').assigned,10);
 assert.equal(compute([a,{...a,subItems:[{...a.subItems[0],workVolume:3}]},b,c]).get('id:c').excluded,1);
 const bad=[room('bad',NaN,'Đã hoàn thành'),room('bad2',7,'Chưa làm','Đạt nghiệm thu'),room('zero',0,'Đã hoàn thành'),room('other',7,'Đã hoàn thành','Chưa nghiệm thu',{volumeUnit:'Bộ'})];

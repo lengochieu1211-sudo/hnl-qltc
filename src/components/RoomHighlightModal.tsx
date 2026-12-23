@@ -2474,11 +2474,11 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                       setCatalogSelectionErrors(old=>({...old,[item.id]:e instanceof Error?e.message:'Chưa chọn được mục.'}));
                                     }
                                   }}>
-                                  {!selectedChoice&&<option value="__current__" disabled>{displayItem.name||'Chọn hạng mục con…'}</option>}
+                                  {!selectedChoice&&<option value="__current__" disabled>{displayItem.name?(availableChoices.some(row=>row.catalog&&row.name===displayItem.name)?displayItem.name+' (chưa liên kết ID)':displayItem.name):'Chọn hạng mục con…'}</option>}
                                   {availableChoices.map(row=>{
                                     const option=<option key={row.key} value={row.key}>{row.name}</option>;
                                     return availableChoices.some(other=>other.key!==row.key&&other.name.trim().toLocaleLowerCase('vi-VN')===row.name.trim().toLocaleLowerCase('vi-VN'))
-                                      ? <optgroup key={row.key} label={'ĐVT '+row.unit}>{option}</optgroup> : option;
+                                      ? <optgroup key={row.key} label={'ĐVT '+(row.displayUnit||row.unit)}>{option}</optgroup> : option;
                                   })}
                                 </select>
                                 {catalogSelectionErrors[item.id]&&<span role="alert" className="block text-[12px] text-rose-700 xl:col-span-2">{catalogSelectionErrors[item.id]}</span>}
@@ -2525,7 +2525,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                     : item.workVolume;
                                   const validNumber = displayedVolume !== undefined && displayedVolume !== null &&
                                     String(displayedVolume).trim() !== '' && Number.isFinite(Number(displayedVolume));
-                                  const unit = canAuto ? getCategorySourceUnit(catName) : (normalizeUnit(displayItem.unit) || (!fixedCatalogUnit ? getCategorySourceUnit(catName) : ''));
+                                  const unit = canAuto && !fixedCatalogUnit ? getCategorySourceUnit(catName) : (normalizeUnit(displayItem.unit) || (!fixedCatalogUnit ? getCategorySourceUnit(catName) : ''));
                                   const tooltip = canAuto
                                     ? 'Tính tức thời theo KL vùng tổng nếu đã thiết lập; chỉ ghi khi nhấn Lưu. Không có vùng con = phủ toàn vùng chính.'
                                     : finalized ? 'Khối lượng đã chốt; không tự tính lại.' : 'Khối lượng thủ công hoặc đã lưu.';

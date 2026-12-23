@@ -9,7 +9,7 @@ try{
   await ctx.route('**/*',r=>/^http:\/\/127\.0\.0\.1:(4814|4815)\//.test(r.request().url())?r.continue():r.abort());
   await page.goto('http://127.0.0.1:4815/.catalog-ui-test/?room=r1');
   const picker=page.getByRole('combobox',{name:'Chọn hạng mục con trong danh mục'});
-  await picker.locator('option').filter({hasText:'Khung mẫu mới'}).waitFor({state:'attached'});
+  await picker.locator('option:not([disabled])').filter({hasText:/^Khung mẫu mới$/}).waitFor({state:'attached'});
   await picker.selectOption({label:'Khung mẫu mới'});
   const stage=picker.locator('xpath=ancestor::*[@data-hnl-room-subitem-card]');
   const team=stage.locator('[data-hnl-room-team-contact-row] select');

@@ -3,10 +3,10 @@ import {isActiveRecord} from './linkageIntegrity';
 import {getProjectTeamRateItems} from './teamUtils';
 import {collectTeamRateItems,makeTeamRateStageRef,teamRateKey,type EligibleTeamRateItem} from './projectTeamRates';
 import {normalizeUnit,unitKey} from './unitUtils';
-import type {ProjectChildCatalogItem} from './projectChildCatalog';
+import {catalogCurrentUnit,type ProjectChildCatalogItem} from './projectChildCatalog';
 
 export type CurrentProjectChildRow={
-  key:string; name:string; unit:string; catalog?:ProjectChildCatalogItem; legacyItem?:EligibleTeamRateItem;
+  key:string; name:string; unit:string; displayUnit?:string; catalog?:ProjectChildCatalogItem; legacyItem?:EligibleTeamRateItem;
   roomRefs:Set<string>; stageRefs:Set<string>; unlinked:number; unlinkedRoomRefs:Set<string>;
   issue?:'missing-unit'|'ambiguous'|'stale-link';
   billingKey?:string;
@@ -56,9 +56,9 @@ export function getCurrentProjectChildInventory(parentId:string,catalog:readonly
   const byAlias=new Map<string,Set<ProjectChildCatalogItem>>();
   for(const item of sameParent){
     const billingKey=teamRateKey(parentId,item.originName,item.unit);
-    const row={key:'id:'+item.id,catalog:item,name:item.name,unit:item.unit,roomRefs:new Set<string>(),stageRefs:new Set<string>(),unlinked:0,unlinkedRoomRefs:new Set<string>(),billingKey,legacyItem:billingKey?existingPrices.get(billingKey):undefined};
+    const row={key:'id:'+item.id,catalog:item,name:item.name,unit:item.unit,displayUnit:catalogCurrentUnit(item),roomRefs:new Set<string>(),stageRefs:new Set<string>(),unlinked:0,unlinkedRoomRefs:new Set<string>(),billingKey,legacyItem:billingKey?existingPrices.get(billingKey):undefined};
     byCatalog.set(item.id,row);
-    for(const k of new Set([billingKey,teamRateKey(parentId,item.name,item.unit)])){
+    for(const k of new Set([billingKey,teamRateKey(parentId,item.name,item.unit),teamRateKey(parentId,item.name,catalogCurrentUnit(item))])){
       if(!k)continue;
       const list=byAlias.get(k)??new Set<ProjectChildCatalogItem>();
       list.add(item);byAlias.set(k,list);

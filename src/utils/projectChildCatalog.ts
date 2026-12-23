@@ -7,7 +7,8 @@ export interface ProjectChildCatalogItem {
   parentId: string;
   name: string;
   originName: string; // Immutable room/payment alias; label rename never changes legacy draft keys.
-  unit: string;
+  unit: string; // Immutable source/billing unit.
+  displayUnit?: string; // Confirmed current unit; source quantity and billing identity unchanged.
   legacyDisplayApproved?: boolean; // Explicit opt-in for the original parent/name/unit display alias.
   archived: boolean;
   revision: number;
@@ -23,20 +24,23 @@ type StageIdentity = Pick<RoomSubItem, 'name' | 'volumeUnit'> & { childCatalogId
 const text = (s: string) => s.trim().normalize('NFC');
 const key = (s: string) => text(s).toLocaleLowerCase('vi-VN').replace(/\s+/g,' ');
 const unitKey = (s: string) => key(normalizeUnit(s) || s);
+export const catalogCurrentUnit=(item:Pick<ProjectChildCatalogItem,'unit'|'displayUnit'>)=>normalizeUnit(item.displayUnit||item.unit)||item.displayUnit||item.unit;
 const validId = (s: string) => !!s && s.length <= 160 && s!=='.' && s!=='..' && !/[\/\x00-\x1f]/u.test(s);
 export function validateChildCatalogEdit(old: ProjectChildCatalogItem | undefined, next: ProjectChildCatalogItem,
   siblings: readonly ProjectChildCatalogItem[]): void {
   if (!validId(next.id) || !validId(next.parentId) || !text(next.name) || text(next.name).length > 200
     || !text(next.originName) || text(next.originName).length > 200
     || !text(next.unit) || text(next.unit).length > 50
+    || (next.displayUnit!==undefined&&(typeof next.displayUnit!=='string'||!text(next.displayUnit)||text(next.displayUnit).length>50))
     || (next.legacyDisplayApproved!==undefined && typeof next.legacyDisplayApproved!=='boolean')
     || next.revision !== (old?.revision ?? 0) + 1)
     throw Error('Tên, đơn vị, mã hoặc phiên bản danh mục không hợp lệ.');
+  if(old?.displayUnit!==undefined&&next.displayUnit===undefined)throw Error('Không được bỏ ĐVT hiện hành đã xác nhận.');
   if (old && (old.id !== next.id || old.parentId !== next.parentId || old.originName !== next.originName || unitKey(old.unit) !== unitKey(next.unit)))
     throw Error('Không đổi mã, hạng mục chính hoặc ĐVT của mục đã tạo. Hãy tạo mục mới cho ĐVT khác.');
   if (!next.archived && siblings.some(x => !x.archived && x.id !== next.id && x.parentId === next.parentId
     && (key(x.name) === key(next.name) || key(x.originName) === key(next.originName)
-      || key(x.name)===key(next.originName)||key(x.originName)===key(next.name)) && unitKey(x.unit) === unitKey(next.unit)))
+      || key(x.name)===key(next.originName)||key(x.originName)===key(next.name)) && [x.unit,catalogCurrentUnit(x)].some(u=>[next.unit,catalogCurrentUnit(next)].some(v=>unitKey(u)===unitKey(v)))))
     throw Error('Tên và ĐVT này đã có trong cùng hạng mục chính.');
 }
 export function resolveCatalogStage(stage: StageIdentity, parentId: string, rows: readonly ProjectChildCatalogItem[]) {
@@ -96,10 +100,10 @@ export function readChildCatalogBackupProject(raw:unknown,projectId:string):Chil
  const items:ProjectChildCatalogItem[]=[],ids=new Set<string>();
  for(const x of target.items){
   if(!x||typeof x.id!=='string'||typeof x.parentId!=='string'||typeof x.name!=='string'||typeof x.originName!=='string'||typeof x.unit!=='string'||typeof x.archived!=='boolean'||
-    !Number.isSafeInteger(x.revision)||x.revision<1||ids.has(x.id)||(x.legacyDisplayApproved!==undefined&&typeof x.legacyDisplayApproved!=='boolean'))
+    !Number.isSafeInteger(x.revision)||x.revision<1||ids.has(x.id)||(x.displayUnit!==undefined&&(typeof x.displayUnit!=='string'||!x.displayUnit.trim()||x.displayUnit.length>50))||(x.legacyDisplayApproved!==undefined&&typeof x.legacyDisplayApproved!=='boolean'))
    throw Error('JSON có metadata hạng mục con không hợp lệ/trùng ID.');
   const item:ProjectChildCatalogItem={id:x.id,parentId:x.parentId,name:x.name.trim(),originName:x.originName.trim(),unit:x.unit.trim(),archived:x.archived,revision:x.revision,
-    ...(x.legacyDisplayApproved!==undefined?{legacyDisplayApproved:x.legacyDisplayApproved}:{})};
+    ...(x.legacyDisplayApproved!==undefined?{legacyDisplayApproved:x.legacyDisplayApproved}:{}),...(x.displayUnit!==undefined?{displayUnit:x.displayUnit.trim()}:{})};
   validateChildCatalogEdit(undefined,{...item,revision:1},items);
   items.push(item);ids.add(item.id);
  }

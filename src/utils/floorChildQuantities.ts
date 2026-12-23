@@ -61,7 +61,7 @@ function stageFacts(rooms: RoomProgressItem[], workVolumes: WorkVolume[], allowL
       const presentation=resolveDisplay(stage,category.id);
       const fact = {
         roomId: room.id, stageId: stage.id, category, name: nameLabel(presentation.name), catalogId:presentation.catalogId,
-        unit: effectiveChildUnit(room, stage, category, unitsById.get(category.id) || [], primary?.id === category.id),
+        unit: presentation.catalogId?presentation.unit:effectiveChildUnit(room, stage, category, unitsById.get(category.id) || [], primary?.id === category.id),
         quantity: stage.workVolume,
       };
       const key = JSON.stringify([room.id, stage.id]);
