@@ -26,11 +26,15 @@ const isRecordWithId = (value: unknown): value is RecordWithId =>
 
 const metadataKeys = new Set(['updatedAt', 'revision', 'updatedByUid']);
 const deletionKeys = new Set(['deleted', 'deletedAt', 'deletedByUid', 'deletedBy']);
+// Explicit null clears optional room category fields on Firestore merge;
+// null and absence have the same legacy meaning.
+const optionalRoomCategoryFields = new Set(['categoryVolumes','categoryVolumeUnits','categoryOrder','childItemOrder','quantityFormulaSettings']);
 const businessProjection = (record: RecordWithId | null): string => {
   if (!record) return 'null';
   const payload: Record<string, unknown> = {};
   for (const key of Object.keys(record).sort()) {
     if (metadataKeys.has(key)) continue;
+    if (typeof record.floorId === 'string' && typeof record.roomName === 'string' && optionalRoomCategoryFields.has(key) && record[key] == null) continue;
     // Absent and empty visual layer order both mean the original room-list order.
     // Normalize only this optional field so an explicit merge-safe reset can be redone.
     if (key === 'highlightLayerOrder' && (record[key] == null || (Array.isArray(record[key]) && (record[key] as unknown[]).length === 0))) continue;
@@ -132,6 +136,10 @@ export function applyScopedUndoStep<T extends object>(
         // An explicit empty array restores the legacy default without touching other fields.
         if (collection === 'floorPlans' && target.highlightLayerOrder == null && Array.isArray(actual?.highlightLayerOrder) && actual.highlightLayerOrder.length > 0) {
           map.set(change.id, { ...target, highlightLayerOrder: [] });
+        } else if(collection === 'roomProgressList' && actual){
+          const reset:Record<string,unknown>={};
+          for(const key of optionalRoomCategoryFields)if(target[key]==null && actual[key]!=null)reset[key]=null;
+          map.set(change.id,Object.keys(reset).length?{...target,...reset}:target);
         } else {
           map.set(change.id, target);
         }
