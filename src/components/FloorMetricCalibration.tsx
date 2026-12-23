@@ -141,13 +141,13 @@ export const FloorMetricCalibration: React.FC<Props> = ({
   return <>
     {(active || notice) && <div data-hnl-floor-metric-calibration="true"
       style={isFullscreen ? fullscreenPopover : undefined}
-      className={`absolute left-2 ${picking&&!isFullscreen?'top-2 sm:top-16':'top-16'} z-[85] pointer-events-auto w-[min(328px,calc(100vw-32px))] max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain`}>
+      className={`absolute left-2 ${isFullscreen?'top-16 max-h-[calc(100%_-_4.75rem)]':'top-2 max-h-[calc(100%_-_1rem)]'} z-[85] pointer-events-auto flex flex-col min-h-0 w-[min(328px,calc(100%_-_1rem))] overflow-hidden`}>
       {/* Match the Display settings panel in BOTH floor viewing modes. The existing
           calibration geometry, draft and persistence paths stay untouched. */}
-      <div data-hnl-metric-calibration-panel="true" className={`rounded-xl border p-2 text-[11px] ${isFullscreen
+      <div data-hnl-metric-calibration-panel="true" className={`flex flex-col min-h-0 rounded-xl border p-2 text-[11px] ${isFullscreen
         ? 'border-slate-600 bg-slate-800 text-slate-100 shadow-2xl'
         : 'border-slate-200 bg-white text-slate-700 shadow-xl'}`}>
-        <div className="flex justify-between items-center gap-2">
+        <div className="flex shrink-0 justify-between items-center gap-2">
           <span className="font-extrabold">📏 Đo tỷ lệ mặt bằng</span>
           <div className="flex items-center gap-1.5 shrink-0">
             {canSave && !active && <button type="button" onClick={open}
@@ -159,6 +159,9 @@ export const FloorMetricCalibration: React.FC<Props> = ({
                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>✕</button>
           </div>
         </div>
+        {/* Only the content scrolls; the viewport-relative cap leaves the header
+            and Save/Retry actions visible even on a short, non-fullscreen map. */}
+        <div data-hnl-metric-calibration-scroll="true" className="min-h-0 flex-auto overflow-y-auto overscroll-contain" tabIndex={0} aria-label="Nội dung đo tỷ lệ">
         {!picking&&<div className={`mt-1 text-[10px] ${isFullscreen ? 'text-slate-200' : 'text-slate-600'}`} role="status">
           {saved.valid ? `Đã hiệu chuẩn: 1 px ≈ ${saved.value.metresPerPixel.toLocaleString('vi-VN',{maximumFractionDigits:5})} m` : ('reason' in saved ? saved.reason : 'Chưa hiệu chuẩn.')}
         </div>}
@@ -193,8 +196,11 @@ export const FloorMetricCalibration: React.FC<Props> = ({
             </div>}
             <div>Chỉ là dự kiến trên dữ liệu hiện có; xác nhận sẽ gửi lưu theo cơ chế đồng bộ hiện tại.</div>
           </div>}
-          {notice && <div className={isFullscreen ? 'text-amber-200' : 'text-amber-700'}>{notice}</div>}
-          <div className="flex gap-2">
+        </div>}
+        </div>
+        {active && !picking && <div data-hnl-metric-calibration-footer="true" className={`shrink-0 mt-2 border-t pt-2 space-y-1 ${isFullscreen?'border-slate-600':'border-slate-200'}`}>
+          {notice && <div role="status" className={`max-h-16 overflow-y-auto ${isFullscreen ? 'text-amber-200' : 'text-amber-700'}`}>{notice}</div>}
+          <div className="flex flex-wrap gap-2">
             <button type="button" disabled={saving||!draft || !preview||(!!onCommitAdjustment&&!review)} onClick={()=>void save()} className="bg-emerald-700 text-white disabled:opacity-50 rounded-lg px-2 py-1.5 font-bold">{saving?'Đang lưu…':'Xác nhận lưu tỷ lệ'}</button>
             <button type="button" disabled={saving} onClick={()=>setPoints([])} className={`rounded-lg px-2 py-1.5 ${isFullscreen ? 'bg-slate-700 text-slate-100' : 'bg-slate-100 text-slate-700'}`}>Chọn lại</button>
           </div>

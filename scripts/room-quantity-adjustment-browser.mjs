@@ -69,6 +69,11 @@ try{
      if(width<500)await page.touchscreen.tap(p.x,p.y);else await page.mouse.click(p.x,p.y);
    }
    await page.getByRole('textbox',{name:'Chiều dài hiệu chuẩn mét'}).fill('2');
+   const panel=page.locator('[data-hnl-floor-metric-calibration]'),footer=page.locator('[data-hnl-metric-calibration-footer]');
+   const mapViewport=page.locator('[data-hnl-pc-plan-viewport]');
+   await footer.waitFor();const pb=await panel.boundingBox(),vb=await mapViewport.boundingBox(),fb=await footer.boundingBox();
+   assert(pb&&vb&&fb);assert(pb.y+pb.height<=vb.y+vb.height-2,'non-fullscreen calibration panel fits map');
+   assert(fb.y+fb.height<=pb.y+pb.height+1,'calibration actions not clipped');
    const check=page.locator('[data-hnl-calibration-quantity-preview] input[type=checkbox]');
    await check.waitFor();assert.equal(await check.isChecked(),false);
    assert.deepEqual(roomFrom(await serverRead()),roomFrom(dragged));
