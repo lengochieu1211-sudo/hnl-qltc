@@ -19,6 +19,7 @@ vp=$!
 for i in $(seq 1 80); do curl -fsS http://127.0.0.1:4815/.catalog-ui-test/ >/dev/null 2>&1 && break; sleep .25; done
 curl -fsS http://127.0.0.1:4815/.catalog-ui-test/ >/dev/null
 node "$fixture/native-sheet-geometry.mjs"
+node "$fixture/append-room.mjs"
 node "$fixture/progress.mjs"
 node "$fixture/mounted.mjs"
 node "$fixture/mobile-quantity.mjs"

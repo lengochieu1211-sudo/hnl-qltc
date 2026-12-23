@@ -632,8 +632,19 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
         choices=roomPresetChoices(inventory.rows,getSubItemsForCategory(catName),mainUnit);
       }
       if(catalogScopeRef.current!==scopeAtStart)return;
-      setWorkCategory(catName);
-      setVolumeUnit(mainUnit||volumeUnit);
+      // Adding another group must not replace the room's primary category.
+      // Legacy stages without a category use that primary label as their group.
+      // Read the latest draft after awaiting the catalog, so manual ordering
+      // and quantities edited while the lookup was pending remain intact.
+      const draft=categoryAppendStateRef.current;
+      if(draft.subItems.some(stage=>(stage.category||draft.primary).trim()===catName))return;
+      const wasPresent=draft.categories.includes(catName);
+      const inputKey=draft.inputKey(catName);
+      const existingVol=wasPresent?draft.quantity(catName):0;
+      if(!draft.primary&&!draft.categories.length){
+        setWorkCategory(catName);
+        setVolumeUnit(mainUnit||volumeUnit);
+      }
       const newItems:RoomSubItem[]=choices.map((choice,idx)=>({
         id:createEntityId('sub-preset-'+idx),
         name:choice.name,category:catName,workCategoryId:parent,
@@ -641,18 +652,14 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
         highlightVolumeMode:'manual',status:'Chưa làm',inspectionStatus:'Chưa nghiệm thu',
         targetDate:'',workVolume:undefined,volumeUnit:choice.unit,assignedTeam:assignedTeam||'',
       }));
-      setSubItems(prev=>prev.some(stage=>(stage.category||workCategory)===catName)?prev:[...prev,...newItems]);
+      roomDraftDirtyRef.current=true;
+      categoryOrderDirtyRef.current=true;
+      setCategoryOrder(roomCategoryOrderKeys(wasPresent?draft.categories:[...draft.categories,catName],resolveCategoryOrderKey));
+      setSubItems(prev=>prev.some(stage=>(stage.category||draft.primary).trim()===catName)?prev:[...prev,...newItems]);
+      setCategoryVolumes(prev=>Object.prototype.hasOwnProperty.call(prev,inputKey)?prev:{...prev,[inputKey]:existingVol});
+      setVolumeStrings(prev=>Object.prototype.hasOwnProperty.call(prev,inputKey)?prev:{...prev,[inputKey]:formatDecimal(existingVol)});
     }catch(error){window.alert(error instanceof Error?error.message:'Không tải được danh mục.');return;}
     finally{applyingPresetRef.current=false;}
-    const existingVol = categoryVolumes[catName] !== undefined ? categoryVolumes[catName] : (Number(workVolume) || 0);
-    setCategoryVolumes(prev => ({
-      ...prev,
-      [catName]: existingVol
-    }));
-    setVolumeStrings(prev => ({
-      ...prev,
-      [catName]: formatDecimal(existingVol)
-    }));
   };
 
   const projectWorkCategoryTitles = React.useMemo(() => {
@@ -864,6 +871,9 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     return Object.prototype.hasOwnProperty.call(categoryVolumes, cat) ? cat :
       catalog && Object.prototype.hasOwnProperty.call(categoryVolumes, catalog.id) ? catalog.id : cat;
   };
+  const categoryAppendStateRef=React.useRef({primary:workCategory,subItems,categories:activeCategories,inputKey:getCategoryInputKey,quantity:getCategoryVolume});
+  categoryAppendStateRef.current={primary:workCategory,subItems,categories:activeCategories,inputKey:getCategoryInputKey,quantity:getCategoryVolume};
+
   // Do not infer m² from a missing unit or another category's unit.
   const getBasicMeasureUnit = (cat: string) => {
     const name = cat.trim().toLocaleLowerCase('vi-VN');

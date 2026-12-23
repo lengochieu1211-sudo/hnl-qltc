@@ -58,6 +58,21 @@ try {
  function R(){const [room,setRoom]=React.useState(()=>JSON.parse(sessionStorage.getItem(storageKey)||JSON.stringify(seed)));
  return <FloorPlanDefectTab projectId="p-catalog" isActive roleResolved userRole="ADMIN" quickEditEnabled floorPlans={[floor]} structureConfig={{enabled:false,label:'Khu',groups:[],defaultGroupId:''}} roomProgressList={empty?[room,sourceRoom]:[room]} defects={[]} workVolumes={[{...main,floorId:'F1'} as any]} onAddFloorPlan={noop} onUpdateFloorPlan={noop} onAddDefect={noop} onUpdateDefectStatus={noop} onDeleteDefect={noop} onSaveRoomProgress={noop} onDeleteRoomProgress={noop} onBatchSaveRooms={rows=>{if(rows.length!==1)throw Error('Unexpected room count');sessionStorage.setItem(storageKey,JSON.stringify(rows[0]));setRoom(rows[0]);}}/>;}
  createRoot(document.getElementById('root')!).render(<R/>);
+ } else if(new URL(location.href).searchParams.has('append-room')){
+ const params=new URL(location.href).searchParams;
+ const old={...main,id:'APPEND_OLD',workCategoryId:'APPEND_OLD',title:'Mục chính cũ',floorId:'F1'};
+ const aux={...main,id:'APPEND_AUX',workCategoryId:'APPEND_AUX',title:'Mục chỉ có khối lượng',floorId:'F1'};
+ const added={...main,id:'APPEND_NEW',workCategoryId:'APPEND_NEW',title:'Mục mới kiểm thử',unit:'Bộ',floorId:'F1'};
+ const seed:any={id:'append-room-'+(params.has('manual')?'manual':'legacy'),floorId:'F1',floorName:'Tầng 1',roomName:'Căn kiểm tra thêm',
+  workCategory:old.title,workCategoryId:old.id,workVolume:10,volumeUnit:'m²',
+  categoryVolumes:{[old.title]:10,[aux.title]:4},...(params.has('manual')?{categoryOrder:['id:APPEND_AUX','id:APPEND_OLD']}:{}),
+  x:10,y:10,width:20,height:20,frameStatus:'Đang làm',boardStatus:'Chưa làm',inspectionStatus:'Chưa nghiệm thu',updatedAt:1,
+  subItems:[{id:'legacy-implicit-child',name:'Khung cũ',workVolume:7,volumeUnit:'m²',status:'Đang làm',inspectionStatus:'Chưa nghiệm thu',targetDate:'2026-12-31'}]};
+ function AppendHarness(){
+  const [open,setOpen]=React.useState(true);const [room,setRoom]=React.useState(seed);
+  return <><button data-test-reopen-append onClick={()=>setOpen(true)}>Mở lại căn</button>{open&&<RoomHighlightModal isOpen roomItem={room} catalogProjectId="p-catalog" floorId="F1" floorName="Tầng 1" workVolumes={[old,aux,added] as any} childSuggestionRooms={[room]} onClose={()=>setOpen(false)} onSaveRoom={payload=>{document.body.dataset.saved=JSON.stringify(payload);setRoom({...payload,updatedAt:2});}}/>}</>;
+ }
+ createRoot(document.getElementById('root')!).render(<AppendHarness/>);
  } else if(new URL(location.href).searchParams.has('preset-room')){
  const {readProjectChildCatalog}=await import('../src/lib/projectChildCatalogStore');
  const preset={...main,id:'PRESET_PARENT',workCategoryId:'PRESET_PARENT',title:'Trần thạch cao khung nổi tấm chuẩn',floorId:'F1'};
