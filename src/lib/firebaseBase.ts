@@ -2064,7 +2064,9 @@ export function sanitizePayloadForCloud(obj: any): any {
 }
 
 function roomFormulaWriteOptions(subcollection: string, payload: Record<string, any>): SetOptions {
-  if (subcollection === 'rooms' && Object.prototype.hasOwnProperty.call(payload, 'quantityFormulaSettings')) {
+  // Room saves carry complete category snapshots even when no formulas exist.
+  // Using recursive merge for such saves resurrects deleted main-category keys.
+  if (subcollection === 'rooms' && ['categoryVolumes','categoryVolumeUnits','quantityFormulaSettings'].some(key=>Object.prototype.hasOwnProperty.call(payload,key))) {
     return { mergeFields: roomFormulaMergePaths(payload).map(path => new FieldPath(...path)) };
   }
   return { merge: true };

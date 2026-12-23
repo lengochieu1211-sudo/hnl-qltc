@@ -1,0 +1,72 @@
+name: PROD scoped main category removal QA (NO DEPLOY)
+on:
+  push:
+    branches: [qa/prod-room-main-delete-20261223]
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/prod-room-main-delete-qa-20261223.yml
+permissions:
+  contents: read
+jobs:
+  room-main-delete:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VITE_APP_ENV: DEV
+      VITE_RUNTIME_BACKEND: firebase-only
+      VITE_USE_FIREBASE_EMULATORS: 'true'
+      VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+      VITE_FIREBASE_EMULATOR_HOST: '127.0.0.1'
+      VITE_BINARY_STORAGE_PROVIDER: firebase-storage
+      VITE_HNL_AI_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Strict scoped source and immutable Firebase configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          parent=70f3e1f16821be5707236d297ad9d87cc840e6f1
+          git merge-base --is-ancestor "$parent" HEAD
+          test "$(git rev-parse "$parent^{tree}")" = cbe099a89352fabba60cd0e14c5aa653e186e20f
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$parent"
+          git diff --name-only "$parent" HEAD | LC_ALL=C sort > "$RUNNER_TEMP/actual"
+          cat <<'PATHS' | LC_ALL=C sort > "$RUNNER_TEMP/expected"
+          .github/workflows/prod-room-main-delete-qa-20261223.yml
+          scripts/fixtures/prod-room-main-delete/index.html
+          scripts/fixtures/prod-room-main-delete/main.tsx
+          scripts/prod-room-main-delete-browser.mjs
+          src/components/RoomHighlightModal.tsx
+          src/lib/firebaseBase.ts
+          src/utils/undoRedoScoped.ts
+          PATHS
+          cmp "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          git diff --exit-code "$parent" HEAD -- .firebaserc firebase.json firebase.prod.json firestore.rules storage.rules cloudflare/ package.json package-lock.json .github/dev-release-approval.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm run typecheck && npm run lint
+      - run: node --experimental-strip-types scripts/prod-room-formula-transfer-golden.ts
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/hnl-playwright" --no-save --package-lock=false playwright@1.55.0
+          if [ ! -e node_modules/playwright ]; then ln -s "$RUNNER_TEMP/hnl-playwright/node_modules/playwright" node_modules/playwright; fi
+          "$RUNNER_TEMP/hnl-playwright/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Mounted PROD source fixture, actual Firebase emulator writes and shared history
+        run: npx --yes firebase-tools@13.35.1 emulators:exec --config firebase.rules-ci.json --only auth,firestore --project demo-hnl-qltc-dev "node scripts/prod-room-main-delete-browser.mjs"
+      - run: git diff --exit-code -- package.json package-lock.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prod-main-delete-no-cloud-evidence
+          path: prod-room-main-delete-evidence/
+          if-no-files-found: warn
