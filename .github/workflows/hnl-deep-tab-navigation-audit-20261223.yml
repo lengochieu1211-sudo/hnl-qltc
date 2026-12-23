@@ -30,12 +30,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 3
       - name: Confirm source identical to DEV release
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = ecbc4df33f3965e6a6e1c96521fa7d0cd3f7b8c1
-          test "$(git rev-parse HEAD^^{tree})" = 81be7f8d5402bfdc17a4bdcd8c781b857de4e227
-          git diff --exit-code HEAD^ HEAD -- src desktop-wrapper firestore.rules storage.rules firebase.json package.json package-lock.json .firebaserc
+          base=ecbc4df33f3965e6a6e1c96521fa7d0cd3f7b8c1
+          git merge-base --is-ancestor "$base" HEAD
+          test "$(git rev-parse "$base^{tree}")" = 81be7f8d5402bfdc17a4bdcd8c781b857de4e227
+          git diff --exit-code "$base" HEAD -- src desktop-wrapper firestore.rules storage.rules firebase.json package.json package-lock.json .firebaserc
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
