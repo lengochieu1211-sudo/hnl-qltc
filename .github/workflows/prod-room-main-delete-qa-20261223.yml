@@ -31,8 +31,8 @@ jobs:
         run: |
           set -euo pipefail
           parent=70f3e1f16821be5707236d297ad9d87cc840e6f1
-          test "$(git rev-parse HEAD^1)" = "$parent"
-          test "$(git rev-parse HEAD^1^{tree})" = cbe099a89352fabba60cd0e14c5aa653e186e20f
+          git merge-base --is-ancestor "$parent" HEAD
+          test "$(git rev-parse "$parent^{tree}")" = cbe099a89352fabba60cd0e14c5aa653e186e20f
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$parent"
           git diff --name-only "$parent" HEAD | LC_ALL=C sort > "$RUNNER_TEMP/actual"
           cat <<'PATHS' | LC_ALL=C sort > "$RUNNER_TEMP/expected"

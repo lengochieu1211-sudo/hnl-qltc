@@ -54,7 +54,7 @@ function Fixture({seed}:{seed:RoomProgressItem[]}){
  undoRedo=direction=>{
   if(!history.current)throw Error('No history');
   const next=applyScopedUndoStep({roomProgressList:ref.current},history.current,direction,pid);
-  if(!next.ok)throw Error('Undo/redo: '+next.reason);
+  if(next.ok===false)throw Error('Undo/redo: '+next.reason);
   write(next.state.roomProgressList[0]);
  };
  return <><GlobalConfirmModal/><FloorPlanDefectTab projectId={pid} isActive roleResolved userRole="ADMIN" floorPlans={[plan]} roomProgressList={rooms} defects={[]} workVolumes={catalog} onAddFloorPlan={forbidden} onUpdateFloorPlan={forbidden} onAddDefect={forbidden} onUpdateDefectStatus={forbidden} onDeleteDefect={forbidden} onSaveRoomProgress={save} onDeleteRoomProgress={forbidden}/></>;
