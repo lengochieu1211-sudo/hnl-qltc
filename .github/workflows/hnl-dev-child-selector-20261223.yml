@@ -15,7 +15,7 @@ jobs:
   dev-child-catalog-release:
     runs-on: ubuntu-24.04
     timeout-minutes: 85
-    if: github.event.before == 'b28a4ab692db2e131b943f09ced4d80bad979a39'
+    if: github.event.before == 'e4b33b78b7ad78eb7dd3bc8e2c667a701e886648'
     env:
       VITE_APP_ENV: DEV
       VITE_RUNTIME_BACKEND: firebase-only
@@ -45,22 +45,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          parent=b28a4ab692db2e131b943f09ced4d80bad979a39
+          parent=e4b33b78b7ad78eb7dd3bc8e2c667a701e886648
           test "$GITHUB_REPOSITORY" = lengochieu1211-sudo/hnl-qltc
           test "$GITHUB_EVENT_NAME" = push
           test "$GITHUB_REF" = refs/heads/dev
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(jq -r .before "$GITHUB_EVENT_PATH")" = "$parent"
           test "$(git rev-parse HEAD^1)" = "$parent"
-          test "$(git rev-parse HEAD^1^{tree})" = 2c87dddfccb2189d3ef0dfa44e2d1049c6d67a21
+          test "$(git rev-parse HEAD^1^{tree})" = 6b33e8092fdaff27f7547bf2d8c7ee5cd5006a77
           test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$GITHUB_SHA"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = 70f3e1f16821be5707236d297ad9d87cc840e6f1
           git diff --name-only "$parent" HEAD | LC_ALL=C sort > "$RUNNER_TEMP/actual-catalog-paths"
           cat <<'PATHS' | LC_ALL=C sort > "$RUNNER_TEMP/expected-catalog-paths"
-          .github/scripts/hnl-dev-child-selector-state.mjs
           .github/workflows/hnl-dev-child-selector-20261223.yml
-          scripts/fixtures/child-catalog-qa/findability.mjs
-          scripts/fixtures/child-catalog-qa/mobile-quantity.mjs
           src/components/RoomHighlightModal.tsx
           PATHS
           cmp "$RUNNER_TEMP/expected-catalog-paths" "$RUNNER_TEMP/actual-catalog-paths"
