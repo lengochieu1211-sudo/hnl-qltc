@@ -1708,7 +1708,18 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
 
             <form data-hnl-pc-v3-form="volume" onSubmit={handleAddSubmit} className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 pb-5 pt-4 grid grid-cols-1 lg:grid-cols-6 gap-3 text-xs">
               <div className="lg:col-span-6">
-                <label className="block text-slate-700 font-bold mb-1">Tên hạng mục Công Việc *</label>
+                <div data-hnl-volume-name-row className="mb-1 flex items-center justify-between gap-2">
+                  <label className="min-w-0 flex-1 text-slate-700 font-bold">Tên hạng mục Công Việc *</label>
+                  <div data-hnl-child-catalog-context={editingVolume?'parent-edit':'parent-create'} className="shrink-0 whitespace-nowrap">
+                    {editingVolume ? catalogEntry(editingVolume) : currentProjectId&&<button type="button" className={workVolumeInlineActionClass} title="Lưu hạng mục chính rồi mở Hạng mục con sau khi đồng bộ" onClick={event=>{
+                      const form=event.currentTarget.form;
+                      if(!form||!form.reportValidity()||!window.confirm('Lưu hạng mục chính đang nhập rồi mở danh mục hạng mục con khi đã đồng bộ?'))return;
+                      openCatalogAfterSubmit.current=true;try{form.requestSubmit();}finally{openCatalogAfterSubmit.current=false;}
+                    }}>
+                      <Layers3 className="h-3 w-3 shrink-0" aria-hidden="true" /> Hạng mục con
+                    </button>}
+                  </div>
+                </div>
                 <input
                   type="text"
                   placeholder="Ví dụ: Trần thạch cao khung chìm"
@@ -1939,15 +1950,6 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                 </div>
               </div>
 
-              <div data-hnl-child-catalog-context={editingVolume?'parent-edit':'parent-create'} className="lg:col-span-6">
-                {editingVolume ? catalogEntry(editingVolume) : currentProjectId&&<button type="button" className={workVolumeInlineActionClass} title="Lưu hạng mục chính rồi mở Hạng mục con sau khi đồng bộ" onClick={event=>{
-                  const form=event.currentTarget.form;
-                  if(!form||!form.reportValidity()||!window.confirm('Lưu hạng mục chính đang nhập rồi mở danh mục hạng mục con khi đã đồng bộ?'))return;
-                  openCatalogAfterSubmit.current=true;try{form.requestSubmit();}finally{openCatalogAfterSubmit.current=false;}
-                }}>
-                  <Layers3 className="h-3 w-3 shrink-0" aria-hidden="true" /> Hạng mục con
-                </button>}
-              </div>
               <div data-hnl-pc-v35-actions="volume-save" className={`sticky bottom-0 z-10 -mx-5 -mb-5 mt-1 grid gap-2 border-t border-slate-100 bg-white px-5 py-4 lg:col-span-6 ${editingVolume ? 'grid-cols-1' : 'grid-cols-2'}`}>
                 {!editingVolume && (
                   <WorkVolumeFormActionButton type="submit" name="submitMode" value="continue" tone="secondary">

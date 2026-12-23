@@ -44,6 +44,16 @@ try {
    await card.getByRole('button',{name:'Sửa hạng mục khối lượng Mẫu nhóm khung'}).click();
    await page.getByRole('heading',{name:'Sửa hạng mục khối lượng',exact:true}).waitFor();
    assert.equal(await page.locator('[data-hnl-child-catalog-context=parent-edit] [data-hnl-child-catalog-entry]').count(),1);
+   const editName=page.locator('[data-hnl-volume-name-row]');
+   const editAction=editName.getByRole('button',{name:'Hạng mục con',exact:true});
+   for(const w of [width,...(mobile?[320]:[])]){
+    await page.setViewportSize({width:w,height:850});
+    const b=await editAction.boundingBox(), row=await editName.boundingBox(), label=await editName.locator('label').boundingBox();
+    assert.ok(b&&row&&label&&Math.abs(b.x+b.width-row.x-row.width)<3&&b.x>=label.x+label.width-1,'Child action stays on name row, right aligned, with no label overlap');
+    await sizes(editAction,11,12,'edit launcher');
+    await page.screenshot({path:'.catalog-ui-output/PARENT-EDIT-NAME-ACTION-'+w+'.png'});
+   }
+   await page.setViewportSize({width,height:850});
    await page.getByRole('button',{name:'✕',exact:true}).first().click();
    await card.getByRole('button',{name:'Xem chi tiết'}).click();
    assert.equal(await page.locator('[data-hnl-child-catalog-context=parent-detail]').count(),0,'Managers have no duplicate launcher in detail');

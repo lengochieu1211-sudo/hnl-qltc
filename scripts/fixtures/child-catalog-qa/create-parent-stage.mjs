@@ -10,6 +10,14 @@ try {
  await page.getByText('Tạo hạng mục mới',{exact:true}).first().click();
  await page.getByPlaceholder('Ví dụ: Trần thạch cao khung chìm').fill('Căn fixture mới');
  const create=page.locator('[data-hnl-child-catalog-context=parent-create]').getByRole('button',{name:'Hạng mục con',exact:true});
+ const nameRow=page.locator('[data-hnl-volume-name-row]');
+ for(const width of [1280,393,320]){
+  await page.setViewportSize({width,height:850});
+  const row=await nameRow.boundingBox(), b=await create.boundingBox(), label=await nameRow.locator('label').boundingBox();
+  assert.ok(row&&b&&label&&Math.abs(b.x+b.width-row.x-row.width)<3&&b.x>=label.x+label.width-1,'Create action stays right aligned on name row without overlap');
+  await page.screenshot({path:'.catalog-ui-output/PARENT-CREATE-NAME-ACTION-'+width+'.png'});
+ }
+ await page.setViewportSize({width:1280,height:850});
  page.once('dialog',d=>d.dismiss());await create.click();
  assert.equal(await page.locator('body').getAttribute('data-parent-local'),null,'Cancel writes no parent and no child');
  assert.equal(await page.getByPlaceholder('Ví dụ: Trần thạch cao khung chìm').inputValue(),'Căn fixture mới');
