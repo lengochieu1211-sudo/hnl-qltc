@@ -119,9 +119,11 @@ try {
     await page.goto('http://127.0.0.1:4815/.catalog-ui-test/?role=ADMIN');
     await page.getByRole('button',{name:'Quản lý dữ liệu',exact:true}).first().click();
     await page.getByText('Bảng chỉnh nhanh',{exact:true}).first().click();
-    await page.getByRole('button',{name:'Đơn giá hạng mục con',exact:true}).click();
+    await page.locator('[data-hnl-pc-v32-window="quick-grid"]').getByRole('button',{name:'Hạng mục con',exact:true}).click();
     const price=page.locator('[data-column-key=price] input').first();await price.waitFor();
     await sizes(price,10,13,'price spreadsheet cell');
+    await sizes(page.locator('[data-column-key=name] input').first(),10,13,'name spreadsheet cell');
+    await page.screenshot({path:'.catalog-ui-output/QUICK-CHILD-EDIT-'+width+'.png'});
     await page.goto('http://127.0.0.1:4815/.catalog-ui-test/?room-grid=1');
     await page.getByRole('button',{name:'Quản lý dữ liệu',exact:true}).first().press('Enter');
     await page.getByText('Bảng chỉnh nhanh',{exact:true}).first().click();

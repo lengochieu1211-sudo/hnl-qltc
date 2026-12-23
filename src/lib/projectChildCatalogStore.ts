@@ -2,6 +2,7 @@ import { collection, doc, getDocsFromServer, onSnapshot, query, runTransaction, 
 import { db, getCurrentRealFirebaseUser } from './firebase';
 import { validateChildCatalogEdit, type ProjectChildCatalogItem, type ProjectChildCatalogRate } from '../utils/projectChildCatalog';
 import { normalizeUnit } from '../utils/unitUtils';
+import {prepareTeamRateEdits,checkPreparedTeamRateEdits,writePreparedTeamRateEdits,type TeamRateEdit} from './projectTeamRateStore';
 const CAT='work_child_catalog', RATE='work_child_catalog_rates', REG='work_child_catalog_registry';
 function uidGuard(projectId:string, uid:string) {
   if (!projectId || projectId.includes('/') || !uid || getCurrentRealFirebaseUser()?.uid!==uid)
@@ -95,6 +96,61 @@ export async function writeProjectChildCatalogRateBatch(projectId:string,uid:str
     }
     for(const {rate,...record} of planned)tx.set(rate,{...record,updatedAt:serverTimestamp(),updatedByUid:uid});
   });
+}
+
+// Quick-grid edits keep immutable identity and commit metadata + prices together.
+export type ChildCatalogQuickEdit={expected?:ProjectChildCatalogItem;next?:ProjectChildCatalogItem;rate?:{amount:number|null;expectedRevision:number};legacyRate?:TeamRateEdit};
+export async function writeProjectChildCatalogQuickBatch(projectId:string,uid:string,edits:readonly ChildCatalogQuickEdit[]){
+ uidGuard(projectId,uid);
+ const metadata=edits.filter(e=>e.next);
+ if(edits.length<1||edits.length>8||(metadata.length>0&&edits.length>3))throw Error('Mỗi lượt tối đa 8 dòng giá hoặc 3 dòng khi đổi tên/đăng ký mục.');
+ const identities=edits.flatMap(e=>e.next||e.expected?[((e.next??e.expected) as ProjectChildCatalogItem).id]:[]);
+ if(new Set(identities).size!==identities.length||edits.some(e=>e.rate&&(!e.expected|| (e.rate.amount!==null&&(!Number.isSafeInteger(e.rate.amount)||e.rate.amount<0||e.rate.amount>1_000_000_000_000)))))throw Error('Mục hoặc đơn giá không hợp lệ.');
+ const siblings=(await readProjectChildCatalogList(projectId,uid));
+ // Reject alias swaps too, protecting historical names and existing claims.
+ for(const {expected,next} of metadata){
+  validateChildCatalogEdit(expected,next!,siblings);
+  if(expected?.archived||next!.archived||expected&&next!.unit!==expected.unit)throw Error('Không đổi ĐVT/lưu trữ trong bảng này.');
+  validateChildCatalogEdit(expected,next!,metadata.filter(e=>e.next!.id!==next!.id).map(e=>e.next!));
+ }
+ const prepared=await Promise.all(edits.map(async e=>{
+  const item=e.next??e.expected;
+  const after=e.next?await claimKey(e.next):undefined;
+  const origin=e.next?await claimKey(e.next,e.next.originName):undefined;
+  const before=e.next&&e.expected?await claimKey(e.expected):undefined;
+  const keys=[...new Set([after,origin,before].filter((x):x is string=>!!x))];
+  return {e,item,after,origin,keys};
+ }));
+ const legacy=edits.flatMap(e=>e.legacyRate?[e.legacyRate]:[]);
+ const preparedLegacy=legacy.length?await prepareTeamRateEdits(projectId,legacy):[];
+ await runTransaction(db,async tx=>{
+  uidGuard(projectId,uid);
+  const records=await Promise.all(prepared.map(async p=>{
+   const {e,item,keys}=p;
+   const child=item?doc(db,'projects',projectId,CAT,item.id):undefined;
+   const rate=e.rate&&item?doc(db,'projects',projectId,RATE,item.id):undefined;
+   const [current,price,claims]=await Promise.all([child?tx.get(child):Promise.resolve(undefined),rate?tx.get(rate):Promise.resolve(undefined),Promise.all(keys.map(async key=>{const ref=doc(db,'projects',projectId,REG,key);return {key,ref,snapshot:await tx.get(ref)};}))]);
+   const expected=e.expected;
+   if(child&&(current?.exists()!==!!expected||expected&&(current?.data()?.revision!==expected.revision||current?.data()?.parentId!==expected.parentId||current?.data()?.unit!==expected.unit||current?.data()?.originName!==expected.originName||current?.data()?.name!==expected.name||current?.data()?.archived)))throw Error('Danh mục vừa thay đổi. Chưa lưu dòng nào.');
+   if(e.rate&&(price?.data()?.revision??0)!==e.rate.expectedRevision)throw Error('Giá vừa thay đổi. Chưa lưu dòng nào.');
+   for(const {key,snapshot} of claims)if((key===p.after||key===p.origin)&&snapshot.exists()&&snapshot.data()?.childId!==item?.id)throw Error('Tên hoặc tên lịch sử đã có. Chưa lưu dòng nào.');
+   return {...p,child,rate,claims};
+  }));
+  await checkPreparedTeamRateEdits(tx,preparedLegacy);
+  uidGuard(projectId,uid);
+  for(const {e,child,rate,claims,after,origin,item} of records){
+   if(e.next&&child&&after&&origin){
+    for(const {key,ref,snapshot} of claims){
+     if(key===after||key===origin)tx.set(ref,{childId:e.next.id,parentId:e.next.parentId});
+     else if(snapshot.data()?.childId===e.next.id)tx.delete(ref);
+    }
+    const next=e.next;
+    tx.set(child,{parentId:next.parentId,name:next.name.trim(),originName:next.originName.trim(),unit:next.unit.trim(),archived:false,...(next.legacyDisplayApproved!==undefined?{legacyDisplayApproved:next.legacyDisplayApproved}:{}),revision:next.revision,claim:after,originClaim:origin,updatedAt:serverTimestamp(),updatedByUid:uid});
+   }
+   if(e.rate&&rate&&item)tx.set(rate,{parentId:item.parentId,unit:item.unit,amount:e.rate.amount,revision:e.rate.expectedRevision+1,updatedAt:serverTimestamp(),updatedByUid:uid});
+  }
+  writePreparedTeamRateEdits(tx,uid,preparedLegacy);
+ });
 }
 
 export async function readProjectChildCatalogList(projectId:string,uid:string) {

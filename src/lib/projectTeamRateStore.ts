@@ -1,4 +1,4 @@
-import { collection, doc, documentId, getDocsFromServer, limit, orderBy, query, runTransaction, serverTimestamp, startAfter, Timestamp, type QueryDocumentSnapshot } from 'firebase/firestore';
+import { collection, doc, documentId, getDocsFromServer, limit, orderBy, query, runTransaction, serverTimestamp, startAfter, Timestamp, type QueryDocumentSnapshot, type Transaction } from 'firebase/firestore';
 import { planTeamRateRestore, rateRestoreFingerprint } from '../utils/projectTeamRateBackup';
 import { db, getCurrentRealFirebaseUser } from './firebaseBase';
 import { isTeamUnitRate, isTeamRateStageRef, MAX_TEAM_RATE_REFS, teamRateKey,
@@ -39,7 +39,7 @@ export async function readProjectTeamRates(projectId: string, uid: string): Prom
   return rows;
 }
 
-type TeamRateEdit={item:EligibleTeamRateItem;amount:number|null;previous?:TeamRateVersion};
+export type TeamRateEdit={item:EligibleTeamRateItem;amount:number|null;previous?:TeamRateVersion};
 export async function saveProjectTeamRate(projectId:string,uid:string,item:EligibleTeamRateItem,amount:number|null,previous?:TeamRateVersion){
   return saveProjectTeamRates(projectId,uid,[{item,amount,previous}]);
 }
@@ -57,29 +57,41 @@ async function prepareTeamRateEdit(projectId:string,edit:TeamRateEdit){
   return {ref,current,item,amount,stageRefs};
 }
 
-/** All changes commit together, or none do when a revision no longer matches. */
-export async function saveProjectTeamRates(projectId:string,uid:string,edits:readonly TeamRateEdit[]){
-  assertIdentity(projectId,uid);
+export async function prepareTeamRateEdits(projectId:string,edits:readonly TeamRateEdit[]){
   if(!edits.length||edits.length>20)throw new Error('Mỗi lần lưu tối đa 20 dòng đơn giá.');
   const prepared=await Promise.all(edits.map(edit=>prepareTeamRateEdit(projectId,edit)));
   if(new Set(prepared.map(row=>row.ref.id)).size!==prepared.length)throw new Error('Các dòng đang dùng trùng một mã đơn giá.');
   if(new TextEncoder().encode(JSON.stringify(prepared.map(x=>x.stageRefs))).length>2_000_000)
     throw new Error('Nhóm giá quá lớn. Chia ra từng lượt nhỏ hơn.');
+  return prepared;
+}
+type PreparedTeamRateEdits=Awaited<ReturnType<typeof prepareTeamRateEdits>>;
+export async function checkPreparedTeamRateEdits(tx:Transaction,prepared:PreparedTeamRateEdits){
+  const snapshots=await Promise.all(prepared.map(row=>tx.get(row.ref)));
+  prepared.forEach(({current},index)=>{
+    const existing=snapshots[index];
+    if(current){
+      if(!existing.exists()||existing.data().kind!=='current'||existing.data().revision!==current.revision)
+        throw new Error('Có đơn giá đã thay đổi trên thiết bị khác. Chưa lưu dòng nào.');
+    }else if(existing.exists())throw new Error('Có mã giá đã tồn tại. Chưa lưu dòng nào.');
+  });
+}
+export function writePreparedTeamRateEdits(tx:Transaction,uid:string,prepared:PreparedTeamRateEdits){
+  for(const {ref,current,item,amount,stageRefs} of prepared)
+    tx.set(ref,{kind:'current',categoryId:item.workCategoryId,childName:item.name,
+      originChildName:current?.originChildName??item.name,unit:current?.unit??item.unit.trim(),amount,stageRefs,
+      revision:(current?.revision??0)+1,updatedAt:serverTimestamp(),updatedByUid:uid});
+}
+
+/** All changes commit together, or none do when a revision no longer matches. */
+export async function saveProjectTeamRates(projectId:string,uid:string,edits:readonly TeamRateEdit[]){
+  assertIdentity(projectId,uid);
+  const prepared=await prepareTeamRateEdits(projectId,edits);
   await runTransaction(db,async tx=>{
     assertIdentity(projectId,uid);
-    const snapshots=await Promise.all(prepared.map(row=>tx.get(row.ref)));
-    prepared.forEach(({current},index)=>{
-      const existing=snapshots[index];
-      if(current){
-        if(!existing.exists()||existing.data().kind!=='current'||existing.data().revision!==current.revision)
-          throw new Error('Có đơn giá đã thay đổi trên thiết bị khác. Chưa lưu dòng nào.');
-      }else if(existing.exists())throw new Error('Có mã giá đã tồn tại. Chưa lưu dòng nào.');
-    });
+    await checkPreparedTeamRateEdits(tx,prepared);
     assertIdentity(projectId,uid);
-    for(const {ref,current,item,amount,stageRefs} of prepared)
-      tx.set(ref,{kind:'current',categoryId:item.workCategoryId,childName:item.name,
-        originChildName:current?.originChildName??item.name,unit:current?.unit??item.unit.trim(),amount,stageRefs,
-        revision:(current?.revision??0)+1,updatedAt:serverTimestamp(),updatedByUid:uid});
+    writePreparedTeamRateEdits(tx,uid,prepared);
   });
 }
 

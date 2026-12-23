@@ -55,33 +55,36 @@ try{
     await page.goto(quickUrl);
     await page.getByRole('button',{name:'Quản lý dữ liệu',exact:true}).first().click();
     await page.getByText('Bảng chỉnh nhanh',{exact:true}).first().click();
-    await page.getByRole('button',{name:'Đơn giá hạng mục con',exact:true}).click();
+    await page.locator('[data-hnl-pc-v32-window="quick-grid"]').getByRole('button',{name:'Hạng mục con',exact:true}).click();
     return page.locator('[data-hnl-pc-v32-window="quick-grid"]');
    };
    const rateGrid=await openGrid();
-   const legacyPriceRow=rateGrid.locator('tr').filter({has:page.locator('[data-column-key=name]').getByText('Giá cũ mẫu',{exact:true})});
+   const findRow=(grid,name)=>grid.locator('tr').filter({has:page.locator('[data-column-key=name] input').and(page.locator('input[value='+JSON.stringify(name)+']'))});
+   const setCell=async(row,key,value)=>{
+    const cell=row.locator('[data-column-key='+key+']');await cell.dblclick();
+    const input=cell.locator('input');await input.press('Control+a');await input.fill(value);await page.evaluate(()=>document.activeElement?.blur());
+   };
+   const saveGrid=async(grid)=>{await grid.getByRole('button',{name:/Lưu thay đổi/}).click();await grid.getByRole('button',{name:/Lưu thay đổi.*0/}).waitFor();};
+   const legacyPriceRow=findRow(rateGrid,'Giá cũ mẫu');
    const legacyPrice=legacyPriceRow.locator('[data-column-key=price] input');
-   await legacyPrice.waitFor();
-   assert.equal(await legacyPrice.inputValue(),'9,600');
-   assert.equal(await legacyPrice.getAttribute('readonly'),'');
-   assert.match(await legacyPriceRow.locator('[data-column-key=source]').innerText(), /mở hạng mục chính để sửa/);
-   console.log('PASS legacy room rate visible read-only in Quick Edit, direct same-source edit route remains in catalog.');
-
-   const priceCell=rateGrid.locator('[data-column-key="price"]').first();
-   await priceCell.waitFor();
-   await priceCell.dblclick();
-   await priceCell.locator('input').press('Control+a');
-   await priceCell.locator('input').pressSequentially('6500*2');
-   assert.equal(await priceCell.locator('input').inputValue(),'6500*2');
-   await priceCell.locator('input').blur();
-   console.log('BEFORE SAVE',await priceCell.locator('input').inputValue());
-   await rateGrid.getByRole('button',{name:/Lưu thay đổi/}).click();
-   await rateGrid.getByRole('button',{name:/Lưu thay đổi.*0/}).waitFor();
-   await page.waitForFunction(()=>[...document.querySelectorAll('[data-column-key=price] input')].some(x=>/^13[., ]?000$/.test(x.value)));
+   await legacyPrice.waitFor();assert.equal(await legacyPrice.inputValue(),'9,600');
+   await setCell(legacyPriceRow,'price','9700');await saveGrid(rateGrid);
+   await page.waitForFunction(()=>[...document.querySelectorAll('[data-column-key=price] input')].some(x=>/^9[., ]?700$/.test(x.value)));
+   await setCell(findRow(rateGrid,'Giá cũ mẫu'),'price','9600');await saveGrid(rateGrid);
+   console.log('PASS legacy room rate editable and saved to the original price identity.');
+   const quickRegistered=findRow(rateGrid,'Khung mẫu mới');
+   const beforeId=await quickRegistered.locator('[data-column-key=name]').getAttribute('data-row-key');
+   await setCell(quickRegistered,'name','Khung mẫu chỉnh nhanh');
+   await setCell(findRow(rateGrid,'Khung mẫu chỉnh nhanh'),'price','6500*2');
+   await saveGrid(rateGrid);
+   const after=findRow(rateGrid,'Khung mẫu chỉnh nhanh');await after.waitFor();
+   assert.equal(await after.locator('[data-column-key=name]').getAttribute('data-row-key'),beforeId);
+   assert.match(await after.locator('[data-column-key=price] input').inputValue(),/^13[., ]?000$/);
+   await setCell(after,'name','Khung mẫu mới');await saveGrid(rateGrid);
    await page.goto(quickUrl);
    await enterCatalog(page,role);
    await page.getByRole('dialog',{name:'Danh mục hạng mục con'}).getByRole('row').filter({hasText:'Khung mẫu mới'}).getByText(/13[., ]?000/).waitFor();
-   console.log('PASS existing Khối lượng Quick Edit price tab formula updates same catalog store');
+   console.log('PASS quick name + formula price atomic save, stable catalog ID, original catalog reflects edits');
 
 
    const roomGridUrl='http://127.0.0.1:4815/.catalog-ui-test/?room-grid=1';
@@ -178,6 +181,18 @@ try{
    console.log('PASS register a legacy item under its identical original name via the existing pencil.');
 
 
+   await page.goto(quickUrl+'&quick-child-edit=1');
+   await page.getByRole('button',{name:'Quản lý dữ liệu',exact:true}).first().click();
+   await page.getByText('Bảng chỉnh nhanh',{exact:true}).first().click();
+   await page.locator('[data-hnl-pc-v32-window="quick-grid"]').getByRole('button',{name:'Hạng mục con',exact:true}).click();
+   const legacyGrid=page.locator('[data-hnl-pc-v32-window="quick-grid"]');
+   const legacyCreate=findRow(legacyGrid,'Mẫu cũ bảng nhanh');await legacyCreate.waitFor();
+   await setCell(legacyCreate,'name','Mẫu đổi tên bảng nhanh');
+   await setCell(findRow(legacyGrid,'Mẫu đổi tên bảng nhanh'),'price','2000*3');await saveGrid(legacyGrid);
+   const renamed=findRow(legacyGrid,'Mẫu đổi tên bảng nhanh');await renamed.waitFor();
+   assert.match(await renamed.locator('[data-column-key=price] input').inputValue(),/^6[., ]?000$/);
+   assert.ok(!(await renamed.locator('[data-column-key=name]').getAttribute('data-row-key')).startsWith('legacy:'));
+   console.log('PASS legacy name and price atomically registered and saved; no stage rewrite.');
    await page.goto('http://127.0.0.1:4815/scripts/fixtures/child-catalog-qa/crew-catalog-final.html');
    await page.locator('[data-hnl-fixture-open-crew]').click();
    await page.locator('#crew-subtab-navigation button').last().click();

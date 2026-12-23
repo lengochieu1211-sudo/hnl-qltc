@@ -1662,7 +1662,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
             onTabChange={setVolumeQuickTab} onRatesChanged={onCatalogRatesChanged} onClose={closeVolumeQuickEdit} />
         : <LazyQuickEditGridModal
         open={showQuickEdit}
-        tabs={catalogAdminEnabled&&hasStructureManageAccess&&hasFinancialAccess?[{key:'volume',label:'Khối lượng'},{key:'catalog-rates',label:'Đơn giá hạng mục con'}]:undefined}
+        tabs={catalogAdminEnabled&&hasStructureManageAccess&&hasFinancialAccess?[{key:'volume',label:'Khối lượng'},{key:'catalog-rates',label:'Hạng mục con'}]:undefined}
         activeTab="volume" onTabChange={setVolumeQuickTab}
         title="Bảng chỉnh nhanh · Khối lượng"
         subtitle="Khu/Khối tự đồng bộ từ các tầng đã gán. KL đã làm là dữ liệu thực tế chỉ đọc."
