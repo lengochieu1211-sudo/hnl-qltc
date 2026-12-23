@@ -1,4 +1,4 @@
-import React, {useMemo,useState} from 'react';
+import React, {useEffect,useMemo,useRef,useState} from 'react';
 import {Search} from 'lucide-react';
 import {formatDecimal} from '../utils/numberUtils';
 import {naturalCompare,compareFloorValues,normalizeSortText} from '../utils/sortUtils';
@@ -8,14 +8,50 @@ import {TableRowNumberHeader,TableRowNumberCell} from './TableRowNumber';
 
 type FilterKey='group'|'floorId'|'roomId'|'team';
 type SortKey='floor'|'room'|'team'|'quantity'|'actual'|'progress';
+export type ChildDetailView={filters:Partial<Record<FilterKey,string>>;search:string;sort:SortKey;order:UnifiedSortOrder;scrollTop:number;scrollLeft:number;fromRef:string};
+export function readChildDetailView(value:unknown):ChildDetailView|undefined{
+ if(!value||typeof value!=='object')return undefined;
+ const raw=value as Record<string,unknown>;
+ const filters:ChildDetailView['filters']={};
+ if(raw.filters&&typeof raw.filters==='object'){
+  for(const key of ['group','floorId','roomId','team'] as const){
+   const entry=(raw.filters as Record<string,unknown>)[key];
+   if(typeof entry==='string')filters[key]=entry;
+  }
+ }
+ const allowedSort:SortKey[]=['floor','room','team','quantity','actual','progress'];
+ return {filters,search:typeof raw.search==='string'?raw.search:'',sort:allowedSort.includes(raw.sort as SortKey)?raw.sort as SortKey:'floor',order:raw.order==='desc'?'desc':'asc',scrollTop:Math.max(0,Number(raw.scrollTop)||0),scrollLeft:Math.max(0,Number(raw.scrollLeft)||0),fromRef:typeof raw.fromRef==='string'?raw.fromRef:''};
+}
 const actual=(line:ChildQuantityLine)=>line.status==='Đã hoàn thành'?line.quantity:0;
 const accepted=(line:ChildQuantityLine)=>line.inspection==='Đạt nghiệm thu'?actual(line):0;
 const pct=(line:ChildQuantityLine)=>line.quantity>0?actual(line)/line.quantity*100:0;
-export function ProjectChildProgressDetail({progress,unit,showGroup,amount}:{progress:ChildQuantityProgress;unit:string;showGroup:boolean;amount?:number}){
- const [filters,setFilters]=useState<Partial<Record<FilterKey,string>>>({});
- const [search,setSearch]=useState('');
- const [sort,setSort]=useState<SortKey>('floor');
- const [order,setOrder]=useState<UnifiedSortOrder>('asc');
+export function ProjectChildProgressDetail({progress,unit,showGroup,amount,onOpenRoom,initialView}:{progress:ChildQuantityProgress;unit:string;showGroup:boolean;amount?:number;onOpenRoom?:(roomId:string,floorId:string,view:ChildDetailView)=>void;initialView?:ChildDetailView}){
+ const [filters,setFilters]=useState<Partial<Record<FilterKey,string>>>(()=>initialView?.filters??{});
+ const [search,setSearch]=useState(()=>initialView?.search??'');
+ const [sort,setSort]=useState<SortKey>(()=>initialView?.sort??'floor');
+ const [order,setOrder]=useState<UnifiedSortOrder>(()=>initialView?.order??'asc');
+ const tableScrollRef=useRef<HTMLDivElement>(null);
+ const restoreRef=useRef(initialView);
+ useEffect(()=>{
+  const view=restoreRef.current;if(!view)return;
+  const frame=requestAnimationFrame(()=>{
+   const region=tableScrollRef.current;
+   if(region){
+    region.scrollLeft=view.scrollLeft;
+    const sheet=region.closest('[data-hnl-settings-sheet]')?.querySelector<HTMLElement>('[data-hnl-settings-sheet-scrollbody]');
+    if(sheet)sheet.scrollTop=view.scrollTop;
+    Array.from<HTMLElement>(region.querySelectorAll('[data-hnl-child-detail-room]')).find(el=>el.dataset.hnlChildDetailRoom===view.fromRef)?.focus({preventScroll:true});
+   }
+   restoreRef.current=undefined;
+  });
+  return()=>cancelAnimationFrame(frame);
+ },[]);
+ const openRoom=(line:ChildQuantityLine)=>{
+  if(!onOpenRoom)return;
+  const region=tableScrollRef.current;
+  const sheet=region?.closest('[data-hnl-settings-sheet]')?.querySelector<HTMLElement>('[data-hnl-settings-sheet-scrollbody]');
+  onOpenRoom(line.roomId,line.floorId,{filters,search,sort,order,scrollTop:sheet?.scrollTop??0,scrollLeft:region?.scrollLeft??0,fromRef:line.ref});
+ };
  const filtered=useMemo(()=>progress.lines.filter(line=>Object.entries(filters).every(([key,value])=>!value||line[key as FilterKey]===value)&&normalizeSortText([line.group,line.floor,line.room,line.team].join(' ')).includes(normalizeSortText(search))).sort((a,b)=>{
    const comparison=sort==='floor'?naturalCompare(a.group,b.group)||compareFloorValues({floorId:a.floorId,floorName:a.floor},{floorId:b.floorId,floorName:b.floor}):sort==='room'?naturalCompare(a.room,b.room):sort==='team'?naturalCompare(a.team,b.team):sort==='quantity'?a.quantity-b.quantity:sort==='actual'?actual(a)-actual(b):pct(a)-pct(b);
    return (order==='asc'?comparison:-comparison)||naturalCompare(a.room,b.room)||naturalCompare(a.ref,b.ref);
@@ -41,10 +77,10 @@ export function ProjectChildProgressDetail({progress,unit,showGroup,amount}:{pro
    </div>
    {(progress.excluded>0||progress.unlinked>0)&&<p className="text-amber-800">{progress.excluded>0?progress.excluded+' dòng cần đối chiếu, không tính vào tổng. ':''}{progress.unlinked>0?progress.unlinked+' dòng chưa liên kết ID.':''}</p>}
    {typeof amount==='number'&&<p className="text-slate-700 font-medium">Giá trị hoàn thành theo đơn giá hiện hành: {formatDecimal(sum(actual)*amount)} đ</p>}
-   {!filtered.length?<div className="rounded-2xl border border-dashed border-slate-300 p-6 text-center text-slate-500">Không có Căn / Phòng phù hợp phạm vi lọc.</div>:<div role="region" aria-label="Cuộn bảng chi tiết khối lượng con" tabIndex={0} className="min-w-0 overflow-x-auto rounded-2xl border border-slate-200">
+   {!filtered.length?<div className="rounded-2xl border border-dashed border-slate-300 p-6 text-center text-slate-500">Không có Căn / Phòng phù hợp phạm vi lọc.</div>:<div ref={tableScrollRef} role="region" aria-label="Cuộn bảng chi tiết khối lượng con" tabIndex={0} className="min-w-0 overflow-x-auto rounded-2xl border border-slate-200">
     <table className="w-max min-w-full table-auto whitespace-nowrap text-[11px] leading-4" data-hnl-table-row-height="32">
      <thead className="bg-slate-100 text-slate-700"><tr className="h-8"><TableRowNumberHeader tone="soft"/>{showGroup&&<th className="px-2 text-left">Khu / Khối</th>}<th className="px-2 text-left">Tầng</th><th className="px-2 text-left">Căn / Phòng</th><th className="px-2 text-left">Đội thi công</th><th className="px-2 text-right">Khối lượng</th><th className="px-2 text-right">Đã thực hiện</th><th className="px-2 text-right">Đạt NT</th><th className="px-2 text-right">Tiến độ</th><th className="px-2 text-left">Trạng thái</th></tr></thead>
-     <tbody className="divide-y divide-slate-100">{filtered.map((line,index)=><tr key={line.ref} className="h-8 bg-white hover:bg-indigo-50/40"><TableRowNumberCell index={index}/>{showGroup&&<td className="px-2 font-bold text-indigo-700">{line.group}</td>}<td className="px-2 font-semibold text-slate-700">{line.floor}</td><td className="px-2 font-extrabold text-slate-900">{line.room}</td><td className="px-2 text-slate-600">{line.team}</td><td className="px-2 text-right font-semibold">{qty(line.quantity)}</td><td className="px-2 text-right font-extrabold text-emerald-700">{qty(actual(line))}</td><td className="px-2 text-right">{qty(accepted(line))}</td><td className="px-2 text-right"><span className={'inline-flex min-w-[48px] justify-center rounded-full px-2 py-1 font-extrabold '+(line.status==='Đã hoàn thành'?'bg-emerald-100 text-emerald-800':'bg-slate-100 text-slate-500')}>{formatDecimal(pct(line))}%</span></td><td className="px-2 text-slate-600">{line.status} · {line.inspection}</td></tr>)}</tbody>
+     <tbody className="divide-y divide-slate-100">{filtered.map((line,index)=><tr key={line.ref} className="h-8 bg-white hover:bg-indigo-50/40"><TableRowNumberCell index={index}/>{showGroup&&<td className="px-2 font-bold text-indigo-700">{line.group}</td>}<td className="px-2 font-semibold text-slate-700">{line.floor}</td><td className="px-2 font-extrabold text-slate-900">{onOpenRoom?<button type="button" data-hnl-child-detail-room={line.ref} onClick={()=>openRoom(line)} className="h-8 min-h-8 rounded-md px-1 text-left text-indigo-700 underline decoration-dotted underline-offset-2 hover:bg-indigo-50 focus-visible:outline-2 focus-visible:outline-indigo-500" title={`Mở căn/phòng ${line.room} trên Mặt bằng; có thể quay lại Chi tiết khối lượng`}>{line.room}</button>:line.room}</td><td className="px-2 text-slate-600">{line.team}</td><td className="px-2 text-right font-semibold">{qty(line.quantity)}</td><td className="px-2 text-right font-extrabold text-emerald-700">{qty(actual(line))}</td><td className="px-2 text-right">{qty(accepted(line))}</td><td className="px-2 text-right"><span className={'inline-flex min-w-[48px] justify-center rounded-full px-2 py-1 font-extrabold '+(line.status==='Đã hoàn thành'?'bg-emerald-100 text-emerald-800':'bg-slate-100 text-slate-500')}>{formatDecimal(pct(line))}%</span></td><td className="px-2 text-slate-600">{line.status} · {line.inspection}</td></tr>)}</tbody>
      <tfoot className="bg-slate-50 font-extrabold text-slate-800"><tr className="h-8"><td className="px-2" colSpan={showGroup?5:4}>TỔNG TRONG PHẠM VI ĐANG XEM · {roomCount} Căn / Phòng</td><td className="px-2 text-right">{qty(sum(l=>l.quantity))}</td><td className="px-2 text-right text-emerald-700">{qty(sum(actual))}</td><td className="px-2 text-right">{qty(sum(accepted))}</td><td className="px-2 text-right">{sum(l=>l.quantity)>0?formatDecimal(sum(actual)/sum(l=>l.quantity)*100)+'%':'—'}</td><td/></tr></tfoot>
     </table>
    </div>}

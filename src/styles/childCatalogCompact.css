@@ -44,6 +44,17 @@
   html[data-hnl-pc-workspace="modern"] [data-hnl-child-rate-quick-grid="true"] [data-hnl-quick-wrap-label] { font-size:13px; }
 }
 
+/* The original contact control must not wrap at different PC fonts/density/zoom.
+   Let its own icon, label and padding define the width; the team selector flexes. */
+[data-hnl-room-subitem-card] [data-hnl-room-team-contact-row="true"] > .order-2 > button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+[data-hnl-room-subitem-card] [data-hnl-room-team-contact-row="true"] > .order-2 > button > :is(svg,span) {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 /* Wide PC room editor: align the complete name and team/contact rows.
    Leave the original compact selector on narrow PC and touch screens. */
 @media (min-width: 1280px) and (pointer: fine) {
@@ -58,11 +69,13 @@
     padding-inline: 9px;
   }
   [data-hnl-room-subitem-card] [data-hnl-room-team-contact-row="true"] > .order-2 {
-    flex: 0 0 var(--hnl-room-stage-contact-width);
-    width: var(--hnl-room-stage-contact-width);
+    flex: 0 0 auto;
+    width: max-content;
+    min-width: var(--hnl-room-stage-contact-width);
   }
   [data-hnl-room-subitem-card] [data-hnl-room-team-contact-row="true"] > .order-2 > button {
-    width: 100%;
+    width: max-content;
+    min-width: var(--hnl-room-stage-contact-width);
     height: 30px;
     justify-content: center;
   }

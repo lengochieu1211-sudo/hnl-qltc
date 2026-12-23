@@ -58,7 +58,7 @@ try {
      const name=await nameSelect.boundingBox(), row=await existing.locator('[data-hnl-room-team-contact-row]').boundingBox(),btn=await contact.boundingBox(),team=await existing.locator('[data-hnl-room-team-contact-row] select').boundingBox();
      assert.ok(name&&row&&btn&&team);
      assert.ok(Math.abs(name.x-row.x)<=2&&Math.abs(name.x+name.width-row.x-row.width)<=2,'Complete contact row aligns with child selector');
-     assert.ok(Math.abs(btn.height-team.height)<=2&&btn.width<=80&&btn.x>=team.x+team.width,'Old contact button is compact and aligns with team row');
+     assert.ok(Math.abs(btn.height-team.height)<=2&&btn.width<=108&&btn.x>=team.x+team.width,'Old contact button is compact and aligns with team row');
    }
    await contact.click();await page.getByText('Liên hệ nhanh',{exact:true}).waitFor();
    await page.getByRole('button',{name:'Đóng',exact:true}).last().click();
@@ -142,6 +142,32 @@ try {
    console.log('PASS 393px Viewer only sees child metadata, never money/add');
   }
   assert.deepEqual(errors,[]);
+  await ctx.close();
+ }
+ // Verify the reported regression in the actual room editor, not only the button height.
+ for(const width of [1024,1152,1280,1366,1440,1920]){
+  const ctx=await browser.newContext({viewport:{width,height:900},hasTouch:false,deviceScaleFactor:1});
+  await ctx.route('**/*',r=>/^http:\/\/127\.0\.0\.1:(4814|4815)\//.test(r.request().url())?r.continue():r.abort());
+  const page=await ctx.newPage();
+  await page.goto('http://127.0.0.1:4815/.catalog-ui-test/?room=r1');
+  const card=page.locator('[data-hnl-room-subitem-card="stage-r1"]');
+  const contact=card.getByRole('button',{name:'Liên hệ',exact:true});
+  await contact.waitFor();
+  for(const fontSize of ['','12px','13px']){
+   await contact.evaluate((el,size)=>{el.style.fontSize=size;},fontSize);
+   const result=await contact.evaluate(el=>{
+    const span=el.querySelector('span'),svg=el.querySelector('svg'),range=document.createRange();
+    range.selectNodeContents(span);
+    const rects=[...range.getClientRects()],button=el.getBoundingClientRect(),label=span.getBoundingClientRect(),icon=svg.getBoundingClientRect(),row=el.closest('[data-hnl-room-team-contact-row]').getBoundingClientRect();
+    const team=el.closest('[data-hnl-room-team-contact-row]').querySelector('select').getBoundingClientRect();
+    return {lines:rects.length,nowrap:getComputedStyle(span).whiteSpace,buttonWidth:button.width,iconWidth:icon.width,labelWithin:label.left>=button.left&&label.right<=button.right+1&&label.top>=button.top-1&&label.bottom<=button.bottom+1,rowWithin:button.right<=row.right+1,iconBefore:icon.right<=label.left+1,teamBefore:window.innerWidth<1280||team.right<=button.left+1};
+   });
+   assert.equal(result.lines,1,'Liên hệ must occupy exactly one text line '+width+' '+fontSize+' '+JSON.stringify(result));
+   assert.ok(result.nowrap==='nowrap'&&result.labelWithin&&result.rowWithin&&result.iconBefore&&result.teamBefore&&result.iconWidth>=12,'Contact icon/label must fit without overlapping the team control '+width+' '+fontSize+' '+JSON.stringify(result));
+  }
+  await contact.evaluate(el=>{el.style.fontSize='';});
+  if(width===1366||width===1440)await card.screenshot({path:'.catalog-ui-output/CONTACT-NOWRAP-'+width+'.png'});
+  console.log('PASS actual room contact one line at '+width+'px; default/12/13px font sizes');
   await ctx.close();
  }
 }finally{await browser.close();}

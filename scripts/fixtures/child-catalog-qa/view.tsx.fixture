@@ -60,6 +60,7 @@ try {
  function View(){
  const [legacy,setLegacy]=React.useState('');
  const [roleSwitch,setRoleSwitch]=React.useState(viewer);
+ const [target,setTarget]=React.useState<{roomId:string;floorId:string}|null>(null);
  const [created,setCreated]=React.useState<any[]>([]);
  const createFlow=new URLSearchParams(location.search).has('create-flow');
  const createParent=(item:any)=>{if(!createFlow)throw Error('Unexpected work-volume write');const row={...item,id:'fixture-'+item.workCategoryId};setCreated(old=>[...old,row]);document.body.dataset.parentLocal=row.id;setTimeout(async()=>{try{const {unitPrice,inputExpressions,...safe}=row;await setDoc(doc(db,'projects','p-catalog','work_volumes',row.id),{id:row.id,workCategoryId:safe.workCategoryId,title:safe.title,unit:safe.unit,planned:safe.planned,revision:1});document.body.dataset.parentSynced=row.id;}catch(error){document.body.dataset.parentSyncError=String(error);}},900);};
@@ -73,7 +74,8 @@ try {
  workVolume:15,volumeUnit:'m²',categoryVolumes:{'Mẫu nhóm khung':15,'Nhóm khác':10},subItems:stages}];
  return <>
  {new URLSearchParams(location.search).has('child-progress')&&<button onClick={()=>setRoleSwitch(true)} data-hnl-progress-role-switch='true'>Fixture revoke role</button>}
- <WorkVolumeTab onReorderWorkVolumes={noop} workVolumes={[...(new URLSearchParams(location.search).has("layout")?parents:[parents[0]]),...created]} floorPlans={[floor]} roomProgressList={rooms} teams={[{id:"fixture-team",name:"Đội mẫu",leader:"Trưởng đội mẫu",defaultCount:5,phone:"0900000000"}]} structureConfig={new URLSearchParams(location.search).has('child-progress')?{enabled:true,label:"Khu",groups:[{id:"K",name:"Khu A"}],defaultGroupId:"K"}:{enabled:false,label:'Khu',groups:[],defaultGroupId:''}} currentProjectId="p-catalog" userRole={roleSwitch?'VIEWER':'ADMIN'} catalogAdminEnabled={!roleSwitch} onOpenCatalogLegacyRates={!viewer?setLegacy:undefined} onAddWorkVolume={createFlow?createParent:noop} onUpdateActualVolume={noop} onDeleteWorkVolume={noop}/>
+ {target&&<div data-hnl-child-nav-target={target.roomId} data-floor-id={target.floorId}>Fixture Mặt bằng<button type="button" onClick={()=>{const k='qlct_volume_detail_return_v1';const saved=JSON.parse(sessionStorage.getItem(k)||'null');if(saved?.projectId==='p-catalog')sessionStorage.setItem(k,JSON.stringify({...saved,restore:true}));setTarget(null);}}>Quay lại Chi tiết khối lượng</button></div>}
+ <WorkVolumeTab isActive={!target} onOpenRoomFromDetail={new URLSearchParams(location.search).has('child-progress')?(roomId,floorId)=>setTarget({roomId,floorId}):undefined} onReorderWorkVolumes={noop} workVolumes={[...(new URLSearchParams(location.search).has("layout")?parents:[parents[0]]),...created]} floorPlans={[floor]} roomProgressList={rooms} teams={[{id:"fixture-team",name:"Đội mẫu",leader:"Trưởng đội mẫu",defaultCount:5,phone:"0900000000"}]} structureConfig={new URLSearchParams(location.search).has('child-progress')?{enabled:true,label:"Khu",groups:[{id:"K",name:"Khu A"}],defaultGroupId:"K"}:{enabled:false,label:'Khu',groups:[],defaultGroupId:''}} currentProjectId="p-catalog" userRole={roleSwitch?'VIEWER':'ADMIN'} catalogAdminEnabled={!roleSwitch} onOpenCatalogLegacyRates={!viewer?setLegacy:undefined} onAddWorkVolume={createFlow?createParent:noop} onUpdateActualVolume={noop} onDeleteWorkVolume={noop}/>
  {legacy&&<ProjectTeamRateSheet projectId="p-catalog" uid="owner" projectName="Mẫu" floorPlans={[floor]} rooms={rooms} workVolumes={parents} parentFilterId={legacy} onClose={()=>setLegacy('')}/>}
  </>;
  }

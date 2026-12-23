@@ -3,6 +3,7 @@ import { db, getCurrentRealFirebaseUser } from '../lib/firebase';
 import { WorkVolumeFormActionButton, workVolumeInlineActionClass } from './WorkVolumeFormActionButton';
 import { ProjectChildRateQuickGrid } from './ProjectChildRateQuickGrid';
 import { ProjectChildCatalogPanel } from './ProjectChildCatalogPanel';
+import { readChildDetailView, type ChildDetailView } from './ProjectChildProgressDetail';
 import { TableRowNumberHeader, TableRowNumberCell } from './TableRowNumber';
 import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import { ExpressionDisplayInput } from './ExpressionDisplayInput';
@@ -149,10 +150,11 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
   const { t } = useLanguage();
   const [volumeQuickTab,setVolumeQuickTab]=useState('volume');
   const [catalogParent,setCatalogParent]=useState<WorkVolume>();
+  const [catalogRestore,setCatalogRestore]=useState<{key:string;view:ChildDetailView}>();
   const [pendingCatalogParent,setPendingCatalogParent]=useState<{projectId:string;categoryId:string;uid:string;started:number}>();
   const catalogReturnFocus=useRef<HTMLElement|null>(null);
   const openCatalogAfterSubmit=useRef(false);
-  useEffect(()=>{setCatalogParent(undefined);setPendingCatalogParent(undefined);},[currentProjectId,isActive]);
+  useEffect(()=>{setCatalogParent(undefined);setCatalogRestore(undefined);setPendingCatalogParent(undefined);},[currentProjectId,isActive]);
   useEffect(()=>{
     if(!pendingCatalogParent)return;
     let active=true;let timer:ReturnType<typeof setTimeout>|undefined;
@@ -181,7 +183,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
     onClick={event=>{
       event.stopPropagation();
       const current=workVolumes.find(row=>!row.deletedAt&&row.id===item.id&&(row.workCategoryId||row.id)===(item.workCategoryId||item.id));
-      if(current){catalogReturnFocus.current=event.currentTarget;setCatalogParent(current);}
+      if(current){catalogReturnFocus.current=event.currentTarget;setCatalogRestore(undefined);setCatalogParent(current);}
     }}>
     <Layers3 className="h-3 w-3 shrink-0" aria-hidden="true" />
     <span>Hạng mục con</span>
@@ -255,8 +257,19 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
         sessionStorage.removeItem('qlct_volume_detail_return_v1');
         return;
       }
-      const item = workVolumes.find((value) => value.id === saved.volumeId);
+      const item = workVolumes.find((value) => value.id === saved.volumeId && !value.deletedAt);
       if (!item) return;
+      if(saved.childDetail){
+        const view=readChildDetailView(saved.childDetail.view);
+        if(view&&typeof saved.childDetail.key==='string'&&saved.childDetail.parentId===(item.workCategoryId||item.id)){
+          setCatalogRestore({key:saved.childDetail.key,view});
+          setCatalogParent(item);
+          // A read-only user originally opened the catalog from main detail.
+          setDetailVolumeTarget(saved.childDetail.fromParentDetail?item:null);
+        }
+        sessionStorage.removeItem('qlct_volume_detail_return_v1');
+        return;
+      }
       detailReturnViewRef.current = {
         top: Math.max(0, Number(saved.scrollTop) || 0),
         left: Math.max(0, Number(saved.scrollLeft) || 0),
@@ -305,6 +318,19 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
     } catch (_) { /* contextual navigation remains available */ }
     setDetailVolumeTarget(null);
     onOpenRoomFromDetail(roomId, floorId);
+  };
+
+  const openRoomFromChildDetail = (key:string,roomId:string,floorId:string,view:ChildDetailView) => {
+    if (!catalogParent || !onOpenRoomFromDetail || !currentProjectId || !isActive) return;
+    if(!roomProgressList.some(room=>room.id===roomId&&room.floorId===floorId&&!room.deletedAt))return;
+    try{
+      sessionStorage.setItem('qlct_volume_detail_return_v1',JSON.stringify({
+        projectId:currentProjectId,volumeId:catalogParent.id,createdAt:Date.now(),restore:false,
+        childDetail:{key,parentId:catalogParent.workCategoryId||catalogParent.id,view,fromParentDetail:detailVolumeTarget?.id===catalogParent.id},
+      }));
+    }catch{/* preserve the existing map navigation even when session storage is unavailable */}
+    setCatalogParent(undefined);setCatalogRestore(undefined);setDetailVolumeTarget(null);
+    onOpenRoomFromDetail(roomId,floorId);
   };
 
   const quickEditFloorNameToIds = useMemo(() => {
@@ -2143,12 +2169,12 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
 
       {isActive&&currentProjectId&&catalogParent&&<div key={currentProjectId+'|'+(catalogParent.workCategoryId||catalogParent.id)}><ProjectChildCatalogPanel
         projectId={currentProjectId} parentId={catalogParent.workCategoryId||catalogParent.id}
-        title={catalogParent.title} teams={teams} structureConfig={structureConfig} rooms={roomProgressList} workVolumes={workVolumes} floorPlans={floorPlans} returnFocusRef={catalogReturnFocus} onRatesChanged={onCatalogRatesChanged} canEdit={catalogAdminEnabled&&hasStructureManageAccess}
+        title={catalogParent.title} restoreDetail={catalogRestore} onOpenRoom={onOpenRoomFromDetail?openRoomFromChildDetail:undefined} teams={teams} structureConfig={structureConfig} rooms={roomProgressList} workVolumes={workVolumes} floorPlans={floorPlans} returnFocusRef={catalogReturnFocus} onRatesChanged={onCatalogRatesChanged} canEdit={catalogAdminEnabled&&hasStructureManageAccess}
         onOpenLegacyRates={onOpenCatalogLegacyRates?()=>{
           onOpenCatalogLegacyRates(catalogParent.workCategoryId||catalogParent.id);
           setCatalogParent(undefined);
         }:undefined}
-        onClose={()=>setCatalogParent(undefined)} /></div>}
+        onClose={()=>{setCatalogRestore(undefined);setCatalogParent(undefined);}} /></div>}
     </div>
   );
 };

@@ -12,12 +12,12 @@ import { normalizeUnit, unitKey } from '../utils/unitUtils';
 import { getCurrentProjectChildInventory, prepareCurrentProjectChildSources, type CurrentProjectChildRow } from '../utils/projectChildCatalogInventory';
 import { buildProjectChildQuantityProgress } from '../utils/projectChildQuantityProgress';
 import type {ProjectStructureConfig} from '../utils/structureGroupUtils';
-import { ProjectChildProgressDetail } from './ProjectChildProgressDetail';
+import { ProjectChildProgressDetail, type ChildDetailView } from './ProjectChildProgressDetail';
 import { SettingsFeatureSheet } from './SettingsFeatureSheet';
 import { rateControlClass, rateEditIconClass } from './projectRateControlClasses';
 import { WorkVolumeFormActionButton, workVolumeInlineActionClass } from './WorkVolumeFormActionButton';
-export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,rooms,workVolumes,floorPlans,teams=[],structureConfig,onRatesChanged,onOpenLegacyRates,onClose,returnFocusRef }:{
-  projectId:string;parentId:string;title:string;canEdit:boolean;rooms:RoomProgressItem[];workVolumes:WorkVolume[];floorPlans:FloorPlan[];teams?:TeamInfo[];structureConfig?:ProjectStructureConfig;onRatesChanged?:()=>void;onOpenLegacyRates?:()=>void;onClose:()=>void;returnFocusRef?:React.RefObject<HTMLElement|null>;
+export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,rooms,workVolumes,floorPlans,teams=[],structureConfig,onRatesChanged,onOpenLegacyRates,onClose,returnFocusRef,onOpenRoom,restoreDetail }:{
+  projectId:string;parentId:string;title:string;canEdit:boolean;rooms:RoomProgressItem[];workVolumes:WorkVolume[];floorPlans:FloorPlan[];teams?:TeamInfo[];structureConfig?:ProjectStructureConfig;onRatesChanged?:()=>void;onOpenLegacyRates?:()=>void;onClose:()=>void;returnFocusRef?:React.RefObject<HTMLElement|null>;onOpenRoom?:(key:string,roomId:string,floorId:string,view:ChildDetailView)=>void;restoreDetail?:{key:string;view:ChildDetailView};
 }){
  const uid=getCurrentRealFirebaseUser()?.uid||'';
  const scope=JSON.stringify([projectId,parentId,uid,canEdit]);
@@ -46,7 +46,9 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
  const sources=useMemo(()=>prepareCurrentProjectChildSources(rooms,workVolumes,floorPlans),[rooms,workVolumes,floorPlans]);
  const inventory=useMemo(()=>getCurrentProjectChildInventory(parentId,rows,rooms,workVolumes,floorPlans,sources),[parentId,rows,rooms,workVolumes,floorPlans,sources]);
  const quantities=useMemo(()=>buildProjectChildQuantityProgress(parentId,inventory.rows,rows,sources,floorPlans,teams,structureConfig),[parentId,inventory.rows,rows,sources,floorPlans,teams,structureConfig]);
- const [expanded,setExpanded]=useState<{scope:string;key:string}>();
+ const [expanded,setExpanded]=useState<{scope:string;key:string}>(()=>restoreDetail?{scope,key:restoreDetail.key}:undefined);
+ const restoreRef=useRef(restoreDetail);
+ const closeDetail=()=>{restoreRef.current=undefined;setExpanded(undefined);};
  const qtyText=(n:number)=>formatDecimal(n);
 
  const legacy=useMemo(()=>resolveTeamRateItems(legacyRates,inventory.rateItems),[legacyRates,inventory.rateItems]);
@@ -162,10 +164,10 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
      const showQty=(n:number)=>progress.excluded>0&&!progress.lines.length?'—':qtyText(n);
      const showMoney=canEdit&&ready&&typeof effective==='number'&&Number.isFinite(effective)&&effective>=0&&!row.issue&&!progress.excluded&&!legacyBlocked&&!(row.unlinked>0&&rate&&legacyAmount!==undefined&&legacyAmount!==rate.amount);
   return <SettingsFeatureSheet open sheetKey="project-child-catalog" icon={Layers3} title={'Chi tiết khối lượng · '+row.name} description={title+' · '+row.unit}
-   headerBackLabel="Danh mục hạng mục con" onHeaderBack={()=>setExpanded(undefined)} onClose={()=>setExpanded(undefined)}
+   headerBackLabel="Danh mục hạng mục con" onHeaderBack={closeDetail} onClose={closeDetail}
    manageBrowserHistory={false} returnFocusRef={returnFocusRef} bodyClassName="space-y-2 text-xs">
     <p className="text-slate-600">KL giao: <b>{showQty(progress.assigned)}</b> · Hoàn thành: <b>{showQty(progress.completed)}</b> · Đạt NT: <b>{showQty(progress.accepted)}</b> {row.unit}</p>
-    <div key={scope+row.key}><ProjectChildProgressDetail progress={progress} unit={row.unit} showGroup={progress.lines.some(line=>line.group!=='Toàn công trình')} amount={showMoney?effective!:undefined}/></div>
+    <div key={scope+row.key}><ProjectChildProgressDetail progress={progress} unit={row.unit} showGroup={progress.lines.some(line=>line.group!=='Toàn công trình')} amount={showMoney?effective!:undefined} initialView={restoreRef.current?.key===row.key?restoreRef.current.view:undefined} onOpenRoom={onOpenRoom?(roomId,floorId,view)=>onOpenRoom(row.key,roomId,floorId,view):undefined}/></div>
   </SettingsFeatureSheet>;
  }
  return <SettingsFeatureSheet open sheetKey="project-child-catalog" icon={Banknote}

@@ -17,6 +17,18 @@ try{for(const [width,role] of [[1280,'ADMIN'],[393,'VIEWER'],[393,'ADMIN']]){
  assert((await sheet.evaluate(el=>el.scrollWidth<=el.clientWidth+1)));
  const search=detail.getByPlaceholder('Tìm Căn / Phòng, tầng hoặc đội...');await search.fill('khong co phong nay');await detail.getByText('Không có Căn / Phòng phù hợp phạm vi lọc.').waitFor();await detail.getByRole('button',{name:'Đặt lại bộ lọc'}).click();await detail.getByText('Căn lịch sử',{exact:true}).waitFor();
  await page.screenshot({path:'.catalog-ui-output/progress-'+role+'-'+width+'.png'});
+ // The room link uses the same callback and session-return contract as main quantity detail.
+ await search.fill('Căn lịch sử');
+ const roomLink=detail.getByRole('button',{name:'Căn lịch sử',exact:true});await roomLink.click();
+ const target=page.locator('[data-hnl-child-nav-target=legacy-room]');await target.waitFor();assert.equal(await target.getAttribute('data-floor-id'),'F1');
+ assert.equal(await sheet.count(),0);
+ const saved=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('qlct_volume_detail_return_v1')||'null'));
+ assert.equal(saved.projectId,'p-catalog');assert.equal(saved.volumeId,'PARENT');assert.equal(saved.childDetail.parentId,'PARENT');assert.equal(saved.childDetail.view.search,'Căn lịch sử');
+ await target.getByRole('button',{name:'Quay lại Chi tiết khối lượng'}).click();
+ await sheet.waitFor();assert.equal(await search.inputValue(),'Căn lịch sử');await roomLink.waitFor();
+ assert.equal(await page.evaluate(()=>sessionStorage.getItem('qlct_volume_detail_return_v1')),null);
+ assert.equal((await detail.getByText('Giá trị hoàn thành theo đơn giá hiện hành:',{exact:false}).count()),role==='ADMIN'?1:0);
+ console.log('PASS room navigation and return state '+role+' '+width);
  await sheet.getByRole('button',{name:'Quay lại Danh mục hạng mục con'}).click();await panel.waitFor();assert.equal(await detail.count(),0);
  if(role==='ADMIN'){await btn.click();await page.locator('[data-hnl-progress-role-switch]').evaluate(el=>el.click());await panel.getByText('Chỉ xem.',{exact:false}).waitFor();assert.equal(await panel.getByText('Đơn giá hiện hành',{exact:false}).count(),0);assert.equal(await panel.getByText('Giá trị hoàn thành theo đơn giá hiện hành:',{exact:false}).count(),0);}
  assert.deepEqual(errors,[]);
