@@ -10,7 +10,7 @@ try{
  for(const [width,role] of [[1280,'ADMIN'],[393,'VIEWER']]){
   const ctx=await browser.newContext({viewport:{width,height:850}});
   const page=await ctx.newPage(), errors=[];
-  page.on('dialog',async d=>{console.error('DIALOG',d.message());if(d.message().startsWith('Đổi tên hiển thị'))await d.accept();else await d.dismiss();});
+  page.on('dialog',async d=>{console.error('DIALOG',d.message());if(/^(Đổi tên hiển thị|Đổi tên\/ĐVT hiển thị|Đổi ĐVT)/.test(d.message()))await d.accept();else await d.dismiss();});
   page.on('pageerror',e=>{errors.push(e.message);console.error(e.stack);});
   await ctx.route('**/*',r=>/^http:\/\/127\.0\.0\.1:(4814|4815)\//.test(r.request().url())?r.continue():r.abort());
   await page.goto('http://127.0.0.1:4815/.catalog-ui-test/?role='+role);
@@ -29,7 +29,7 @@ try{
    await rawLegacy.getByText(/9[., ]?600/).waitFor();
    await rawLegacy.getByRole('button',{name:'Sửa Giá cũ mẫu'}).click();
    assert.equal(await panel.getByLabel('Tên',{exact:true}).inputValue(),'Giá cũ mẫu');
-   assert.ok(await panel.getByLabel('ĐVT',{exact:true}).isDisabled());
+   assert.ok(await panel.getByLabel('ĐVT',{exact:true}).isEnabled());
    await panel.getByRole('button',{name:'Hủy',exact:true}).click();
    assert.equal(await panel.getByRole('row').filter({hasText:'Giá cũ mẫu'}).count(),1);
    console.log('PASS current room child and exact existing legacy price visible before any catalog entry; Lưu updates same source, Hủy does not register.');
@@ -96,7 +96,7 @@ try{
    };
    const roomGrid=await openRoomGrid();
    const choice=roomGrid.locator('[data-column-key=childCatalogChoice]').first();
-   await choice.locator('option').filter({hasText:'Khung mẫu mới'}).waitFor({state:'attached'});
+   await choice.locator('option:not([disabled])').filter({hasText:/^Khung mẫu mới$/}).waitFor({state:'attached'});
    await choice.dblclick();
    await choice.locator('select').selectOption({label:'Khung mẫu mới'});
    await roomGrid.getByRole('button',{name:/Lưu thay đổi/}).click();
@@ -110,6 +110,35 @@ try{
    assert.equal(await page.locator('[data-column-key=subItemName] input').first().inputValue(),'Khung mẫu mới');
    assert.equal((await page.evaluate(()=>JSON.parse(sessionStorage.getItem('test-room')).subItems[0])).name,'Khung mẫu');
    console.log('PASS actual Mặt bằng Quick Edit links selected catalog, reopens it, preserves quantity/formula/stage identity');
+   const unitGrid=await openGrid();
+   const unitRow=findRow(unitGrid,'Khung mẫu mới');
+   const sourceId=await unitRow.locator('[data-column-key=name]').getAttribute('data-row-key');
+   await setCell(unitRow,'unit','m');
+   await saveGrid(unitGrid);
+   await page.waitForFunction(()=>[...document.querySelectorAll('[data-column-key=unit] input')].some(x=>x.value==='m'));
+   assert.equal(await findRow(unitGrid,'Khung mẫu mới').locator('[data-column-key=name]').getAttribute('data-row-key'),sourceId);
+   assert.match(await findRow(unitGrid,'Khung mẫu mới').locator('[data-column-key=price] input').inputValue(),/^13[., ]?000$/);
+   await openRoomGrid();
+   await page.waitForFunction(()=>document.querySelector('[data-column-key=subUnit] input')?.value==='m');
+   const originalUnitRoom=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('test-room')));
+   assert.equal(originalUnitRoom.subItems[0].volumeUnit,'m²');
+   assert.equal(originalUnitRoom.subItems[0].workVolume,15);
+   assert.equal(originalUnitRoom.quantityFormulaSettings['sub:quick-stage'].expression,'5*3');
+   await page.goto('http://127.0.0.1:4815/.catalog-ui-test/?room=r1');
+   const unitDisplay=page.locator('[data-hnl-room-subitem-card=stage-r1] [data-hnl-room-catalog-unit]');
+   await page.waitForFunction(()=>document.querySelector('[data-hnl-room-subitem-card=stage-r1] [data-hnl-room-catalog-unit]')?.textContent.trim()==='m');
+   await page.screenshot({path:'.catalog-ui-output/UNIT-CORRECTION-ROOM.png'});
+   await page.goto(quickUrl);await enterCatalog(page);
+   const unitPanel=page.getByRole('dialog',{name:'Danh mục hạng mục con'});
+   const visibleRow=unitPanel.getByRole('row').filter({hasText:'Khung mẫu mới'});
+   await page.waitForFunction(()=>[...document.querySelectorAll('[data-hnl-current-child]')].some(r=>r.textContent.includes('Khung mẫu mới')&&r.querySelectorAll('[role=cell]')[1]?.innerText.trim()==='m'));
+   await visibleRow.getByRole('button',{name:'Sửa Khung mẫu mới'}).click();
+   assert.equal(await unitPanel.getByLabel('ĐVT',{exact:true}).inputValue(),'m');
+   await unitPanel.getByLabel('ĐVT',{exact:true}).fill('m²');
+   await unitPanel.getByRole('button',{name:'Lưu',exact:true}).click();
+   await page.waitForFunction(()=>[...document.querySelectorAll('[data-hnl-current-child]')].some(r=>r.textContent.includes('Khung mẫu mới')&&r.querySelectorAll('[role=cell]')[1]?.innerText.trim()==='m²'));
+   console.log('PASS actual Quick Grid unit correction and catalog reset; linked room display changed while original quantity/unit/formula and price remain.');
+
    await page.goto(roomGridUrl+'&empty=1');
    await page.getByRole('button',{name:'Quản lý dữ liệu',exact:true}).first().press('Enter');
    await page.getByText('Bảng chỉnh nhanh',{exact:true}).first().click();

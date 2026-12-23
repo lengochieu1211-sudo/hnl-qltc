@@ -3711,7 +3711,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     const options=quickChoicesByParent.get(String(row.__catalogParentId))??[];
     const changed=dirty.has(row.__rowKey+'::childCatalogChoice');
     const selected=options.find(item=>childChoiceValue(item)===row.childCatalogChoice);
-    if(changed&&selected&&!row.__subItemId)return {...row,subItemName:selected.name,subUnit:selected.unit};
+    if(changed&&selected&&!row.__subItemId)return {...row,subItemName:selected.name,subUnit:selected.displayUnit||selected.unit};
     if(!changed&&row.__subItemId){
       const name=String(row.__subOriginalName||row.subItemName||''),unit=String(row.__subOriginalUnit||'');
       const presentation=createProjectChildDisplayResolver(quickChildCatalog.rows)({name,volumeUnit:unit,childCatalogId:String(row.__subOriginalCatalogId||'')||undefined},String(row.__catalogParentId));
@@ -3753,7 +3753,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         return [
           {value:'',label:row.__subItemId?'Không liên kết':'Chọn hạng mục con…'},
           ...options.filter(item=>!row.__subItemId||item.billingKey===key||childChoiceValue(item)===row.childCatalogChoice)
-            .map(item=>({value:childChoiceValue(item),label:item.name+(options.some(other=>other.key!==item.key&&other.name===item.name)?' ('+item.unit+')':'')})),
+            .map(item=>({value:childChoiceValue(item),label:item.name+(options.some(other=>other.key!==item.key&&other.name===item.name)?' ('+(item.displayUnit||item.unit)+')':'')})),
           ...(row.childCatalogChoice&&!options.some(item=>childChoiceValue(item)===row.childCatalogChoice)
             ? [{value:String(row.childCatalogChoice),label:'Liên kết cũ cần đối chiếu'}] : []),
         ];

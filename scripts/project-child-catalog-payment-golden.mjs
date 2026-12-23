@@ -47,3 +47,9 @@ const legacyWithUnit={...base,rooms:[{...room,subItems:[{...room.subItems[0],vol
 const approvedSnapshot=Object.assign(new Map([[key,12000],[legacy.rateKey,9500]]),{catalogItems:[approved]});
 assert.equal(buildTeamPaymentForm({...legacyWithUnit,unitRates:approvedSnapshot}).rows.find(r=>r[1]==='Khung mới')[5],9500,'Alias-only metadata never opts into catalog price');
 console.log('PASS current payment labels, immutable draft keys, explicit stop, zero, missing fallback, approved alias display only');
+
+const correctedSnapshot=Object.assign(new Map([[key,12000]]),{catalogItems:[{...renamed,displayUnit:'m'}]});
+const correctedReport=buildTeamPaymentForm({...linkedWithUnit,unitRates:correctedSnapshot,cellValues:{[priceKey]:8000}});
+const correctedLine=correctedReport.rows.findIndex(r=>r[1]==='Khung mới');
+assert.equal(correctedReport.rows[correctedLine][2],'m²');assert.equal(correctedReport.rows[correctedLine][5],8000);assert.equal(correctedReport.editable.get('F'+(correctedLine+1)).key,priceKey);
+console.log('PASS corrected current unit does not change prior payment unit or stable keys');

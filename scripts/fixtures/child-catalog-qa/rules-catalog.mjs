@@ -35,6 +35,19 @@ try {
  rename.update(meta(a),{name:'Khung đổi tên',claim:'b'.repeat(64),revision:2,updatedAt:serverTimestamp()});
  await assertSucceeds(rename.commit());
  await assertFails(deleteDoc(claim(a)));
+ // A correction is an Admin-only display unit; immutable billing/source unit and price stay unchanged.
+ const correction={displayUnit:'m',displayClaim:'c'.repeat(64),revision:3,updatedAt:serverTimestamp()};
+ await assertFails(updateDoc(meta(a),correction));
+ await assertFails(updateDoc(meta(v),{...correction,updatedByUid:'viewer'}));
+ const changeUnit=writeBatch(a);changeUnit.set(claim(a,'c'.repeat(64)),{childId:'child',parentId:'PARENT'});changeUnit.update(meta(a),correction);
+ await assertSucceeds(changeUnit.commit());
+ assert.equal((await getDocFromServer(meta(v))).data().displayUnit,'m');
+ assert.equal((await getDocFromServer(meta(a))).data().unit,'m²');
+ assert.equal((await getDocFromServer(rate(a))).data().unit,'m²');
+ await assertFails(deleteDoc(claim(a,'c'.repeat(64))));
+ // A stale client cannot silently drop the correction by replacing old metadata.
+ await assertFails(setDoc(meta(a),{...cat,name:'Khung đổi tên',claim:'b'.repeat(64),revision:4,updatedAt:serverTimestamp()}));
+
  const impersonate=writeBatch(a);
  impersonate.set(ref(a,'work_child_catalog','child-duplicate'),{...cat,claim:'a'.repeat(64),originClaim:'a'.repeat(64)});
  impersonate.set(claim(a),{childId:'child-duplicate',parentId:'PARENT'});
@@ -45,7 +58,7 @@ try {
   assert.equal((await assertSucceeds(getDocFromServer(meta(db)))).data().name,'Khung đổi tên');
   await assertFails(getDocFromServer(rate(db)));
   await assertFails(getDocsFromServer(collection(db,'projects',project,'work_child_catalog_rates')));
-  await assertFails(updateDoc(meta(db),{name:'Cấm',revision:3,updatedAt:serverTimestamp()}));
+  await assertFails(updateDoc(meta(db),{name:'Cấm',revision:4,updatedAt:serverTimestamp()}));
  }
  await assertFails(getDocFromServer(ref(a,'work_child_catalog_rates','child','foreign')));
  console.log('PASS exact rules: Admin atomic catalog/rate before room, immutable unit, duplicate claim, rename keeps price, Viewer/Editor metadata only, project isolation');

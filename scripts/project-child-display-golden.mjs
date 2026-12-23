@@ -9,4 +9,8 @@ assert.equal(resolver([base])({...old,childCatalogId:undefined},'parent').name,'
 assert.equal(resolver([{...base,legacyDisplayApproved:true}])({...old,childCatalogId:undefined},'parent').name,'Tên mới');
 assert.equal(resolver([{...base,legacyDisplayApproved:true},{...base,id:'other',name:'Tên khác'}])({...old,childCatalogId:undefined},'parent').name,'Tên cũ');
 assert.equal(old.name,'Tên cũ');assert.equal(old.workVolume,12);
+const corrected={...base,displayUnit:'m',legacyDisplayApproved:true};
+assert.deepEqual(resolver([corrected])(old,'parent'),{name:'Tên mới',unit:'m'});
+assert.deepEqual(resolver([corrected])({...old,childCatalogId:undefined},'parent'),{name:'Tên mới',unit:'m'});
+assert.equal(old.volumeUnit,'m2');assert.equal(old.workVolume,12);
 console.log('PASS display: exact parent and stable ID, no unit conversion, explicit unique alias, raw quantity/identity unchanged');

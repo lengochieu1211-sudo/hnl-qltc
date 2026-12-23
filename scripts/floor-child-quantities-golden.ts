@@ -90,3 +90,8 @@ const noAlias={...childCat,legacyDisplayApproved:false};
 const summaryUnapproved=buildFloorChildQuantitySummaries([room('a',[aLinked]),cLegacy],catalog,false,undefined,[noAlias]).get('Trần chính')!.rows;
 assert.equal(summaryUnapproved.length,2);
 console.log('PASS stable linked/approved alias summaries, legacy units, no automatic unapproved merge');
+
+const correctedRooms=[room('corrected',[{...child('s','Khung cũ',12,'m²','A'),childCatalogId:'cc'}])];
+const correctedSummary=buildFloorChildQuantitySummaries(correctedRooms,catalog,false,undefined,[{id:'cc',parentId:'A',name:'Khung mới',originName:'Khung cũ',unit:'m²',displayUnit:'m',archived:false,revision:2}]);
+assert.equal(correctedSummary.get('Trần chính')?.rows[0]?.unit,'m');assert.equal(correctedSummary.get('Trần chính')?.rows[0]?.quantity,12);assert.equal(correctedRooms[0].subItems![0].volumeUnit,'m²');
+console.log('PASS corrected catalog unit visible in floor totals; raw room quantity and original unit unchanged');
