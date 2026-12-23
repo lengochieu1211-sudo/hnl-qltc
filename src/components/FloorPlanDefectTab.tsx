@@ -10247,8 +10247,11 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       {(viewMode === 'highlight' || viewMode === 'all') && (
         <div className="space-y-3">
           {emptyCategoryLinks.length > 0 && (
-            <details data-hnl-empty-category-links="true" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-              <summary className="cursor-pointer font-bold">Liên kết chưa sử dụng ({emptyCategoryLinks.length}) · KL 0, không có công đoạn</summary>
+            <details data-hnl-empty-category-links="true" className="group/empty-category-links rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-bold [&::-webkit-details-marker]:hidden">
+                <span className="min-w-0">Liên kết chưa sử dụng ({emptyCategoryLinks.length}) · KL 0, không có công đoạn</span>
+                <ChevronDown className="hnl-disclosure-chevron h-3.5 w-3.5 shrink-0 group-open/empty-category-links:rotate-180" aria-hidden="true" />
+              </summary>
               <p className="mt-1">Tách khỏi thống kê thi công; chưa xóa dữ liệu. ADMIN có thể gỡ từng liên kết sau khi kiểm tra.</p>
               {emptyCategoryLinks.map(({room, request}) => (
                 <div key={JSON.stringify([room.id,request.catalogId])} className="mt-1 flex flex-wrap items-center justify-between gap-2">

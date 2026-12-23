@@ -46,6 +46,12 @@ try {
  document.body.dataset.result='PASS exact JSON missing-only restore, renamed original alias, explicit null/zero and cross-project deny';
 }catch(e){document.body.dataset.result='FAIL '+String(e);}
 
+} else if(new URL(location.href).searchParams.has('empty-link-disclosure')){
+ const {FloorPlanDefectTab}=await import('../src/components/FloorPlanDefectTab');
+ const floor:any={id:'F1',floorName:'Tầng 1',imageUrl:'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/>'),uploadedAt:'2026-11-30'};
+ const stale={...main,id:'UNUSED',workCategoryId:'UNUSED',title:'Liên kết cũ thử nghiệm',floorId:'F1'};
+ const room:any={id:'empty-link-room',floorId:'F1',floorName:'Tầng 1',roomName:'Căn mẫu liên kết',workCategory:'Mẫu nhóm khung',workCategoryId:'PARENT',workVolume:10,categoryVolumes:{'Mẫu nhóm khung':10,[stale.title]:0},volumeUnit:'m²',x:10,y:10,width:20,height:20,revision:1,updatedAt:1,inspectionStatus:'Chưa nghiệm thu',subItems:[{id:'empty-link-active-stage',name:'Khung mẫu',category:'Mẫu nhóm khung',workCategoryId:'PARENT',workVolume:10,volumeUnit:'m²',status:'Đang làm',inspectionStatus:'Chưa nghiệm thu'}]};
+ createRoot(document.getElementById('root')!).render(<FloorPlanDefectTab projectId="p-catalog" isActive roleResolved userRole="ADMIN" floorPlans={[floor]} structureConfig={{enabled:false,label:'Khu',groups:[],defaultGroupId:''}} roomProgressList={[room]} defects={[]} workVolumes={[{...main,floorId:'F1'},stale] as any} onAddFloorPlan={noop} onUpdateFloorPlan={noop} onAddDefect={noop} onUpdateDefectStatus={noop} onDeleteDefect={noop} onSaveRoomProgress={noop} onDeleteRoomProgress={noop} onDetachEmptyRoomCategory={noop}/>);
 } else if(new URL(location.href).searchParams.has('room-grid')){
  const {FloorPlanDefectTab}=await import('../src/components/FloorPlanDefectTab');
  const stop=subscribeConfirm(req=>{if(req)queueMicrotask(()=>req.resolve(true));});
