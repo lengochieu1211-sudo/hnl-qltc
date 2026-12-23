@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { X, type LucideIcon } from 'lucide-react';
 import { ContextBackButton } from './ContextBackButton';
@@ -19,9 +19,34 @@ interface SettingsFeatureSheetProps {
   mounted?: boolean;
   manageBrowserHistory?: boolean;
   returnFocusRef?: React.RefObject<HTMLElement | null>;
+  /** Keep the originating list and nested horizontal tracks unchanged. */
+  preserveBackgroundScroll?: boolean;
+  /** A nested detail returns to its parent sheet, not the obscured page. */
+  restoreReturnFocusOnClose?: boolean;
 }
 
 const FEATURE_SHEET_HISTORY_KEY = '__hnlFeatureSheet';
+
+type BackgroundScroll = {anchor:HTMLElement|null; x:number; y:number; containers:{node:HTMLElement;x:number;y:number}[]};
+const captureBackgroundScroll=(anchor:HTMLElement|null):BackgroundScroll=>{
+  const containers:BackgroundScroll['containers']=[];
+  for(let node=anchor?.parentElement;node&&node!==document.body&&node!==document.documentElement;node=node.parentElement){
+    if(node.scrollTop||node.scrollLeft||node.scrollHeight>node.clientHeight||node.scrollWidth>node.clientWidth)
+      containers.push({node,x:node.scrollLeft,y:node.scrollTop});
+  }
+  return {anchor,x:window.scrollX,y:window.scrollY,containers};
+};
+const restoreBackgroundScroll=(snapshot:BackgroundScroll|null)=>{
+  if(!snapshot)return;
+  // A room drill-down or project/tab switch may unmount the originating list.
+  // Do not reapply its old coordinates to the new screen.
+  if(snapshot.anchor&&(!snapshot.anchor.isConnected||!snapshot.anchor.getClientRects().length))return;
+  for(const {node,x,y} of snapshot.containers){
+    if(node.isConnected){if(node.scrollTop!==y)node.scrollTop=y;if(node.scrollLeft!==x)node.scrollLeft=x;}
+  }
+  if(window.scrollX!==snapshot.x||window.scrollY!==snapshot.y)
+    window.scrollTo({left:snapshot.x,top:snapshot.y,behavior:'instant'});
+};
 
 const asHistoryObject = (value: unknown): Record<string, unknown> => {
   if (value && typeof value === 'object' && !Array.isArray(value)) {
@@ -51,6 +76,8 @@ export const SettingsFeatureSheet: React.FC<SettingsFeatureSheetProps> = ({
   mounted = true,
   manageBrowserHistory = true,
   returnFocusRef,
+  preserveBackgroundScroll = Boolean(returnFocusRef),
+  restoreReturnFocusOnClose = true,
 }) => {
   const titleId = `${sheetKey}-sheet-title`;
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -58,12 +85,21 @@ export const SettingsFeatureSheet: React.FC<SettingsFeatureSheetProps> = ({
   const beforeCloseRef = useRef(beforeClose);
   const openedHistoryRef = useRef(false);
   const approvedHistoryCloseRef = useRef(false);
+  const backgroundScrollRef=useRef<BackgroundScroll|null>(null);
   onCloseRef.current = onClose;
   beforeCloseRef.current = beforeClose;
 
   const restoreFocus = useCallback(() => {
-    window.setTimeout(() => returnFocusRef?.current?.focus(), 0);
-  }, [returnFocusRef]);
+    if(!restoreReturnFocusOnClose)return;
+    const target=returnFocusRef?.current;
+    const snapshot=backgroundScrollRef.current;
+    window.setTimeout(() => {
+      if(target?.isConnected&&target.getClientRects().length){
+        target.focus({preventScroll:true});
+        if(preserveBackgroundScroll)restoreBackgroundScroll(snapshot);
+      }
+    }, 0);
+  }, [returnFocusRef,preserveBackgroundScroll,restoreReturnFocusOnClose]);
 
   const closeSheet = useCallback(() => {
     if (!open || typeof window === 'undefined' || beforeCloseRef.current?.() === false) return;
@@ -77,11 +113,31 @@ export const SettingsFeatureSheet: React.FC<SettingsFeatureSheetProps> = ({
     restoreFocus();
   }, [open, restoreFocus, sheetKey, manageBrowserHistory]);
 
+  // Scope the pre-paint viewport lock to sheets whose entry point lives in
+  // a long scrollable catalog. Preserve the native EXE scrollbar width too.
+  useLayoutEffect(()=>{
+    if(!open||!preserveBackgroundScroll||typeof document==='undefined')return;
+    const snapshot=captureBackgroundScroll(returnFocusRef?.current??null);
+    backgroundScrollRef.current=snapshot;
+    const previousOverflow=document.body.style.overflow;
+    const root=document.documentElement;
+    const previousGutter=root.style.getPropertyValue('scrollbar-gutter');
+    if(window.innerWidth-root.clientWidth>0)root.style.setProperty('scrollbar-gutter','stable');
+    document.body.style.overflow='hidden';
+    restoreBackgroundScroll(snapshot);
+    return ()=>{
+      document.body.style.overflow=previousOverflow;
+      if(previousGutter)root.style.setProperty('scrollbar-gutter',previousGutter);else root.style.removeProperty('scrollbar-gutter');
+      restoreBackgroundScroll(snapshot);
+      backgroundScrollRef.current=null;
+    };
+  },[open,preserveBackgroundScroll,returnFocusRef]);
+
   useEffect(() => {
     if (!open || typeof document === 'undefined' || typeof window === 'undefined') return undefined;
 
     const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    if(!preserveBackgroundScroll)document.body.style.overflow = 'hidden';
 
     const state = asHistoryObject(window.history.state);
     if (manageBrowserHistory && state[FEATURE_SHEET_HISTORY_KEY] !== sheetKey) {
@@ -114,14 +170,18 @@ export const SettingsFeatureSheet: React.FC<SettingsFeatureSheetProps> = ({
 
     window.addEventListener('keydown', onKeyDown);
     if (manageBrowserHistory) window.addEventListener('popstate', onPopState);
-    window.setTimeout(() => closeButtonRef.current?.focus(), 0);
+    const focusTimer=window.setTimeout(() => {
+      closeButtonRef.current?.focus({preventScroll:true});
+      if(preserveBackgroundScroll)restoreBackgroundScroll(backgroundScrollRef.current);
+    }, 0);
 
     return () => {
-      document.body.style.overflow = previousOverflow;
+      window.clearTimeout(focusTimer);
+      if(!preserveBackgroundScroll)document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('popstate', onPopState);
     };
-  }, [closeSheet, open, restoreFocus, sheetKey, manageBrowserHistory]);
+  }, [closeSheet, open, restoreFocus, sheetKey, manageBrowserHistory,preserveBackgroundScroll]);
 
   useEffect(() => () => {
     if (typeof window === 'undefined' || !openedHistoryRef.current) return;

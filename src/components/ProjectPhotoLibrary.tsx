@@ -120,7 +120,7 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
       const activeFilter=filterRoot.current?.querySelector('[data-hnl-library-filter="'+openFilter+'"]');
       if(event.target instanceof Node&&!activeFilter?.contains(event.target))setOpenFilter(null);
     };
-    const dismissEscape=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();setOpenFilter(null);filterRoot.current?.querySelector<HTMLButtonElement>('[data-hnl-library-filter="'+openFilter+'"] button[aria-expanded]')?.focus();}};
+    const dismissEscape=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();setOpenFilter(null);filterRoot.current?.querySelector<HTMLButtonElement>('[data-hnl-library-filter="'+openFilter+'"] button[aria-expanded]')?.focus({preventScroll:true});}};
     document.addEventListener('pointerdown',dismissOutside,true);
     document.addEventListener('focusin',dismissOutside,true);
     document.addEventListener('keydown',dismissEscape,true);

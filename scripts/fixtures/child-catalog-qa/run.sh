@@ -27,3 +27,4 @@ REQUIRE_FORM_PARITY=true node "$fixture/save-cancel-style.mjs"
 
 node "$fixture/create-parent-stage.mjs"
 node "$fixture/preset-room.mjs"
+node "$fixture/catalog-scroll.mjs"

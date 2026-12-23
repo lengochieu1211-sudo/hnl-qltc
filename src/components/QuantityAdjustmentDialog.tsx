@@ -20,7 +20,7 @@ export const QuantityChangeRows=({rows,rooms=[],childDisplayCatalog=[]}:{rows:Qu
 
 export function QuantityAdjustmentDialog({plan,rooms,childDisplayCatalog,busy,error,onCancel,onConfirm}:{plan:QuantityAdjustmentPlan;rooms?:readonly RoomProgressItem[];childDisplayCatalog?:readonly ProjectChildCatalogItem[];busy:boolean;error?:string;onCancel:()=>void;onConfirm:()=>void}){
  const cancelRef=React.useRef<HTMLButtonElement>(null);
- React.useEffect(()=>{cancelRef.current?.focus()},[]);
+ React.useEffect(()=>{cancelRef.current?.focus({preventScroll:true})},[]);
  return <ViewportModalPortal>
   <div data-hnl-quantity-adjustment-dialog="true" role="dialog" aria-modal="true" aria-label="Xác nhận điều chỉnh Highlight" className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm" onKeyDown={e=>{if(e.key==='Escape'&&!busy){e.preventDefault();e.stopPropagation();onCancel()}}}>
    <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm max-h-[calc(100dvh-2rem)] overflow-y-auto p-4 sm:p-5 text-xs text-slate-700 space-y-3">

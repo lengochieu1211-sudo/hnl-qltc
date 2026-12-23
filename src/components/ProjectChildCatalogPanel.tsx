@@ -171,14 +171,14 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
      const showMoney=canEdit&&ready&&typeof effective==='number'&&Number.isFinite(effective)&&effective>=0&&!row.issue&&!progress.excluded&&!legacyBlocked&&!(row.unlinked>0&&rate&&legacyAmount!==undefined&&legacyAmount!==rate.amount);
   return <SettingsFeatureSheet open sheetKey="project-child-catalog" icon={Layers3} title={'Chi tiết khối lượng · '+row.name} description={title+' · '+(row.displayUnit||row.unit)}
    headerBackLabel="Danh mục hạng mục con" onHeaderBack={closeDetail} onClose={closeDetail}
-   manageBrowserHistory={false} returnFocusRef={returnFocusRef} bodyClassName="space-y-2 text-xs">
+   manageBrowserHistory={false} preserveBackgroundScroll restoreReturnFocusOnClose={false} returnFocusRef={returnFocusRef} bodyClassName="space-y-2 text-xs">
     <p className="text-slate-600">KL giao: <b>{showQty(progress.assigned)}</b> · Hoàn thành: <b>{showQty(progress.completed)}</b> · Đạt NT: <b>{showQty(progress.accepted)}</b> {row.displayUnit||row.unit}</p>
     <div key={scope+row.key}><ProjectChildProgressDetail progress={progress} unit={row.displayUnit||row.unit} showGroup={progress.lines.some(line=>line.group!=='Toàn công trình')} amount={showMoney?effective!:undefined} initialView={restoreRef.current?.key===row.key?restoreRef.current.view:undefined} onOpenRoom={onOpenRoom?(roomId,floorId,view)=>onOpenRoom(row.key,roomId,floorId,view):undefined}/></div>
   </SettingsFeatureSheet>;
  }
  return <SettingsFeatureSheet open sheetKey="project-child-catalog" icon={Banknote}
    title="Danh mục hạng mục con" description={title}
-   bodyClassName="space-y-3 text-[13px] leading-5" manageBrowserHistory={false} returnFocusRef={returnFocusRef}
+   bodyClassName="space-y-3 text-[13px] leading-5" manageBrowserHistory={false} preserveBackgroundScroll returnFocusRef={returnFocusRef}
    beforeClose={()=>!busy&&(!draft||window.confirm('Đóng và bỏ phần đang nhập?'))} onClose={onClose}>
    {error&&<p role="alert" className="break-words text-[12px] leading-5 text-rose-700">{error}</p>}
    {busy&&<p role="status">Đang xử lý…</p>}
