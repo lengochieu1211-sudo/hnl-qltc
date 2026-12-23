@@ -1,3 +1,4 @@
+import {validRateExpression,rateExpressionFields,type RateExpression} from './childRateExpression.ts';
 import type { RoomSubItem } from '../types';
 import { normalizeUnit } from './unitUtils.ts';
 
@@ -13,7 +14,7 @@ export interface ProjectChildCatalogItem {
   archived: boolean;
   revision: number;
 }
-export interface ProjectChildCatalogRate {
+export interface ProjectChildCatalogRate extends RateExpression {
   childId: string;
   parentId: string;
   unit: string;
@@ -111,9 +112,9 @@ export function readChildCatalogBackupProject(raw:unknown,projectId:string):Chil
  for(const r of target.rates){
   const item=byId.get(r?.childId);
   if(!item||rateIds.has(item.id)||r.parentId!==item.parentId||r.unit!==item.unit||!Number.isSafeInteger(r.revision)||r.revision<1||
-    (r.amount!==null&&(!Number.isSafeInteger(r.amount)||r.amount<0||r.amount>1_000_000_000_000)))
+    !validRateExpression(r.amount,r.expression,r.expressionPreset))
    throw Error('JSON có đơn giá hạng mục con không khớp ID/ĐVT hoặc không hợp lệ.');
-  rates.push({childId:item.id,parentId:item.parentId,unit:item.unit,amount:r.amount,revision:r.revision});rateIds.add(item.id);
+  rates.push({childId:item.id,parentId:item.parentId,unit:item.unit,amount:r.amount,...rateExpressionFields(r),revision:r.revision});rateIds.add(item.id);
  }
  return {projectId,items,rates};
 }

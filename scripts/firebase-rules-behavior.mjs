@@ -167,6 +167,13 @@ try {
   });
   await expectAllowed('Admin sets child price before room references exist',()=>setDoc(catalogRate,
     {parentId:'WV-RULE-1',unit:'m²',amount:12000,revision:1,updatedAt:serverTimestamp(),updatedByUid:ownerUid}));
+  await expectAllowed('Admin stores bounded original child rate formula',()=>updateDoc(catalogRate,{amount:12000,expression:'6000*2',expressionPreset:'comma_dot',revision:2,updatedAt:serverTimestamp()}));
+  await expectDenied('Child formula without preset denied',()=>updateDoc(catalogRate,{expressionPreset:deleteField(),revision:3,updatedAt:serverTimestamp()}));
+  await expectDenied('Child formula with executable content denied',()=>updateDoc(catalogRate,{expression:'alert(1)',revision:3,updatedAt:serverTimestamp()}));
+  await expectDenied('Child formula with null amount denied',()=>updateDoc(catalogRate,{amount:null,revision:3,updatedAt:serverTimestamp()}));
+  await expectDenied('Child formula over length denied',()=>updateDoc(catalogRate,{expression:'1+'.repeat(100)+'1',revision:3,updatedAt:serverTimestamp()}));
+  await expectDenied('Child formula invalid preset denied',()=>updateDoc(catalogRate,{expressionPreset:'other',revision:3,updatedAt:serverTimestamp()}));
+  await expectAllowed('Admin numeric overwrite clears child rate formula',()=>updateDoc(catalogRate,{amount:0,expression:deleteField(),expressionPreset:deleteField(),revision:3,updatedAt:serverTimestamp()}));
   await expectDenied('Prices cannot leak into member-readable catalog metadata via generic match',()=>updateDoc(catalogRef,
     {amount:12000,revision:2,updatedAt:serverTimestamp()}));
   await expectDenied('Admin cannot change child unit in place',()=>updateDoc(catalogRef,{unit:'Bộ',revision:2,updatedAt:serverTimestamp()}));
@@ -186,6 +193,9 @@ try {
   await expectDenied('rate origin cannot change', () => updateDoc(teamRateRef,{originChildName:'Khác',revision:4,updatedAt:serverTimestamp()}));
   await expectDenied('rate linked IDs cannot be removed', () => updateDoc(teamRateRef,{stageRefs:['["R2","S2"]'],revision:4,updatedAt:serverTimestamp()}));
   await expectAllowed('ADMIN clears rate on same ID', () => updateDoc(teamRateRef,{amount:null,revision:4,updatedAt:serverTimestamp()}));
+  await expectAllowed('ADMIN stores original legacy rate formula',()=>updateDoc(teamRateRef,{amount:12000,expression:'6.000*2',expressionPreset:'dot_comma',revision:5,updatedAt:serverTimestamp()}));
+  await expectDenied('Legacy formula wrong field type denied',()=>updateDoc(teamRateRef,{expression:4,revision:6,updatedAt:serverTimestamp()}));
+  await expectAllowed('ADMIN overwrites legacy expression with plain numeric zero',()=>updateDoc(teamRateRef,{amount:0,expression:deleteField(),expressionPreset:deleteField(),revision:6,updatedAt:serverTimestamp()}));
   await expectDenied('existing rate cannot be deleted', () => deleteDoc(teamRateRef));
   await expectDenied('negative amount is rejected', () => setDoc(doc(db,'projects',pid,'team_payment_rates','current-'+'b'.repeat(64)),{...teamRatePayload,amount:-1}));
   await expectDenied('old app cannot append legacy history', () => setDoc(doc(db,'projects',pid,'team_payment_rates','legacy'),{

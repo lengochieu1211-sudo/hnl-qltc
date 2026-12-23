@@ -11,7 +11,7 @@ export type TeamRateItem = {
   unit: string;
   stageRef?: string;
 };
-export type TeamRateVersion = {
+export type TeamRateVersion = import('./childRateExpression.ts').RateExpression & {
   categoryId: string;
   childName: string;
   unit: string;

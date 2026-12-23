@@ -1,5 +1,6 @@
 import { collection, doc, getDocsFromServer, onSnapshot, query, runTransaction, serverTimestamp, where } from 'firebase/firestore';
 import { db, getCurrentRealFirebaseUser, onAuthUserChanged } from './firebase';
+import {validRateExpression,rateExpressionFields,sameRateValue,type RateExpression} from '../utils/childRateExpression';
 import { validateChildCatalogEdit, type ProjectChildCatalogItem, type ProjectChildCatalogRate } from '../utils/projectChildCatalog';
 import { normalizeUnit } from '../utils/unitUtils';
 import {getCachedVerifiedProjectRole,getRememberedVerifiedAuthIdentity} from '../utils/offlineAccess';
@@ -34,8 +35,9 @@ export async function readProjectChildCatalogRates(projectId:string,uid:string,p
   const rows=await getDocsFromServer(query(collection(db,'projects',projectId,RATE),where('parentId','==',parentId)));
   uidGuard(projectId,uid);
   return rows.docs.map(row=>{
-    const {parentId,unit,amount,revision}=row.data();
-    return {childId:row.id,parentId,unit,amount,revision} as ProjectChildCatalogRate;
+    const {parentId,unit,amount,revision,expression,expressionPreset}=row.data();
+    if(!validRateExpression(amount,expression,expressionPreset))throw Error("Đơn giá hạng mục con không hợp lệ.");
+    return {childId:row.id,parentId,unit,amount,revision,...rateExpressionFields({expression,expressionPreset})} as ProjectChildCatalogRate;
   });
 }
 /** Call from scoped project admin. Same-name claim and metadata move atomically. */
@@ -80,38 +82,38 @@ export async function writeProjectChildCatalog(projectId:string,uid:string,next:
   });
 }
 export async function writeProjectChildCatalogRate(projectId:string,uid:string,item:ProjectChildCatalogItem,
- amount:number|null,expectedRevision:number) {
-  return writeProjectChildCatalogRateBatch(projectId,uid,[{item,amount,expectedRevision}]);
+ amount:number|null,expectedRevision:number,formula?:RateExpression) {
+  return writeProjectChildCatalogRateBatch(projectId,uid,[{item,amount,expectedRevision,...formula}]);
 }
 export async function writeProjectChildCatalogRateBatch(projectId:string,uid:string,edits:readonly
-  {item:ProjectChildCatalogItem;amount:number|null;expectedRevision:number}[]) {
+  ({item:ProjectChildCatalogItem;amount:number|null;expectedRevision:number}&RateExpression)[]) {
   uidGuard(projectId,uid);
   if(edits.length<1||edits.length>8||new Set(edits.map(x=>x.item.id)).size!==edits.length)
     throw Error('Mỗi lượt lưu từ 1 đến 8 mục giá không trùng.');
-  if(edits.some(x=>x.amount!==null&&(!Number.isSafeInteger(x.amount)||x.amount<0||x.amount>1_000_000_000_000)))
+  if(edits.some(x=>!validRateExpression(x.amount,x.expression,x.expressionPreset)))
     throw Error('Đơn giá không hợp lệ.');
   await runTransaction(db,async tx=>{
     uidGuard(projectId,uid);
     const planned=[];
-    for(const {item,amount,expectedRevision} of edits){
+    for(const {item,amount,expectedRevision,...formula} of edits){
       const child=doc(db,'projects',projectId,CAT,item.id),rate=doc(db,'projects',projectId,RATE,item.id);
       const catalog=(await tx.get(child)).data(), previous=(await tx.get(rate)).data();
       if(!catalog||catalog.parentId!==item.parentId||catalog.unit!==item.unit||catalog.archived||catalog.revision!==item.revision
        || (previous?.revision??0)!==expectedRevision) throw Error('Danh mục hoặc giá vừa đổi. Chưa lưu dòng nào; hãy tải lại.');
-      planned.push({rate,parentId:item.parentId,unit:item.unit,amount,revision:expectedRevision+1});
+      planned.push({rate,parentId:item.parentId,unit:item.unit,amount,...rateExpressionFields(formula),revision:expectedRevision+1});
     }
     for(const {rate,...record} of planned)tx.set(rate,{...record,updatedAt:serverTimestamp(),updatedByUid:uid});
   });
 }
 
 // Quick-grid edits keep immutable identity and commit metadata + prices together.
-export type ChildCatalogQuickEdit={expected?:ProjectChildCatalogItem;next?:ProjectChildCatalogItem;rate?:{amount:number|null;expectedRevision:number};legacyRate?:TeamRateEdit};
+export type ChildCatalogQuickEdit={expected?:ProjectChildCatalogItem;next?:ProjectChildCatalogItem;rate?:({amount:number|null;expectedRevision:number}&RateExpression);legacyRate?:TeamRateEdit};
 export async function writeProjectChildCatalogQuickBatch(projectId:string,uid:string,edits:readonly ChildCatalogQuickEdit[]){
  uidGuard(projectId,uid);
  const metadata=edits.filter(e=>e.next);
  if(edits.length<1||edits.length>8||(metadata.length>0&&edits.length>3))throw Error('Mỗi lượt tối đa 8 dòng giá hoặc 3 dòng khi đổi tên/đăng ký mục.');
  const identities=edits.flatMap(e=>e.next||e.expected?[((e.next??e.expected) as ProjectChildCatalogItem).id]:[]);
- if(new Set(identities).size!==identities.length||edits.some(e=>e.rate&&(!e.expected|| (e.rate.amount!==null&&(!Number.isSafeInteger(e.rate.amount)||e.rate.amount<0||e.rate.amount>1_000_000_000_000)))))throw Error('Mục hoặc đơn giá không hợp lệ.');
+ if(new Set(identities).size!==identities.length||edits.some(e=>e.rate&&(!e.expected|| !validRateExpression(e.rate.amount,e.rate.expression,e.rate.expressionPreset))))throw Error('Mục hoặc đơn giá không hợp lệ.');
  const siblings=(await readProjectChildCatalogList(projectId,uid));
  // Reject alias swaps too, protecting historical names and existing claims.
  for(const {expected,next} of metadata){
@@ -154,7 +156,7 @@ export async function writeProjectChildCatalogQuickBatch(projectId:string,uid:st
     const next=e.next;
     tx.set(child,{parentId:next.parentId,name:next.name.trim(),originName:next.originName.trim(),unit:next.unit.trim(),archived:false,...(next.legacyDisplayApproved!==undefined?{legacyDisplayApproved:next.legacyDisplayApproved}:{}),...(next.displayUnit&&display?{displayUnit:next.displayUnit.trim(),displayClaim:display}:{}),revision:next.revision,claim:after,originClaim:origin,updatedAt:serverTimestamp(),updatedByUid:uid});
    }
-   if(e.rate&&rate&&item)tx.set(rate,{parentId:item.parentId,unit:item.unit,amount:e.rate.amount,revision:e.rate.expectedRevision+1,updatedAt:serverTimestamp(),updatedByUid:uid});
+   if(e.rate&&rate&&item)tx.set(rate,{parentId:item.parentId,unit:item.unit,amount:e.rate.amount,...rateExpressionFields(e.rate),revision:e.rate.expectedRevision+1,updatedAt:serverTimestamp(),updatedByUid:uid});
   }
   writePreparedTeamRateEdits(tx,uid,preparedLegacy);
  });
@@ -238,8 +240,9 @@ export async function readChildCatalogBackup(projectId:string,uid:string) {
     projectId,
     items:items.docs.map(row=>catalogMetadata(row.id,row.data())),
     rates:rates.docs.map(row=>{
-      const {parentId,unit,amount,revision}=row.data();
-      return {childId:row.id,parentId,unit,amount,revision};
+      const {parentId,unit,amount,revision,expression,expressionPreset}=row.data();
+      if(!validRateExpression(amount,expression,expressionPreset))throw Error("Đơn giá hạng mục con không hợp lệ.");
+      return {childId:row.id,parentId,unit,amount,revision,...rateExpressionFields({expression,expressionPreset})};
     }),
   };
 }
@@ -265,12 +268,12 @@ export async function restoreMissingChildCatalog(saved:import('../utils/projectC
   for(const r of plan.rates){
     uidGuard(projectId,uid);
     // CAS expected=0; a concurrent new price (including 0 or null) causes failure, not overwrite.
-    await writeProjectChildCatalogRate(projectId,uid,byId.get(r.childId)!,r.amount,0);prices++;
+    await writeProjectChildCatalogRate(projectId,uid,byId.get(r.childId)!,r.amount,0,rateExpressionFields(r));prices++;
   }
   const verified=await readChildCatalogBackup(projectId,uid);
   for(const item of plan.additions)if(!verified.items.some(x=>x.id===item.id&&x.parentId===item.parentId&&x.originName===item.originName&&x.unit===item.unit&&x.displayUnit===item.displayUnit))
     throw Error('Chưa xác minh lại được hạng mục con '+item.name);
-  for(const r of plan.rates)if(!verified.rates.some(x=>x.childId===r.childId&&x.parentId===r.parentId&&x.unit===r.unit&&x.amount===r.amount))
+  for(const r of plan.rates)if(!verified.rates.some(x=>x.childId===r.childId&&x.parentId===r.parentId&&x.unit===r.unit&&sameRateValue(x,r)))
     throw Error('Chưa xác minh lại được đơn giá '+r.childId);
   return {created,prices,protected:plan.protected,skipped:plan.skipped.length};
 }

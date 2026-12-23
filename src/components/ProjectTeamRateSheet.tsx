@@ -12,7 +12,8 @@ import { restoreMissingProjectTeamRate, saveProjectTeamRate, saveProjectTeamRate
 import { SettingsFeatureSheet } from './SettingsFeatureSheet';
 import { rateControlClass as control, rateSecondaryClass as secondary, rateEditIconClass as editIcon, ratePrimaryClass as primary } from './projectRateControlClasses';
 import { getNumberFormatPreset, useFormatSettings } from '../utils/numberUtils';
-import { parseAdvanceAmount } from '../utils/teamPaymentAdvance';
+import {parseChildRateInput,rateInput,rateExpressionFields,type RateValue} from '../utils/childRateExpression';
+import {ExpressionDisplayInput} from './ExpressionDisplayInput';
 
 type Props = {
   projectId: string; uid: string; projectName: string; floorPlans: FloorPlan[];
@@ -112,8 +113,7 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
 
   const startEdit = (item: EligibleTeamRateItem) => {
     const version = latest.get(item.key)?.rate;
-    const amount = version?.amount;
-    setValue(amount == null ? '' : String(amount)); setMessage(null); setEdit(item);
+    setValue(rateInput(version)); setMessage(null); setEdit(item);
   };
   const submit = async (clear = false) => {
     if (!edit || !versions || writing.current) return;
@@ -123,8 +123,8 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
       setMessage({text:'ID hạng mục đã thay đổi hoặc bị trùng. Hủy và kiểm tra lại trước khi lưu.',error:true});return;
     }
     const raw = value.trim();
-    const amount = clear ? null : parseAdvanceAmount(raw,preset);
-    if (!clear && !isTeamUnitRate(amount)) {
+    const parsed=clear?{amount:null}:parseChildRateInput(raw,preset,match?.rate);
+    if (!parsed||(!clear&&!isTeamUnitRate(parsed.amount))) {
       setMessage({text:'Nhập số hoặc phép tính cho kết quả là số nguyên VNĐ từ 0 trở lên.', error:true});
       return;
     }
@@ -132,7 +132,7 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
     if(match?.shared && !window.confirm('Mã này đang dùng chung cho các hạng mục giữ cùng ID công việc. Áp dụng thay đổi cho tất cả?')) return;
     writing.current = true; setBusy(true); setMessage(null);
     try {
-      await saveProjectTeamRate(projectId,uid,liveItem,amount,match?.rate);
+      await saveProjectTeamRate(projectId,uid,liveItem,parsed.amount,match?.rate,rateExpressionFields(parsed));
       setEdit(null);
       setMessage({text:'Đã lưu đơn giá hiện hành.'});
       setReload(k=>k+1);
@@ -144,15 +144,15 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
   const quickRows=useMemo<QuickGridRow[]>(()=>quickOpen?items.map(item=>{
     const match=latest.get(item.key);
     return {__rowKey:encodeURIComponent(item.key),category:item.workCategoryName,child:item.name,unit:item.unit,
-      price:match?.rate?.amount??'',status:match?.conflict?'Trùng ID':match?.shared?'Dùng chung mã':priceLabel(match?.rate),
+      price:rateInput(match?.rate),status:match?.conflict?'Trùng ID':match?.shared?'Dùng chung mã':priceLabel(match?.rate),
       canChange:Boolean(item.stageRefs.length&&!match?.conflict&&!match?.shared),sourceItem:item,sourceVersion:match?.rate};
   }):[],[items,latest,quickOpen,preset]);
   const quickColumns:QuickGridColumn[]=[
     {key:'category',label:'Hạng mục chính',width:165,editable:false},
     {key:'child',label:'Hạng mục con',width:190,editable:false},
     {key:'unit',label:'ĐVT',width:72,editable:false},
-    {key:'price',label:'Đơn giá (VNĐ)',width:130,type:'text',inputMode:'text',editable:row=>Boolean(row.canChange),
-      validate:(v,row)=>!row.canChange||String(v??'').trim()===''||isTeamUnitRate(parseAdvanceAmount(String(v),preset))?null:'Nhập số hoặc phép tính cho kết quả là số nguyên VNĐ.'},
+    {key:'price',label:'Đơn giá (VNĐ)',width:130,type:'number',allowExpression:true,inputMode:'text',editable:row=>Boolean(row.canChange),
+      resolveExpression:(v,row)=>parseChildRateInput(String(v??''),preset,row.sourceVersion as RateValue|undefined)?.amount??null},
     {key:'status',label:'Hiện hành',width:145,editable:false},
   ];
   const saveQuickRates=async(rows:QuickGridRow[],dirty:Set<string>)=>{
@@ -162,12 +162,12 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
       const item=items.find(i=>i.key===snapshot.key);
       const match=latest.get(snapshot.key);
       const previous=row.sourceVersion as TeamRateVersion|undefined;
-      const amount=parseAdvanceAmount(String(row.price??''),preset);
+      const parsed=parseChildRateInput(String(row.price??''),preset,previous);
       if(!item||!row.canChange||match?.conflict||match?.shared||
         match?.rate?.id!==previous?.id||match?.rate?.revision!==previous?.revision||
         JSON.stringify(item.stageRefs)!==JSON.stringify(snapshot.stageRefs))throw Error('Mã hoặc giá hạng mục đã đổi. Chưa lưu dòng nào.');
-      if(!isTeamUnitRate(amount))throw Error('Để ngừng áp giá, dùng mục Ngừng áp giá. Bảng chỉnh nhanh chỉ lưu số từ 0 trở lên.');
-      return {item,amount,previous};
+      if(!parsed||!isTeamUnitRate(parsed.amount))throw Error('Để ngừng áp giá, dùng mục Ngừng áp giá. Bảng chỉnh nhanh chỉ lưu số từ 0 trở lên.');
+      return {item,amount:parsed.amount,...rateExpressionFields(parsed),previous};
     });
     if(changed.length!==dirty.size||changed.length>20)throw Error('Chỉ sửa tối đa 20 dòng hợp lệ mỗi lần.');
     if(!window.confirm('Lưu '+changed.length+' đơn giá dùng chung cho tất cả đội trong dự án?'))return false;
@@ -229,7 +229,7 @@ export function ProjectTeamRateSheet({ projectId, uid, projectName, floorPlans, 
               <div className="flex w-full min-w-0 items-end gap-1 @min-[540px]:w-[272px]">
                 <label className="min-w-0 flex-1 text-[13px] font-medium text-slate-700">
                   <span data-hnl-rate-amount-label className="block">Đơn giá (VNĐ)</span>
-                  <input autoFocus inputMode="text" aria-label="Đơn giá (VNĐ)" data-hnl-rate-amount className={`${control} mt-[4px] block font-bold`} value={value} onChange={e=>setValue(e.target.value)} maxLength={160} disabled={busy}/>
+                  <ExpressionDisplayInput autoFocus inputMode="text" aria-label="Đơn giá (VNĐ)" resolvedValue={parseChildRateInput(value,preset,edit?latest.get(edit.key)?.rate:undefined)?.amount??null} data-hnl-rate-amount className={`${control} mt-[4px] block font-bold`} value={value} onChange={e=>setValue(e.target.value)} maxLength={160} disabled={busy}/>
                 </label>
                 <button disabled={busy} type="submit" aria-label="Lưu đơn giá" title="Lưu đơn giá" aria-busy={busy}
                   data-hnl-inline-edit-action="save" data-hnl-rate-edit-commit className="disabled:opacity-50"><Check aria-hidden="true"/></button>

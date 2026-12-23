@@ -5,13 +5,14 @@ import {QuickEditGridModal,type QuickGridColumn,type QuickGridRow} from './Quick
 import {readChildCatalogBackup,writeProjectChildCatalogQuickBatch,type ChildCatalogQuickEdit} from '../lib/projectChildCatalogStore';
 import {getCurrentRealFirebaseUser} from '../lib/firebase';
 import {normalizeUnit,unitKey} from '../utils/unitUtils';
-import {evaluateMathExpression} from '../utils/numberUtils';
+import {getNumberFormatPreset} from '../utils/numberUtils';
+import {parseChildRateInput,rateInput,rateExpressionFields,type RateValue} from '../utils/childRateExpression';
 import {catalogCurrentUnit,currentChildCatalogRate,type ChildCatalogBackupProject} from '../utils/projectChildCatalog';
 import {readProjectTeamRates} from '../lib/projectTeamRateStore';
 import {resolveTeamRateItems,teamRateKey,type TeamRateVersion} from '../utils/projectTeamRates';
 import {getCurrentProjectChildInventory,prepareCurrentProjectChildSources} from '../utils/projectChildCatalogInventory';
 
-const identity=(rate?:TeamRateVersion)=>rate?JSON.stringify([rate.id,rate.revision,rate.amount,[...(rate.stageRefs??[])].sort()]):'';
+const identity=(rate?:TeamRateVersion)=>rate?JSON.stringify([rate.id,rate.revision,rate.amount,rate.expression,rate.expressionPreset,[...(rate.stageRefs??[])].sort()]):'';
 const refs=(values:Set<string>)=>JSON.stringify([...values].sort());
 function buildRows(data:ChildCatalogBackupProject,legacyRates:TeamRateVersion[],workVolumes:WorkVolume[],rooms:RoomProgressItem[],floorPlans:FloorPlan[]){
  const lookup=new Map(workVolumes.filter(item=>!item.deletedAt).map(item=>[item.workCategoryId||item.id,item.title]));
@@ -25,11 +26,10 @@ function buildRows(data:ChildCatalogBackupProject,legacyRates:TeamRateVersion[],
    const blocked=Boolean(row.issue||match?.conflict||match?.shared||unresolved);
    const legacyEditable=!blocked&&Boolean(row.legacyItem?.stageRefs.length);
    const rate=row.catalog?currentChildCatalogRate(row.catalog,data.rates):undefined;
-   const legacyAmount=!blocked?match?.rate?.amount:undefined;
-   const price=rate?rate.amount:legacyAmount;
+   const effectiveRate=rate??(!blocked?match?.rate:undefined);
    const writable=!!row.catalog&&!row.issue||legacyEditable;
    const source=blocked?'Cần đối chiếu':row.catalog?(row.unlinked?'Danh mục · còn căn chưa liên kết':'Danh mục'):'Từ căn · giữ ID và tên gốc';
-   return {parentId,row,match,rate,blocked,legacyEditable,grid:{__rowKey:row.catalog?.id??row.key,__catalogWritable:writable,__priceWritable:!!row.catalog&&!row.issue||legacyEditable,parent,name:row.name,unit:row.displayUnit||row.unit||'—',price:price??'',source}};
+   return {parentId,row,match,rate,blocked,legacyEditable,grid:{__rowKey:row.catalog?.id??row.key,__catalogWritable:writable,__priceWritable:!!row.catalog&&!row.issue||legacyEditable,parent,name:row.name,unit:row.displayUnit||row.unit||'—',price:rateInput(effectiveRate),__rateSource:effectiveRate,source}};
   });
  });
 }
@@ -58,10 +58,7 @@ export function ProjectChildRateQuickGrid({projectId,workVolumes,rooms,floorPlan
   {key:'name',wrapReadOnly:true,label:'Hạng mục con',editable:row=>row.__catalogWritable===true,width:195,required:true,validate:value=>!String(value??'').trim()||String(value??'').trim().length>200?'Tên hạng mục con từ 1 đến 200 ký tự.':null},
   {key:'unit',wrapReadOnly:true,label:'ĐVT',editable:row=>row.__catalogWritable===true,width:90,required:true,validate:value=>!String(value??'').trim()||String(value??'').trim().length>50?'ĐVT từ 1 đến 50 ký tự.':null},
   {key:'price',label:'Đơn giá hiện hành (VNĐ)',editable:row=>row.__priceWritable===true,type:'number',width:155,allowExpression:true,allowBlankExpression:true,
-   resolveExpression:value=>{
-    const amount=evaluateMathExpression(String(value??''));
-    return amount!==null&&Number.isSafeInteger(amount)&&amount>=0&&amount<=1_000_000_000_000?amount:null;
-   }},
+   resolveExpression:(value,row)=>parseChildRateInput(String(value??''),getNumberFormatPreset(),row.__rateSource as RateValue|undefined)?.amount??null},
   {key:'source',wrapReadOnly:true,label:'Nguồn',editable:false,width:205},
  ];
  const save=async(grid:QuickGridRow[],dirty:Set<string>)=>{
@@ -88,18 +85,19 @@ export function ProjectChildRateQuickGrid({projectId,workVolumes,rooms,floorPlan
    const name=rename?String(cell.name??'').trim():now.row.name;
    if(!name||name.length>200)throw Error('Tên hạng mục con không hợp lệ.');
    if((rename||unitChanged)&&latest.some(x=>x!==now&&x.parentId===now.parentId&&[x.row.unit,x.row.displayUnit].some(u=>teamRateKey(now.parentId,x.row.name,u||'')===teamRateKey(now.parentId,name,correctedUnit))))throw Error('Tên và ĐVT này đã có trong hạng mục chính. Không tự ghép hai mục.');
-   const raw=String(cell.price??'').trim(),amount=raw===''?null:evaluateMathExpression(raw);
-   if(priceEdit&&raw&&(amount===null||!Number.isSafeInteger(amount)||amount<0||amount>1_000_000_000_000))throw Error('Công thức đơn giá không hợp lệ.');
+   const parsed=parseChildRateInput(String(cell.price??''),getNumberFormatPreset(),now.grid.__rateSource);
+   if(priceEdit&&!parsed)throw Error('Công thức đơn giá không hợp lệ.');
+   const amount=parsed?.amount??null,formula=parsed?rateExpressionFields(parsed):{};
    const expected=now.row.catalog;
    const edit:ChildCatalogQuickEdit={};
    if(expected){
     edit.expected=expected;
     if(rename||unitChanged)edit.next={...expected,name,revision:expected.revision+1,...((now.row.unlinked>0||unitChanged)?{legacyDisplayApproved:true}:{}),...(unitChanged?{displayUnit:correctedUnit}:{})};
-    if(priceEdit)edit.rate={amount,expectedRevision:now.rate?.revision??0};
+    if(priceEdit)edit.rate={amount,...formula,expectedRevision:now.rate?.revision??0};
    }else{
     if(now.blocked||!now.legacyEditable||!now.row.legacyItem)throw Error('Hạng mục từ căn chưa đủ thông tin liên kết.');
     if(rename||unitChanged)edit.next={id:crypto.randomUUID(),parentId:now.parentId,name,originName:now.row.name,unit:now.row.unit,archived:false,revision:1,legacyDisplayApproved:true,...(unitChanged?{displayUnit:correctedUnit}:{})};
-    if(priceEdit)edit.legacyRate={item:now.row.legacyItem,amount,previous:now.match?.rate};
+    if(priceEdit)edit.legacyRate={item:now.row.legacyItem,amount,...formula,previous:now.match?.rate};
    }
    if(rename||unitChanged)renameSummary.push(now.row.name+' ('+visibleUnit+') → '+name+' ('+(unitChanged?correctedUnit:visibleUnit)+') · '+now.row.roomRefs.size+' căn');
    if(edit.next||edit.rate||edit.legacyRate)edits.push(edit);

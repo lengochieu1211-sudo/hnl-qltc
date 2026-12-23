@@ -1151,12 +1151,21 @@ service cloud.firestore {
               && getAfter(/databases/$(database)/documents/projects/$(projectId)/work_child_catalog/$(resource.data.childId)).data.get('originClaim','') != claimId
               && getAfter(/databases/$(database)/documents/projects/$(projectId)/work_child_catalog/$(resource.data.childId)).data.get('displayClaim','') != claimId));
       }
+      // Optional raw arithmetic only, separate from the authoritative integer amount.
+      // Rules cannot evaluate arithmetic; clients validate exact amount against bounded parser.
+      function validRateExpression(d) {
+        return !d.keys().hasAny(['expression','expressionPreset'])
+          || (d.keys().hasAll(['expression','expressionPreset']) && d.amount != null
+            && d.expression is string && d.expression.size() > 0 && d.expression.size() <= 160
+            && d.expression.matches('[0-9.,=+*/() xX×:÷-]+') && d.expression.matches('.*[=+*/()xX×:÷-].*')
+            && d.expressionPreset in ['dot_comma','comma_dot']);
+      }
       match /work_child_catalog_rates/{childId} {
         function validChildRate() {
           let d = request.resource.data;
           let child = /databases/$(database)/documents/projects/$(projectId)/work_child_catalog/$(childId);
           let fields = ['parentId','unit','amount','revision','updatedAt','updatedByUid'];
-          return d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+          return d.keys().hasAll(fields) && d.keys().hasOnly(fields.concat(['expression','expressionPreset'])) && validRateExpression(d)
             && d.revision is int && (d.amount == null || (d.amount is int && d.amount >= 0 && d.amount <= 1000000000000))
             && d.updatedAt == request.time && d.updatedByUid == request.auth.uid
             && exists(child) && !get(child).data.archived && d.parentId == get(child).data.parentId && d.unit == get(child).data.unit;
@@ -1175,7 +1184,7 @@ service cloud.firestore {
           let fields = ['kind', 'categoryId', 'childName', 'originChildName', 'unit', 'amount',
             'stageRefs', 'revision', 'updatedAt', 'updatedByUid'];
           return recordId.matches('current-[a-f0-9]{64}')
-            && data.keys().hasAll(fields) && data.keys().hasOnly(fields)
+            && data.keys().hasAll(fields) && data.keys().hasOnly(fields.concat(['expression','expressionPreset'])) && validRateExpression(data)
             && data.kind == 'current'
             && data.categoryId is string && data.categoryId.size() > 0 && data.categoryId.size() <= 160
             && data.childName is string && data.childName.size() > 0 && data.childName.size() <= 200

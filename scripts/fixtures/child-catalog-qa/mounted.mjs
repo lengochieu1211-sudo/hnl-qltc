@@ -23,6 +23,7 @@ try{
    assert.equal(await panel.getByText('Ngoài nhóm mẫu',{exact:true}).count(),0);
    await rawLegacy.getByRole('button',{name:'Sửa Giá cũ mẫu'}).click();
    const oldAmount=panel.getByLabel('Đơn giá hiện hành (đ)');
+   await oldAmount.focus();
    assert.equal(await oldAmount.inputValue(),'9500');
    await oldAmount.fill('4800*2');
    await panel.getByRole('button',{name:'Lưu',exact:true}).click();
@@ -30,6 +31,8 @@ try{
    await rawLegacy.getByRole('button',{name:'Sửa Giá cũ mẫu'}).click();
    assert.equal(await panel.getByLabel('Tên',{exact:true}).inputValue(),'Giá cũ mẫu');
    assert.ok(await panel.getByLabel('ĐVT',{exact:true}).isEnabled());
+   await oldAmount.focus();
+   assert.equal(await oldAmount.inputValue(),'4800*2','Legacy rate formula survives save/reopen');
    await panel.getByRole('button',{name:'Hủy',exact:true}).click();
    assert.equal(await panel.getByRole('row').filter({hasText:'Giá cũ mẫu'}).count(),1);
    console.log('PASS current room child and exact existing legacy price visible before any catalog entry; Lưu updates same source, Hủy does not register.');
@@ -40,6 +43,8 @@ try{
    await panel.getByRole('button',{name:'Lưu',exact:true}).click();
    await panel.getByRole('row').filter({hasText:'Khung mẫu'}).getByText(/12[., ]?000/).waitFor();
    await panel.getByRole('button',{name:'Sửa Khung mẫu'}).click();
+   await panel.getByLabel('Đơn giá hiện hành (đ)').focus();
+   assert.equal(await panel.getByLabel('Đơn giá hiện hành (đ)').inputValue(),'6000*2','Catalog rate formula survives save/reopen');
    await panel.getByLabel('Tên',{exact:true}).fill('Khung mẫu mới');
    await panel.getByRole('button',{name:'Lưu',exact:true}).click();
    await panel.getByRole('row').filter({hasText:'Khung mẫu mới'}).getByText(/12[., ]?000/).waitFor();
@@ -80,10 +85,17 @@ try{
    const after=findRow(rateGrid,'Khung mẫu chỉnh nhanh');await after.waitFor();
    assert.equal(await after.locator('[data-column-key=name]').getAttribute('data-row-key'),beforeId);
    assert.match(await after.locator('[data-column-key=price] input').inputValue(),/^13[., ]?000$/);
+   await after.locator('[data-column-key=price]').dblclick();
+   assert.equal(await after.locator('[data-column-key=price] input').inputValue(),'6500*2','Quick grid retains exact formula');
+   await page.evaluate(()=>document.activeElement?.blur());
    await setCell(after,'name','Khung mẫu mới');await saveGrid(rateGrid);
    await page.goto(quickUrl);
    await enterCatalog(page,role);
    await page.getByRole('dialog',{name:'Danh mục hạng mục con'}).getByRole('row').filter({hasText:'Khung mẫu mới'}).getByText(/13[., ]?000/).waitFor();
+   await page.getByRole('dialog',{name:'Danh mục hạng mục con'}).getByRole('button',{name:'Sửa Khung mẫu mới'}).click();
+   const reopened=page.getByRole('dialog',{name:'Danh mục hạng mục con'}).getByLabel('Đơn giá hiện hành (đ)');
+   await reopened.focus();assert.equal(await reopened.inputValue(),'6500*2','Quick Edit formula persists into catalog after page reload');
+   await page.getByRole('dialog',{name:'Danh mục hạng mục con'}).getByRole('button',{name:'Hủy',exact:true}).click();
    console.log('PASS quick name + formula price atomic save, stable catalog ID, original catalog reflects edits');
 
 
@@ -210,6 +222,7 @@ try{
    // Clear the catalog price on a renamed row backed by a legacy price:
    // null must not fall through to the old 9,600VND.
    await registered.getByRole('button',{name:'Sửa Giá mới mẫu'}).click();
+   await catalogPanel.getByLabel('Đơn giá hiện hành (đ)').focus();
    assert.equal(await catalogPanel.getByLabel('Đơn giá hiện hành (đ)').inputValue(),'9600');
    await catalogPanel.getByLabel('Đơn giá hiện hành (đ)').fill('');
    await catalogPanel.getByRole('button',{name:'Lưu',exact:true}).click();
