@@ -2313,7 +2313,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                       {!structureReadOnly&&<button type="button" data-hnl-room-delete-primary={catName} aria-label={'Xóa hạng mục chính '+catName}
                         disabled={Boolean(categoryDeleteBlockReason(catName))} title={categoryDeleteBlockReason(catName)||'Xóa hạng mục chính trong căn/phòng'}
                         onClick={()=>void handleDeleteCategory(catName)}
-                        className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-not-allowed">
+                        className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-not-allowed">
                         <Trash2 className="w-4 h-4" />
                       </button>}
                       </div>
@@ -2567,7 +2567,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setDeletingSubItemId(item.id)}
-                                className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer shrink-0"
+                                className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer shrink-0"
                                 title="Xóa hạng mục này"
                               >
                                 <Trash2 className="w-4 h-4" />

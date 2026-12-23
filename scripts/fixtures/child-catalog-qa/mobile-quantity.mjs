@@ -41,6 +41,19 @@ try{
   assert.ok(before.input.x+before.input.w<=before.unit.x+1,'Unit follows input');
   assert.ok(!before.overflow,'No horizontal overflow');
   assert.ok(before.input.w>=50,'Usable quantity input even on narrow phone');
+  const mainInput=page.locator('[data-hnl-main-quantity-row=true] [data-hnl-quantity-input-wrap=true] input').first();
+  const mainBounds=await mainInput.boundingBox();
+  assert.ok(mainBounds&&Math.abs(mainBounds.height-before.input.h)<=1,'Main and child quantity inputs have same height');
+  const qtyLabel=stage.locator('[data-hnl-subitem-editable-quantity] > span:first-child').first();
+  const qtyLabelBounds=await qtyLabel.boundingBox();
+  assert.ok(qtyLabelBounds&&Math.abs(qtyLabelBounds.y+qtyLabelBounds.height/2-cy(before.input))<=2,'Child quantity label centered on control');
+  assert.match(await page.locator('[data-hnl-room-delete-primary]').first().getAttribute('class'),/text-rose-500/);
+  assert.match(await stage.getByTitle('Xóa hạng mục này',{exact:true}).getAttribute('class'),/text-rose-500/);
+  if(!touch&&width>=1280){
+    const nameBounds=await picker.boundingBox(),teamBounds=await team.boundingBox();
+    assert.ok(nameBounds&&teamBounds&&Math.abs(nameBounds.x-before.input.x)<=2&&Math.abs(teamBounds.x-before.input.x)<=2,'Child name, quantity and team inputs vertically aligned');
+  }
+  console.log('PASS same main/child input height, aligned labels and red trash '+width+'px '+JSON.stringify({main:mainBounds.height,child:before.input.h}));
   if(touch){
    assert.ok(before.help.w>0&&Math.abs(cy(before.input)-cy(before.help))<=2,'Help remains on first row');
    assert.ok(before.unit.x+before.unit.w<=before.help.x+1,'Help follows unit');
