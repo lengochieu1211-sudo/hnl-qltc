@@ -1069,7 +1069,11 @@ details[open] > summary.hnl-native-disclosure::after { transform: rotate(180deg)
   [data-hnl-sub-quantity-group="true"] [data-hnl-sub-unit-spacing="true"] > label { display: contents; }
   [data-hnl-sub-unit-spacing="true"] > label > span { grid-column: 1; grid-row: 1; }
   [data-hnl-sub-unit-spacing="true"] > label > select[data-hnl-sub-count-unit="true"] { grid-row: 1; }
-  [data-hnl-subitem-editable-quantity] > [data-hnl-quantity-calculator] > [data-hnl-quantity-input-wrap] > input,
+  [data-hnl-subitem-editable-quantity] > [data-hnl-quantity-calculator] > [data-hnl-quantity-input-wrap] > input {
+    height: var(--hnl-room-quantity-control-height, 26px);
+    min-height: var(--hnl-room-quantity-control-height, 26px);
+    box-sizing: border-box;
+  }
   [data-hnl-sub-unit-spacing="true"] > label > select[data-hnl-sub-count-unit="true"] {
     height: 30px;
     min-height: 30px;

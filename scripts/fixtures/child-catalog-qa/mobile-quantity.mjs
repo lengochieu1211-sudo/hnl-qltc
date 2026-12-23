@@ -44,6 +44,7 @@ try{
   const mainInput=page.locator('[data-hnl-main-quantity-row=true] [data-hnl-quantity-input-wrap=true] input').first();
   const mainBounds=await mainInput.boundingBox();
   assert.ok(mainBounds&&Math.abs(mainBounds.height-before.input.h)<=1,'Main and child quantity inputs have same height');
+  assert.ok(Math.abs(mainBounds.height-(touch?26:30))<=1,'Main/child quantity height matches PROD at '+width+'px');
   const qtyLabel=stage.locator('[data-hnl-subitem-editable-quantity] > span:first-child').first();
   const qtyLabelBounds=await qtyLabel.boundingBox();
   assert.ok(qtyLabelBounds&&Math.abs(qtyLabelBounds.y+qtyLabelBounds.height/2-cy(before.input))<=2,'Child quantity label centered on control');

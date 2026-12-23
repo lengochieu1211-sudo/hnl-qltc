@@ -183,6 +183,13 @@
 [data-hnl-room-work-categories="true"] {
   --hnl-room-quantity-control-height: 30px;
 }
+/* Match the measured PROD room calculator: compact touch inputs are 26px;
+   fine-pointer desktop retains the existing 30px control. */
+@media (max-width: 1023px) and (pointer: coarse) {
+  [data-hnl-room-work-categories="true"] {
+    --hnl-room-quantity-control-height: 26px;
+  }
+}
 [data-hnl-room-work-categories="true"] :is([data-hnl-main-quantity-row],[data-hnl-subitem-editable-quantity]) [data-hnl-quantity-input-wrap] > input {
   box-sizing: border-box;
   height: var(--hnl-room-quantity-control-height);
