@@ -68,6 +68,7 @@ namespace QLTCAnPhu
         private bool railToolbarActive, railToolbarBusy, railWebActive;
         private int railLeft, railHeight, railSmokeStep, railRightGutter;
         private int railScrollbarAttempts;
+        private int railInvalidSamples, railTransientSamples, railFallbackTransitions, railSmokeFallbackBaseline, railSmokeTransientBaseline;
         private int railSmokeLocalScanCompleted;
         private string railSmokeLocalScanError;
         private Size railSmokeOriginalSize;
@@ -1074,9 +1075,8 @@ namespace QLTCAnPhu
         private void ApplyRailColor()
         {
             if (!railToolbarActive || railBackground.IsEmpty) return;
-            toolbarPanel.BackColor = railBackground;
-            navPanel.BackColor = railBackground;
-            toolbarPanel.Invalidate();
+            if (toolbarPanel.BackColor != railBackground) toolbarPanel.BackColor = railBackground;
+            if (navPanel.BackColor != railBackground) navPanel.BackColor = railBackground;
         }
 
         private void ClearRailToolbarClip()
@@ -1182,7 +1182,9 @@ namespace QLTCAnPhu
             contentHost.SuspendLayout();
             try
             {
+                if (!enabled && railToolbarActive) railFallbackTransitions++;
                 railToolbarActive = enabled;
+                railInvalidSamples = 0;
                 railLeft = left; railHeight = height;
                 if (enabled)
                 {
@@ -1218,30 +1220,39 @@ namespace QLTCAnPhu
                 embeddedRuntime == null || !embeddedRuntime.IsReady) return;
             int height = RailToolbarHeight();
             railToolbarBusy = true;
-            embeddedRuntime.MeasureRailToolbar(height, delegate(string result)
+            embeddedRuntime.MeasureRailToolbar(height, railToolbarActive && railInvalidSamples < 3, delegate(string result)
             {
                 railToolbarBusy = false;
                 if (IsDisposed || !railWebActive) return;
+                if (result == "RAIL_RETRY" && railToolbarActive) {
+                    railInvalidSamples++;
+                    railTransientSamples++;
+                    return; // retain native parent, HWND clip and WebView viewport during a transient tab/layout frame
+                }
                 string[] fields = (result ?? "").Split('|');
                 int left, cssHeight, railTop, contentLeft, rgb, shellLeft, seamWidth, backdropRgb, gutter;
                 if (fields.Length < 12 || fields[0] != "RAIL_OK" || !int.TryParse(fields[1], out left) ||
                     !int.TryParse(fields[2], out cssHeight) || !int.TryParse(fields[3], out railTop) ||
                     !int.TryParse(fields[4], out contentLeft) || !int.TryParse(fields[5], out rgb) ||
                     !int.TryParse(fields[7], out shellLeft) || !int.TryParse(fields[8], out seamWidth) || !int.TryParse(fields[9], out backdropRgb) || backdropRgb < 0 || backdropRgb > 0xffffff || !int.TryParse(fields[10], out gutter) || gutter < 0 || gutter > RailPixels(96) ||
-                    cssHeight != height || railTop != 0 || contentLeft > shellLeft || rgb < 0 || rgb > 0xffffff ||
+                    cssHeight != height || railTop != 0 || contentLeft > shellLeft + 1 || rgb < 0 || rgb > 0xffffff ||
                     seamWidth < 1 || seamWidth > 8 || left != shellLeft + seamWidth)
                 {
                     SetRailToolbarLayout(false, 0, 0);
                     return;
                 }
-                railBackground = Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
-                railBackdrop = Color.FromArgb(255, (backdropRgb >> 16) & 255, (backdropRgb >> 8) & 255, backdropRgb & 255);
+                railInvalidSamples = 0;
+                Color nextBackground = Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
+                Color nextBackdrop = Color.FromArgb(255, (backdropRgb >> 16) & 255, (backdropRgb >> 8) & 255, backdropRgb & 255);
+                bool backdropChanged = railBackdrop != nextBackdrop;
+                railBackground = nextBackground;
+                railBackdrop = nextBackdrop;
                 bool gutterChanged = railRightGutter != gutter;
                 railRightGutter = gutter;
                 SetRailToolbarLayout(true, left, height);
                 if (gutterChanged) PositionToolbarActions();
                 ApplyRailColor();
-                UpdateRailToolbarClip();
+                if (backdropChanged || railClipSignature.Length == 0) UpdateRailToolbarClip();
                 if (railSmokeRequested && !railSmokeFinished && railToolbarActive)
                     VerifyRailToolbarSmoke(fields);
             });
@@ -1373,9 +1384,25 @@ namespace QLTCAnPhu
                         Size=railSmokeOriginalSize;railSmokeStep=11;return;
                     }
                     AssertNativeToolbarButtons("LOCAL_SCAN_RESTORED");
+                    if(railSmokeStep==11){
+                        railSmokeFallbackBaseline=railFallbackTransitions;railSmokeTransientBaseline=railTransientSamples;
+                        railSmokeStep=12;embeddedRuntime.SetRailFixtureTabScenario("dialog");return;
+                    }
+                    if(railSmokeStep==12){
+                        if(fields.Length<13||int.Parse(fields[12])<0)return;
+                        if(int.Parse(fields[12])<int.Parse(fields[2])||railFallbackTransitions!=railSmokeFallbackBaseline)
+                            throw new InvalidOperationException("SUBTAB_DIALOG_INSET_OR_FALLBACK");
+                        SaveRailFixtureSnapshot(marker,"toolbar-subtab-dialog.png");
+                        railSmokeStep=13;embeddedRuntime.SetRailFixtureTabScenario("transition");return;
+                    }
+                    if(railSmokeStep==13){
+                        if(railTransientSamples<=railSmokeTransientBaseline||fields.Length<13||int.Parse(fields[12])>=0)return;
+                        if(railFallbackTransitions!=railSmokeFallbackBaseline)throw new InvalidOperationException("SUBTAB_TRANSIENT_WHITE_BAND");
+                        SaveRailFixtureSnapshot(marker,"toolbar-subtab-restored.png");
+                    }
                     railSmokeFinished = true;
                     WriteWebViewSmokeMarker("READY|" + Program.GetReleaseTag() +
-                        "|RAIL_LAYOUT_OK|BUTTONS_OK|HIT_OK|COMPACT_OK|MENU_OK|SEAM_ZOOM_OK|DOM_PIXELS_OK|TRANSPARENT_PIXELS_OK|ROUNDED_GROUP_OK|SCROLLBAR_GAP_OK|SCROLLBAR_CLICK_OK|LOCAL_SCAN_MENU_OK|LOCAL_SCAN_HOME_OK|LOCAL_SCAN_RESIZE_OK|GAP="+clearGap+"|GUTTER="+gutter+"|CSS=" + fields[2] + "|RAIL=" + fields[3]);
+                        "|RAIL_LAYOUT_OK|BUTTONS_OK|HIT_OK|COMPACT_OK|MENU_OK|SEAM_ZOOM_OK|DOM_PIXELS_OK|TRANSPARENT_PIXELS_OK|ROUNDED_GROUP_OK|SCROLLBAR_GAP_OK|SCROLLBAR_CLICK_OK|LOCAL_SCAN_MENU_OK|LOCAL_SCAN_HOME_OK|LOCAL_SCAN_RESIZE_OK|TAB_STABLE_OK|GAP="+clearGap+"|GUTTER="+gutter+"|CSS=" + fields[2] + "|RAIL=" + fields[3]);
                     embeddedRuntime.AllowCiRuntimeProbe();
                 }
             }
@@ -3071,12 +3098,20 @@ namespace QLTCAnPhu
             webViewType.GetProperty("ZoomFactor").SetValue(webView, zoom, null);
         }
 
+        internal void SetRailFixtureTabScenario(string scenario)
+        {
+            if(coreWebView2==null||ReadStringProperty(coreWebView2, "Source")!="about:blank"||string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HNL_QLTC_WEBVIEW2_PROBE_FILE")))return;
+            string js = scenario=="dialog" ? @"(function(){var html=document.documentElement;html.setAttribute('data-hnl-pc-workspace-pro','gemini');var style=document.createElement('style');style.id='hnl-rail-fixture-modern';style.textContent='html[data-hnl-pc-workspace-pro=gemini] [data-hnl-app-shell=true]{border-left:0!important}';document.head.appendChild(style);var d=document.createElement('div');d.id='hnl-rail-synthetic-dialog';d.className='fixed inset-0';d.setAttribute('role','dialog');d.setAttribute('aria-modal','true');d.style.cssText='position:fixed;inset:0;z-index:100;background:transparent';var button=document.createElement('button');button.textContent='Đóng tab con';button.style.cssText='position:absolute;right:12px;top:4px';d.appendChild(button);document.body.appendChild(d);})()" :
+                @"(function(){var d=document.getElementById('hnl-rail-synthetic-dialog');if(d)d.remove();var rail=document.querySelector('[data-hnl-nav-surface=desktop]');if(!rail)return;var old=rail.style.width;rail.style.width='78px';setTimeout(function(){rail.style.width=old;},550);})()";
+            coreWebView2.GetType().GetMethod("ExecuteScriptAsync",new[]{typeof(string)}).Invoke(coreWebView2,new object[]{js});
+        }
+
         internal void ResetRailFixtureScroll() {
             if(coreWebView2!=null&&!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HNL_QLTC_WEBVIEW2_PROBE_FILE")))
                 coreWebView2.GetType().GetMethod("ExecuteScriptAsync",new[]{typeof(string)}).Invoke(coreWebView2,new object[]{"window.scrollTo(0,0);"});
         }
 
-        internal void MeasureRailToolbar(int nativeHeight, Action<string> completed)
+        internal void MeasureRailToolbar(int nativeHeight, bool retainLayout, Action<string> completed)
         {
             try
             {
@@ -3091,15 +3126,16 @@ namespace QLTCAnPhu
                     uri.Scheme == "https" &&
                     (uri.Host == "hnl-qltc-dev.web.app" || uri.Host == "hnl-qltc-dev.firebaseapp.com") &&
                     uri.Port == 443;
-                if (!trusted && !fixture) { completed(null); return; }
+                if (!trusted && !fixture) { completed("INACTIVE"); return; }
                 MethodInfo execute = core.GetType().GetMethod("ExecuteScriptAsync", new[] { typeof(string) });
-                if (execute == null) { completed(null); return; }
+                if (execute == null) { completed(retainLayout ? "RAIL_RETRY" : null); return; }
                 string script = @"(function(){
                   var fixture=" + (fixture ? "true" : "false") + @";
                   var nativeHeight=" + nativeHeight.ToString(System.Globalization.CultureInfo.InvariantCulture) + @";
+                  var retainLayout=" + (retainLayout ? "true" : "false") + @";
                   if(window.top!==window || (!fixture && (location.origin!=='https://hnl-qltc-dev.web.app' &&
                     location.origin!=='https://hnl-qltc-dev.firebaseapp.com'))) return 'INACTIVE';
-                  if(!document.body || !document.documentElement) return 'INACTIVE';
+                  if(!document.body || !document.documentElement) return retainLayout?'RAIL_RETRY':'INACTIVE';
                   if(fixture && location.href==='about:blank' && !document.getElementById('hnl-synthetic-rail')){
                     var f=document.createElement('div');f.id='hnl-synthetic-rail';
                     f.setAttribute('data-hnl-desktop-native','true');
@@ -3117,36 +3153,35 @@ namespace QLTCAnPhu
                     document.body.style.margin='0';document.body.appendChild(f);
                   }
                   var html=document.documentElement;
-                  var cleanup=function(){html.removeAttribute('data-hnl-native-rail-toolbar');html.style.removeProperty('--hnl-native-rail-top');};
+                  var cleanup=function(){html.removeAttribute('data-hnl-native-rail-toolbar');html.style.removeProperty('--hnl-native-rail-top');html.style.removeProperty('--hnl-native-rail-seam');};
+                  var inactive=function(){if(retainLayout)return 'RAIL_RETRY';cleanup();return 'INACTIVE';};
                   var root=document.querySelector('[data-hnl-desktop-native=true]');
                   var rail=document.querySelector('[data-hnl-nav-surface=desktop]');
                   var shell=root && root.querySelector('[data-hnl-app-shell=true]');
-                  if(!root || !rail || !shell){cleanup();return 'INACTIVE';}
-                  // A full-screen web dialog may depend on the original viewport. Keep the
-                  // native bar in the classic separate row while it is open rather than
-                  // overlaying any dialog controls or resizing a business form from beneath it.
-                  var blocking=Array.prototype.some.call(document.querySelectorAll('[role=dialog],[aria-modal=true],.fixed.inset-0,.fixed.inset-y-0'),function(el){
-                    if(el===rail || rail.contains(el)) return false;
-                    var b=el.getBoundingClientRect(), st=getComputedStyle(el);
-                    return b.width>120 && b.height>80 && b.top<Math.max(60,nativeHeight) && b.right>84 &&
-                      st.display!=='none' && st.visibility!=='hidden' && st.opacity!=='0';
-                  });
-                  if(blocking){cleanup();return 'INACTIVE';}
+                  if(!root || !rail || !shell)return inactive();
+                  // Keep the clipped toolbar and viewport stable when a trusted app opens
+                  // sub-tabs, dialogs and sheets. Reserve the native top inset in overlays
+                  // instead of switching the entire WinForms row back to a white band.
                   var dpr=window.devicePixelRatio||1;
                   var b=rail.getBoundingClientRect();
                   if(!isFinite(dpr) || Math.abs(b.top)>1 || Math.abs(b.left)>1 || b.width<20 || b.width>240 || b.height<100){
-                    cleanup();return 'INACTIVE';
+                    return inactive();
                   }
                   var offset=nativeHeight/dpr;
                   var style=document.getElementById('hnl-native-rail-toolbar-style');
                   if(!style){
                     style=document.createElement('style');style.id='hnl-native-rail-toolbar-style';
                     style.textContent='html[data-hnl-native-rail-toolbar=true] [data-hnl-desktop-native=true] [data-hnl-app-shell=true]{padding-top:var(--hnl-native-rail-top)!important}'+
-                      'html[data-hnl-native-rail-toolbar=true] [data-hnl-global-header],html[data-hnl-native-rail-toolbar=true] [data-hnl-cross-module-return=true],html[data-hnl-native-rail-toolbar=true] [data-hnl-pc-home-actions=true]{top:var(--hnl-native-rail-top)!important}';
+                      'html[data-hnl-native-rail-toolbar=true] [data-hnl-global-header],html[data-hnl-native-rail-toolbar=true] [data-hnl-cross-module-return=true],html[data-hnl-native-rail-toolbar=true] [data-hnl-pc-home-actions=true]{top:var(--hnl-native-rail-top)!important}'+
+                      'html[data-hnl-native-rail-toolbar=true] .fixed.inset-0:not([data-hnl-nav-surface]),html[data-hnl-native-rail-toolbar=true] .fixed.inset-y-0:not([data-hnl-nav-surface]){top:var(--hnl-native-rail-top)!important;max-height:calc(100dvh - var(--hnl-native-rail-top))!important}'+
+                      'html[data-hnl-native-rail-toolbar=true] [data-hnl-settings-sheet]{top:max(5dvh,var(--hnl-native-rail-top))!important}'+
+                      'html[data-hnl-native-rail-toolbar=true][data-hnl-pc-workspace-pro=gemini] [data-hnl-desktop-native=true] [data-hnl-app-shell=true]{border-left:1px solid var(--hnl-native-rail-seam,#e2e8f0)!important}';
                     (document.head||html).appendChild(style);
                   }
-                  html.style.setProperty('--hnl-native-rail-top',offset+'px');
-                  html.setAttribute('data-hnl-native-rail-toolbar','true');
+                  var offsetValue=offset+'px', seamColor=getComputedStyle(rail).borderRightColor;
+                  if(html.style.getPropertyValue('--hnl-native-rail-top')!==offsetValue)html.style.setProperty('--hnl-native-rail-top',offsetValue);
+                  if(html.style.getPropertyValue('--hnl-native-rail-seam')!==seamColor)html.style.setProperty('--hnl-native-rail-seam',seamColor);
+                  if(html.getAttribute('data-hnl-native-rail-toolbar')!=='true')html.setAttribute('data-hnl-native-rail-toolbar','true');
                   // Fail closed when a remote CSP or changed DOM contract rejects the
                   // injected style. The native toolbar returns to the original separate row.
                   var actual=parseFloat(getComputedStyle(shell).paddingTop)||0;
@@ -3154,33 +3189,41 @@ namespace QLTCAnPhu
                   var header=root.querySelector('[data-hnl-global-header]');
                   if(Math.abs(actual-offset)>1 || Math.abs(finalRail.top)>1 ||
                     (fixture && (!header || Math.abs(header.getBoundingClientRect().top-offset)>1))){
-                    cleanup();return 'INACTIVE';
+                    return inactive();
                   }
+                  var uncovered=Array.prototype.some.call(document.querySelectorAll('[role=dialog][aria-modal=true]'),function(el){
+                    var st=getComputedStyle(el), rect=el.getBoundingClientRect();
+                    if(st.position!=='fixed'||st.display==='none'||st.visibility==='hidden'||rect.width<120||rect.height<80)return false;
+                    // The known full-height containers and Settings sheets are inset above.
+                    // If a future unknown fixed dialog would collide with the tools, fall back safely.
+                    return rect.top<offset-1 && rect.right>window.innerWidth-180/dpr;
+                  });
+                  if(uncovered)return inactive();
                   var rootBounds=root.getBoundingClientRect();
                   var contentLeft=Math.round((rootBounds.left+(parseFloat(getComputedStyle(root).paddingLeft)||0))*dpr);
                   var edge=Math.round(finalRail.right*dpr);
                   var bg=getComputedStyle(rail).backgroundColor.match(/^rgb\(\s*(\d+),\s*(\d+),\s*(\d+)\s*\)$/);
-                  if(!bg || contentLeft!==edge){cleanup();return 'INACTIVE';}
+                  if(!bg || Math.abs(contentLeft-edge)>1)return inactive();
                   var rgb=Number(bg[1])*65536+Number(bg[2])*256+Number(bg[3]);
                   var sb=shell.getBoundingClientRect(), st=getComputedStyle(shell);
                   var shellLeft=Math.round(sb.left*dpr);
                   var border=parseFloat(st.borderLeftWidth)||0;
                   // Preserve WebView's own border pixels, not a separately painted imitation.
                   var inner=Math.ceil((sb.left+border)*dpr-0.001), seamWidth=inner-shellLeft;
-                  if(shellLeft<edge || sb.top*dpr>0.5 || sb.bottom*dpr<nativeHeight+2 || st.borderLeftStyle!=='solid' || seamWidth<1 || seamWidth>8){cleanup();return 'INACTIVE';}
+                  if(shellLeft<edge-1 || sb.top*dpr>0.5 || sb.bottom*dpr<nativeHeight+2 || st.borderLeftStyle!=='solid' || seamWidth<1 || seamWidth>8)return inactive();
                   var back=st.backgroundColor.match(/^rgb\(\s*(\d+),\s*(\d+),\s*(\d+)\s*\)$/)||getComputedStyle(root).backgroundColor.match(/^rgb\(\s*(\d+),\s*(\d+),\s*(\d+)\s*\)$/)||bg;
                   var backdrop=Number(back[1])*65536+Number(back[2])*256+Number(back[3]);
                   // Measure actual viewport gutter and any right-flush scrolling shell.
                   var gutter=Math.max(0,window.innerWidth-html.clientWidth);
                   [root,shell].forEach(function(el){var b=el.getBoundingClientRect(), c=getComputedStyle(el);if(Math.abs(b.right-window.innerWidth)<2&&el.scrollHeight>el.clientHeight&&/(auto|scroll)/.test(c.overflowY)){var w=el.offsetWidth-el.clientWidth-(parseFloat(c.borderLeftWidth)||0)-(parseFloat(c.borderRightWidth)||0);gutter=Math.max(gutter,w);}});
-                  return 'RAIL_OK|'+inner+'|'+Math.round(actual*dpr)+'|'+Math.round(finalRail.top*dpr)+'|'+contentLeft+'|'+rgb+'|'+dpr+'|'+shellLeft+'|'+seamWidth+'|'+backdrop+'|'+Math.ceil(gutter*dpr-0.001)+'|'+Math.round(window.scrollY||0);
+                  return 'RAIL_OK|'+inner+'|'+Math.round(actual*dpr)+'|'+Math.round(finalRail.top*dpr)+'|'+contentLeft+'|'+rgb+'|'+dpr+'|'+shellLeft+'|'+seamWidth+'|'+backdrop+'|'+Math.ceil(gutter*dpr-0.001)+'|'+Math.round(window.scrollY||0)+'|'+(fixture && document.getElementById('hnl-rail-synthetic-dialog')?Math.round(document.getElementById('hnl-rail-synthetic-dialog').getBoundingClientRect().top*dpr):-1);
                 })()";
                 var task = execute.Invoke(core, new object[] { script }) as System.Threading.Tasks.Task<string>;
-                if (task == null) { completed(null); return; }
+                if (task == null) { completed(retainLayout ? "RAIL_RETRY" : null); return; }
                 task.ContinueWith(delegate(System.Threading.Tasks.Task<string> t)
                 {
                     string result = t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion
-                        ? (t.Result ?? "").Trim('"') : null;
+                        ? (t.Result ?? "").Trim('"') : (retainLayout ? "RAIL_RETRY" : null);
                     try
                     {
                         if (!host.IsDisposed && host.IsHandleCreated)
@@ -3189,7 +3232,7 @@ namespace QLTCAnPhu
                     catch { }
                 });
             }
-            catch { completed(null); }
+            catch { completed(retainLayout ? "RAIL_RETRY" : null); }
         }
 
         internal void RequestSafeReload(Action<bool> completed)
