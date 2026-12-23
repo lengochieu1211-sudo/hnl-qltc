@@ -1,0 +1,96 @@
+name: HNL DEV deep navigation audit (isolated, NO DEPLOY)
+on:
+  push:
+    branches: ['audit/deep-tab-navigation-20261223']
+    paths:
+      - '.github/workflows/hnl-deep-tab-navigation-audit-20261223.yml'
+      - 'scripts/deep-tab-navigation-browser.mjs'
+permissions:
+  contents: read
+jobs:
+  browser-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [integrated, warehouse, crew, floor, photo, report]
+    env:
+      DEV_AUTO_TEST_ENV: isolated-emulator
+      VITE_APP_ENV: DEV
+      VITE_RUNTIME_BACKEND: firebase-only
+      VITE_USE_FIREBASE_EMULATORS: 'true'
+      VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+      VITE_FIREBASE_EMULATOR_HOST: 127.0.0.1
+      VITE_BINARY_STORAGE_PROVIDER: firebase-storage
+      VITE_HNL_AI_ENABLED: 'false'
+      VITE_ENABLE_LEGACY_DRIVE_WRITE: 'false'
+      VITE_ENABLE_LEGACY_LOCAL_BUSINESS_CACHE_WRITE: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Confirm source identical to DEV release
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = ecbc4df33f3965e6a6e1c96521fa7d0cd3f7b8c1
+          test "$(git rev-parse HEAD^^{tree})" = 81be7f8d5402bfdc17a4bdcd8c781b857de4e227
+          git diff --exit-code HEAD^ HEAD -- src desktop-wrapper firestore.rules storage.rules firebase.json package.json package-lock.json .firebaserc
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - name: Install isolated Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/hnl-playwright" --no-save --package-lock=false playwright@1.56.1
+          if [ ! -e node_modules/playwright ]; then ln -s "$RUNNER_TEMP/hnl-playwright/node_modules/playwright" node_modules/playwright; fi
+          "$RUNNER_TEMP/hnl-playwright/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Test exact actual modules and nested journeys
+        shell: bash
+        run: |
+          set +e
+          failed=0
+          runcheck() { echo "CHECK: $*"; "$@"; rc=$?; echo "RESULT $rc: $*"; if [ "$rc" -ne 0 ]; then failed=1; fi; }
+          case "${{ matrix.suite }}" in
+            integrated)
+              runcheck npx --yes firebase-tools@13.35.1 emulators:exec --config firebase.rules-ci.json --only auth,firestore --project demo-hnl-qltc-dev "node scripts/deep-tab-navigation-browser.mjs"
+              ;;
+            warehouse)
+              runcheck node scripts/warehouse-catalog-browser-golden.mjs
+              runcheck node scripts/warehouse-voucher-browser-golden.mjs
+              runcheck node scripts/material-norm-form-browser-golden.mjs
+              runcheck node scripts/warehouse-quick-voucher-browser.mjs
+              ;;
+            crew)
+              runcheck node scripts/team-subitem-detail-browser-golden.mjs
+              runcheck node scripts/operational-stt-browser.mjs
+              ;;
+            floor)
+              runcheck node scripts/structure-quick-view-browser.mjs
+              runcheck node scripts/room-category-order-browser.mjs
+              runcheck node scripts/operational-floor-categories-browser.mjs
+              runcheck node scripts/completed-room-category-browser.mjs
+              runcheck node scripts/calibration-window-browser.mjs
+              runcheck node scripts/highlight-redraw-browser.mjs
+              ;;
+            photo)
+              runcheck npx --yes firebase-tools@13.35.1 emulators:exec --only auth,firestore,storage --project demo-hnl-qltc-dev "node scripts/project-photo-library-browser.mjs"
+              runcheck node scripts/image-viewer-fit-browser.mjs
+              ;;
+            report)
+              runcheck node scripts/room-report-browser-golden.mjs
+              runcheck node scripts/crew-report-export-browser-golden.mjs
+              runcheck node scripts/user-guide-browser-golden.mjs
+              ;;
+          esac
+          exit "$failed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: HNL-deep-tab-audit-${{ matrix.suite }}-${{ github.run_id }}
+          path: runtime-evidence/
