@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}:{})});
+try {
+ const ctx=await browser.newContext({viewport:{width:1280,height:850}});
+ await ctx.route('**/*',r=>/^http:\/\/127\.0\.0\.1:(4814|4815)\//.test(r.request().url())?r.continue():r.abort());
+ const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>{errors.push(d.message());d.dismiss();});
+ await page.goto('http://127.0.0.1:4815/.catalog-ui-test/?preset-room=1');
+ const selectors=page.locator('[data-hnl-room-catalog-choice]');
+ await selectors.first().waitFor();
+ assert.equal(await selectors.count(),2);
+ // Cancel before saving may not register the default stages.
+ await page.locator('[data-test-read-preset]').evaluate(el=>el.click());
+ await page.waitForFunction(()=>document.body.dataset.presetCatalog!==undefined);
+ assert.deepEqual(JSON.parse(await page.locator('body').getAttribute('data-preset-catalog')),[]);
+ await page.locator('button[type=submit]').click();
+ await page.waitForFunction(()=>!!document.body.dataset.saved,{},{timeout:30000});
+ const initial=JSON.parse(await page.locator('body').getAttribute('data-saved'));
+ assert.equal(initial.subItems.length,2);
+ assert.ok(initial.subItems.every(s=>s.childCatalogId&&s.volumeUnit==='m²'));
+ const keys=initial.subItems.map(s=>s.childCatalogId).sort();
+ await page.locator('[data-test-read-preset]').click();
+ await page.waitForFunction(()=>JSON.parse(document.body.dataset.presetCatalog).length===2);
+ const catalog=JSON.parse(await page.locator('body').getAttribute('data-preset-catalog'));
+ assert.deepEqual(catalog.map(c=>c.id).sort(),keys);
+ await page.locator('body').evaluate(el=>delete el.dataset.saved);
+ await page.locator('[data-test-open-preset]').click();
+ await selectors.first().waitFor();
+ await page.waitForFunction(()=>Array.from(document.querySelectorAll('[data-hnl-room-catalog-choice]')).every(x=>x.value.startsWith('id:')));
+ await page.locator('button[type=submit]').click();
+ await page.waitForFunction(()=>!!document.body.dataset.saved,{},{timeout:30000});
+ const next=JSON.parse(await page.locator('body').getAttribute('data-saved'));
+ assert.deepEqual(next.subItems.map(s=>s.childCatalogId).sort(),keys);
+ assert.ok(next.subItems.every(s=>!initial.subItems.some(old=>old.id===s.id)));
+ await page.locator('[data-test-read-preset]').click();
+ await page.waitForTimeout(300);
+ assert.equal(JSON.parse(await page.locator('body').getAttribute('data-preset-catalog')).length,2);
+ assert.deepEqual(errors,[]);console.log('PASS mounted room templates: no write before save, two metadata docs, reuse stable IDs, independent room stage IDs');
+ await ctx.close();
+}finally{await browser.close();}

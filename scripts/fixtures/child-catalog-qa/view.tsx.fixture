@@ -48,6 +48,16 @@ try {
  function R(){const [room,setRoom]=React.useState(()=>JSON.parse(sessionStorage.getItem(storageKey)||JSON.stringify(seed)));
  return <FloorPlanDefectTab projectId="p-catalog" isActive roleResolved userRole="ADMIN" quickEditEnabled floorPlans={[floor]} structureConfig={{enabled:false,label:'Khu',groups:[],defaultGroupId:''}} roomProgressList={empty?[room,sourceRoom]:[room]} defects={[]} workVolumes={[{...main,floorId:'F1'} as any]} onAddFloorPlan={noop} onUpdateFloorPlan={noop} onAddDefect={noop} onUpdateDefectStatus={noop} onDeleteDefect={noop} onSaveRoomProgress={noop} onDeleteRoomProgress={noop} onBatchSaveRooms={rows=>{if(rows.length!==1)throw Error('Unexpected room count');sessionStorage.setItem(storageKey,JSON.stringify(rows[0]));setRoom(rows[0]);}}/>;}
  createRoot(document.getElementById('root')!).render(<R/>);
+ } else if(new URL(location.href).searchParams.has('preset-room')){
+ const {readProjectChildCatalog}=await import('../src/lib/projectChildCatalogStore');
+ const preset={...main,id:'PRESET_PARENT',workCategoryId:'PRESET_PARENT',title:'Trần thạch cao khung nổi tấm chuẩn',floorId:'F1'};
+ function PresetHarness(){
+  const [open,setOpen]=React.useState(true);
+  return <><button data-test-read-preset onClick={async()=>{document.body.dataset.presetCatalog=JSON.stringify(await readProjectChildCatalog('p-catalog','owner','PRESET_PARENT'));}}>Đọc danh mục</button>
+   <button data-test-open-preset onClick={()=>setOpen(true)}>Mở căn mới</button>
+   {open&&<RoomHighlightModal isOpen roomItem={null} onClose={()=>setOpen(false)} catalogProjectId="p-catalog" floorId="F1" floorName="Tầng 1" workVolumes={[preset as any]} childSuggestionRooms={[]} onSaveRoom={payload=>{document.body.dataset.saved=JSON.stringify(payload);}}/>}</>;
+ }
+ createRoot(document.getElementById('root')!).render(<PresetHarness/>);
  } else if(picked){
  const room:any={id:picked,floorId:'F1',floorName:'Tầng 1',roomName:'Căn '+picked,workCategory:'Mẫu nhóm khung',
    workCategoryId:'PARENT',workVolume:10,categoryVolumes:{'Mẫu nhóm khung':10},volumeUnit:'m²',

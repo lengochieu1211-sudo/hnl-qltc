@@ -12,11 +12,13 @@ export type CurrentProjectChildRow={
   billingKey?:string;
 };
 
-type StageSource={room:RoomProgressItem;stage:RoomSubItem;ref?:string};
+type StageSource={room:RoomProgressItem;stage:RoomSubItem;ref?:string;effectiveUnit:string};
+export const isInheritedChildUnit=(unit?:string)=>!String(unit??"").trim()||/^theo\s+(hạng mục\s+)?chính$/iu.test(String(unit).trim());
 export function prepareCurrentProjectChildSources(rooms:RoomProgressItem[],volumes:WorkVolume[],floors:FloorPlan[]){
  const activeRooms=rooms.filter(isActiveRecord);
  const rawRates=getProjectTeamRateItems(activeRooms,volumes,floors);
  const parentsByStage=new Map<string,Set<string>>();
+ const unitsByStage=new Map<string,Set<string>>();
  const knownParents=new Set<string>();
  const volumeIds=new Map<string,Set<string>>();
  for(const item of volumes.filter(isActiveRecord)){
@@ -27,6 +29,10 @@ export function prepareCurrentProjectChildSources(rooms:RoomProgressItem[],volum
    if(!x.stageRef||!x.workCategoryId||x.workCategoryId.startsWith('legacy-'))continue;
    const ids=parentsByStage.get(x.stageRef)??new Set<string>();
    ids.add(x.workCategoryId);parentsByStage.set(x.stageRef,ids);
+   const k=JSON.stringify([x.stageRef,x.workCategoryId]);
+   const units=unitsByStage.get(k)??new Set<string>();
+   if(x.unit&&!isInheritedChildUnit(x.unit))units.add(normalizeUnit(x.unit));
+   unitsByStage.set(k,units);
  }
  const byParent=new Map<string,StageSource[]>();
  for(const room of activeRooms)for(const stage of room.subItems??[]){
@@ -35,7 +41,10 @@ export function prepareCurrentProjectChildSources(rooms:RoomProgressItem[],volum
    const referenced=explicit?volumeIds.get(explicit):ref?parentsByStage.get(ref):undefined;
    const parent=explicit&&(knownParents.has(explicit)||!referenced)?explicit:referenced?.size===1?[...referenced][0]:undefined;
    if(!parent)continue;
-   const list=byParent.get(parent)??[];list.push({room,stage,ref});byParent.set(parent,list);
+   const units=ref?unitsByStage.get(JSON.stringify([ref,parent])):undefined;
+   const inherited=isInheritedChildUnit(stage.volumeUnit);
+   const effectiveUnit=inherited ? (units?.size===1?[...units][0]:'') : normalizeUnit(stage.volumeUnit);
+   const list=byParent.get(parent)??[];list.push({room,stage,ref,effectiveUnit});byParent.set(parent,list);
  }
  const ratesByParent=new Map<string,EligibleTeamRateItem[]>();
  for(const item of collectTeamRateItems(rawRates)){
@@ -64,11 +73,9 @@ export function getCurrentProjectChildInventory(parentId:string,catalog:readonly
       list.add(item);byAlias.set(k,list);
     }
   }
-  for(const {room,stage,ref} of sources.byParent.get(parentId)??[]){
+  for(const {room,stage,ref,effectiveUnit:unit} of sources.byParent.get(parentId)??[]){
       const name=String(stage.name??'').trim().normalize('NFC').replace(/\s+/g,' ');
       if(!name)continue;
-      const rawUnit=String(stage.volumeUnit??'').trim();
-      const unit=rawUnit&& !/^theo (hạng mục )?chính$/iu.test(rawUnit)?(normalizeUnit(rawUnit)||rawUnit):'';
       const billingKey=teamRateKey(parentId,name,unit);
       const aliasCandidates=billingKey?byAlias.get(billingKey):undefined;
       const linked=stage.childCatalogId?byCatalog.get(stage.childCatalogId):undefined;

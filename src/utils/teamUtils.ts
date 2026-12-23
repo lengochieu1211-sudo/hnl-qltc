@@ -136,7 +136,7 @@ export function getProjectTeamRateItems(rooms: RoomProgressItem[], workVolumes: 
     getRoomTeamCategoryInputs(room, workVolumes, floorNames.get(room.floorId)).flatMap(({category,allSubItems})=>
       allSubItems.map(sub=>({
         workCategoryId:category.id, workCategoryName:category.name, name:sub.name,
-        unit:normalizeUnit(sub.volumeUnit)||normalizeUnit(category.unit),
+        unit:/^theo\s+(hạng mục\s+)?chính$/iu.test(String(sub.volumeUnit??'').trim()) ? normalizeUnit(category.unit) : normalizeUnit(sub.volumeUnit)||normalizeUnit(category.unit),
         stageRef:makeTeamRateStageRef(room.id,sub.id),
       }))));
 }

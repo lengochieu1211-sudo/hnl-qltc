@@ -19,3 +19,11 @@ const bad=[room('bad',NaN,'Đã hoàn thành'),room('bad2',7,'Chưa làm','Đạ
 const checked=compute([c,...bad]).get('id:c');assert.deepEqual([checked.assigned,checked.completed,checked.accepted,checked.excluded],[5,5,5,2]);assert.equal(checked.lines.length,2);
 assert.equal(compute([a],[child],[{...floor,deletedAt:1}]).get('id:c').assigned,0);assert.equal(compute([{...a,deletedAt:1}]).get('id:c').assigned,0);
 console.log('PASS child physical quantity, stable ID, approved alias, duplicate conflict, unknown unit, zero, invalid NT, role-independent progress and drilldown');
+
+const inheritedBlank=room('old1',7,'Đã hoàn thành','Đạt nghiệm thu',{childCatalogId:undefined,volumeUnit:''});
+const inheritedExplicit=room('old2',4,'Đang làm','Chưa nghiệm thu',{childCatalogId:undefined,volumeUnit:'Theo chính'});
+const inheritedBefore=JSON.stringify([inheritedBlank,inheritedExplicit]);
+const inherited=compute([inheritedBlank,inheritedExplicit]).get('id:c');
+assert.deepEqual([inherited.assigned,inherited.completed,inherited.accepted,inherited.inProgress,inherited.excluded],[11,7,7,4,0]);
+assert.equal(JSON.stringify([inheritedBlank,inheritedExplicit]),inheritedBefore);
+console.log('PASS inherited main unit without editing old stages');

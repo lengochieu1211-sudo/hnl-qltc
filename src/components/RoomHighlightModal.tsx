@@ -1,9 +1,10 @@
 import "../styles/childCatalogCompact.css";
 import { getCurrentRealFirebaseUser } from '../lib/firebase';
-import { readProjectChildCatalog, observeProjectChildDisplay, getProjectChildDisplayUid } from '../lib/projectChildCatalogStore';
+import { readProjectChildCatalog, observeProjectChildDisplay, getProjectChildDisplayUid, writeProjectChildCatalogQuickBatch } from '../lib/projectChildCatalogStore';
 import { createProjectChildDisplayResolver } from '../utils/projectChildDisplay';
 import { linkStageToCatalog, type ProjectChildCatalogItem } from '../utils/projectChildCatalog';
-import { getCurrentProjectChildInventory } from '../utils/projectChildCatalogInventory';
+import { getCurrentProjectChildInventory, isInheritedChildUnit } from '../utils/projectChildCatalogInventory';
+import { isNewRoomPreset, roomPresetChoices, planRoomPresetCatalogRegistration } from '../utils/roomPresetCatalog';
 import { teamRateKey } from '../utils/projectTeamRates';
 import React, { useState, useEffect } from 'react';
 import { FIREBASE_ONLY_RUNTIME } from '../config/runtimeArchitecture';
@@ -282,7 +283,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
   };
 
   const catalogUid=getProjectChildDisplayUid(catalogProjectId);
-  const catalogScope=JSON.stringify([catalogProjectId,catalogUid,roomItem?.id,isOpen,structureReadOnly]);
+  const catalogScope=JSON.stringify([catalogProjectId,catalogUid,roomItem?.id,isOpen,structureReadOnly,floorId]);
   const catalogScopeRef=React.useRef(catalogScope);catalogScopeRef.current=catalogScope;
   const pendingCatalog=React.useRef(new Set<string>());
   const [catalogByParent,setCatalogByParent]=useState<Record<string,{scope:string;rows:ProjectChildCatalogItem[];loading?:boolean;error?:boolean}>>({});
@@ -335,7 +336,8 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
   const resolveChildDisplay=(stage:RoomSubItem,categoryName:string)=>{
     const parent=eligibleCatalogParent(categoryName,stage.workCategoryId);
     const cached=parent?catalogByParent[parent]:undefined;
-    return (liveChildDisplayResolver??createProjectChildDisplayResolver(cached?.scope===catalogScope?cached.rows:[]))(stage,parent);
+    const sourceUnit=parent&&isInheritedChildUnit(stage.volumeUnit)?normalizeUnit(getRoomWorkCategoryUnit(parent,workVolumes,floorId)):stage.volumeUnit;
+    return (liveChildDisplayResolver??createProjectChildDisplayResolver(cached?.scope===catalogScope?cached.rows:[]))({...stage,volumeUnit:sourceUnit},parent);
   };
   const catalogSourceRooms=React.useMemo(()=>{
     const list=childSuggestionRooms??[];
@@ -354,6 +356,19 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     return choices;
   },[catalogByParent,catalogScope,catalogParentList,liveCatalogRows,catalogSourceRooms,workVolumes,catalogOffline]);
 
+  useEffect(()=>{
+    if(!isOpen||roomItem||structureReadOnly||roomDraftDirtyRef.current||!workCategory||!liveCatalogRows)return;
+    const parent=eligibleCatalogParent(workCategory);
+    if(!parent||!subItems.length||subItems.some(stage=>!/^sub-init-/.test(stage.id)))return;
+    const rows=getCurrentProjectChildInventory(parent,liveCatalogRows,catalogSourceRooms,workVolumes,[]).rows;
+    if(!rows.length||rows.some(x=>x.issue))return;
+    const choices=roomPresetChoices(rows,[],normalizeUnit(getRoomWorkCategoryUnit(workCategory,workVolumes,floorId)));
+    setSubItems(prev=>prev.length&&prev.every(stage=>/^sub-init-/.test(stage.id)&&!stage.childCatalogId)?choices.map((choice,i)=>({
+      id:createEntityId('sub-init-'+i),name:choice.name,category:workCategory,workCategoryId:parent,
+      ...(choice.childCatalogId?{childCatalogId:choice.childCatalogId}:{}),
+      volumeUnit:choice.unit,highlightVolumeMode:'manual',status:'Chưa làm',inspectionStatus:'Chưa nghiệm thu',targetDate:'',
+    })):prev);
+  },[liveCatalogRows,workCategory,isOpen,roomItem,structureReadOnly]);
   const [renamingCategory, setRenamingCategory] = useState<string | null>(null);
   const [renamingValue, setRenamingValue] = useState<string>('');
 
@@ -595,45 +610,40 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
   }, [roomItem, initialPos, initialRect, initialPoints, isOpen]);
 
   // Add preset sub-items without replacing the room's saved construction and acceptance history.
-  const handleApplyPreset = (catName: string) => {
+  const applyingPresetRef=React.useRef(false);
+  const handleApplyPreset = async (catName: string) => {
+    if(applyingPresetRef.current||structureReadOnly)return;
     const normalizedCategory = String(catName || '').trim();
     if (!normalizedCategory) return;
     catName = normalizedCategory;
-    setWorkCategory(catName);
-    setVolumeUnit(normalizeUnit(getRoomWorkCategoryUnit(catName, workVolumes, floorId) || volumeUnit || 'm²') || 'm²');
-    
-    // Find all material norms matching this category
-    const matchingNorms = materialNorms ? materialNorms.filter(norm => {
-      if (norm.workCategories && norm.workCategories.length > 0) {
-        return norm.workCategories.includes(catName);
+    const parent=eligibleCatalogParent(catName);
+    const scopeAtStart=catalogScope;
+    const mainUnit=normalizeUnit(getRoomWorkCategoryUnit(catName,workVolumes,floorId));
+    // Repeated clicks may not duplicate a category's child stages.
+    if(subItems.some(stage=>(stage.category||workCategory)===catName))return;
+    applyingPresetRef.current=true;
+    try{
+      let choices= getSubItemsForCategory(catName).map(name=>({name,unit:mainUnit,childCatalogId:undefined as string|undefined}));
+      if(parent&&catalogProjectId){
+        if(!catalogUid||catalogOffline)throw Error('Cần kết nối để kiểm tra danh mục trước khi thêm hạng mục chính.');
+        const catalog=await readProjectChildCatalog(catalogProjectId,catalogUid,parent);
+        if(catalogScopeRef.current!==scopeAtStart)return;
+        const inventory=getCurrentProjectChildInventory(parent,catalog,catalogSourceRooms,workVolumes,[]);
+        choices=roomPresetChoices(inventory.rows,getSubItemsForCategory(catName),mainUnit);
       }
-      return norm.workCategory === catName;
-    }) : [];
-
-    const names = getSubItemsForCategory(catName);
-    
-    // Short category prefix so sub-items are clearly distinguished when multiple categories exist in 1 room
-    const shortPrefix = catName
-      .replace('Trần Thạch Cao ', 'Trần ')
-      .replace('Vách Thạch Cao ', 'Vách ');
-
-    const newItems: RoomSubItem[] = names.map((name, idx) => {
-      const displaySubName = name.toLowerCase().startsWith('thi công') || name.toLowerCase().startsWith('sơn') || name.toLowerCase().startsWith('bả') ? name : `Thi công ${name}`;
-      return {
-        id: createEntityId(`sub-preset-${idx}`),
-        name: displaySubName,
-        category: catName,
-        highlightVolumeMode: 'manual',
-        status: 'Chưa làm',
-        inspectionStatus: 'Chưa nghiệm thu',
-        targetDate: '',
-        workVolume: undefined,
-        volumeUnit: normalizeUnit(getRoomWorkCategoryUnit(catName, workVolumes, floorId) || volumeUnit || 'm²') || 'm²',
-        assignedTeam: assignedTeam || '',
-      };
-    });
-
-    setSubItems(prev => [...prev, ...newItems]);
+      if(catalogScopeRef.current!==scopeAtStart)return;
+      setWorkCategory(catName);
+      setVolumeUnit(mainUnit||volumeUnit);
+      const newItems:RoomSubItem[]=choices.map((choice,idx)=>({
+        id:createEntityId('sub-preset-'+idx),
+        name:choice.name,category:catName,workCategoryId:parent,
+        ...(choice.childCatalogId?{childCatalogId:choice.childCatalogId}:{}),
+        highlightVolumeMode:'manual',status:'Chưa làm',inspectionStatus:'Chưa nghiệm thu',
+        targetDate:'',workVolume:undefined,volumeUnit:choice.unit,assignedTeam:assignedTeam||'',
+      }));
+      setSubItems(prev=>prev.some(stage=>(stage.category||workCategory)===catName)?prev:[...prev,...newItems]);
+    }catch(error){window.alert(error instanceof Error?error.message:'Không tải được danh mục.');return;}
+    finally{applyingPresetRef.current=false;}
     const existingVol = categoryVolumes[catName] !== undefined ? categoryVolumes[catName] : (Number(workVolume) || 0);
     setCategoryVolumes(prev => ({
       ...prev,
@@ -1652,6 +1662,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     };
 
     savingRoomRef.current = true;
+    let catalogSaved=false;
     try {
     if (structureReadOnly && roomItem) {
       const { categoryOrder: _unchangedCategoryOrder, childItemOrder: _unchangedChildOrder, ...roomWithoutCategoryOrder } = roomItem;
@@ -1682,13 +1693,34 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
         }),
       });
     } else {
+      if(catalogProjectId){
+        const candidates=finalSubItems.filter(stage=>isNewRoomPreset(stage,roomItem?.subItems??[])&&Boolean(stage.workCategoryId));
+        if(candidates.length){
+          if(!catalogUid||catalogOffline)throw Error('Cần kết nối để lưu mẫu hạng mục con mới vào danh mục chung. Các căn đã có hạng mục vẫn lưu như cũ.');
+          const scopeAtSave=catalogScope;
+          const parents=[...new Set<string>(candidates.map(stage=>String(stage.workCategoryId)))];
+          const replacements=new Map<string,RoomSubItem>();
+          for(const parent of parents){
+            const group=candidates.filter(stage=>stage.workCategoryId===parent);
+            const catalog=await readProjectChildCatalog(catalogProjectId,catalogUid,parent);
+            if(catalogScopeRef.current!==scopeAtSave)throw Error('Phiên hoặc dự án đã thay đổi.');
+            const mainUnit=normalizeUnit(getRoomWorkCategoryUnit(parent,workVolumes,floorId));
+            const inventory=getCurrentProjectChildInventory(parent,catalog,catalogSourceRooms,workVolumes,[]);
+            const plan=planRoomPresetCatalogRegistration(parent,group,catalog,mainUnit,()=>createEntityId('child'),inventory.rows);
+            for(let i=0;i<plan.additions.length;i+=3){await writeProjectChildCatalogQuickBatch(catalogProjectId,catalogUid,plan.additions.slice(i,i+3).map(next=>({next})));catalogSaved=true;}
+            if(catalogScopeRef.current!==scopeAtSave)throw Error('Phiên hoặc dự án đã thay đổi.');
+            plan.linked.forEach(stage=>replacements.set(stage.id,stage));
+          }
+          roomData.subItems=finalSubItems.map(stage=>replacements.get(stage.id)||stage);
+        }
+      }
       await onSaveRoom(roomData);
     }
 
     onClose();
     if (countStageAfterSave && roomItem && onStartCountOnMap) onStartCountOnMap(roomItem, countStageAfterSave);
     } catch (err) {
-      alert(`Không thể lưu tiến độ: ${err instanceof Error ? err.message : String(err)}. Dữ liệu chưa được ghi. Vui lòng tải lại và đối chiếu.`);
+      alert(`Không thể lưu tiến độ: ${err instanceof Error ? err.message : String(err)}. ${catalogSaved?'Danh mục con đã lưu, chưa xác minh lưu căn.':'Dữ liệu căn chưa được xác minh lưu.'} Vui lòng tải lại và đối chiếu.`);
     } finally {
       savingRoomRef.current = false;
     }
@@ -2374,7 +2406,8 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                       const hasSavedStage=Boolean(roomItem?.subItems?.some(row=>row.id===item.id));
                       const preserveStage=hasSavedStage||Number(item.workVolume??0)!==0||!!quantityDrafts['sub:'+item.id];
                       const useCatalogDropdown=Boolean(catalogParentId&&!structureReadOnly);
-                      const currentChoiceKey=catalogParentId?teamRateKey(catalogParentId,item.name,item.volumeUnit):undefined;
+                      const effectiveChoiceUnit=catalogParentId&&isInheritedChildUnit(item.volumeUnit)?normalizeUnit(getRoomWorkCategoryUnit(catalogParentId,workVolumes,floorId)):item.volumeUnit;
+                      const currentChoiceKey=catalogParentId?teamRateKey(catalogParentId,item.name,effectiveChoiceUnit):undefined;
                       const legacySelected=chosenLegacyUnits[item.id];
                       const fixedCatalogUnit=useCatalogDropdown||Boolean(item.childCatalogId||(legacySelected?.scope===catalogScope&&legacySelected?.key===currentChoiceKey));
                       const catalogState=catalogParentId?catalogByParent[catalogParentId]:undefined;
