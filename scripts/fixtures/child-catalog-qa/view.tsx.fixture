@@ -7,6 +7,8 @@ import {RoomHighlightModal} from '../src/components/RoomHighlightModal';
 import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {WorkVolumeTab} from '../src/components/WorkVolumeTab';
+import {SettingsAccordionCard} from '../src/components/SettingsAccordionCard';
+import {Settings2} from 'lucide-react';
 import '../src/index.css';
 import '../src/styles/desktopWorkspace.css';
 import '../src/styles/desktopWorkspaceDeep.css';
@@ -18,7 +20,15 @@ const viewer=new URL(location.href).searchParams.get('role')==='VIEWER';
 const noop=()=>{throw Error('Unexpected work-volume write');};
 const main={id:'PARENT',workCategoryId:'PARENT',title:'Mẫu nhóm khung',floor:'Tầng 1',category:'Vách',unit:'m²',planned:10,actual:0,unitPrice:0,status:'Chưa thi công'};
 const picked=new URL(location.href).searchParams.get('room');
-if(new URL(location.href).searchParams.has('catalog-restore')){
+if(new URL(location.href).searchParams.has('native-settings')){
+ document.documentElement.dataset.hnlPcWorkspace='modern';
+ document.documentElement.dataset.hnlPcWorkspacePro='gemini';
+ createRoot(document.getElementById('root')!).render(<main className="min-h-[1200px] px-8 pt-[320px]">
+  {['formatting-settings-card','image-quality-card','native-standard-sheet'].map((id,i)=><SettingsAccordionCard key={id} id={id} icon={Settings2} title={id} description="Kiểm tra bố cục popup Desktop">
+    {Array.from({length:i===0?3:30},(_,n)=><p className="py-2" key={n}>Dòng kiểm thử {n+1}</p>)}
+  </SettingsAccordionCard>)}
+ </main>);
+} else if(new URL(location.href).searchParams.has('catalog-restore')){
 const {restoreMissingChildCatalog,readChildCatalogBackup}=await import('../src/lib/projectChildCatalogStore');
 const project='p-catalog-restore',parent='master-1';
 const item={id:'restored-child',parentId:parent,name:'Tên mới',originName:'Tên gốc',unit:'m²',archived:false,revision:5};

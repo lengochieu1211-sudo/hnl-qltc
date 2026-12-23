@@ -732,6 +732,22 @@
     padding: 18px 24px 22px;
   }
 
+  /* Keep compact preference sheets centered below the native Windows toolbar,
+     even with the already-installed EXE's important top-inset style. */
+  html[data-hnl-native-rail-toolbar="true"][data-hnl-pc-workspace="modern"] body :is(
+    [data-hnl-settings-sheet="formatting-settings-card"],
+    [data-hnl-settings-sheet="image-quality-card"]
+  ) {
+    top: calc((100dvh + var(--hnl-native-rail-top, 0px)) / 2) !important;
+    max-height: calc(100dvh - var(--hnl-native-rail-top, 0px) - 48px);
+  }
+  html[data-hnl-native-rail-toolbar="true"][data-hnl-pc-workspace="modern"] :is(
+    [data-hnl-settings-sheet="formatting-settings-card"],
+    [data-hnl-settings-sheet="image-quality-card"]
+  ) [data-hnl-settings-sheet-scrollbody] {
+    max-height: calc(100dvh - var(--hnl-native-rail-top, 0px) - 140px);
+  }
+
   /* Both format groups use the same visual measure. The date presets fit
    * on one line at PC width, while number examples keep a comfortable width. */
   html[data-hnl-pc-workspace="modern"] [data-hnl-settings-sheet="formatting-settings-card"]

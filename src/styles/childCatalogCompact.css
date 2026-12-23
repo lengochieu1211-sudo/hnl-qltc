@@ -28,6 +28,17 @@
     max-height: calc(100dvh - 140px);
   }
   [data-hnl-settings-sheet-scrollbody="project-child-catalog"] > div { min-height: 0; }
+  /* Existing Windows rail toolbar injects top:max(5dvh,inset)!important for
+     every feature sheet. A translated center needs the center of the available
+     viewport instead; otherwise its top half is clipped offscreen. Keep the
+     compact height, but subtract the occupied native strip from the height cap. */
+  html[data-hnl-native-rail-toolbar="true"] body [data-hnl-settings-sheet="project-child-catalog"][role="dialog"] {
+    top: calc((100dvh + var(--hnl-native-rail-top, 0px)) / 2) !important;
+    max-height: calc(100dvh - var(--hnl-native-rail-top, 0px) - 48px);
+  }
+  html[data-hnl-native-rail-toolbar="true"] [data-hnl-settings-sheet-scrollbody="project-child-catalog"] {
+    max-height: calc(100dvh - var(--hnl-native-rail-top, 0px) - 140px);
+  }
 }
 
 /* The child-rate grid uses existing wrapped-readonly cells, at shared grid font size. */
