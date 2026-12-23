@@ -324,7 +324,10 @@ assert(
   'Crew add/edit modal must fit the real viewport height and scroll only its body on laptop/EXE'
 );
 assert(
-  roomHighlightUiForPc.split('xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,1fr)]').length - 1 === 2 &&
+  roomHighlightUiForPc.split('xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,1fr)]').length - 1 === 1 &&
+    roomHighlightUiForPc.includes('xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]') &&
+    roomHighlightUiForPc.includes('data-hnl-subitem-actions="true"') &&
+    roomHighlightUiForPc.includes('xl:col-start-2 xl:row-start-4') &&
     roomHighlightUiForPc.includes('Tiến độ · Nghiệm thu · Hạn hoàn thành') &&
     roomHighlightUiForPc.includes('data-hnl-room-pc-status-column="true"'),
   'PC/laptop room inspection must use two aligned columns with progress, acceptance, and deadline stacked on the right'

@@ -43,3 +43,113 @@
 @media (min-width:960px) {
   html[data-hnl-pc-workspace="modern"] [data-hnl-child-rate-quick-grid="true"] [data-hnl-quick-wrap-label] { font-size:13px; }
 }
+
+/* Wide PC room editor: align the complete name and team/contact rows.
+   Leave the original compact selector on narrow PC and touch screens. */
+@media (min-width: 1280px) and (pointer: fine) {
+  [data-hnl-room-subitem-card] {
+    --hnl-room-stage-contact-width: 4.375rem;
+    --hnl-room-stage-contact-gap: .375rem;
+  }
+  [data-hnl-room-subitem-card] [data-hnl-room-catalog-chooser="true"],
+  [data-hnl-room-subitem-card] [data-hnl-subitem-legacy-name="true"] {
+    width: 100%;
+    max-width: none;
+    padding-inline: 9px;
+  }
+  [data-hnl-room-subitem-card] [data-hnl-room-team-contact-row="true"] > .order-2 {
+    flex: 0 0 var(--hnl-room-stage-contact-width);
+    width: var(--hnl-room-stage-contact-width);
+  }
+  [data-hnl-room-subitem-card] [data-hnl-room-team-contact-row="true"] > .order-2 > button {
+    width: 100%;
+    height: 30px;
+    justify-content: center;
+  }
+}
+
+/* Wide PC: one continuous, evenly spaced form grid instead of different
+   tinted boxes. Keep mobile sections and the existing control styles. */
+@media (min-width: 1280px) and (pointer: fine) {
+  [data-hnl-room-subitem-card] {
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, .88fr);
+    column-gap: 20px;
+    row-gap: 10px;
+  }
+  [data-hnl-room-subitem-card] [data-hnl-subitem-actions="true"] {
+    padding-bottom: 7px;
+    border-bottom: 1px solid var(--hnl-v3-edge, #e2e8f0);
+  }
+  [data-hnl-room-subitem-card] :is([data-hnl-sub-quantity-group="true"],[data-hnl-sub-team-group="true"]) {
+    background: transparent;
+    border-color: transparent;
+    padding-block: 0;
+  }
+  [data-hnl-room-subitem-card] [data-hnl-sub-team-group="true"] > div:first-child svg,
+  [data-hnl-room-subitem-card] [data-hnl-subitem-target-date="true"] > div:first-child svg {
+    display: none;
+  }
+  [data-hnl-room-subitem-card] :is([data-hnl-subitem-progress="true"],[data-hnl-subitem-inspection="true"]) [data-hnl-pc-v36-room-status] {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0,1fr));
+    width: 100%;
+    max-width: none;
+  }
+  [data-hnl-room-subitem-card] :is([data-hnl-subitem-progress="true"],[data-hnl-subitem-inspection="true"]) [data-hnl-pc-v36-room-status] > button {
+    width: 100%;
+    min-width: 0;
+    min-height: 30px;
+    padding-inline: 6px;
+  }
+  [data-hnl-room-subitem-card] [data-hnl-subitem-target-date="true"] input {
+    width: 100%;
+    box-sizing: border-box;
+    height: 30px;
+  }
+}
+
+/* Phone/tablet: use the same neutral child-card surface and inline contact
+   control as the approved PC layout, but retain the stacked form and touch
+   quantity/help tracks at narrow viewport widths. */
+@media (max-width: 1023px) and (pointer: coarse) {
+  [data-hnl-room-subitem-card] [data-hnl-subitem-actions="true"] {
+    padding-bottom: 5px;
+    border-bottom: 1px solid var(--hnl-v3-edge, #e2e8f0);
+  }
+  [data-hnl-room-subitem-card] :is([data-hnl-sub-quantity-group="true"],[data-hnl-sub-team-group="true"]) {
+    background: transparent;
+    border-color: transparent;
+    padding: 0;
+  }
+  [data-hnl-room-subitem-card] [data-hnl-sub-team-group="true"] {
+    margin-top: 8px;
+  }
+  [data-hnl-room-subitem-card] [data-hnl-sub-team-group="true"] > div:first-child svg,
+  [data-hnl-room-subitem-card] [data-hnl-subitem-target-date="true"] > div:first-child svg {
+    display: none;
+  }
+  [data-hnl-room-subitem-card] [data-hnl-room-team-contact-row="true"] {
+    flex-direction: row;
+    align-items: center;
+  }
+  [data-hnl-room-subitem-card] [data-hnl-room-team-contact-row="true"] > select {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  [data-hnl-room-subitem-card] [data-hnl-room-team-contact-row="true"] > .order-2 {
+    flex: 0 0 auto;
+  }
+  [data-hnl-room-subitem-card] [data-hnl-room-team-contact-row="true"] > .order-2 > button {
+    height: 30px;
+    white-space: nowrap;
+    justify-content: center;
+  }
+  [data-hnl-room-subitem-card] [data-hnl-room-pc-status-column="true"] > div:has(> [data-hnl-subitem-inspection="true"]) {
+    padding-top: 0;
+    border-top: 0;
+  }
+  [data-hnl-room-subitem-card] [data-hnl-subitem-target-date="true"] input {
+    height: 30px;
+    min-width: 0;
+  }
+}

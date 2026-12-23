@@ -2387,9 +2387,9 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                         .filter(unit => !['m²','m','md','m³','Cái','Thanh','__main__','__custom__'].includes(unit)
                           && !areSameUnit(unit, item.volumeUnit));
                       return (
-                        <div key={`${item.id}-${originalIndex}`} data-hnl-room-subitem-card={item.id} className="bg-white p-2.5 sm:p-3 rounded-xl border border-slate-200 shadow-2xs space-y-2.5 xl:space-y-0 xl:grid xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,1fr)] xl:gap-3 xl:items-start overflow-x-hidden">
-                          <div className="min-w-0 space-y-2 xl:min-h-[104px]">
-                            <div className="flex items-center justify-between gap-1.5 min-w-0">
+                        <div key={`${item.id}-${originalIndex}`} data-hnl-room-subitem-card={item.id} className="bg-white p-2.5 sm:p-3 rounded-xl border border-slate-200 shadow-2xs space-y-2.5 xl:space-y-0 xl:grid xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] xl:gap-x-4 xl:gap-y-1.5 xl:items-center overflow-x-hidden">
+                          <div className="min-w-0 space-y-2 xl:contents xl:space-y-0">
+                            <div data-hnl-subitem-actions="true" className="flex items-center justify-between gap-1.5 min-w-0 xl:col-span-2 xl:row-start-1">
                             <div className="flex items-center gap-2 shrink-0">
                               <input
                                 type="checkbox"
@@ -2449,10 +2449,10 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                             </div>
 
                             {useCatalogDropdown&&catalogParentId?
-                              <div className="min-w-0" data-hnl-room-catalog-chooser="true">
+                              <div className="min-w-0 xl:col-start-1 xl:row-start-2 xl:grid xl:grid-cols-[6.25rem_minmax(0,1fr)] xl:items-center xl:gap-x-1.5 xl:pl-2" data-hnl-room-catalog-chooser="true">
                                 <label htmlFor={`${childNameInputPrefix}-${item.id}`} className="block text-xs font-bold text-slate-700">Hạng mục con</label>
                                 <select id={`${childNameInputPrefix}-${item.id}`} aria-label="Chọn hạng mục con trong danh mục"
-                                  data-hnl-room-catalog-choice="true" className={`mt-1 block w-full min-w-0 ${roomStageSelectClass}`}
+                                  data-hnl-room-catalog-choice="true" className={`mt-1 xl:mt-0 block w-full min-w-0 ${roomStageSelectClass}`}
                                   disabled={quantityLocked||item.status==='Đã hoàn thành'||item.inspectionStatus==='Đạt nghiệm thu'}
                                   value={selectedChoice?.key??'__current__'}
                                   onFocus={()=>void loadCatalogParent(catalogParentId,Boolean(scopedCatalogState?.error))}
@@ -2481,17 +2481,17 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                       ? <optgroup key={row.key} label={'ĐVT '+row.unit}>{option}</optgroup> : option;
                                   })}
                                 </select>
-                                {catalogSelectionErrors[item.id]&&<span role="alert" className="block text-[12px] text-rose-700">{catalogSelectionErrors[item.id]}</span>}
-                                {!liveCatalogRows&&scopedCatalogState?.loading&&<span role="status" className="block text-[12px] text-slate-600">Đang tải danh sách…</span>}
-                                {!liveCatalogRows&&scopedCatalogState?.error&&<p className="text-[12px] text-slate-600">Chưa tải được danh sách. Chọn lại ô để thử.</p>}
+                                {catalogSelectionErrors[item.id]&&<span role="alert" className="block text-[12px] text-rose-700 xl:col-span-2">{catalogSelectionErrors[item.id]}</span>}
+                                {!liveCatalogRows&&scopedCatalogState?.loading&&<span role="status" className="block text-[12px] text-slate-600 xl:col-span-2">Đang tải danh sách…</span>}
+                                {!liveCatalogRows&&scopedCatalogState?.error&&<p className="text-[12px] text-slate-600 xl:col-span-2">Chưa tải được danh sách. Chọn lại ô để thử.</p>}
                                 {(liveCatalogRows||(scopedCatalogState&&!scopedCatalogState.loading&&!scopedCatalogState.error))&&!availableChoices.length&&!item.name&&
-                                  <p className="text-[12px] text-slate-600">Chưa có mục phù hợp. Thêm ở Khối lượng → Sửa hạng mục chính → Hạng mục con.</p>}
+                                  <p className="text-[12px] text-slate-600 xl:col-span-2">Chưa có mục phù hợp. Thêm ở Khối lượng → Sửa hạng mục chính → Hạng mục con.</p>}
                               </div>:
-                            <div className="min-w-0">
+                            <div className="min-w-0 xl:col-start-1 xl:row-start-2 xl:grid xl:grid-cols-[6.25rem_minmax(0,1fr)] xl:items-center xl:gap-x-1.5 xl:pl-2" data-hnl-subitem-legacy-name="true">
                               <label htmlFor={`${childNameInputPrefix}-${item.id}`} className="block text-xs font-bold text-slate-700">
                                 Tên hạng mục con
                               </label>
-                              <div data-hnl-child-name-field="" className="mt-1 flex min-w-0 items-stretch rounded-lg border border-slate-200 bg-white focus-within:border-indigo-500 focus-within:ring-1 focus-within:ring-indigo-500">
+                              <div data-hnl-child-name-field="" className="mt-1 xl:mt-0 flex min-w-0 items-stretch rounded-lg border border-slate-200 bg-white focus-within:border-indigo-500 focus-within:ring-1 focus-within:ring-indigo-500">
                                 <input
                                   id={`${childNameInputPrefix}-${item.id}`}
                                   type="text"
@@ -2512,7 +2512,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                             </div>}
 
                             {/* Quantity and team are separate business sections. */}
-                            <div data-hnl-sub-quantity-group="true" className="bg-emerald-50/40 p-2 rounded-xl border border-emerald-100 text-[10.5px]">
+                            <div data-hnl-sub-quantity-group="true" className="bg-emerald-50/40 p-2 rounded-xl border border-emerald-100 text-[10.5px] xl:col-start-1 xl:row-start-3">
                               {(ADVANCED_HIGHLIGHT_ENABLED || structureReadOnly) && <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 mb-1.5">
                                 <span className="font-bold text-slate-600">Khối lượng con:</span>
                                 {(() => {
@@ -2636,8 +2636,8 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                 </>}
                               </div>}
                             </div>
-                            <div data-hnl-sub-team-group="true" className="mt-3 bg-slate-50 p-2 rounded-xl border border-slate-100 text-[10.5px]">
-                              <div className="flex items-center gap-1.5 mb-1.5">
+                            <div data-hnl-sub-team-group="true" className="mt-3 bg-slate-50 p-2 rounded-xl border border-slate-100 text-[10.5px] xl:mt-0 xl:col-start-1 xl:row-start-4 xl:grid xl:grid-cols-[6.25rem_minmax(0,1fr)] xl:gap-x-1.5 xl:items-center">
+                              <div className="flex items-center gap-1.5 mb-1.5 xl:mb-0">
                                 <User className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                                 <span className="font-bold text-slate-600">Đội thi công:</span>
                               </div>
@@ -2676,11 +2676,11 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                             </div>
                           </div>
 
-                          <div data-hnl-room-pc-status-column="true" className="min-w-0 space-y-2 xl:space-y-2.5">
+                          <div data-hnl-room-pc-status-column="true" className="min-w-0 space-y-2 xl:contents xl:space-y-0">
                           {/* Status buttons: Thi công */}
-                          <div>
-                            <span className="text-[10.5px] font-bold text-slate-500 block mb-1">Tiến độ thi công:</span>
-                            <div data-hnl-pc-v36-room-status="item" className="grid grid-cols-3 gap-1.5 mb-1.5">
+                          <div data-hnl-subitem-progress="true" className="min-w-0 xl:col-start-2 xl:row-start-2 xl:grid xl:grid-cols-[8rem_minmax(0,1fr)] xl:items-center xl:gap-x-2">
+                            <span className="text-[10.5px] font-bold text-slate-500 block mb-1 xl:mb-0">Tiến độ thi công:</span>
+                            <div data-hnl-pc-v36-room-status="item" className="grid grid-cols-3 gap-1.5 mb-1.5 xl:mb-0">
                               {(['Chưa làm', 'Đang làm', 'Đã hoàn thành'] as AcceptanceStatus[]).map((st) => (
                                 <button
                                   key={st}
@@ -2703,9 +2703,10 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                           </div>
 
                           {/* Status buttons: Nghiệm thu */}
-                          <div className="pt-2 border-t border-slate-200">
-                            <span className="text-[10.5px] font-bold text-indigo-700 block mb-1">Nghiệm thu hạng mục này:</span>
-                            <div data-hnl-pc-v36-room-status="item" className="grid grid-cols-3 gap-1.5 mb-1.5">
+                          <div className="pt-2 border-t border-slate-200 xl:contents">
+                            <div data-hnl-subitem-inspection="true" className="min-w-0 xl:col-start-2 xl:row-start-3 xl:grid xl:grid-cols-[8rem_minmax(0,1fr)] xl:items-center xl:gap-x-2">
+                            <span className="text-[10.5px] font-bold text-indigo-700 block mb-1 xl:mb-0">Nghiệm thu hạng mục này:</span>
+                            <div data-hnl-pc-v36-room-status="item" className="grid grid-cols-3 gap-1.5 mb-1.5 xl:mb-0">
                               {(['Chưa nghiệm thu', 'Đạt nghiệm thu', 'Chưa đạt (Cần sửa)'] as RoomInspectionResult[]).map((st) => (
                                 <button
                                   key={st}
@@ -2730,15 +2731,16 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                               ))}
                             </div>
 
+                            </div>
                             {/* Target Date */}
-                            <div className="flex items-center gap-2 mt-2">
-                              <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                              <label className="text-[10.5px] font-bold text-slate-600 shrink-0">Hạn xong:</label>
+                            <div data-hnl-subitem-target-date="true" className="flex items-center gap-2 mt-2 min-w-0 xl:mt-0 xl:col-start-2 xl:row-start-4 xl:grid xl:grid-cols-[8rem_minmax(0,1fr)]">
+                              <div className="flex items-center gap-2 shrink-0"><Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              <label className="text-[10.5px] font-bold text-slate-600 shrink-0">Hạn xong:</label></div>
                               <input
                                 type="date"
                                 value={item.targetDate || ''}
                                 onChange={(e) => handleUpdateSubItem(item.id, { targetDate: e.target.value })}
-                                className="flex-1 text-[10.5px] border border-slate-200 rounded-lg px-2 py-1 focus:ring-1 focus:ring-indigo-500 outline-none"
+                                className="flex-1 min-w-0 text-[10.5px] border border-slate-200 rounded-lg px-2 py-1 focus:ring-1 focus:ring-indigo-500 outline-none"
                               />
                             </div>
                           </div>

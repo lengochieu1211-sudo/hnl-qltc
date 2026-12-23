@@ -49,6 +49,21 @@ try {
    assert.equal(await page.locator('[data-hnl-child-catalog-context=parent-detail]').count(),0,'Managers have no duplicate launcher in detail');
    console.log('PASS one existing row-action launcher separate from order controls '+width+'px '+JSON.stringify({entryPx,headPx,addPx}));
    await page.goto('http://127.0.0.1:4815/.catalog-ui-test/?room=r1');
+   const existing=page.locator('[data-hnl-room-subitem-card="stage-r1"]');
+   const contact=existing.getByRole('button',{name:'Liên hệ',exact:true});
+   await contact.waitFor();
+   const nameSelect=existing.getByRole('combobox',{name:'Chọn hạng mục con trong danh mục'});
+   await nameSelect.locator('option').filter({hasText:'Khung mẫu mới'}).waitFor({state:'attached'});
+   if(!mobile){
+     const name=await nameSelect.boundingBox(), row=await existing.locator('[data-hnl-room-team-contact-row]').boundingBox(),btn=await contact.boundingBox(),team=await existing.locator('[data-hnl-room-team-contact-row] select').boundingBox();
+     assert.ok(name&&row&&btn&&team);
+     assert.ok(Math.abs(name.x-row.x)<=2&&Math.abs(name.x+name.width-row.x-row.width)<=2,'Complete contact row aligns with child selector');
+     assert.ok(Math.abs(btn.height-team.height)<=2&&btn.width<=80&&btn.x>=team.x+team.width,'Old contact button is compact and aligns with team row');
+   }
+   await contact.click();await page.getByText('Liên hệ nhanh',{exact:true}).waitFor();
+   await page.getByRole('button',{name:'Đóng',exact:true}).last().click();
+   await page.getByText('Liên hệ nhanh',{exact:true}).waitFor({state:'hidden'});
+   console.log('PASS original contact menu opens and closes '+width+'px');
    const addStage=page.locator(mobile?'[data-hnl-room-add-subitem-mobile]':'[data-hnl-room-add-subitem-inline]').first();
    await addStage.click();
    const newStage=page.locator('[data-hnl-room-subitem-card]').last();
@@ -85,7 +100,19 @@ try {
    assert.ok(roomBox&&roomBox.x>=0&&roomBox.x+roomBox.width<=width+1,'Room chooser stays within viewport');
    const parentWidth=await newStage.locator('xpath=ancestor::*[@data-hnl-room-category-group]').locator('[data-hnl-room-parent-category-choice]').evaluate(el=>el.getBoundingClientRect().width);
    if(mobile)assert.ok(roomBox.width>=255,'Mobile stage choice stays comfortably wide');
-   else assert.ok(roomBox.width>=320&&roomBox.width<=385,'Desktop stage choice no longer spans the entire form column: '+roomBox.width);
+   else {
+    const bounds=async(loc)=>{const b=await loc.boundingBox();assert.ok(b);return b;};
+    const teamRow=await bounds(newStage.locator('[data-hnl-room-team-contact-row]'));
+    const teamSelect=await bounds(newStage.locator('[data-hnl-room-team-contact-row] select'));
+    const qtyInput=await bounds(newStage.locator('[data-hnl-subitem-editable-quantity] input'));
+    const progress=await bounds(newStage.locator('[data-hnl-subitem-progress]'));
+    const inspection=await bounds(newStage.locator('[data-hnl-subitem-inspection]'));
+    const date=await bounds(newStage.locator('[data-hnl-subitem-target-date]'));
+    const center=b=>b.y+b.height/2,near=(a,b,t=2)=>Math.abs(a-b)<=t;
+    assert.ok(roomBox.width>=320&&near(roomBox.x,teamSelect.x)&&near(roomBox.x,qtyInput.x)&&near(roomBox.x+roomBox.width,teamRow.x+teamRow.width),'Desktop name, quantity and team field tracks align');
+    assert.ok(qtyInput.width<=160,'Accepted design retains compact child quantity');
+    assert.ok(near(center(roomBox),center(progress),3)&&near(center(qtyInput),center(inspection),3)&&near(center(teamSelect),center(date),3),'Three left/right rows align on PC');
+   }
    console.log('PASS child selection width '+width+'px '+roomBox.width.toFixed(1)+'px; parent '+parentWidth.toFixed(1)+'px');
    console.log('PASS '+width+'px room catalog selector is '+roomPickerPx+'px.');
    if(!mobile){

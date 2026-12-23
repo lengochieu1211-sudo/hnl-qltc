@@ -52,8 +52,8 @@ try {
    workCategoryId:'PARENT',workVolume:10,categoryVolumes:{'Mẫu nhóm khung':10},volumeUnit:'m²',
    x:10,y:10,width:20,height:20,frameStatus:'Đang làm',boardStatus:'Chưa làm',inspectionStatus:'Chưa nghiệm thu',
    updatedAt:1,subItems:[{id:'stage-'+picked,name:'Khung mẫu',category:'Mẫu nhóm khung',workCategoryId:'PARENT',status:'Đang làm',
-    inspectionStatus:'Chưa nghiệm thu',workVolume:15,volumeUnit:'m²'}]};
- createRoot(document.getElementById('root')!).render(<RoomHighlightModal isOpen onClose={()=>{}} catalogProjectId="p-catalog"
+    inspectionStatus:'Chưa nghiệm thu',workVolume:15,volumeUnit:'m²',assignedTeam:'Đội mẫu'}]};
+ createRoot(document.getElementById('root')!).render(<RoomHighlightModal isOpen onClose={()=>{}} catalogProjectId="p-catalog" teams={[{id:"fixture-team",name:"Đội mẫu",leader:"Trưởng đội mẫu",defaultCount:5,phone:"0900000000"}]}
   floorId="F1" floorName="Tầng 1" roomItem={room} childSuggestionRooms={[room,{...room,id:'room-legacy-library',roomName:'Căn cũ',subItems:[{...room.subItems[0],id:'legacy-board',name:'Ốp tấm đang dùng',volumeUnit:'Bộ'}]}]} workVolumes={[{...main,floorId:'F1'} as any]}
   onSaveRoom={(payload)=>{document.body.dataset.saved=JSON.stringify(payload);}} onDeleteRoom={noop}/>);
  } else {

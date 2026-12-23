@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}:{})});
 try{
- for(const [width,touch] of [[320,true],[360,true],[393,true],[768,true],[1280,false]]){
+ for(const [width,touch] of [[320,true],[360,true],[393,true],[430,true],[768,true],[1280,false]]){
   const ctx=await browser.newContext({viewport:{width,height:850},hasTouch:touch,isMobile:touch});
   const page=await ctx.newPage();
   await ctx.route('**/*',r=>/^http:\/\/127\.0\.0\.1:(4814|4815)\//.test(r.request().url())?r.continue():r.abort());
@@ -13,6 +13,15 @@ try{
   await picker.selectOption({label:'Khung mẫu mới'});
   const stage=picker.locator('xpath=ancestor::*[@data-hnl-room-subitem-card]');
   const team=stage.locator('[data-hnl-room-team-contact-row] select');
+  const contact=stage.getByRole('button',{name:'Liên hệ',exact:true});
+  await contact.waitFor();
+  const teamBounds=await team.boundingBox(),contactBounds=await contact.boundingBox(),cardBounds=await stage.boundingBox();
+  assert.ok(teamBounds&&contactBounds&&cardBounds);
+  assert.ok(Math.abs((teamBounds.y+teamBounds.height/2)-(contactBounds.y+contactBounds.height/2))<=2,'Team and original contact button align on the same row');
+  assert.ok(contactBounds.x>=teamBounds.x+teamBounds.width-1&&contactBounds.x+contactBounds.width<=cardBounds.x+cardBounds.width+1,'Contact button and team control fit without clipping');
+  await contact.click();await page.getByText('Liên hệ nhanh',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Đóng',exact:true}).last().click();
+  await page.getByText('Liên hệ nhanh',{exact:true}).waitFor({state:'hidden'});
   const controlStyle=locator=>locator.evaluate(el=>{
    const c=getComputedStyle(el);
    return Object.fromEntries(['fontFamily','fontSize','fontWeight','lineHeight','height','appearance','borderRadius','borderWidth','borderColor','paddingTop','paddingBottom','paddingLeft','paddingRight','color','backgroundColor','backgroundImage','backgroundSize','backgroundPosition'].map(key=>[key,c[key]]));

@@ -74,7 +74,11 @@ assert.match(room, /className="bg-slate-50\/90 rounded-2xl border border-slate-2
 assert.match(room, /order-1 w-full min-w-0 xl:flex-1/); // team selector on left on PC and first on mobile
 assert.match(room, /order-2 flex justify-end xl:shrink-0/); // ContactMenu on right on PC and below on mobile
 assert.match(room, /data-hnl-room-pc-status-column="true"/);
-assert.equal(room.split('xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,1fr)]').length - 1, 2);
+assert.equal(room.split('xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,1fr)]').length - 1, 1);
+assert.equal(room.split('xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]').length - 1, 1);
+assert.match(room,/data-hnl-subitem-progress="true"[^>]*xl:col-start-2 xl:row-start-2/);
+assert.match(room,/data-hnl-subitem-inspection="true"[^>]*xl:col-start-2 xl:row-start-3/);
+assert.match(room,/data-hnl-subitem-target-date="true"[^>]*xl:col-start-2 xl:row-start-4/);
 assert.match(room, /Tiến độ · Nghiệm thu · Hạn hoàn thành/);
 assert.match(room, /\['Chưa làm', 'Đang làm', 'Đã hoàn thành'\]/);
 assert.ok(room.includes("(['Chưa nghiệm thu', 'Đạt nghiệm thu', 'Chưa đạt (Cần sửa)'] as RoomInspectionResult[])"));
