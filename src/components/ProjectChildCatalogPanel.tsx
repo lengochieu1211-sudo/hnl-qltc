@@ -7,11 +7,12 @@ import { getCurrentRealFirebaseUser } from '../lib/firebase';
 import { evaluateMathExpression, formatDecimal } from '../utils/numberUtils';
 import { readProjectTeamRates, saveProjectTeamRate } from '../lib/projectTeamRateStore';
 import { resolveTeamRateItems, teamRateKey, type EligibleTeamRateItem, type TeamRateVersion } from '../utils/projectTeamRates';
-import { Banknote, Edit2, ChevronDown } from 'lucide-react';
+import { Banknote, Edit2, Eye, Layers3 } from 'lucide-react';
 import { normalizeUnit, unitKey } from '../utils/unitUtils';
 import { getCurrentProjectChildInventory, prepareCurrentProjectChildSources, type CurrentProjectChildRow } from '../utils/projectChildCatalogInventory';
 import { buildProjectChildQuantityProgress } from '../utils/projectChildQuantityProgress';
 import type {ProjectStructureConfig} from '../utils/structureGroupUtils';
+import { ProjectChildProgressDetail } from './ProjectChildProgressDetail';
 import { SettingsFeatureSheet } from './SettingsFeatureSheet';
 import { rateControlClass, rateEditIconClass } from './projectRateControlClasses';
 import { WorkVolumeFormActionButton, workVolumeInlineActionClass } from './WorkVolumeFormActionButton';
@@ -148,6 +149,25 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
  const legacyAmount=!legacyMatch?.shared&&!legacyMatch?.conflict?legacyMatch?.rate?.amount:undefined;
  const currentAmount=editing?currentChildCatalogRate(editing,rates)?.amount:undefined;
  const fieldClass=rateControlClass+' mt-[4px] block font-medium disabled:bg-slate-50 disabled:text-slate-500';
+ const selected=ready&&expanded?.scope===scope?inventory.rows.find(row=>row.key===expanded.key):undefined;
+ if(selected){
+  const row=selected;
+     const match=row.billingKey?legacy.rows.get(row.billingKey):undefined;
+     const unresolved=row.billingKey&&legacy.unmatched.some(r=>r.kind==='current'&&[r.originChildName,r.childName].some(n=>teamRateKey(r.categoryId,n,r.unit)===row.billingKey));
+     const legacyBlocked=Boolean(match?.conflict||match?.shared||unresolved);
+     const rate=row.catalog?currentChildCatalogRate(row.catalog,rates):undefined;
+     const legacyAmount=!legacyBlocked?match?.rate?.amount:undefined;
+     const effective=rate?rate.amount:legacyAmount;
+  const progress=quantities.get(row.key)!;
+     const showQty=(n:number)=>progress.excluded>0&&!progress.lines.length?'—':qtyText(n);
+     const showMoney=canEdit&&ready&&typeof effective==='number'&&Number.isFinite(effective)&&effective>=0&&!row.issue&&!progress.excluded&&!legacyBlocked&&!(row.unlinked>0&&rate&&legacyAmount!==undefined&&legacyAmount!==rate.amount);
+  return <SettingsFeatureSheet open sheetKey="project-child-catalog" icon={Layers3} title={'Chi tiết khối lượng · '+row.name} description={title+' · '+row.unit}
+   headerBackLabel="Danh mục hạng mục con" onHeaderBack={()=>setExpanded(undefined)} onClose={()=>setExpanded(undefined)}
+   manageBrowserHistory={false} returnFocusRef={returnFocusRef} bodyClassName="space-y-2 text-xs">
+    <p className="text-slate-600">KL giao: <b>{showQty(progress.assigned)}</b> · Hoàn thành: <b>{showQty(progress.completed)}</b> · Đạt NT: <b>{showQty(progress.accepted)}</b> {row.unit}</p>
+    <div key={scope+row.key}><ProjectChildProgressDetail progress={progress} unit={row.unit} showGroup={progress.lines.some(line=>line.group!=='Toàn công trình')} amount={showMoney?effective!:undefined}/></div>
+  </SettingsFeatureSheet>;
+ }
  return <SettingsFeatureSheet open sheetKey="project-child-catalog" icon={Banknote}
    title="Danh mục hạng mục con" description={title}
    bodyClassName="space-y-3 text-[13px] leading-5" manageBrowserHistory={false} returnFocusRef={returnFocusRef}
@@ -168,14 +188,13 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
      const legacyAmount=!legacyBlocked?match?.rate?.amount:undefined;
      const effective=rate?rate.amount:legacyAmount;
      const progress=quantities.get(row.key)!;
-     const open=expanded?.scope===scope&&expanded.key===row.key;
+
      const quantityUnknown=progress.excluded>0&&!progress.lines.length;
      const showQty=(n:number)=>quantityUnknown?'—':qtyText(n);
-     const showMoney=canEdit&&ready&&typeof effective==='number'&&Number.isFinite(effective)&&effective>=0&&!row.issue&&!progress.excluded&&!legacyBlocked&&!(row.unlinked>0&&rate&&legacyAmount!==undefined&&legacyAmount!==rate.amount);
      const editableLegacy=canEdit&&!row.issue&&!legacyBlocked&&Boolean(row.legacyItem?.stageRefs.length);
      const status=row.issue==='missing-unit'?'Chưa rõ ĐVT':row.issue==='ambiguous'?'Tên trùng, cần đối chiếu':row.issue==='stale-link'?'Liên kết cần kiểm tra':row.catalog?(row.unlinked?'Có danh mục · Chưa liên kết hết':'Đã có trong danh mục'):'Từ nghiệm thu căn · Chưa liên kết';
      return <div role="row" key={row.key} data-hnl-current-child={row.catalog?'catalog':'room'} className={`grid items-center gap-x-2 gap-y-1 border-t border-slate-100 px-3 py-2 ${canEdit?'grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,2fr)_minmax(0,.65fr)_minmax(0,1.35fr)_minmax(0,1.8fr)_3.25rem]':'grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,2fr)_minmax(0,.65fr)_minmax(0,1.8fr)]'}`}>
-      <span role="cell" className={`min-w-0 break-words font-semibold text-slate-800 ${canEdit?'col-span-2 lg:col-span-1':''}`}><button type="button" disabled={!ready} aria-expanded={open} data-hnl-child-progress-open={row.key} aria-label={'Xem khối lượng '+row.name} className="inline-flex max-w-full items-center gap-1 text-left font-semibold hover:text-indigo-700 disabled:opacity-60" onClick={()=>setExpanded(open?undefined:{scope,key:row.key})}><ChevronDown className={'h-3.5 w-3.5 shrink-0 transition-transform '+(open?'rotate-180':'')} aria-hidden="true"/><span className="min-w-0 break-words">{row.name}</span></button></span>
+      <span role="cell" className={`min-w-0 break-words font-semibold text-slate-800 ${canEdit?'col-span-2 lg:col-span-1':''}`}><button type="button" disabled={!ready} aria-haspopup="dialog" data-hnl-child-progress-open={row.key} aria-label={'Xem khối lượng '+row.name} className="inline-flex max-w-full items-center gap-1 text-left font-semibold hover:text-indigo-700 disabled:opacity-60" onClick={()=>setExpanded({scope,key:row.key})}><span className="min-w-0 break-words">{row.name}</span></button></span>
       <span role="cell" className={`min-w-0 break-words text-slate-600 ${canEdit?'row-start-2 lg:row-auto':''}`}>{canEdit&&<span className="lg:hidden text-[12px]">ĐVT: </span>}{row.unit||'—'}</span>
       {canEdit&&<span role="cell" className="col-span-2 row-start-2 min-w-0 break-words tabular-nums text-slate-800 lg:col-span-1 lg:row-auto">
         <span className="lg:hidden text-[12px] text-slate-600">Đơn giá: </span>{!ready?(busy?'Đang tải…':'Chưa xác minh'):effective!=null?formatDecimal(effective)+' đ':rate?.amount===null?'Ngừng áp giá':legacyBlocked?'Cần đối chiếu':'Chưa có'}
@@ -187,21 +206,10 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
        {(row.catalog||(!row.issue&&!legacyBlocked&&row.billingKey))&&<button type="button" disabled={!ready||busy||Boolean(draft)} data-hnl-child-catalog-edit="true" className={rateEditIconClass} title="Sửa" aria-label={`Sửa ${row.name}`} onClick={()=>row.catalog?begin(row.catalog):editableLegacy?beginLegacy(row):beginRegistration(row)}><Edit2 className="w-3.5 h-3.5" aria-hidden="true" /></button>}
       </span>}
       <div role="cell" className="col-span-full flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-600" data-hnl-child-progress-summary={row.key}>
-       {ready?<><span>KL giao: <b className="tabular-nums text-slate-800">{showQty(progress.assigned)}</b></span><span>Hoàn thành: <button type="button" aria-label={'Xem chi tiết hoàn thành '+row.name} aria-expanded={open} className="tabular-nums font-bold text-emerald-700 underline underline-offset-2" onClick={()=>setExpanded(open?undefined:{scope,key:row.key})}>{showQty(progress.completed)}</button></span><span>Đạt NT: <b className="tabular-nums text-slate-800">{showQty(progress.accepted)}</b></span>{progress.assigned>0&&<span>{qtyText(progress.completed/progress.assigned*100)}%</span>}{progress.excluded>0&&<span className="text-amber-700">{progress.excluded} dòng cần đối chiếu</span>}</>:<span>Đang xác minh khối lượng…</span>}
+       {ready?<><span>KL giao: <b className="tabular-nums text-slate-800">{showQty(progress.assigned)}</b></span><span>Hoàn thành: <button type="button" aria-label={'Xem chi tiết hoàn thành '+row.name} aria-haspopup="dialog" className="tabular-nums font-bold text-emerald-700 underline underline-offset-2" onClick={()=>setExpanded({scope,key:row.key})}>{showQty(progress.completed)}</button></span><span>Đạt NT: <b className="tabular-nums text-slate-800">{showQty(progress.accepted)}</b></span>{progress.assigned>0&&<span>{qtyText(progress.completed/progress.assigned*100)}%</span>}{progress.excluded>0&&<span className="text-amber-700">{progress.excluded} dòng cần đối chiếu</span>}</>:<span>Đang xác minh khối lượng…</span>}
+       {ready&&<button type="button" onClick={()=>setExpanded({scope,key:row.key})} className="text-indigo-600 hover:text-indigo-800 flex items-center gap-1 font-extrabold text-[11px]"><Eye className="w-3.5 h-3.5"/> Xem chi tiết</button>}
       </div>
-      {open&&ready&&<div role="cell" className="col-span-full space-y-1 border-t border-slate-200 pt-2 text-xs" data-hnl-child-progress-detail={row.key}>
-       <p className="text-slate-600">Đang làm: {showQty(progress.inProgress)} {row.unit} (chưa tính hoàn thành){progress.unlinked>0?' · '+progress.unlinked+' dòng chưa liên kết ID':''}</p>
-       {showMoney&&<p className="font-medium text-slate-700">Giá trị hoàn thành theo đơn giá hiện hành: {qtyText(progress.completed*effective!)} đ</p>}
-       {!progress.lines.length&&<p className="text-slate-500">Chưa có khối lượng xác minh được.</p>}
-       <div className="max-h-64 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-100">
-        {progress.lines.map(line=><div key={line.ref} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-2 px-2 py-2 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1.2fr)_auto]">
-         <span className="min-w-0 break-words text-slate-700">{line.group} / {line.floor} / <b>{line.room}</b></span>
-         <span className="col-start-1 row-start-2 min-w-0 break-words text-slate-600 lg:col-auto lg:row-auto">{line.team}</span>
-         <span className="col-start-1 min-w-0 break-words text-slate-600 lg:col-auto">{line.status} · {line.inspection}</span>
-         <span className="col-start-2 row-start-1 whitespace-nowrap tabular-nums font-medium text-slate-800 lg:col-auto">{qtyText(line.quantity)} {row.unit}</span>
-        </div>)}
-       </div>
-      </div>}
+
      </div>;
     })}
    </div>
