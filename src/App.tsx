@@ -8957,6 +8957,7 @@ function AuthenticatedApp() {
               workVolumes={computedWorkVolumes}
               floorPlans={floorPlans}
               roomProgressList={roomProgressList}
+              teams={teams}
               structureConfig={structureConfig}
               projectName={projectName}
               currentProjectId={activeProjectId}

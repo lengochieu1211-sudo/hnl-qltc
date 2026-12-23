@@ -59,18 +59,21 @@ try {
  } else {
  function View(){
  const [legacy,setLegacy]=React.useState('');
+ const [roleSwitch,setRoleSwitch]=React.useState(viewer);
  const [created,setCreated]=React.useState<any[]>([]);
  const createFlow=new URLSearchParams(location.search).has('create-flow');
  const createParent=(item:any)=>{if(!createFlow)throw Error('Unexpected work-volume write');const row={...item,id:'fixture-'+item.workCategoryId};setCreated(old=>[...old,row]);document.body.dataset.parentLocal=row.id;setTimeout(async()=>{try{const {unitPrice,inputExpressions,...safe}=row;await setDoc(doc(db,'projects','p-catalog','work_volumes',row.id),{id:row.id,workCategoryId:safe.workCategoryId,title:safe.title,unit:safe.unit,planned:safe.planned,revision:1});document.body.dataset.parentSynced=row.id;}catch(error){document.body.dataset.parentSyncError=String(error);}},900);};
  const stages:any=[{id:'legacy-stage',name:'Giá cũ mẫu',category:'Mẫu nhóm khung',workCategoryId:'PARENT',status:'Đang làm',workVolume:15,volumeUnit:'m²'},
  {id:'other-stage',name:'Ngoài nhóm mẫu',category:'Nhóm khác',workCategoryId:'OTHER',status:'Đang làm',workVolume:10,volumeUnit:'m²'}];
+ if(new URLSearchParams(location.search).has('child-progress'))Object.assign(stages[0],{status:'Đã hoàn thành',inspectionStatus:'Đạt nghiệm thu',teamId:'fixture-team'});
  if(new URLSearchParams(location.search).has('register-legacy'))stages.push({id:'register-stage',name:'Hạng mục giữ tên',category:'Mẫu nhóm khung',workCategoryId:'PARENT',status:'Đang làm',workVolume:7,volumeUnit:'m²'});
- const floor:any={id:'F1',floorName:'Tầng 1'};
+ const floor:any={id:'F1',floorName:'Tầng 1',structureGroupId:'K'};
  const parents:any=[{...main,floorId:'F1'},{...main,id:'OTHER',workCategoryId:'OTHER',title:'Nhóm khác',floorId:'F1'}];
  const rooms:any=[{id:'legacy-room',floorId:'F1',floorName:'Tầng 1',roomName:'Căn lịch sử',workCategory:'Mẫu nhóm khung',workCategoryId:'PARENT',
  workVolume:15,volumeUnit:'m²',categoryVolumes:{'Mẫu nhóm khung':15,'Nhóm khác':10},subItems:stages}];
  return <>
- <WorkVolumeTab onReorderWorkVolumes={noop} workVolumes={[...(new URLSearchParams(location.search).has("layout")?parents:[parents[0]]),...created]} floorPlans={[floor]} roomProgressList={rooms} structureConfig={{enabled:false,label:'Khu',groups:[],defaultGroupId:''}} currentProjectId="p-catalog" userRole={viewer?'VIEWER':'ADMIN'} catalogAdminEnabled={!viewer} onOpenCatalogLegacyRates={!viewer?setLegacy:undefined} onAddWorkVolume={createFlow?createParent:noop} onUpdateActualVolume={noop} onDeleteWorkVolume={noop}/>
+ {new URLSearchParams(location.search).has('child-progress')&&<button onClick={()=>setRoleSwitch(true)} data-hnl-progress-role-switch='true'>Fixture revoke role</button>}
+ <WorkVolumeTab onReorderWorkVolumes={noop} workVolumes={[...(new URLSearchParams(location.search).has("layout")?parents:[parents[0]]),...created]} floorPlans={[floor]} roomProgressList={rooms} teams={[{id:"fixture-team",name:"Đội mẫu",leader:"Trưởng đội mẫu",defaultCount:5,phone:"0900000000"}]} structureConfig={new URLSearchParams(location.search).has('child-progress')?{enabled:true,label:"Khu",groups:[{id:"K",name:"Khu A"}],defaultGroupId:"K"}:{enabled:false,label:'Khu',groups:[],defaultGroupId:''}} currentProjectId="p-catalog" userRole={roleSwitch?'VIEWER':'ADMIN'} catalogAdminEnabled={!roleSwitch} onOpenCatalogLegacyRates={!viewer?setLegacy:undefined} onAddWorkVolume={createFlow?createParent:noop} onUpdateActualVolume={noop} onDeleteWorkVolume={noop}/>
  {legacy&&<ProjectTeamRateSheet projectId="p-catalog" uid="owner" projectName="Mẫu" floorPlans={[floor]} rooms={rooms} workVolumes={parents} parentFilterId={legacy} onClose={()=>setLegacy('')}/>}
  </>;
  }

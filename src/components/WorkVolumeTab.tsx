@@ -35,7 +35,7 @@ import {
   Search,
   Copy
 } from 'lucide-react';
-import { WorkVolume, CategoryType, FloorPlan, RoomProgressItem } from '../types';
+import { WorkVolume, CategoryType, FloorPlan, RoomProgressItem, TeamInfo } from '../types';
 import { confirmAsync } from '../utils/confirmAsync';
 import { formatDecimal, formatVND, evaluateMathExpression, hasMathExpression, useFormatSettings, parseVietnameseNumber, parseExcelNumber } from '../utils/numberUtils';
 import { getTodayDateString, addDaysToDateString, formatDateVN, calculateDiffDays } from '../utils/dueDateUtils';
@@ -92,6 +92,7 @@ interface WorkVolumeTabProps {
   workVolumes: WorkVolume[];
   floorPlans?: FloorPlan[];
   roomProgressList?: RoomProgressItem[];
+  teams?: TeamInfo[];
   structureConfig: ProjectStructureConfig;
   projectName?: string;
   currentProjectId?: string;
@@ -122,6 +123,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
   workVolumes,
   floorPlans = [],
   roomProgressList = [],
+  teams = [],
   structureConfig,
   projectName,
   currentProjectId,
@@ -2141,7 +2143,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
 
       {isActive&&currentProjectId&&catalogParent&&<div key={currentProjectId+'|'+(catalogParent.workCategoryId||catalogParent.id)}><ProjectChildCatalogPanel
         projectId={currentProjectId} parentId={catalogParent.workCategoryId||catalogParent.id}
-        title={catalogParent.title} rooms={roomProgressList} workVolumes={workVolumes} floorPlans={floorPlans} returnFocusRef={catalogReturnFocus} onRatesChanged={onCatalogRatesChanged} canEdit={catalogAdminEnabled&&hasStructureManageAccess}
+        title={catalogParent.title} teams={teams} structureConfig={structureConfig} rooms={roomProgressList} workVolumes={workVolumes} floorPlans={floorPlans} returnFocusRef={catalogReturnFocus} onRatesChanged={onCatalogRatesChanged} canEdit={catalogAdminEnabled&&hasStructureManageAccess}
         onOpenLegacyRates={onOpenCatalogLegacyRates?()=>{
           onOpenCatalogLegacyRates(catalogParent.workCategoryId||catalogParent.id);
           setCatalogParent(undefined);
