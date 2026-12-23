@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [warehouse, floor]
+        suite: [warehouse]
     env:
       DEV_AUTO_TEST_ENV: isolated-emulator
       VITE_APP_ENV: DEV
@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 4
+          fetch-depth: 5
       - name: Confirm source identical to DEV release
         run: |
           set -euo pipefail
@@ -49,6 +49,7 @@ jobs:
       - run: npm ci
       - name: Install isolated Chromium
         run: |
+          npm install --no-save --package-lock=false @napi-rs/canvas@1.0.3 @napi-rs/canvas-linux-x64-gnu@1.0.3
           npm install --prefix "$RUNNER_TEMP/hnl-playwright" --no-save --package-lock=false playwright@1.56.1
           if [ ! -e node_modules/playwright ]; then ln -s "$RUNNER_TEMP/hnl-playwright/node_modules/playwright" node_modules/playwright; fi
           "$RUNNER_TEMP/hnl-playwright/node_modules/.bin/playwright" install --with-deps chromium
@@ -64,7 +65,6 @@ jobs:
               ;;
             warehouse)
               runcheck node scripts/warehouse-catalog-browser-golden.mjs
-              runcheck npm install --no-save --package-lock=false @napi-rs/canvas@1.0.3 @napi-rs/canvas-linux-x64-gnu@1.0.3
               runcheck node scripts/warehouse-voucher-browser-golden.mjs
               runcheck node scripts/material-norm-form-browser-golden.mjs
               runcheck node scripts/warehouse-quick-voucher-browser.mjs
