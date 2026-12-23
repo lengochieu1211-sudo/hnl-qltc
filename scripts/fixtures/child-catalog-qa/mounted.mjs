@@ -86,7 +86,10 @@ try{
    assert.equal(await after.locator('[data-column-key=name]').getAttribute('data-row-key'),beforeId);
    assert.match(await after.locator('[data-column-key=price] input').inputValue(),/^13[., ]?000$/);
    await after.locator('[data-column-key=price]').dblclick();
-   assert.equal(await after.locator('[data-column-key=price] input').inputValue(),'6500*2','Quick grid retains exact formula');
+   const reopenedQuick=after.locator('[data-column-key=price] input');
+   await reopenedQuick.focus();
+   await page.waitForFunction(()=>document.activeElement instanceof HTMLInputElement&&!document.activeElement.readOnly&&document.activeElement.value==='6500*2',{},{timeout:5000});
+   assert.equal(await reopenedQuick.inputValue(),'6500*2','Quick grid retains exact formula');
    await page.evaluate(()=>document.activeElement?.blur());
    await setCell(after,'name','Khung mẫu mới');await saveGrid(rateGrid);
    await page.goto(quickUrl);
