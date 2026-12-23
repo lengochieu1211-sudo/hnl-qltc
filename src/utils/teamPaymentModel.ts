@@ -4,10 +4,11 @@ import type { RoomProgressItem, TeamInfo, TeamRoomDetail } from '../types';
 import type { TeamSubItemDetail } from './teamUtils';
 import { teamRateKey } from './projectTeamRates.ts';
 import { compareFloorValues, naturalCompare } from './sortUtils.ts';
+import {unitKey} from './unitUtils.ts';
 
 export type PaymentBasis = 'inspected' | 'constructed' | 'assigned' | 'started';
 export type PaymentDetail = { draftKey:string; label:string; quantity:number|null; notStarted:boolean };
-export type PaymentItem = { draftKey:string; name:string; unit:string; details:PaymentDetail[]; rateKey?:string; catalogRateKey?: string; catalogRateKeys?:string[]; catalogRateConflict?: boolean };
+export type PaymentItem = { draftKey:string; name:string; unit:string; currentCatalogUnit?:string; details:PaymentDetail[]; rateKey?:string; catalogRateKey?: string; catalogRateKeys?:string[]; catalogRateConflict?: boolean };
 export type PaymentGroup = { name:string; parentUnit:string; items:PaymentItem[] };
 type Inputs = {
   team:TeamInfo; teams:TeamInfo[]; rooms:RoomProgressItem[];
@@ -44,7 +45,7 @@ export function buildTeamPaymentGroups(input:Inputs):PaymentGroup[] {
   const roomOrder=new WeakMap<PaymentDetail,RoomOrder>();
   const displayConflicts=new WeakSet<PaymentItem>();
   const catalogDisplaySeen=new WeakSet<PaymentItem>();
-  const add=(d:{workCategoryId?:string;workCategoryName:string;floorId?:string;floorName:string;roomName:string},parentUnit:string,itemName:string,unit:string,itemKind:string,detailKey:string,quantity:number|null,isUnstarted:boolean, catalogKey?:string,displayName?:string)=>{
+  const add=(d:{workCategoryId?:string;workCategoryName:string;floorId?:string;floorName:string;roomName:string},parentUnit:string,itemName:string,unit:string,itemKind:string,detailKey:string,quantity:number|null,isUnstarted:boolean, catalogKey?:string,displayName?:string,displayUnit?:string)=>{
     // Parent ID + unit, and child label + unit, not name alone.
     const parentKey=JSON.stringify([d.workCategoryId||nameKey(d.workCategoryName),nameKey(parentUnit)]);
     let groupEntry=groups.get(parentKey);
@@ -58,12 +59,14 @@ export function buildTeamPaymentGroups(input:Inputs):PaymentGroup[] {
     const key=JSON.stringify([itemKind,rateKey??[nameKey(itemName),nameKey(unit)]]);
     let item=groupEntry.items.get(key);
     const present=clean(displayName||itemName)||'Hạng mục chưa rõ tên';
-    if(!item){item={draftKey:JSON.stringify([parentKey,key]),name:present,unit,details:[],rateKey,catalogRateKeys:[]};groupEntry.items.set(key,item);groupEntry.group.items.push(item);}
+    if(!item){item={draftKey:JSON.stringify([parentKey,key]),name:present,unit,details:[],rateKey,catalogRateKeys:[],...(displayUnit&&unitKey(displayUnit)!==unitKey(unit)?{currentCatalogUnit:displayUnit}:{})};groupEntry.items.set(key,item);groupEntry.group.items.push(item);}
     else if(!displayConflicts.has(item)&&(catalogDisplaySeen.has(item)||displayName!==undefined)&&nameKey(item.name)!==nameKey(present)){
       // The persisted group key is immutable. If linked and old rows disagree,
       // keep the historical label and never silently select a different price.
       displayConflicts.add(item);item.name=clean(itemName)||'Hạng mục chưa rõ tên';item.catalogRateConflict=true;
     }
+    if(item.details.length>0&&unitKey(item.currentCatalogUnit||unit)!==unitKey(displayUnit||unit))delete item.currentCatalogUnit;
+    if(displayConflicts.has(item))delete item.currentCatalogUnit;
     if(displayName!==undefined)catalogDisplaySeen.add(item);
     if(catalogKey&&!item.catalogRateKeys!.includes(catalogKey))item.catalogRateKeys!.push(catalogKey);
     if(item.details.length===0)item.catalogRateKey=catalogKey;
@@ -90,7 +93,7 @@ export function buildTeamPaymentGroups(input:Inputs):PaymentGroup[] {
     const catalogKey=d.workCategoryId&&stage?.childCatalogId
       ? childCatalogPaymentRateKey(d.workCategoryId,stage.childCatalogId,clean(d.unit)) : undefined;
     const presentation=stage&&d.workCategoryId?resolveDisplay(stage,d.workCategoryId):undefined;
-    add(d,clean(d.parentUnit),d.name,clean(d.unit),'child',rowKey,eligible?safeQty(d.quantity):0,isUnstarted,catalogKey,presentation?.catalogId?presentation.name:undefined);
+    add(d,clean(d.parentUnit),d.name,clean(d.unit),'child',rowKey,eligible?safeQty(d.quantity):0,isUnstarted,catalogKey,presentation?.catalogId?presentation.name:undefined,presentation?.catalogId?presentation.unit:undefined);
   }
   const mainKeys=new Set<string>();
   for(const d of input.main){

@@ -1,7 +1,10 @@
 import { collection, doc, getDocsFromServer, onSnapshot, query, runTransaction, serverTimestamp, where } from 'firebase/firestore';
-import { db, getCurrentRealFirebaseUser } from './firebase';
+import { db, getCurrentRealFirebaseUser, onAuthUserChanged } from './firebase';
 import { validateChildCatalogEdit, type ProjectChildCatalogItem, type ProjectChildCatalogRate } from '../utils/projectChildCatalog';
 import { normalizeUnit } from '../utils/unitUtils';
+import {getCachedVerifiedProjectRole,getRememberedVerifiedAuthIdentity} from '../utils/offlineAccess';
+import {getAsyncItem,removeAsyncItem,setAsyncItem} from '../utils/asyncStorage';
+import {childDisplaySnapshotKey,makeChildDisplaySnapshot,resolveOfflineChildDisplay,type ChildDisplayIdentity} from '../utils/projectChildDisplaySnapshot';
 import {prepareTeamRateEdits,checkPreparedTeamRateEdits,writePreparedTeamRateEdits,type TeamRateEdit} from './projectTeamRateStore';
 const CAT='work_child_catalog', RATE='work_child_catalog_rates', REG='work_child_catalog_registry';
 function uidGuard(projectId:string, uid:string) {
@@ -165,12 +168,63 @@ export async function readProjectChildCatalogList(projectId:string,uid:string) {
 }
 
 // Public project-member metadata only; never fetch rates or emit unconfirmed writes.
-export function observeProjectChildDisplay(projectId:string,uid:string,onValue:(items:ProjectChildCatalogItem[])=>void,onError:()=>void){
- uidGuard(projectId,uid);
- return onSnapshot(collection(db,'projects',projectId,CAT),{includeMetadataChanges:true},snap=>{
-  if(getCurrentRealFirebaseUser()?.uid!==uid||snap.metadata.fromCache||snap.metadata.hasPendingWrites)return;
-  onValue(snap.docs.map(row=>catalogMetadata(row.id,row.data())));
- },onError);
+// Use an identity-bound, server-confirmed snapshot only when explicitly offline.
+// Never use Firestore's shared-origin fromCache snapshots as an authority for display.
+const offline=()=>typeof navigator!=='undefined'&&!navigator.onLine;
+function childDisplayIdentity():ChildDisplayIdentity|undefined{
+ const user=getCurrentRealFirebaseUser()|| (offline()?getRememberedVerifiedAuthIdentity():null);
+ return user?.uid&&user.email?{uid:user.uid,email:user.email}:undefined;
+}
+export function getProjectChildDisplayUid(projectId:string|undefined):string{
+ if(!projectId)return '';
+ const identity=childDisplayIdentity();
+ if(!identity)return '';
+ if(offline()&&!getCachedVerifiedProjectRole(projectId,identity)?.allowed)return '';
+ return identity.uid;
+}
+export function observeProjectChildDisplay(projectId:string,uid:string,onValue:(items:ProjectChildCatalogItem[],source:'server'|'offline')=>void,onError:()=>void){
+ const identity=childDisplayIdentity();
+ if(!projectId||projectId.includes('/')||!uid||identity?.uid!==uid)throw Error('Phiên hoặc dự án đã thay đổi.');
+ const key=childDisplaySnapshotKey(projectId,identity);
+ let active=true,epoch=0,unsubscribe:(()=>void)|undefined,expiry:ReturnType<typeof setTimeout>|undefined;
+ const scoped=()=>active&&childDisplayIdentity()?.uid===uid&&childDisplayIdentity()?.email.toLowerCase()===identity.email.toLowerCase();
+ const refresh=()=>{
+  const g=++epoch;
+  unsubscribe?.();unsubscribe=undefined;
+  if(expiry!==undefined)clearTimeout(expiry);expiry=undefined;
+  if(!scoped()){onError();return;}
+  if(offline()){
+   const lease=getCachedVerifiedProjectRole(projectId,identity);
+   if(!lease?.allowed){onError();return;}
+   void getAsyncItem<unknown>(key,null).then(raw=>{
+    if(!scoped()||epoch!==g||!offline())return;
+    const rows=resolveOfflineChildDisplay(raw,projectId,identity,getCachedVerifiedProjectRole(projectId,identity));
+    if(rows){
+     onValue(rows,'offline');
+     const record=raw as {capturedAt:number};
+     expiry=setTimeout(refresh,Math.max(1,Math.min(lease.verifiedAt,record.capturedAt)+24*60*60*1000-Date.now()+1));
+    }else onError();
+   }).catch(()=>{if(scoped()&&epoch===g)onError();});
+   return;
+  }
+  if(getCurrentRealFirebaseUser()?.uid!==uid){onError();return;}
+  onError(); // Reconnect: wait for this account's server-confirmed snapshot.
+  unsubscribe=onSnapshot(collection(db,'projects',projectId,CAT),{includeMetadataChanges:true},snap=>{
+    if(!scoped()||epoch!==g||offline()||snap.metadata.fromCache||snap.metadata.hasPendingWrites)return;
+    const rows=snap.docs.map(row=>catalogMetadata(row.id,row.data()));
+    const record=makeChildDisplaySnapshot(projectId,identity,rows);
+    void setAsyncItem(key,record).catch(()=>{}); // Best-effort device cache, not business authority.
+    onValue(rows,'server');
+  },(error)=>{
+    if(!scoped()||epoch!==g)return;
+    if(error.code==='permission-denied')void removeAsyncItem(key).catch(()=>{});
+    onError();
+  });
+ };
+ refresh();
+ const offAuth=onAuthUserChanged(()=>{if(active&&(!scoped()||(!offline()&&!unsubscribe)))refresh();});
+ if(typeof window!=='undefined'){window.addEventListener('online',refresh);window.addEventListener('offline',refresh);}
+ return ()=>{active=false;epoch++;unsubscribe?.();offAuth();if(expiry!==undefined)clearTimeout(expiry);if(typeof window!=='undefined'){window.removeEventListener('online',refresh);window.removeEventListener('offline',refresh);}};
 }
 
 export async function readChildCatalogBackup(projectId:string,uid:string) {

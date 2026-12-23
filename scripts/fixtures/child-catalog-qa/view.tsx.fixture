@@ -1,5 +1,6 @@
 import {doc,setDoc} from 'firebase/firestore';
-import {db} from './auth';
+import {db,getCurrentRealFirebaseUser} from './auth';
+import {cacheVerifiedProjectRole,rememberVerifiedAuthIdentity} from '../src/utils/offlineAccess';
 import {subscribeConfirm} from '../src/utils/confirmAsync';
 import {ProjectTeamRateSheet} from '../src/components/ProjectTeamRateSheet';
 import {RoomHighlightModal} from '../src/components/RoomHighlightModal';
@@ -53,9 +54,13 @@ try {
    x:10,y:10,width:20,height:20,frameStatus:'Đang làm',boardStatus:'Chưa làm',inspectionStatus:'Chưa nghiệm thu',
    updatedAt:1,subItems:[{id:'stage-'+picked,name:'Khung mẫu',category:'Mẫu nhóm khung',workCategoryId:'PARENT',status:'Đang làm',
     inspectionStatus:'Chưa nghiệm thu',workVolume:15,volumeUnit:'m²',assignedTeam:'Đội mẫu'}]};
- createRoot(document.getElementById('root')!).render(<RoomHighlightModal isOpen onClose={()=>{}} catalogProjectId="p-catalog" teams={[{id:"fixture-team",name:"Đội mẫu",leader:"Trưởng đội mẫu",defaultCount:5,phone:"0900000000"}]}
+ const offlineFixture=new URL(location.href).searchParams.has('offline-room');
+ if(offlineFixture){const identity=getCurrentRealFirebaseUser();rememberVerifiedAuthIdentity(identity);cacheVerifiedProjectRole('p-catalog',identity,'ADMIN',true);}
+ function RoomHarness(){const [open,setOpen]=React.useState(true);
+ return <>{offlineFixture&&<button data-hnl-fixture-open-room onClick={()=>setOpen(true)}>Mở lại căn</button>}{open&&<RoomHighlightModal isOpen onClose={()=>{if(offlineFixture)setOpen(false)}} catalogProjectId="p-catalog"  teams={[{id:"fixture-team",name:"Đội mẫu",leader:"Trưởng đội mẫu",defaultCount:5,phone:"0900000000"}]}
   floorId="F1" floorName="Tầng 1" roomItem={room} childSuggestionRooms={[room,{...room,id:'room-legacy-library',roomName:'Căn cũ',subItems:[{...room.subItems[0],id:'legacy-board',name:'Ốp tấm đang dùng',volumeUnit:'Bộ'}]}]} workVolumes={[{...main,floorId:'F1'} as any]}
-  onSaveRoom={(payload)=>{document.body.dataset.saved=JSON.stringify(payload);}} onDeleteRoom={noop}/>);
+  onSaveRoom={(payload)=>{document.body.dataset.saved=JSON.stringify(payload);}} onDeleteRoom={noop}/>}</>;}
+ createRoot(document.getElementById('root')!).render(<RoomHarness/>);
  } else {
  function View(){
  const [legacy,setLegacy]=React.useState('');

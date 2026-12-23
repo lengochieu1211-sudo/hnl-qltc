@@ -145,3 +145,18 @@ assert.equal(reloaded.Sheets[TEAM_PAYMENT_SHEET]['H'+unstarted].v,0);
 assert.match(reloaded.Sheets[TEAM_PAYMENT_SHEET]['G'+final].f||'',/ROUND/);
 assert.equal(reloaded.Sheets['Original 1'].B2.f,'B1*2');
 console.log('Team payment XLSX round-trip, formulas, actual sheet style and 9 original sheet XML checks PASS');
+
+// A catalog unit correction must be visible in Excel without changing financial quantities or D–I keys.
+const catalog={id:'child-unit-qa',parentId:'CAT-A',name:'Khung hiện hành',originName:'Khung',unit:'m²',displayUnit:'m',archived:false,revision:2};
+const unitFixture={...fixture,rooms:fixture.rooms.map(r=>({...r,subItems:r.subItems?.map(s=>({...s,name:'Khung',volumeUnit:'m²',childCatalogId:catalog.id}))})),
+ children:fixture.children.slice(0,2),unitRates:Object.assign(new Map(),{catalogItems:[catalog]})};
+const unitReport=buildTeamPaymentForm(unitFixture);
+const unitRow=unitReport.kinds.indexOf('item')+1;
+const unitWb=XLSX.utils.book_new();
+appendTeamPaymentSheet(unitWb,unitFixture);
+const unitWs=unitWb.Sheets[TEAM_PAYMENT_SHEET];
+assert.equal(unitWs['C'+unitRow].v,'m²');
+assert.match(String(unitWs['B'+unitRow].v),/ĐVT hiện hành: m · ĐVT thanh toán giữ nguyên/);
+assert.equal(unitWs['E'+unitRow].v,20);
+assert.equal(unitReport.currentCatalogUnits.get(unitRow),'m');
+console.log('PASS Excel displays current catalog unit separately; source unit and totals retained');

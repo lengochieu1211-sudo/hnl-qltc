@@ -1,6 +1,6 @@
 import { getCurrentProjectChildInventory, prepareCurrentProjectChildSources } from '../utils/projectChildCatalogInventory';
 import { teamRateKey } from '../utils/projectTeamRates';
-import { readProjectChildCatalogList, observeProjectChildDisplay } from '../lib/projectChildCatalogStore';
+import { readProjectChildCatalogList, observeProjectChildDisplay, getProjectChildDisplayUid } from '../lib/projectChildCatalogStore';
 import { createProjectChildDisplayResolver } from '../utils/projectChildDisplay';
 import { linkStageToCatalog, type ProjectChildCatalogItem } from '../utils/projectChildCatalog';
 import { orderRoomCategories, orderRoomChildren } from '../utils/roomCategoryOrder';
@@ -762,16 +762,16 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
 }) => {
   const { t } = useLanguage();
   const currentProjectId = projectId || (typeof window !== 'undefined' ? sessionStorage.getItem('active_project_id') || localStorage.getItem('active_project_id') : '') || 'default';
-  const displayUid=getCurrentRealFirebaseUser()?.uid||'';
+  const displayUid=getProjectChildDisplayUid(currentProjectId);
   const displayScope=JSON.stringify([currentProjectId,displayUid]);
-  const [displayCatalog,setDisplayCatalog]=useState<{scope:string;rows:ProjectChildCatalogItem[]}>();
+  const [displayCatalog,setDisplayCatalog]=useState<{scope:string;rows:ProjectChildCatalogItem[];source:'server'|'offline'}>();
   useEffect(()=>{
     let active=true;setDisplayCatalog(undefined);
-    if(!isActive||!displayUid||currentProjectId==='default')return;
+    if(!isActive||!roleResolved||!displayUid||currentProjectId==='default')return;
     let unsubscribe:undefined|(()=>void);
-    try{unsubscribe=observeProjectChildDisplay(currentProjectId,displayUid,rows=>{if(active)setDisplayCatalog({scope:displayScope,rows});},()=>{if(active)setDisplayCatalog(undefined);});}catch{setDisplayCatalog(undefined);}
+    try{unsubscribe=observeProjectChildDisplay(currentProjectId,displayUid,(rows,source)=>{if(active)setDisplayCatalog({scope:displayScope,rows,source});},()=>{if(active)setDisplayCatalog(undefined);});}catch{setDisplayCatalog(undefined);}
     return ()=>{active=false;unsubscribe?.();};
-  },[displayScope,isActive]);
+  },[displayScope,isActive,roleResolved]);
   const displayParents=React.useMemo(()=>{
     const map=new Map<string,Set<string>>();
     for(const [parent,stages] of prepareCurrentProjectChildSources(roomProgressList,workVolumes,floorPlans).byParent)for(const {room,stage} of stages){
@@ -8917,6 +8917,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                 key={`${currentProjectId}:${activeFloor.id}`} floor={activeFloor}
                 imageContainer={imageContainerRef.current} rotation={rotation} zoomScale={zoomScale} launch={metricCalibrationLaunch} rooms={floorRooms}
                 workVolumes={workVolumes}
+                childDisplayCatalog={displayCatalog?.scope===displayScope?displayCatalog.rows:[]}
                 isFullscreen={isFullscreen}
                 canSave={canManageStructure}
                 onLaunchHandled={(token) => setMetricCalibrationLaunch((launch) => launch?.token === token ? null : launch)}
@@ -10293,6 +10294,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                           <span className="min-w-0">Tổng KL hạng mục con{childQuantities.rows.length ? ` (${childQuantities.rows.length})` : ''}</span>
                           <ChevronDown className="hnl-disclosure-chevron h-3.5 w-3.5 shrink-0 group-open/child-summary:rotate-180" aria-hidden="true" />
                         </summary>
+                        {displayCatalog?.scope===displayScope&&displayCatalog.source==='offline'&&<p className="mt-1 text-slate-500">Danh mục đã lưu offline</p>}
                         {childQuantities.ambiguousCategory ? <p className="mt-1 text-amber-800">Trùng tên hạng mục chính khác mã; không gộp KL con.</p> : (
                           <ul className="mt-1 space-y-1">
                             {childQuantities.rows.map(row => <li key={row.key} className="flex justify-between gap-2 rounded bg-white/70 px-2 py-1">
@@ -11377,7 +11379,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       />
       </React.Suspense>}
 
-      {geometryReview&&<QuantityAdjustmentDialog plan={geometryReview.plan} busy={geometryReviewBusy} error={geometryReviewError} onCancel={clearGeometryReview} onConfirm={()=>void confirmGeometryReview()}/>}
+      {geometryReview&&<QuantityAdjustmentDialog plan={geometryReview.plan} rooms={roomProgressList} childDisplayCatalog={displayCatalog?.scope===displayScope?displayCatalog.rows:[]} busy={geometryReviewBusy} error={geometryReviewError} onCancel={clearGeometryReview} onConfirm={()=>void confirmGeometryReview()}/>}
       <RoomSidecarDemoBridge
         projectId={currentProjectId}
         isOpen={isRoomModalOpen}

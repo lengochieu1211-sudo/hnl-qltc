@@ -128,6 +128,27 @@ try{
    const unitDisplay=page.locator('[data-hnl-room-subitem-card=stage-r1] [data-hnl-room-catalog-unit]');
    await page.waitForFunction(()=>document.querySelector('[data-hnl-room-subitem-card=stage-r1] [data-hnl-room-catalog-unit]')?.textContent.trim()==='m');
    await page.screenshot({path:'.catalog-ui-output/UNIT-CORRECTION-ROOM.png'});
+   await page.goto('http://127.0.0.1:4815/.catalog-ui-test/?room=r1&offline-room=1');
+   await page.waitForFunction(()=>document.querySelector('[data-hnl-room-subitem-card=stage-r1] [data-hnl-room-catalog-unit]')?.textContent.trim()==='m');
+   // Flush the real previously verified IndexedDB snapshot before network loss.
+   await page.waitForFunction(async()=>{
+     const {getAsyncItem}=await import('/src/utils/asyncStorage.ts');
+     const k='hnl_verified_child_display_v1:'+JSON.stringify(['owner','owner@hnl.test','p-catalog']);
+     const snap=await getAsyncItem(k,null);return snap?.rows?.some(x=>x.name==='Khung mẫu mới'&&x.displayUnit==='m');
+   });
+   await ctx.setOffline(true);
+   await page.getByText('Danh mục đã lưu offline · chỉ xem',{exact:false}).first().waitFor();
+   assert.equal(await page.getByLabel('Chọn hạng mục con trong danh mục').first().isDisabled(),true);
+   // Fixture reopens the same real modal while browser network is offline.
+   await page.getByTitle('Đóng',{exact:true}).first().click();
+   await page.locator('[data-hnl-fixture-open-room]').click();
+   await page.getByText('Danh mục đã lưu offline · chỉ xem',{exact:false}).first().waitFor();
+   await page.waitForFunction(()=>document.querySelector('[data-hnl-room-subitem-card=stage-r1] [data-hnl-room-catalog-unit]')?.textContent.trim()==='m');
+   await page.screenshot({path:'.catalog-ui-output/OFFLINE-CHILD-REOPEN.png'});
+   await ctx.setOffline(false);
+   await page.waitForFunction(()=>document.querySelector('[data-hnl-room-catalog-choice]')?.disabled===false);
+   console.log('PASS exact server-confirmed label cached offline across room close/reopen, selector locked offline, reconnect restores live selection.');
+
    await page.goto(quickUrl);await enterCatalog(page);
    const unitPanel=page.getByRole('dialog',{name:'Danh mục hạng mục con'});
    const visibleRow=unitPanel.getByRole('row').filter({hasText:'Khung mẫu mới'});

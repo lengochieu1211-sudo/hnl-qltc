@@ -97,7 +97,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
     let itemName='';
     return report.rows.flatMap((row,index)=>{
       const kind=report.kinds[index];
-      if(kind==='item')itemName=String(row[1]);
+      if(kind==='item')itemName=String(row[1])+(report.currentCatalogUnits.has(index+1)?' · ĐVT hiện hành: '+report.currentCatalogUnits.get(index+1):'');
       if(!['item','detail','extra','summaryInput'].includes(kind))return [];
       const rowRef=index+1;
       const label=kind==='detail'?itemName+' · '+row[1]:kind==='extra'?'Phát sinh '+row[0]:String(row[1]);
@@ -216,7 +216,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
                   className="min-h-7 w-full min-w-7 rounded px-0.5 text-inherit [text-align:inherit] hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500">
                   {displayValue}
                 </button> : c===1?value:cellText(value,c);
-                return c===1 ? <th key={columns[c]} scope="row" colSpan={summary?5:1} className={`${style} text-left ${kind==='detail'||kind==='extra'?'font-normal':'font-semibold'}`}>{content}</th>
+                return c===1 ? <th key={columns[c]} scope="row" colSpan={summary?5:1} className={`${style} text-left ${kind==='detail'||kind==='extra'?'font-normal':'font-semibold'}`}>{content}{kind==='item'&&report.currentCatalogUnits.has(i+1)&&<small className="block text-[11px] font-normal text-slate-500">ĐVT hiện hành: {report.currentCatalogUnits.get(i+1)} · ĐVT thanh toán giữ nguyên</small>}</th>
                   : <td key={columns[c]} data-hnl-payment-preview-col={columns[c]} className={style}>{content}</td>;
               })}
             </tr>;

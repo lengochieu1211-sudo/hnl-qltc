@@ -39,6 +39,8 @@ export function buildTeamPaymentForm(opts:TeamPaymentOptions){
   const merge=(r:number,a:number,b:number)=>merges.push({s:{r:r-1,c:a},e:{r:r-1,c:b}});
   const f=(cell:string,formula:string,value:number|string='')=>formulas.push({cell,formula,value});
   const editable = new Map<string,TeamPaymentCell>();
+  // Display catalog corrections beside, never in place of, immutable billing units.
+  const currentCatalogUnits = new Map<number,string>();
   function edited(cell:string, parts:string[], type:TeamPaymentCellType, fallback:CellValue):CellValue {
     const key=JSON.stringify(parts);
     editable.set(cell,{key,type});
@@ -74,6 +76,7 @@ export function buildTeamPaymentForm(opts:TeamPaymentOptions){
       const index=rows.length+1;
       const price=edited('F'+index,['item',item.draftKey,'price'],'money',isTeamUnitRate(originalPrice)?originalPrice:'');
       const itemRow=push('item',[ii+1,item.name,item.unit,'','',price,'','','','PAY'],Math.max(24,14+Math.ceil(item.name.length/50)*11));
+      if(item.currentCatalogUnit)currentCatalogUnits.set(itemRow,item.currentCatalogUnit);
       const first=rows.length+1;
       const detailGross:CachedAmount[]=[], detailPaid:CachedAmount[]=[], enteredQty:number[]=[];
       for(const d of item.details){
@@ -156,7 +159,7 @@ export function buildTeamPaymentForm(opts:TeamPaymentOptions){
   push('spacer',[],70);
   const signatureNames=push('signature',[opts.team.leader||opts.team.name,'','','','','','',''],24);
   merge(signatureNames,0,1);merge(signatureNames,2,3);merge(signatureNames,4,6);merge(signatureNames,7,8);
-  return {rows,kinds,heights,merges,formulas,editable,headerRow,signatureDateRow:signed};
+  return {rows,kinds,heights,merges,formulas,editable,headerRow,signatureDateRow:signed,currentCatalogUnits};
 }
 function subtotalFormula(c:string,start:number,end:number){
   const marker='J'+start+':J'+end, amounts=c+start+':'+c+end;

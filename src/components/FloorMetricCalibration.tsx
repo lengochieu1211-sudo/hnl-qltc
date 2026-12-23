@@ -7,6 +7,7 @@ import { applyCadDrawingGuide } from '../utils/roomHighlightCadShortcuts';
 import { createFloorMetricCalibration, getValidFloorMetricCalibration, floorMetricSourceKey } from '../utils/highlightMetricGeometry';
 import { previewFloorCalibrationQuantities } from '../utils/roomQuantityAutoUpdate';
 import {planRoomQuantityAdjustment,type QuantityAdjustmentInput} from '../utils/roomQuantityAdjustment';
+import type {ProjectChildCatalogItem} from '../utils/projectChildCatalog';
 import {QuantityChangeRows} from './QuantityAdjustmentDialog';
 import { useFloorPlanToolPopover } from '../hooks/useFloorPlanToolPopover';
 
@@ -19,6 +20,7 @@ interface Props {
   launch?: { floorId: string; token: number } | null;
   rooms: RoomProgressItem[];
   workVolumes: WorkVolume[];
+  childDisplayCatalog?:readonly ProjectChildCatalogItem[];
   canSave: boolean;
   onSave: (floorId: string, calibration: FloorMetricCalibrationData, expectedPreviewToken: string) => void;
   onCommitAdjustment?: (request:QuantityAdjustmentInput&{token:string})=>Promise<void>;
@@ -38,7 +40,7 @@ const floorPoint = (point: Point2D) => ({ x: Math.min(100,Math.max(0,point.x)), 
  * Saving may recalculate explicitly linked, editable quantities via the parent.
  */
 export const FloorMetricCalibration: React.FC<Props> = ({
-  floor, imageContainer, rotation, zoomScale, isFullscreen=false, launch, rooms, workVolumes, canSave, onSave, onCommitAdjustment, onActiveChange, onLaunchHandled,
+  floor, imageContainer, rotation, zoomScale, isFullscreen=false, launch, rooms, workVolumes, childDisplayCatalog, canSave, onSave, onCommitAdjustment, onActiveChange, onLaunchHandled,
   objectSnapEnabled, objectSnapMidpoints, cadGridSnap, cadOrtho, cadPolar,
 }) => {
   const [active, setActive] = useState(false);
@@ -171,14 +173,14 @@ export const FloorMetricCalibration: React.FC<Props> = ({
           {draft&&onCommitAdjustment&&!review&&<p role="alert" className="text-amber-700">Dữ liệu mặt bằng chưa đủ điều kiện xem trước. Hãy kiểm tra và mở lại Đo tỷ lệ.</p>}
           {review&&<div data-hnl-calibration-quantity-preview="true" className="border border-slate-200 rounded-lg p-1.5 space-y-1.5">
             <div className="font-bold">KL dự kiến: {review.changes.length} mục / {review.changedRooms.size} phòng</div>
-            {review.changes.length?<QuantityChangeRows rows={review.changes}/>:<div>Không có khối lượng liên kết thay đổi.</div>}
+            {review.changes.length?<QuantityChangeRows rows={review.changes} rooms={rooms} childDisplayCatalog={childDisplayCatalog}/>:<div>Không có khối lượng liên kết thay đổi.</div>}
             {!!review.unresolved.length&&<div className="text-[10px] text-amber-700">Bỏ qua {review.unresolved.length} công thức chưa đủ điều kiện tính lại; KL cũ được giữ nguyên.</div>}
             {!!review.acceptedCandidates.length&&<div className="rounded-lg border border-amber-200 bg-amber-50 text-slate-700 p-1.5 space-y-1">
               <div className="font-bold text-amber-800">Đã nghiệm thu · Chờ xác nhận</div>
               {selectableAccepted.length>1&&<label className="flex items-center gap-1.5 font-bold"><input type="checkbox" disabled={saving} checked={selectableAccepted.every(id=>selectedAccepted.includes(id))} onChange={e=>setSelectedAccepted(e.target.checked?selectableAccepted:[])}/>Chọn tất cả ({selectableAccepted.length})</label>}
               {[...new Set(review.acceptedCandidates.map(c=>c.roomId))].map(id=><div key={id}>
                 <label className="flex gap-1.5 items-center font-semibold"><input type="checkbox" disabled={saving||review.blockedAcceptedRoomIds.includes(id)} checked={selectedAccepted.includes(id)} onChange={e=>setSelectedAccepted(old=>e.target.checked?[...old,id]:old.filter(v=>v!==id))}/>{review.acceptedCandidates.find(c=>c.roomId===id)?.roomName}</label>
-                <QuantityChangeRows rows={review.acceptedCandidates.filter(c=>c.roomId===id)}/>
+                <QuantityChangeRows rows={review.acceptedCandidates.filter(c=>c.roomId===id)} rooms={rooms} childDisplayCatalog={childDisplayCatalog}/>
                 {review.blockedAcceptedRoomIds.includes(id)&&<div className="text-[10px] text-amber-800">Còn công thức lỗi, chưa cho điều chỉnh phòng này.</div>}
               </div>)}
               <div className="text-[10px]">Không thay đổi số nghiệm thu nếu chưa chọn. Giữ lịch sử khi xác nhận.</div>

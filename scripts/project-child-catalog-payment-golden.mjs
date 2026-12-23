@@ -53,3 +53,13 @@ const correctedReport=buildTeamPaymentForm({...linkedWithUnit,unitRates:correcte
 const correctedLine=correctedReport.rows.findIndex(r=>r[1]==='Khung mới');
 assert.equal(correctedReport.rows[correctedLine][2],'m²');assert.equal(correctedReport.rows[correctedLine][5],8000);assert.equal(correctedReport.editable.get('F'+(correctedLine+1)).key,priceKey);
 console.log('PASS corrected current unit does not change prior payment unit or stable keys');
+// A corrected display unit is visible alongside the unchanged financial unit in every draft.
+assert.equal(correctedReport.currentCatalogUnits.get(correctedLine+1),'m');
+assert.equal(correctedReport.rows[correctedLine][2],'m²');
+const oldPeriod=buildTeamPaymentForm({...linkedWithUnit,advance:{period:'2026-11-30',amount:0},unitRates:correctedSnapshot,cellValues:{[priceKey]:8000}});
+const oldLine=oldPeriod.rows.findIndex(r=>r[1]==='Khung mới');
+assert.equal(oldPeriod.rows[oldLine][2],'m²');
+assert.equal(oldPeriod.currentCatalogUnits.get(oldLine+1),'m');
+assert.equal(oldPeriod.editable.get('F'+(oldLine+1)).key,priceKey);
+assert.equal(oldPeriod.rows[oldLine][5],8000);
+console.log('PASS payment shows corrected current unit separately; saved financial unit, price and key stay stable');

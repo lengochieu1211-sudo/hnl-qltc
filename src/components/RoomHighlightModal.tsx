@@ -1,6 +1,6 @@
 import "../styles/childCatalogCompact.css";
 import { getCurrentRealFirebaseUser } from '../lib/firebase';
-import { readProjectChildCatalog, observeProjectChildDisplay } from '../lib/projectChildCatalogStore';
+import { readProjectChildCatalog, observeProjectChildDisplay, getProjectChildDisplayUid } from '../lib/projectChildCatalogStore';
 import { createProjectChildDisplayResolver } from '../utils/projectChildDisplay';
 import { linkStageToCatalog, type ProjectChildCatalogItem } from '../utils/projectChildCatalog';
 import { getCurrentProjectChildInventory } from '../utils/projectChildCatalogInventory';
@@ -281,26 +281,29 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     return identities.length === 1 ? identities[0] : childCategoryId(name);
   };
 
-  const catalogUid=getCurrentRealFirebaseUser()?.uid||'';
+  const catalogUid=getProjectChildDisplayUid(catalogProjectId);
   const catalogScope=JSON.stringify([catalogProjectId,catalogUid,roomItem?.id,isOpen,structureReadOnly]);
   const catalogScopeRef=React.useRef(catalogScope);catalogScopeRef.current=catalogScope;
   const pendingCatalog=React.useRef(new Set<string>());
   const [catalogByParent,setCatalogByParent]=useState<Record<string,{scope:string;rows:ProjectChildCatalogItem[];loading?:boolean;error?:boolean}>>({});
-  // Read only server-confirmed metadata while this room is open; never read financial rates.
-  const [liveCatalogDisplay,setLiveCatalogDisplay]=useState<{scope:string;rows:ProjectChildCatalogItem[]}>();
+  // Offline metadata is display-only and scoped to the verified account/project.
+  const [liveCatalogDisplay,setLiveCatalogDisplay]=useState<{scope:string;rows:ProjectChildCatalogItem[];source:'server'|'offline'}>();
   useEffect(()=>{
     setLiveCatalogDisplay(undefined);
     if(!isOpen||!catalogProjectId||!catalogUid)return;
     let active=true,unsubscribe:(()=>void)|undefined;
     try{
-      unsubscribe=observeProjectChildDisplay(catalogProjectId,catalogUid,rows=>{
-        if(active&&catalogScopeRef.current===catalogScope)setLiveCatalogDisplay({scope:catalogScope,rows});
-      },()=>{if(active&&catalogScopeRef.current===catalogScope)setLiveCatalogDisplay(undefined);});
+      unsubscribe=observeProjectChildDisplay(catalogProjectId,catalogUid,(rows,source)=>{
+        if(active&&catalogScopeRef.current===catalogScope)setLiveCatalogDisplay({scope:catalogScope,rows,source});
+      },()=>{if(active&&catalogScopeRef.current===catalogScope){setLiveCatalogDisplay(undefined);setCatalogByParent({});}});
     }catch{setLiveCatalogDisplay(undefined);}
     return()=>{active=false;unsubscribe?.();};
   },[catalogScope]);
-  const liveCatalogRows=liveCatalogDisplay?.scope===catalogScope?liveCatalogDisplay.rows:undefined;
-  const liveChildDisplayResolver=React.useMemo(()=>liveCatalogRows?createProjectChildDisplayResolver(liveCatalogRows):undefined,[liveCatalogRows]);
+  const scopedDisplay=liveCatalogDisplay?.scope===catalogScope?liveCatalogDisplay:undefined;
+  const catalogOffline=scopedDisplay?.source==='offline'||(typeof navigator!=='undefined'&&!navigator.onLine);
+  const liveCatalogRows=scopedDisplay?.source==='server'&&!catalogOffline?scopedDisplay.rows:undefined;
+  const displayRows=scopedDisplay?.rows;
+  const liveChildDisplayResolver=React.useMemo(()=>displayRows?createProjectChildDisplayResolver(displayRows):undefined,[displayRows]);
   const [chosenLegacyUnits,setChosenLegacyUnits]=useState<Record<string,{scope:string;key:string}>>({});
   const [catalogSelectionErrors,setCatalogSelectionErrors]=useState<Record<string,string>>({});
   useEffect(()=>{setCatalogByParent({});setChosenLegacyUnits({});setCatalogSelectionErrors({});},[catalogScope]);
@@ -309,7 +312,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     return catalogProjectId&&parent&&!parent.startsWith('legacy-')?parent:undefined;
   };
   const loadCatalogParent=async(parentId:string,retry=false)=>{
-    if(!catalogProjectId||structureReadOnly||!isOpen)return;
+    if(!catalogProjectId||structureReadOnly||!isOpen||catalogOffline)return;
     const cached=catalogByParent[parentId],requestKey=JSON.stringify([catalogScope,parentId]);
     if(pendingCatalog.current.has(requestKey)||(cached?.scope===catalogScope&&!retry))return;
     pendingCatalog.current.add(requestKey);
@@ -340,6 +343,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
   },[childSuggestionRooms,roomItem]);
   const catalogOptions=React.useMemo(()=>{
     const choices=new Map<string,ReturnType<typeof getCurrentProjectChildInventory>['rows']>();
+    if(catalogOffline)return choices;
     for(const parent of new Set([...Object.keys(catalogByParent),...(JSON.parse(catalogParentList) as string[])])){
       const loaded=catalogByParent[parent];
       const rows=liveCatalogRows?.filter(row=>row.parentId===parent&&!row.archived)
@@ -348,7 +352,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
       choices.set(parent,getCurrentProjectChildInventory(parent,rows,catalogSourceRooms,workVolumes,[]).rows);
     }
     return choices;
-  },[catalogByParent,catalogScope,catalogParentList,liveCatalogRows,catalogSourceRooms,workVolumes]);
+  },[catalogByParent,catalogScope,catalogParentList,liveCatalogRows,catalogSourceRooms,workVolumes,catalogOffline]);
 
   const [renamingCategory, setRenamingCategory] = useState<string | null>(null);
   const [renamingValue, setRenamingValue] = useState<string>('');
@@ -2453,13 +2457,13 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                 <label htmlFor={`${childNameInputPrefix}-${item.id}`} className="block text-xs font-bold text-slate-700">Hạng mục con</label>
                                 <select id={`${childNameInputPrefix}-${item.id}`} aria-label="Chọn hạng mục con trong danh mục"
                                   data-hnl-room-catalog-choice="true" className={`mt-1 xl:mt-0 block w-full min-w-0 ${roomStageSelectClass}`}
-                                  disabled={quantityLocked||item.status==='Đã hoàn thành'||item.inspectionStatus==='Đạt nghiệm thu'}
+                                  disabled={catalogOffline||quantityLocked||item.status==='Đã hoàn thành'||item.inspectionStatus==='Đạt nghiệm thu'}
                                   value={selectedChoice?.key??'__current__'}
                                   onFocus={()=>void loadCatalogParent(catalogParentId,Boolean(scopedCatalogState?.error))}
                                   onChange={event=>{
                                     const value=event.target.value;
                                     const choice=availableChoices.find(row=>row.key===value);
-                                    if(!choice)return;
+                                    if(!choice||catalogOffline||(typeof navigator!=='undefined'&&!navigator.onLine))return;
                                     try{
                                       if(choice.catalog){
                                         const linked=linkStageToCatalog(item,catalogParentId,choice.catalog,preserveStage);
@@ -2482,9 +2486,10 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                   })}
                                 </select>
                                 {catalogSelectionErrors[item.id]&&<span role="alert" className="block text-[12px] text-rose-700 xl:col-span-2">{catalogSelectionErrors[item.id]}</span>}
-                                {!liveCatalogRows&&scopedCatalogState?.loading&&<span role="status" className="block text-[12px] text-slate-600 xl:col-span-2">Đang tải danh sách…</span>}
-                                {!liveCatalogRows&&scopedCatalogState?.error&&<p className="text-[12px] text-slate-600 xl:col-span-2">Chưa tải được danh sách. Chọn lại ô để thử.</p>}
-                                {(liveCatalogRows||(scopedCatalogState&&!scopedCatalogState.loading&&!scopedCatalogState.error))&&!availableChoices.length&&!item.name&&
+                                {catalogOffline&&<span role="status" className="block text-[12px] text-slate-500 xl:col-span-2">{scopedDisplay?.source==='offline'?'Danh mục đã lưu offline · chỉ xem':'Chưa có danh mục offline'} </span>}
+                                {!catalogOffline&&!liveCatalogRows&&scopedCatalogState?.loading&&<span role="status" className="block text-[12px] text-slate-600 xl:col-span-2">Đang tải danh sách…</span>}
+                                {!catalogOffline&&!liveCatalogRows&&scopedCatalogState?.error&&<p className="text-[12px] text-slate-600 xl:col-span-2">Chưa tải được danh sách. Chọn lại ô để thử.</p>}
+                                {!catalogOffline&&(liveCatalogRows||(scopedCatalogState&&!scopedCatalogState.loading&&!scopedCatalogState.error))&&!availableChoices.length&&!item.name&&
                                   <p className="text-[12px] text-slate-600 xl:col-span-2">Chưa có mục phù hợp. Thêm ở Khối lượng → Sửa hạng mục chính → Hạng mục con.</p>}
                               </div>:
                             <div className="min-w-0 xl:col-start-1 xl:row-start-2 xl:grid xl:grid-cols-[6.25rem_minmax(0,1fr)] xl:items-center xl:gap-x-1.5 xl:pl-2" data-hnl-subitem-legacy-name="true">
