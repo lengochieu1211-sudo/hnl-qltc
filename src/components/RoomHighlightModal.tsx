@@ -505,7 +505,9 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
       setPoints(roomItem.points);
       
       // Load subItems or build from legacy fields
-      if (roomItem.subItems && roomItem.subItems.length > 0) {
+      if (Array.isArray(roomItem.subItems) && (roomItem.subItems.length > 0 || Array.isArray(roomItem.categoryOrder))) {
+        // Explicitly ordered volume-only groups may have no children; do not
+        // regenerate legacy frame/board stages after a confirmed group removal.
         setSubItems(roomItem.subItems);
       } else {
         setSubItems([
@@ -1418,6 +1420,77 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     setSubItems(prev => prev.filter(item => item.id !== id));
   };
 
+  // Delete a room-local assignment only, never the project catalog.  Keep
+  // accepted, started and stock-linked groups protected; all editable data
+  // stays in the draft until the ordinary room Save action.
+  const categoryDeleteBlockReason=(catName:string):string=>{
+    if(quantityLocked)return 'Căn/phòng đang khóa hoặc đã nghiệm thu.';
+    if(!activeCategories.includes(catName)||activeCategories.length<=1)return 'Cần giữ ít nhất một hạng mục chính. Thêm mục khác trước khi xóa.';
+    const key=resolveCategoryOrderKey(catName);
+    if(activeCategories.some(cat=>cat!==catName&&resolveCategoryOrderKey(cat)===key))return 'Liên kết hạng mục chưa rõ. Đối chiếu trước khi xóa.';
+    const group=itemsByCategory.get(catName)||[];
+    const ids=new Set(group.map(s=>s.id));
+    if(subItems.some(s=>ids.has(s.id)&&!(group.includes(s))))return 'ID hạng mục con trùng. Đối chiếu trước khi xóa.';
+    const historical=(roomItem?.subItems||[]).filter(s=>ids.has(s.id)||(s.category||roomItem?.workCategory||'').trim()===catName);
+    if([...group,...historical].some(s=>s.status!=='Chưa làm'||(s.inspectionStatus&&s.inspectionStatus!=='Chưa nghiệm thu')))
+      return 'Hạng mục đã có tiến độ/nghiệm thu. Không xóa lịch sử.';
+    const parentId=key.startsWith('id:')?key.slice(3):undefined;
+    if(roomItem?.id&&inventory.some(tx=>tx.type==='out'&&(
+      (tx.sourceRoomId===roomItem.id&&(!tx.sourceWorkCategoryId||!parentId||tx.sourceWorkCategoryId===parentId))||
+      (!tx.sourceRoomId&&tx.location?.trim().toLowerCase()===`${floorName} - ${roomItem.roomName}`.trim().toLowerCase()&&tx.notes?.startsWith('Tự động xuất kho dự toán tổng hợp cho ['))
+    )))return 'Hạng mục có lịch sử xuất kho. Không xóa liên kết.';
+    return '';
+  };
+  const getCategoryRemovalPlan=(catName:string)=>{
+    const reason=categoryDeleteBlockReason(catName);
+    const group=itemsByCategory.get(catName)||[];
+    const key=resolveCategoryOrderKey(catName);
+    const matchKey=(raw:string)=>raw.trim()===catName||(key.startsWith('id:')&&resolveCategoryOrderKey(raw)===key);
+    const ids=new Set(group.map(s=>s.id));
+    const idsForFormulas=new Set([formulaId(catName),...group.map(s=>formulaId(catName,s))]);
+    const remaining=activeCategories.filter(cat=>cat!==catName);
+    return {reason,group,key,matchKey,ids,idsForFormulas,remaining,quantity:getCategoryVolume(catName),unit:getCategorySourceUnit(catName),
+      signature:JSON.stringify([roomItem?.id,roomItem?.updatedAt,workCategory,activeCategories,group,categoryVolumes,volumeStrings,childItemOrder,quantityDrafts,
+        remappedFormulaSettings??roomItem?.quantityFormulaSettings,categoryHighlightRegions,categoryHighlightTotalVolumes,categoryHighlightTotalShapes,categoryHighlightShapes,categoryHighlightAutoMode])};
+  };
+  const categoryRemovalRef=React.useRef(getCategoryRemovalPlan);
+  categoryRemovalRef.current=getCategoryRemovalPlan;
+  const deletingCategoryRef=React.useRef(false);
+  const handleDeleteCategory=async(catName:string)=>{
+    if(deletingCategoryRef.current)return;
+    const plan=getCategoryRemovalPlan(catName);
+    if(plan.reason){window.alert(plan.reason);return;}
+    deletingCategoryRef.current=true;
+    const scope=catalogScope;
+    try{
+      const confirmed=await confirmAsync(`Xóa “${catName}” khỏi căn/phòng này cùng ${plan.group.length} hạng mục con, KL ${formatDecimal(plan.quantity)} ${plan.unit} và công thức/Highlight của nhóm? Danh mục chung dự án không bị xóa. Chỉ áp dụng khi nhấn Lưu.`,{title:'Xóa hạng mục chính',confirmLabel:'Xóa',cancelLabel:'Hủy'});
+      if(!confirmed)return;
+      const current=categoryRemovalRef.current(catName);
+      if(catalogScopeRef.current!==scope||current.reason||current.signature!==plan.signature){window.alert('Dữ liệu căn/phòng đã thay đổi. Chưa xóa hạng mục.');return;}
+      const removeKeys=<T,>(values:Record<string,T>):Record<string,T>=>Object.fromEntries(Object.entries(values).filter(([key])=>!current.matchKey(key)));
+      const keepFormula=(key:string,value:RoomQuantityFormulaSetting)=>!current.idsForFormulas.has(key)&&value.categoryKey!==current.key;
+      roomDraftDirtyRef.current=true;
+      categoryOrderDirtyRef.current=true;
+      setCategoryOrder(roomCategoryOrderKeys(current.remaining,resolveCategoryOrderKey));
+      childItemOrderDirtyRef.current=true;
+      setChildItemOrder(prev=>orderRoomChildren(subItems,prev).filter(s=>!current.ids.has(s.id)).map(s=>s.id));
+      setSubItems(prev=>prev.filter(s=>!current.ids.has(s.id)));
+      setSelectedSubItemIds(prev=>prev.filter(id=>!current.ids.has(id)));
+      setCategoryVolumes(removeKeys);setVolumeStrings(removeKeys);
+      setCategoryHighlightRegions(removeKeys);setCategoryHighlightTotalVolumes(removeKeys);setCategoryHighlightTotalShapes(removeKeys);setCategoryHighlightShapes(removeKeys);setCategoryHighlightAutoMode(removeKeys);
+      setQuantityDrafts(prev=>Object.fromEntries(Object.entries(prev).filter(([key])=>!current.idsForFormulas.has(key))));
+      setRemappedFormulaSettings(prev=>Object.fromEntries(Object.entries(prev??roomItem?.quantityFormulaSettings??{}).filter(([key,value])=>keepFormula(key,value))));
+      for(const [key,measured] of Object.entries(formulaMeasuredRef.current))if(current.matchKey(measured.cat)||(measured.stageId&&current.ids.has(measured.stageId)))delete formulaMeasuredRef.current[key];
+      if(workCategory.trim()===catName){
+        const next=current.remaining[0];
+        setWorkCategory(next);setWorkVolume(getCategoryVolume(next));setVolumeUnit(getCategorySourceUnit(next));
+      }
+      setHighlightCategory(prev=>prev===catName?current.remaining[0]:prev);
+      setHighlightTarget(prev=>current.ids.has(prev)?'main':prev);
+      setMapPickerCategory(prev=>prev===catName?null:prev);
+    }finally{deletingCategoryRef.current=false;}
+  };
+
   // Move category up or down
   const handleMoveCategory = (catName: string, direction: 'up' | 'down') => {
     if (structureReadOnly) return;
@@ -2116,7 +2189,8 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                     {/* Category Header */}
                   <div className="flex flex-col border-b border-slate-200 pb-2 mb-1 gap-2.5">
                     <div data-hnl-room-category-title-row="true" className="flex flex-col gap-2 w-full min-w-0 xl:flex-row xl:items-center">
-                      {/* Select to swap category */}
+                      {/* Select to swap category; the existing trash icon is scoped to this room assignment. */}
+                      <div data-hnl-room-category-name-wrap="true" className="flex w-full xl:flex-1 xl:min-w-0 items-center gap-1.5 min-w-0">
                       <select
                         disabled={structureReadOnly}
                         value={activeWorkCategoryNameMap.has(catName.trim().toLocaleLowerCase('vi-VN')) ? catName : ''}
@@ -2236,7 +2310,13 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                           <option key={c} value={c}>🏗️ {c}</option>
                         ))}
                       </select>
-
+                      {!structureReadOnly&&<button type="button" data-hnl-room-delete-primary={catName} aria-label={'Xóa hạng mục chính '+catName}
+                        disabled={Boolean(categoryDeleteBlockReason(catName))} title={categoryDeleteBlockReason(catName)||'Xóa hạng mục chính trong căn/phòng'}
+                        onClick={()=>void handleDeleteCategory(catName)}
+                        className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-not-allowed">
+                        <Trash2 className="w-4 h-4" />
+                      </button>}
+                      </div>
                       <div data-hnl-room-category-inline-actions="true" className="flex w-full xl:w-auto xl:shrink-0 flex-wrap items-center justify-between gap-2 mt-0.5 xl:mt-0">
                         {/* Interactive Input Volume directly in the list */}
                         <div data-hnl-main-quantity-row="true" className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full bg-emerald-50/70 border border-emerald-100 rounded-xl px-2.5 py-1">

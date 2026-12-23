@@ -60,17 +60,41 @@ try {
  createRoot(document.getElementById('root')!).render(<R/>);
  } else if(new URL(location.href).searchParams.has('append-room')){
  const params=new URL(location.href).searchParams;
+ const {readProjectChildCatalog}=await import('../src/lib/projectChildCatalogStore');
+ const {captureScopedUndoStep,applyScopedUndoStep}=await import('../src/utils/undoRedoScoped');
+ const {roomCategoryMergePaths}=await import('../src/utils/roomFormulaRetention');
+ const removable=params.has('removable-primary');
  const old={...main,id:'APPEND_OLD',workCategoryId:'APPEND_OLD',title:'Mục chính cũ',floorId:'F1'};
  const aux={...main,id:'APPEND_AUX',workCategoryId:'APPEND_AUX',title:'Mục chỉ có khối lượng',floorId:'F1'};
  const added={...main,id:'APPEND_NEW',workCategoryId:'APPEND_NEW',title:'Mục mới kiểm thử',unit:'Bộ',floorId:'F1'};
  const seed:any={id:'append-room-'+(params.has('manual')?'manual':'legacy'),floorId:'F1',floorName:'Tầng 1',roomName:'Căn kiểm tra thêm',
   workCategory:old.title,workCategoryId:old.id,workVolume:10,volumeUnit:'m²',
   categoryVolumes:{[old.title]:10,[aux.title]:4},...(params.has('manual')?{categoryOrder:['id:APPEND_AUX','id:APPEND_OLD']}:{}),
-  x:10,y:10,width:20,height:20,frameStatus:'Đang làm',boardStatus:'Chưa làm',inspectionStatus:'Chưa nghiệm thu',updatedAt:1,
-  subItems:[{id:'legacy-implicit-child',name:'Khung cũ',workVolume:7,volumeUnit:'m²',status:'Đang làm',inspectionStatus:'Chưa nghiệm thu',targetDate:'2026-12-31'}]};
+  x:10,y:10,width:20,height:20,positionLocked:params.has('locked'),frameStatus:removable?'Chưa làm':'Đang làm',boardStatus:'Chưa làm',inspectionStatus:'Chưa nghiệm thu',updatedAt:1,
+  subItems:[{id:'legacy-implicit-child',name:'Khung cũ',workVolume:7,volumeUnit:'m²',status:removable?'Chưa làm':'Đang làm',inspectionStatus:'Chưa nghiệm thu',targetDate:'2026-12-31'}]};
  function AppendHarness(){
-  const [open,setOpen]=React.useState(true);const [room,setRoom]=React.useState(seed);
-  return <><button data-test-reopen-append onClick={()=>setOpen(true)}>Mở lại căn</button>{open&&<RoomHighlightModal isOpen roomItem={room} catalogProjectId="p-catalog" floorId="F1" floorName="Tầng 1" workVolumes={[old,aux,added] as any} childSuggestionRooms={[room]} onClose={()=>setOpen(false)} onSaveRoom={payload=>{document.body.dataset.saved=JSON.stringify(payload);setRoom({...payload,updatedAt:2});}}/>}</>;
+  const [open,setOpen]=React.useState(true);const [room,setRoom]=React.useState(seed);const [confirm,setConfirm]=React.useState<any>(null);
+  React.useEffect(()=>subscribeConfirm(setConfirm),[]);
+  return <><button data-test-reopen-append onClick={()=>setOpen(true)}>Mở lại căn</button>
+   <button data-test-read-append-catalog onClick={async()=>{document.body.dataset.appendCatalog=JSON.stringify(await readProjectChildCatalog('p-catalog','owner','APPEND_NEW'));}}>Đọc danh mục</button>
+   {open&&<RoomHighlightModal isOpen roomItem={room} structureReadOnly={params.has('readonly')} catalogProjectId="p-catalog" floorId="F1" floorName="Tầng 1" workVolumes={[old,aux,added] as any} childSuggestionRooms={[room]} onClose={()=>setOpen(false)} onSaveRoom={payload=>{
+    const after={...room,...payload,updatedAt:2};
+    const beforeState={roomProgressList:[room]},afterState={roomProgressList:[after]};
+    const step=captureScopedUndoStep(beforeState,afterState,'p-catalog');
+    if(!step)throw Error('Missing shared room undo step');
+    // Replay exactly the same entity-scoped journal as App. Round-trip through
+    // JSON & room's real Firestore merge field paths to expose absent-field reset.
+    const undone=applyScopedUndoStep(afterState,step,'undo','p-catalog');
+    if(!undone.ok)throw Error('Shared undo failed');
+    const normalized=JSON.parse(JSON.stringify(undone.state));
+    const mask=roomCategoryMergePaths(normalized.roomProgressList[0]);
+    const redone=applyScopedUndoStep(normalized,step,'redo','p-catalog');
+    if(!redone.ok)throw Error('Shared redo failed');
+    const conflicted=applyScopedUndoStep({roomProgressList:[{...after,notes:'remote edit'}]},step,'undo','p-catalog');
+    document.body.dataset.history=JSON.stringify({before:room,after,undo:normalized.roomProgressList[0],redo:redone.state.roomProgressList[0],mask,conflict:!conflicted.ok});
+    document.body.dataset.saved=JSON.stringify(payload);setRoom(after);
+   }}/>}
+   {confirm&&<div role="dialog" aria-label={confirm.title||'Xác nhận'} className="fixed inset-0 z-[9999] bg-white/90 p-12"><p>{confirm.message}</p><button data-test-confirm-remove onClick={()=>confirm.resolve(true)}>Xóa</button><button data-test-cancel-remove onClick={()=>confirm.resolve(false)}>Hủy</button></div>}</>;
  }
  createRoot(document.getElementById('root')!).render(<AppendHarness/>);
  } else if(new URL(location.href).searchParams.has('preset-room')){
