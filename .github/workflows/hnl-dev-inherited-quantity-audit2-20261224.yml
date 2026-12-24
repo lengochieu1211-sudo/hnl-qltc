@@ -15,7 +15,7 @@ jobs:
   dev-child-catalog-release:
     runs-on: ubuntu-24.04
     timeout-minutes: 85
-    if: github.event.before == '91c03314eb201c33b5df806e51794b262b80bf82'
+    if: github.event.before == 'ffd4b2bf3f0613b294fe41d8e3c63e20c1c7cdfc'
     env:
       VITE_APP_ENV: DEV
       VITE_RUNTIME_BACKEND: firebase-only
@@ -44,8 +44,8 @@ jobs:
       - name: Verify exact DEV parent and scoped change allowlist
         shell: bash
         run: |
-          set -euo pipefail
-          parent=91c03314eb201c33b5df806e51794b262b80bf82
+          set -euxo pipefail
+          parent=ffd4b2bf3f0613b294fe41d8e3c63e20c1c7cdfc
           live_base=76960ea8b00218ef698707cd1ad8b320c7c14005
           test "$GITHUB_REPOSITORY" = lengochieu1211-sudo/hnl-qltc
           test "$GITHUB_EVENT_NAME" = push
@@ -53,9 +53,9 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(jq -r .before "$GITHUB_EVENT_PATH")" = "$parent"
           test "$(git rev-parse HEAD^1)" = "$parent"
-          test "$(git rev-parse HEAD^1^{tree})" = 3016126806ea284617a83138d436986a17317de3
-          test "$(git rev-parse HEAD^^)" = "$live_base"
-          test "$(git rev-parse HEAD^^{tree})" = b49c555b42128bd91b73a71004ff46934cba2d27
+          test "$(git rev-parse HEAD^1^{tree})" = a36cc8bdd59d2674326130f47e90010277a44f3d
+          test "$(git rev-parse HEAD~3)" = "$live_base"
+          test "$(git rev-parse HEAD~3^{tree})" = b49c555b42128bd91b73a71004ff46934cba2d27
           test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$GITHUB_SHA"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = 363543076feebbfd8376d44a107717200bdb384b
           git diff --name-only "$live_base" HEAD | LC_ALL=C sort > "$RUNNER_TEMP/actual-catalog-paths"
