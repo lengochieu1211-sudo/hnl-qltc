@@ -65,6 +65,8 @@ export interface MaterialStockSummary {
   unit: string;
   totalIn: number;
   totalOut: number;
+  /** Project consumption only; physical totalOut includes transfers/other. */
+  projectOut: number;
   currentStock: number;
   normQuantity: number;
   remainingNeed: number;
@@ -113,6 +115,7 @@ export function calculateStockSummary(
     category: string;
     totalIn: number;
     totalOut: number;
+    projectOut: number;
   }> = {};
 
   materialNorms.forEach((norm) => {
@@ -127,6 +130,7 @@ export function calculateStockSummary(
         category: norm.category || 'Vật tư',
         totalIn: 0,
         totalOut: 0,
+        projectOut: 0,
       };
     }
   });
@@ -157,10 +161,15 @@ export function calculateStockSummary(
         category: itemKind === 'equipment' ? 'Thiết bị' : 'Vật tư',
         totalIn: 0,
         totalOut: 0,
+        projectOut: 0,
       };
     }
     if (item.type === 'in') stockMap[key].totalIn += Number(item.quantity) || 0;
-    else stockMap[key].totalOut += Number(item.quantity) || 0;
+    else {
+      const qty = Number(item.quantity) || 0;
+      stockMap[key].totalOut += qty;
+      if(itemKind === 'material' && item.issuePurpose !== 'external-project' && item.issuePurpose !== 'other') stockMap[key].projectOut += qty;
+    }
   });
 
   return Object.values(stockMap).map((m) => {
@@ -180,11 +189,11 @@ export function calculateStockSummary(
     // of those linked quotas instead of silently using only the first matching row.
     const normQty = matchingNorms.reduce((sum, item) => sum + (Number(item.quotaQuantity) || 0), 0);
     const currentStock = m.totalIn - m.totalOut;
-    const remainingNeed = Math.max(0, normQty - m.totalOut);
+    const remainingNeed = Math.max(0, normQty - m.projectOut);
 
     let status: MaterialStockSummary['status'] = 'Dư / Đủ hàng';
     let statusSeverity: MaterialStockSummary['statusSeverity'] = 'normal';
-    if (m.totalOut > normQty && normQty > 0) {
+    if (m.projectOut > normQty && normQty > 0) {
       status = 'Vượt nhu cầu theo định mức';
       statusSeverity = 'over_norm';
     } else if (currentStock <= 0) {
@@ -203,6 +212,7 @@ export function calculateStockSummary(
       unit: normalizeUnit(m.unit || norm?.unit || 'Tấm') || (m.unit || norm?.unit || 'Tấm'),
       totalIn: m.totalIn,
       totalOut: m.totalOut,
+      projectOut: m.projectOut,
       currentStock,
       normQuantity: normQty,
       remainingNeed,

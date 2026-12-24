@@ -186,20 +186,22 @@ const teamMaterial = computeTeamMaterialReconciliation({
 });
 const teamMaterialLine = teamMaterial.find((line) => line.materialId === 'MAT-TEAM' && line.materialName === 'Vít đội');
 assert.ok(teamMaterialLine, 'team material reconciliation must produce the norm-backed material line');
-assert.equal(teamMaterialLine.expectedAssignedQty, 10);
-assert.equal(teamMaterialLine.expectedConstructedQty, 10);
+assert.equal(teamMaterialLine.expectedAssignedQty,0);
+assert.equal(teamMaterialLine.expectedConstructedQty,0);
+assert.ok(teamMaterialLine.integrityWarning,'Partial team cannot derive allocation from progress weights');
 assert.equal(teamMaterialLine.issuedQty, 8);
-assert.equal(teamMaterialLine.varianceQty, -2);
-console.log('PASS teams: material reconciliation compares issued project stock against constructed volume × norm');
+assert.equal(teamMaterialLine.issuedVsConstructedPercent,undefined);
+console.log('PASS teams: actual issued quantities remain while unknown allocation is not calculated');
+const singleOwnerStats=calculateTeamStatistics({teams:[teamA,teamB],roomProgressList:[{...teamRoom,subItems:teamRoom.subItems!.map(s=>({...s,teamId:teamA.id,assignedTeam:teamA.name}))}],defects:[],crewRecords:[],workVolumes:[w1]});
 const partialTeamNorm = { ...teamMaterialNorm, workCategoryIds: ['CAT-F1', 'CAT-F2'],
   workCategoryNormsById: { 'CAT-F2': 0 }, unitNormPerM2: 0.35, normBasisUnit: 'm²' };
 const partialTeamResult = computeTeamMaterialReconciliation({
-  team: teamA, stats: stats['TEAM-A'], inventory: [], materialNorms: [partialTeamNorm], workVolumes: [w1, w2],
+  team: teamA, stats: singleOwnerStats['TEAM-A'], inventory: [], materialNorms: [partialTeamNorm], workVolumes: [w1, w2],
 });
-assert.equal(partialTeamResult.find((line) => line.materialId === 'MAT-TEAM')?.expectedAssignedQty, 17.5,
+assert.equal(partialTeamResult.find((line) => line.materialId === 'MAT-TEAM')?.expectedAssignedQty, 35,
   'team demand uses general factor when one category override is removed');
 const zeroTeamResult = computeTeamMaterialReconciliation({
-  team: teamA, stats: stats['TEAM-A'], inventory: [], materialNorms: [{ ...partialTeamNorm, workCategoryNormsById: { 'CAT-F1': 0 } }], workVolumes: [w1, w2],
+  team: teamA, stats: singleOwnerStats['TEAM-A'], inventory: [], materialNorms: [{ ...partialTeamNorm, workCategoryNormsById: { 'CAT-F1': 0 } }], workVolumes: [w1, w2],
 });
 assert.equal(zeroTeamResult.find((line) => line.materialId === 'MAT-TEAM')?.expectedAssignedQty ?? 0, 0,
   'team demand preserves an explicit zero factor');
@@ -221,7 +223,7 @@ assert.equal(duplicateTeamLine?.expectedAssignedQty, 0, 'duplicate material expe
 assert.equal(duplicateTeamLine?.expectedConstructedQty, 0, 'duplicate material expected constructed volume must fail closed');
 assert.equal(duplicateTeamLine?.issuedQty, 8, 'actual warehouse issues must survive duplicate norm detection');
 assert.equal(duplicateTeamLine?.issuedVsConstructedPercent, undefined, 'unsafe ratio must not be published');
-assert.ok(!teamMaterialLine.integrityWarning, 'unique material norms must retain ordinary calculations');
+assert.ok(!partialTeamResult[0]?.integrityWarning,'Unique norms with full parent ownership retain ordinary calculations');
 const unlinkedTeamReconciliation = computeTeamMaterialReconciliation({
   team: teamA, stats: stats['TEAM-A'], inventory: [],
   materialNorms: [{ ...teamMaterialNorm, id: 'N-TEAM-ORPHAN-2', workCategoryId: 'CAT-MISSING', workCategoryIds: ['CAT-MISSING'] }],

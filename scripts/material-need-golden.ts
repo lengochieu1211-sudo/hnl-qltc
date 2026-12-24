@@ -53,16 +53,19 @@ assert.equal(floor.lines[0].alreadyIssued, 16, 'Floor may subtract both allocate
 assert.equal(floor.lines[0].remainingQty, 19);
 
 const teamA = computeMaterialNeeds({ rooms: [multiTeamRoom], materialNorms: [norm], inventory, workVolumes, teams, scope: { floorId: 'floor-3', teamId: 'team-a' } });
-assert.equal(teamA.lines[0].estimatedQty, 17.5, 'Team demand must use explicit sub-item work volume');
-assert.equal(teamA.lines[0].alreadyIssued, 10, 'Team may subtract only the explicitly allocated issue');
-assert.equal(teamA.lines[0].unallocatedIssued, 6, 'Ambiguous legacy issue must remain unallocated');
-assert.equal(teamA.lines[0].remainingQty, 7.5, 'Unallocated legacy issue must not reduce team need');
-assert.ok(teamA.warnings.some((w) => w.code === 'UNALLOCATED_ISSUE'));
-
+assert.equal(teamA.lines.length,0,'Partial team cannot derive main norm from child KL');
+assert.ok(teamA.warnings.some(w=>w.code==='AMBIGUOUS_TEAM'));
 const teamB = computeMaterialNeeds({ rooms: [multiTeamRoom], materialNorms: [norm], inventory, workVolumes, teams, scope: { floorId: 'floor-3', teamId: 'team-b' } });
-assert.equal(teamB.lines[0].estimatedQty, 17.5);
-assert.equal(teamB.lines[0].alreadyIssued, 0, 'Issue allocated to team A must never be double-counted for team B');
-assert.equal(teamB.lines[0].unallocatedIssued, 6);
+assert.equal(teamB.lines.length,0);
+assert.ok(teamB.warnings.some(w=>w.code==='AMBIGUOUS_TEAM'));
+// Both teams selected covers whole parent exactly once and retains issue stock.
+const both = computeMaterialNeeds({rooms:[multiTeamRoom],materialNorms:[norm],inventory,workVolumes,teams,scope:{teamIds:['team-a','team-b']}});
+assert.equal(both.lines[0].estimatedQty,35);
+assert.equal(both.lines[0].alreadyIssued,10);
+assert.equal(both.lines[0].unallocatedIssued,6);
+assert.equal(both.lines[0].remainingQty,25);
+assert.equal(both.lines[0].stockQty,84);
+assert.ok(both.warnings.some(w=>w.code==='UNALLOCATED_ISSUE'));
 
 const ambiguousRoom = {
   ...multiTeamRoom,
@@ -153,10 +156,10 @@ assert.equal(floor3TeamA.lines[0].estimatedQty, 127.5);
 // Lifecycle regression: soft-deleted norms/categories are historical only and must not participate in live Material Need.
 const canonicalIdentityWork: WorkVolume = { ...workVolumes[0], id: 'wv-record-1', workCategoryId: 'wc-ceiling' } as WorkVolume;
 const canonicalIdentityResult = computeMaterialNeeds({
-  rooms: [multiTeamRoom], materialNorms: [norm], inventory: [], workVolumes: [canonicalIdentityWork], teams,
+  rooms: [{...multiTeamRoom,subItems:multiTeamRoom.subItems!.map(s=>({...s,teamId:'team-a',workCategoryId:'wv-record-1'}))}], materialNorms: [norm], inventory: [], workVolumes: [canonicalIdentityWork], teams,
   scope: { floorId: 'floor-3', teamId: 'team-a' },
 });
-assert.equal(canonicalIdentityResult.lines[0]?.estimatedQty, 17.5, 'Material engine must resolve canonical workCategoryId even when WorkVolume record id differs');
+assert.equal(canonicalIdentityResult.lines[0]?.estimatedQty, 35, 'Material engine must resolve canonical workCategoryId even when WorkVolume record id differs');
 
 const deletedNormOnly = computeMaterialNeeds({
   rooms: [multiTeamRoom], materialNorms: [{ ...norm, deletedAt: Date.now() } as MaterialNorm], inventory: [], workVolumes, teams,
@@ -226,10 +229,12 @@ const teamAFloor1 = computeMaterialNeeds({ rooms: [floor1TeamARoom, multiTeamRoo
 assert.equal(teamAFloor1.lines[0]?.estimatedQty, 14, 'Team A on floor 1 must use only floor 1 demand');
 
 const teamAFloor3 = computeMaterialNeeds({ rooms: [floor1TeamARoom, multiTeamRoom], materialNorms: [norm], inventory: [], workVolumes, teams, scope: { floorIds: ['floor-3'], teamIds: ['team-a'] } });
-assert.equal(teamAFloor3.lines[0]?.estimatedQty, 17.5, 'Team A on floor 3 must use only floor 3 demand');
+assert.equal(teamAFloor3.lines.length,0,'Team A partial category on floor 3 is not a proven allocation');
+assert.ok(teamAFloor3.warnings.some(w=>w.code==='AMBIGUOUS_TEAM'));
 
 const teamAFloor1And3 = computeMaterialNeeds({ rooms: [floor1TeamARoom, multiTeamRoom], materialNorms: [norm], inventory: [], workVolumes, teams, scope: { floorIds: ['floor-1', 'floor-3'], teamIds: ['team-a'] } });
-assert.equal(teamAFloor1And3.lines[0]?.estimatedQty, 31.5, 'Team A across floors 1+3 must aggregate both floors exactly once');
+assert.equal(teamAFloor1And3.lines[0]?.estimatedQty,14,'Team A across floors counts only the entirely assigned main category');
+assert.ok(teamAFloor1And3.warnings.some(w=>w.code==='AMBIGUOUS_TEAM'));
 
 const bothTeamsFloor3 = computeMaterialNeeds({ rooms: [multiTeamRoom], materialNorms: [norm], inventory: [], workVolumes, teams, scope: { floorIds: ['floor-3'], teamIds: ['team-a', 'team-b'] } });
 assert.equal(bothTeamsFloor3.lines[0]?.estimatedQty, 35, 'Selecting all teams on floor 3 must equal floor demand without double-count');

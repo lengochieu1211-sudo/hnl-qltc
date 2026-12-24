@@ -1376,6 +1376,8 @@ export function exportTeamStatisticsToExcel(params: {
     const materialLines = computeTeamMaterialReconciliation({
       team,
       stats: stat,
+      rooms: params.roomProgressList,
+      teams: params.teams,
       inventory: params.inventory || [],
       materialNorms: params.materialNorms || [],
       workVolumes: params.workVolumes || [],
@@ -1618,6 +1620,8 @@ export function exportTeamStatisticsToExcel(params: {
     const lines = computeTeamMaterialReconciliation({
       team,
       stats: stat,
+      rooms: params.roomProgressList,
+      teams: params.teams,
       inventory: params.inventory || [],
       materialNorms: params.materialNorms || [],
       workVolumes: params.workVolumes || [],

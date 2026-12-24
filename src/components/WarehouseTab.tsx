@@ -1676,7 +1676,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
       const name = s.materialName;
       
       if (quota && quota > 0) {
-        const remainingDemand = Math.max(0, quota - s.totalOut);
+        const remainingDemand = s.remainingNeed;
         if (s.currentStock <= 0) {
           items.push({
             name,

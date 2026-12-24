@@ -55,9 +55,7 @@ export function getRoomCategoryUnit(room: RoomProgressItem, categoryName: string
 
 export function isTeamMatch(assignedName?: string, team?: TeamInfo | null, assignedTeamId?: string): boolean {
   if (!team) return false;
-  if (assignedTeamId && team.id && assignedTeamId === team.id) {
-    return true;
-  }
+  if (assignedTeamId) return Boolean(team.id && assignedTeamId === team.id);
   if (!assignedName) return false;
   const a = assignedName.trim().toLowerCase();
   const b = team.name.trim().toLowerCase();

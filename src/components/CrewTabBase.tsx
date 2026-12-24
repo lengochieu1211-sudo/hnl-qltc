@@ -1410,11 +1410,13 @@ export const CrewTab: React.FC<CrewTabProps> = ({
     return computeTeamMaterialReconciliation({
       team: selectedTeamForDetail,
       stats: stat,
+      rooms: structureScopedRooms || [],
+      teams,
       inventory: structureScopedInventory,
       materialNorms,
       workVolumes,
     });
-  }, [selectedTeamForDetail, allTeamStatsMap, structureScopedInventory, materialNorms, workVolumes]);
+  }, [selectedTeamForDetail, allTeamStatsMap, structureScopedRooms, teams, structureScopedInventory, materialNorms, workVolumes]);
 
   const teamEquipmentMaster = useProjectEquipmentLabels(projectId, isActive && roleResolved);
   const teamDisplayNames = useMemo(() => createWarehouseDisplayNames([], teamEquipmentMaster), [teamEquipmentMaster]);
@@ -4445,7 +4447,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                   <div className="space-y-3">
                     {selectedTeamMaterialReconciliation.some((line) => line.integrityWarning) && (
                       <div role="alert" className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs font-bold text-rose-800">
-                        <AlertTriangle className="mr-1 inline h-4 w-4" /> Định mức vật tư có liên kết trùng hoặc không hợp lệ. Nhu cầu và chênh lệch của vật tư bị cảnh báo tạm ẩn; phiếu xuất kho vẫn giữ nguyên. Kiểm tra danh mục Định mức trước khi đối chiếu.
+                        <AlertTriangle className="mr-1 inline h-4 w-4" /> Chưa xác định được định mức hoặc phân bổ vật tư theo đội. Các số chưa xác định được tạm ẩn; phiếu xuất vẫn giữ nguyên.
                       </div>
                     )}
                     <QuickSortBar
@@ -4522,7 +4524,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                       </div>
                     )}
                     <p className="text-[10px] text-slate-500">
-                      “Nhu cầu theo KL giao” là lượng vật tư lý thuyết nếu đội thi công hết toàn bộ khối lượng được giao; dùng để tham khảo kế hoạch cấp vật tư. Cột đối chiếu chính là “Nhu cầu theo KL thực hiện”.
+                      Định mức tính theo khối lượng hạng mục chính. KL thực hiện chỉ tính hạng mục chính đã hoàn thành; hạng mục nhiều đội chưa rõ phân bổ sẽ không tự chia định mức.
                     </p>
                   </div>
                 )}
