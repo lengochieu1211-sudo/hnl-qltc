@@ -1,4 +1,4 @@
-import { collection, doc, onSnapshot, runTransaction, serverTimestamp, type Unsubscribe } from 'firebase/firestore';
+import { collection, doc, getDocsFromServer, onSnapshot, runTransaction, serverTimestamp, type Unsubscribe } from 'firebase/firestore';
 import { db, getCurrentRealFirebaseUser } from './firebaseBase';
 import { isAdvancePeriod, isPaymentCellValue, isPersistedPaymentCellValue, type TeamAdvanceDraft, type TeamPaymentCellType } from '../utils/teamPaymentAdvance';
 export const PAYMENT_CELLS_COLLECTION='team_payment_cells';
@@ -85,4 +85,47 @@ export async function persistPaymentCells(projectId:string,uid:string,teamId:str
         revision:(current[i]?.revision??0)+1,updatedAt:serverTimestamp(),updatedByUid:uid});
     }
   });
+}
+
+/** Same-project JSON checkpoint. Null is an intentional cleared cell, not absence. */
+export type PaymentBackupCell=Omit<SavedPaymentCell,'value'>&{value:string|number|null};
+export async function readPaymentBackup(projectId:string,uid:string):Promise<PaymentBackupCell[]>{
+  identity(projectId,uid);
+  const snapshot=await getDocsFromServer(collection(db,'projects',projectId,PAYMENT_CELLS_COLLECTION));
+  identity(projectId,uid);
+  if(snapshot.metadata.hasPendingWrites)throw Error('Thanh toán chưa đồng bộ. Hãy chờ lưu xong.');
+  return Promise.all(snapshot.docs.map(async d=>{
+    const row=decode(d.data());
+    if(d.id!==await cellId(row.teamId,row.period,row.key))throw Error('ID ô thanh toán không khớp.');
+    return {...row,value:row.value??null};
+  }));
+}
+export function validatePaymentBackup(raw:unknown):PaymentBackupCell[]{
+  if(!Array.isArray(raw))throw Error('Danh sách sao lưu thanh toán không hợp lệ.');
+  const rows=raw.map(x=>{
+    if(!x||typeof x!=='object'||!Object.prototype.hasOwnProperty.call(x,'value'))throw Error('Thiếu giá trị ô thanh toán.');
+    const row=decode({...x,cellKey:x.key,kind:x.type});
+    return {...row,value:row.value??null};
+  });
+  if(new Set(rows.map(r=>JSON.stringify([r.teamId,r.period,r.key]))).size!==rows.length)throw Error('Trùng ô thanh toán trong bản sao.');
+  return rows;
+}
+export async function restoreMissingPaymentBackup(projectId:string,uid:string,input:unknown):Promise<number>{
+  identity(projectId,uid);
+  const rows=validatePaymentBackup(input);let created=0;
+  for(let offset=0;offset<rows.length;offset+=100){
+    const page=rows.slice(offset,offset+100);
+    const refs=await Promise.all(page.map(async r=>doc(db,'projects',projectId,PAYMENT_CELLS_COLLECTION,await cellId(r.teamId,r.period,r.key))));
+    created+=await runTransaction(db,async tx=>{
+      identity(projectId,uid);
+      const existing=await Promise.all(refs.map(ref=>tx.get(ref)));
+      let count=0;
+      page.forEach((r,i)=>{
+        if(existing[i].exists()){decode(existing[i].data()!);return;}
+        tx.set(refs[i],{teamId:r.teamId,period:r.period,cellKey:r.key,kind:r.type,value:r.value,revision:1,updatedAt:serverTimestamp(),updatedByUid:uid});count++;
+      });
+      return count;
+    });
+  }
+  return created;
 }

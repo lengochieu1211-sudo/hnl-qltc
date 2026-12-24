@@ -26,7 +26,7 @@ try {
     setDoc(ref(db,'members','editor@hnl.test'),{active:true,role:'EDITOR'}),
     setDoc(ref(db,'members','viewer@hnl.test'),{active:true,role:'VIEWER'}),
     setDoc(doc(db,'projects','foreign'),{ownerUid:'else',deleted:false}),
-    setDoc(doc(db,'projects','p-catalog-restore'),{ownerUid:'owner',deleted:false}),setDoc(doc(db,'projects','p-material-tree'),{ownerUid:'owner',deleted:false}),
+    setDoc(doc(db,'projects','p-aux-restore'),{ownerUid:'owner',deleted:false}),setDoc(ref(db,'teams','team-test','p-aux-restore'),{id:'team-test',name:'Đội thử',deleted:false}),setDoc(doc(db,'projects','p-catalog-restore'),{ownerUid:'owner',deleted:false}),setDoc(doc(db,'projects','p-material-tree'),{ownerUid:'owner',deleted:false}),
     setDoc(ref(db,'work_volumes','MAT-PARENT','p-material-tree'),{id:'MAT-PARENT',workCategoryId:'MAT-PARENT',title:'Trần mẫu',unit:'m²',planned:100,revision:1}),
     setDoc(ref(db,'work_child_catalog','MAT-FRAME','p-material-tree'),{parentId:'MAT-PARENT',name:'Thi công khung',originName:'Thi công khung',unit:'m²',archived:false,revision:1,claim:'f'.repeat(64),updatedAt:stamp,updatedByUid:'owner'}),
     setDoc(ref(db,'work_child_catalog','MAT-BOARD','p-material-tree'),{parentId:'MAT-PARENT',name:'Thi công tấm',originName:'Thi công tấm',unit:'m²',archived:false,revision:1,claim:'b'.repeat(64),updatedAt:stamp,updatedByUid:'owner'}),

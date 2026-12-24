@@ -6376,7 +6376,11 @@ function AuthenticatedApp() {
       // Parent removals from Quick Edit/Excel and form edits clear their scope.
       // Preserve invalid legacy payloads for fail-closed reconciliation, never
       // silently expand a malformed selection to every child.
-      try {canonical.workCategoryChildCatalogIdsById=pruneMaterialChildSelection(canonical.workCategoryChildCatalogIdsById,[...(canonical.workCategoryIds||[]),...(canonical.workCategoryId?[canonical.workCategoryId]:[])]);}
+      try {
+        const storedMap=canonical.workCategoryChildCatalogIdsById;
+        const unknownKeys=Object.keys(storedMap).filter(id=>!catalog.some(w=>w.deletedAt==null&&(w.workCategoryId||w.id)===id));
+        canonical.workCategoryChildCatalogIdsById=pruneMaterialChildSelection(storedMap,[...(canonical.workCategoryIds||[]),...(canonical.workCategoryId?[canonical.workCategoryId]:[]),...unknownKeys]);
+      }
       catch {}
     }
     return canonical;
@@ -6703,9 +6707,9 @@ function AuthenticatedApp() {
         }
         normalized = {
           ...normalized,
-          sourceFloorId: provenance.floorId || normalized.sourceFloorId,
-          sourceWorkCategoryId: provenance.workCategoryId || normalized.sourceWorkCategoryId,
-          sourceTeamId: provenance.teamId,
+          sourceFloorId: normalized.sourceFloorId === '' ? '' : provenance.floorId || normalized.sourceFloorId,
+          sourceWorkCategoryId: normalized.sourceWorkCategoryId === '' ? '' : provenance.workCategoryId || normalized.sourceWorkCategoryId,
+          sourceTeamId: normalized.sourceTeamId === '' ? '' : provenance.teamId,
           sourceNormId: provenance.normId || normalized.sourceNormId,
         };
       }

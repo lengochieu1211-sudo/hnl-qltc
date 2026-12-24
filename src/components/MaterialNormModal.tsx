@@ -1,3 +1,4 @@
+import {materialCategoryOption,materialCategoryMatches} from '../utils/materialCategoryOption';
 import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import { collectMaterialNormUpserts } from '../utils/materialNormImportDelta';
 import { ExpressionDisplayInput } from './ExpressionDisplayInput';
@@ -151,7 +152,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
     if (activeWorkVolumes.length > 0) {
       activeWorkVolumes.forEach((v) => {
         if (v.title && v.title.trim()) {
-          list.add(v.title.trim());
+          list.add(materialCategoryOption(v,activeWorkVolumes));
         }
       });
     }
@@ -635,8 +636,11 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
   },[isOpen,hasManageAccess,currentProjectId,catalogUid,catalogScope]);
   const catalogRows=childDisplay?.scope===catalogScope?childDisplay.rows:[];
   const canEditChildren=hasManageAccess&&childDisplay?.scope===catalogScope&&childDisplay.source==='server';
-  const parentIdsFor=(name:string):string[]=>Array.from(new Set<string>(activeWorkVolumes.filter(w=>w.title.trim()===name||w.id===name||w.workCategoryId===name).map(w=>String(w.workCategoryId||w.id||'')).filter(Boolean)));
+  const parentIdsFor=(name:string):string[]=>Array.from(new Set<string>(materialCategoryMatches(name,activeWorkVolumes).map(w=>String(w.workCategoryId||w.id||'')).filter(Boolean)));
   const toggleParent=(name:string,checked:boolean)=>{
+    if(!canEditChildren&&parentIdsFor(name).some(id=>Object.prototype.hasOwnProperty.call(childSelection,id))){
+      alert('Danh mục hạng mục con chưa đồng bộ. Không thể thay đổi lựa chọn đã lưu.');return;
+    }
     setWorkCategories(prev=>checked?Array.from(new Set([...prev,name])):prev.filter(x=>x!==name));
     // Re-selecting a parent always starts with all available children.
     setChildSelection(prev=>{const next={...prev};parentIdsFor(name).forEach(id=>delete next[id]);return next;});
@@ -657,7 +661,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
     const result: Record<string, string> = {};
     workCategories.forEach((cat) => {
       const units = Array.from(new Set(activeWorkVolumes
-        .filter((v) => v.title === cat && (v.planned || 0) > 0)
+        .filter((v) => materialCategoryOption(v,activeWorkVolumes) === cat && (v.planned || 0) > 0)
         .map((v) => normalizeUnit(v.unit) || v.unit)
         .filter(Boolean)));
       result[cat] = units.length === 1 ? String(units[0]) : (units.length > 1 ? 'Nhiều ĐVT' : 'm²');
@@ -672,7 +676,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
 
   const selectedWorkCategoriesVolumeByUnit = React.useMemo(() => {
     const byUnit: Record<string, { unit: string; value: number }> = {};
-    activeWorkVolumes.filter((v) => workCategories.includes(v.title)).forEach((v) => {
+    activeWorkVolumes.filter((v) => workCategories.includes(materialCategoryOption(v,activeWorkVolumes))).forEach((v) => {
       const unit = normalizeUnit(v.unit) || v.unit || 'Đơn vị';
       const key = unitKey(unit) || 'đơn vị';
       if (!byUnit[key]) byUnit[key] = { unit, value: 0 };
@@ -693,7 +697,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
     
     workCategories.forEach(cat => {
       const catVolume = activeWorkVolumes
-        .filter(v => v.title === cat)
+        .filter(v => materialCategoryOption(v,activeWorkVolumes) === cat)
         .reduce((sum, v) => sum + (v.planned || 0), 0);
       
       if (catVolume > 0) {
@@ -746,12 +750,15 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
       setCustomCategory(norm.category);
     }
 
-    if (norm.workCategoryIds && norm.workCategoryIds.length > 0 && activeWorkVolumes.length > 0) {
+    const explicitIds=Array.from(new Set([...(norm.workCategoryIds||[]),...(norm.workCategoryId?[norm.workCategoryId]:[])]));
+    if (explicitIds.length > 0 && activeWorkVolumes.length > 0) {
       const resolvedFromIds: string[] = [];
-      norm.workCategoryIds.forEach(id => {
+      explicitIds.forEach(id => {
         const foundVol = activeWorkVolumes.find(v => v.id === id || v.workCategoryId === id);
         if (foundVol && foundVol.title) {
-          resolvedFromIds.push(foundVol.title);
+          resolvedFromIds.push(materialCategoryOption(foundVol,activeWorkVolumes));
+        } else {
+          resolvedFromIds.push(id);
         }
       });
       if (resolvedFromIds.length > 0) {
@@ -797,8 +804,9 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
       const canonicalId = work.workCategoryId || work.id;
       const value = norm.workCategoryNormsById?.[canonicalId] ?? norm.workCategoryNormsById?.[work.id];
       if (value === undefined) return;
-      initialNorms[work.title] = value;
-      initialNormsStr[work.title] = norm.inputExpressions?.[`workCategoryNorm:${canonicalId}`] || String(value);
+      const label=materialCategoryOption(work,activeWorkVolumes);
+      initialNorms[label] = value;
+      initialNormsStr[label] = norm.inputExpressions?.[`workCategoryNorm:${canonicalId}`] || String(value);
     });
     setWorkCategoryNorms(initialNorms);
     setWorkCategoryNormsStr(initialNormsStr);
@@ -985,12 +993,15 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
       }
     }
 
+    if(activeWorkVolumes.length && workCategories.some(cat=>materialCategoryMatches(cat,activeWorkVolumes).length===0)){
+      alert('Hạng mục thi công không còn tồn tại hoặc trùng tên. Vui lòng chọn đúng dòng theo tầng; chưa lưu dữ liệu.');return;
+    }
     // Resolve IDs for work categories
     const selectedWorkCategoryIds: string[] = [];
     const normCategoryNormsById: Record<string, number> = {};
 
     workCategories.forEach(catName => {
-      const matches = activeWorkVolumes.filter(v => v.title === catName || v.id === catName || v.workCategoryId === catName);
+      const matches = materialCategoryMatches(catName,activeWorkVolumes);
       matches.forEach((matched) => {
         const canonicalCategoryId = matched.workCategoryId || matched.id;
         if (!canonicalCategoryId) return;
@@ -1004,6 +1015,11 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
     try {savedChildSelection=pruneMaterialChildSelection(childSelection,selectedWorkCategoryIds);}
     catch {alert('Dữ liệu phân bổ hạng mục con không hợp lệ. Chưa lưu thay đổi.');return;}
     const previousChildSelection=editingNormForQuota?.workCategoryChildCatalogIdsById||{};
+    const orphanKeys=Object.keys(previousChildSelection).filter(id=>!activeWorkVolumes.some(w=>(w.workCategoryId||w.id)===id));
+    if(orphanKeys.length&&!(await confirmAsync('Định mức còn ID phân bổ hạng mục con không tồn tại trong danh mục. Xác nhận bỏ các liên kết cũ này? Nếu chưa đối chiếu, hãy Hủy.')))return;
+    if(!canEditChildren&&Object.keys(previousChildSelection).some(id=>JSON.stringify(previousChildSelection[id])!==JSON.stringify(savedChildSelection[id]))){
+      alert('Danh mục hạng mục con chưa đồng bộ. Chưa lưu thay đổi phân bổ.');return;
+    }
     for(const [parentId,ids] of Object.entries(savedChildSelection)){
       if(JSON.stringify(ids)===JSON.stringify(previousChildSelection[parentId]))continue;
       const selection=materialChildSelection(savedChildSelection,parentId);
@@ -1025,18 +1041,20 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
     workCategories.forEach((catName) => {
       const raw = String(workCategoryNormsStr[catName] || '').trim();
       if (!hasMathExpression(raw) || parseInteractiveNumericInput(raw) === null) return;
-      const matched = activeWorkVolumes.find((work) => work.title === catName || work.id === catName || work.workCategoryId === catName);
+      const matched = materialCategoryMatches(catName,activeWorkVolumes)[0];
       const canonicalId = matched?.workCategoryId || matched?.id;
       if (canonicalId) inputExpressions[`workCategoryNorm:${canonicalId}`] = raw;
     });
 
+    const actualNames=workCategories.map(label=>materialCategoryMatches(label,activeWorkVolumes)[0]?.title||label);
+    const legacyNorms=Object.fromEntries(workCategories.filter(label=>submittedCategoryNorms[label]!==undefined).map(label=>[materialCategoryMatches(label,activeWorkVolumes)[0]?.title||label,submittedCategoryNorms[label]]));
     const normData: Omit<MaterialNorm, 'id'> = {
       category: finalCategory,
       workCategoryId: selectedWorkCategoryIds[0] || '',
       workCategoryIds: selectedWorkCategoryIds,
-      workCategory: workCategories[0] || '',
-      workCategories: workCategories,
-      workCategoryNorms: submittedCategoryNorms,
+      workCategory: actualNames[0] || '',
+      workCategories: actualNames,
+      workCategoryNorms: legacyNorms,
       workCategoryNormsById: normCategoryNormsById,
       workCategoryChildCatalogIdsById: savedChildSelection,
       materialName: materialName.trim(),
@@ -1465,7 +1483,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
               </label>
               
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2 max-h-48 overflow-y-auto">
-                {workCategoriesList.map((wCat) => {
+                {Array.from(new Set([...workCategoriesList,...workCategories])).map((wCat) => {
                   const isChecked=workCategories.includes(wCat);
                   const parentIds=parentIdsFor(wCat);
                   const parentId=parentIds.length===1?parentIds[0]:'';
@@ -1486,6 +1504,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
                           <span className="min-w-0 break-words">{wCat}</span>
                         </label>
                       </div>
+                      {isChecked&&parentIds.length===0&&activeWorkVolumes.length>0&&<p className="ml-7 text-[10px] text-amber-700">Liên kết cũ chưa xác định. Bỏ chọn và chọn lại đúng hạng mục.</p>}
                       {isChecked&&parentIds.length>1&&<p className="ml-7 text-[10px] text-amber-700">Tên hạng mục chính trùng, chưa thể chọn mục con theo ID.</p>}
                       {expanded&&hasDisclosure&&<div data-hnl-material-child-list={parentId} className="ml-7 pl-2 border-l border-slate-200 space-y-0.5">
                         {children.map(child=>{

@@ -428,7 +428,7 @@ export function validateInventoryOutProvenance(params: {
   const normScope = norm ? canonicalNormCategoryIds(norm, workVolumes).ids : [];
   if (categoryId && norm && !normScope.includes(categoryId)) return { state: 'invalid', room, floorId, workCategoryId: categoryId, normId: norm.id, reason: 'sourceNormId không áp dụng cho sourceWorkCategoryId' };
 
-  if (!categoryId) {
+  if (!categoryId && tx.sourceWorkCategoryId !== '') {
     let candidates = roomCategoryIds;
     if (normScope.length > 0) candidates = candidates.length > 0 ? candidates.filter((id) => normScope.includes(id)) : normScope;
     candidates = Array.from(new Set(candidates));
@@ -460,7 +460,7 @@ export function validateInventoryOutProvenance(params: {
     if (teamId && !categoryId && anyRoomTeams.length > 0 && !anyRoomTeams.includes(teamId)) {
       return { state: 'invalid', room, floorId, teamId, normId: norm?.id, reason: 'sourceTeamId không liên kết với sourceRoomId' };
     }
-    if (!teamId) {
+    if (!teamId && tx.sourceTeamId !== '') {
       const fallbackTeams = categoryTeams.length > 0 ? categoryTeams : anyRoomTeams;
       if (fallbackTeams.length === 1) teamId = fallbackTeams[0];
       // Multiple candidate teams are acceptable for floor/project allocation, but

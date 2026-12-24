@@ -40,6 +40,25 @@ if(new URL(location.href).searchParams.has('material-tree')){
     {Array.from({length:i===0?3:30},(_,n)=><p className="py-2" key={n}>Dòng kiểm thử {n+1}</p>)}
   </SettingsAccordionCard>)}
  </main>);
+} else if(new URL(location.href).searchParams.has('aux-restore')){
+ const {exportAuxiliaryBackup,restoreAuxiliaryBackup,readAuxiliaryBackup,AUX_BACKUP_KEY}=await import('../src/lib/projectAuxiliaryBackup');
+ const {equipmentCatalogId}=await import('../src/lib/equipmentCatalog');
+ const projectId='p-aux-restore';
+ const name='Máy thử';
+ const backup:any={projectId,payment:[{teamId:'team-test',period:'2026-12-24',key:'advance',type:'advance',value:0,revision:2},{teamId:'team-test',period:'2026-12-25',key:'advance',type:'advance',value:null,revision:2}],
+ orders:[{projectId,itemKey:'hnl-warehouse-order-expected-date',quantity:0,kgPerUnit:null,quantityExpression:'',kgPerUnitExpression:'',expectedDeliveryDate:'2026-12-30',revision:2,updatedAt:1,updatedByUid:'owner'}],
+ equipment:[{id:equipmentCatalogId(name),projectId,name,unit:'Cái',category:'Thiết bị',brand:'Mẫu',model:'',specifications:'',notes:'ghi chú',revision:1,createdAt:1,updatedAt:1}]};
+ try{
+  const parsed=readAuxiliaryBackup({[AUX_BACKUP_KEY]:{schemaVersion:1,projects:[backup]}},projectId)!;
+  const first=await restoreAuxiliaryBackup(parsed,projectId,'owner');
+  if(first.payment!==2||first.orders!==1||first.equipment!==1)throw Error('first restore count '+JSON.stringify(first));
+  const second=await restoreAuxiliaryBackup({...parsed,payment:parsed.payment.map(r=>({...r,value:999})),orders:parsed.orders.map(r=>({...r,expectedDeliveryDate:'2027-01-01'})),equipment:parsed.equipment.map(r=>({...r,notes:'changed'}))},projectId,'owner');
+  if(second.payment||second.orders||second.equipment)throw Error('live data overwritten');
+  const live=await exportAuxiliaryBackup(projectId,'owner');
+  if(live.payment.find(r=>r.period==='2026-12-24')?.value!==0||live.payment.find(r=>r.period==='2026-12-25')?.value!==null||live.orders[0]?.expectedDeliveryDate!=='2026-12-30'||live.equipment[0]?.notes!=='ghi chú')throw Error('live zero/null/draft/metadata incorrect');
+  let rejected=false;try{await restoreAuxiliaryBackup(parsed,'foreign','owner')}catch{rejected=true}if(!rejected)throw Error('foreign restore accepted');
+  document.body.dataset.result='PASS auxiliary JSON restore; exact scope, zero/null, order date, equipment; missing-only';
+ }catch(e){document.body.dataset.result='FAIL '+String(e);}
 } else if(new URL(location.href).searchParams.has('catalog-restore')){
 const {restoreMissingChildCatalog,readChildCatalogBackup}=await import('../src/lib/projectChildCatalogStore');
 const project='p-catalog-restore',parent='master-1';

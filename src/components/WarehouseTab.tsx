@@ -1,3 +1,4 @@
+import {materialCategoryOption,materialCategoryMatches} from '../utils/materialCategoryOption';
 import { displaySearchTokens, matchesDisplaySearch, matchesDisplaySearchWithinField } from '../utils/displaySearch';
 import { isActiveWarehouseLedgerItem } from '../utils/warehouseLedgerMath';
 import { collectMaterialNormUpserts } from '../utils/materialNormImportDelta';
@@ -1243,6 +1244,8 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
   const [handler, setHandler] = useState('');
   const [date, setDate] = useState(toLocalDateInputValue(new Date()));
   const [notes, setNotes] = useState('');
+  const editedIssueScopeRef=useRef(new Set<string>());
+  const [showAllNeedWarnings,setShowAllNeedWarnings]=useState(false);
   const [issuePurpose, setIssuePurpose] = useState<InventoryIssuePurpose>('project-work');
   const [issueStructureGroupId, setIssueStructureGroupId] = useState('');
   const [issueFloorId, setIssueFloorId] = useState('');
@@ -2088,6 +2091,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
     setLocation('');
     setHandler(String(accountHandlerName || '').trim());
     setNotes('');
+    editedIssueScopeRef.current.clear();
     setIssuePurpose('project-work');
     setDestinationProjectId('');
     setIssueStructureGroupId('');
@@ -2147,6 +2151,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
     setDate(item.date || toLocalDateInputValue(new Date()));
     setNotes(item.notes || '');
 
+    editedIssueScopeRef.current.clear();
     setIssuePurpose(item.issuePurpose || (item.sourceRoomId || item.sourceFloorId || item.sourceTeamId || item.sourceWorkCategoryId || item.sourceStructureGroupId ? 'project-work' : 'other'));
     const linkedRoom = item.sourceRoomId
       ? roomProgressList.find((room) => room.id === item.sourceRoomId && (room.deletedAt === undefined || room.deletedAt === null))
@@ -2340,6 +2345,13 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
       ? issueWorkCategoryId
       : '';
 
+    const editedScope=type==='out'?buildWarehouseIssueScope(itemKind,issuePurpose,{
+      sourceStructureGroupId:finalIssueStructureGroupId,sourceFloorId:finalIssueFloor?.id,
+      sourceRoomId:linkedIssueRoom?.id,sourceTeamId:finalIssueTeamId,sourceWorkCategoryId:finalIssueWorkCategoryId,
+    }):{};
+    const explicitClears=editingInventory?Object.fromEntries([...editedIssueScopeRef.current]
+      .filter(key=>!editedScope[key as keyof typeof editedScope]).map(key=>[key,''])):{};
+    if(editingInventory&&editedIssueScopeRef.current.size&&!(await confirmAsync('Thay đổi liên kết phân bổ của phiếu xuất đã lưu? Số lượng và lịch sử kho được giữ theo phiếu.')))return;
     const payload = {
       type,
       itemKind,
@@ -2363,13 +2375,8 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
       ...(type === 'out' ? {
         issuePurpose,
         sourceType: 'manual',
-        ...buildWarehouseIssueScope(itemKind, issuePurpose, {
-          sourceStructureGroupId: finalIssueStructureGroupId,
-          sourceFloorId: finalIssueFloor?.id,
-          sourceRoomId: linkedIssueRoom?.id,
-          sourceTeamId: finalIssueTeamId,
-          sourceWorkCategoryId: finalIssueWorkCategoryId,
-        }),
+        ...editedScope,
+        ...explicitClears,
       } : {}),
     };
 
@@ -2434,8 +2441,8 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
     const linkedNames = norm.workCategories?.length
       ? norm.workCategories
       : (norm.workCategory ? [norm.workCategory] : []);
-    linkedNames.forEach((name) => {
-      const work = (workVolumes || []).find((item) => normalizeLinkText(item.title) === normalizeLinkText(name));
+    if(!linkedIds.size) linkedNames.forEach((name) => {
+      const work = materialCategoryMatches(name,workVolumes||[])[0];
       if (work) linkedIds.add(canonicalWorkCategoryId(work));
     });
 
@@ -2454,7 +2461,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         category: norm.category,
         unit: norm.unit,
         kgPerUnit: formatWarehouseOrderEditableNumber(norm.kgPerUnit, 'kgPerUnit'),
-        workCategory: work?.title || legacyName,
+        workCategory: work ? materialCategoryOption(work,workVolumes||[]) : legacyName || workCategoryId,
         normSource: hasSpecific ? 'Riêng theo hạng mục' : 'Dùng định mức chung',
         specificNorm: hasSpecific
           ? (norm.inputExpressions?.[`workCategoryNorm:${workCategoryId}`] || Number(specific))
@@ -2476,7 +2483,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
       category: norm.category,
       unit: norm.unit,
       kgPerUnit: formatWarehouseOrderEditableNumber(norm.kgPerUnit, 'kgPerUnit'),
-      workCategory: '',
+      workCategory: linkedNames[0]||'',
       normSource: 'Định mức chung',
       specificNorm: '',
       generalNorm: norm.inputExpressions?.unitNormPerM2 || (norm.unitNormPerM2 ?? ''),
@@ -2617,6 +2624,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
   }, [showQuickEdit, quickEditMode, inventory, materialNorms, equipmentCatalog, displayNames]);
   const warehouseFloorOptions = useMemo(() => showQuickEdit ? floorPlans.map((floor) => floor.floorName) : [], [showQuickEdit, floorPlans]);
   const warehouseTeamOptions = useMemo(() => showQuickEdit ? teams.map((team) => team.name) : [], [showQuickEdit, teams]);
+  const warehouseNormWorkOptions = useMemo(()=>showQuickEdit?Array.from(new Set((workVolumes||[]).filter(w=>w.deletedAt==null).map(w=>materialCategoryOption(w,workVolumes||[])))):[],[showQuickEdit,workVolumes]);
   const warehouseWorkOptions = useMemo(() => showQuickEdit ? (workVolumes || []).map((work) => work.title) : [], [showQuickEdit, workVolumes]);
   const warehouseRoomOptions = useMemo(() => showQuickEdit ? roomProgressList.map((room) => room.roomName) : [], [showQuickEdit, roomProgressList]);
 
@@ -2694,12 +2702,12 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         label: 'Hạng mục thi công',
         editable: hasNormManageAccess,
         type: 'select',
-        options: warehouseWorkOptions,
+        options: warehouseNormWorkOptions,
         width: 260,
         validate: (value, row) => {
           const name = String(value || '').trim();
           if (!name) return row.__new ? 'Dòng mới phải chọn Hạng mục' : null;
-          return (workVolumes || []).some((work) => normalizeLinkText(work.title) === normalizeLinkText(name))
+          return materialCategoryMatches(name,workVolumes||[]).length>0
             ? null
             : 'Hạng mục không còn trong danh mục';
         },
@@ -2746,7 +2754,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
       { key: 'notes', label: 'Ghi chú', editable: hasImportAccess, width: 260 },
     );
     return base;
-  }, [showQuickEdit, quickEditMode, hasNormManageAccess, hasImportAccess, warehouseMaterialOptions, warehouseFloorOptions, warehouseRoomOptions, warehouseTeamOptions, warehouseWorkOptions, normalizedStructureConfig, hasEditAccess, orderSync.canEdit]);
+  }, [showQuickEdit, quickEditMode, hasNormManageAccess, hasImportAccess, warehouseMaterialOptions, warehouseFloorOptions, warehouseRoomOptions, warehouseTeamOptions, warehouseWorkOptions, warehouseNormWorkOptions, normalizedStructureConfig, hasEditAccess, orderSync.canEdit]);
 
   const warehouseActiveQuickRows = quickEditMode === 'order-material' || quickEditMode === 'order-equipment'
     ? warehouseQuickOrderRows
@@ -2976,7 +2984,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
             if (row.__new) throw new Error(`Dòng mới của “${nextMaterialName}” phải chọn Hạng mục thi công.`);
             continue;
           }
-          const work = (workVolumes || []).find((item) => normalizeLinkText(item.title) === normalizeLinkText(workName));
+          const work = materialCategoryMatches(workName,workVolumes||[])[0];
           if (!work) throw new Error(`Hạng mục thi công “${workName}” không còn trong danh mục.`);
           const categoryId = canonicalWorkCategoryId(work);
           if (seenIds.has(categoryId)) throw new Error(`Vật tư “${nextMaterialName}” đang có hai dòng cùng Hạng mục “${workName}”.`);
@@ -3004,7 +3012,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         if (generalRaw && hasMathExpression(generalRaw) && generalNorm !== null) inputExpressions.unitNormPerM2 = generalRaw;
         groupRows.forEach((row) => {
           const workName = String(row.workCategory || '').trim();
-          const work = (workVolumes || []).find((item) => normalizeLinkText(item.title) === normalizeLinkText(workName));
+          const work = materialCategoryMatches(workName,workVolumes||[])[0];
           const raw = String(row.specificNorm ?? '').trim();
           if (!work || !hasMathExpression(raw) || evaluateMathExpression(raw) === null) return;
           inputExpressions[`workCategoryNorm:${canonicalWorkCategoryId(work)}`] = raw;
@@ -3898,7 +3906,8 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
               {materialNeedResult.warnings.length > 0 && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900">
                   <div className="font-bold mb-1">Dữ liệu định mức/liên kết chưa đầy đủ. Hệ thống đã bỏ qua phần không xác định; các số còn hiển thị chỉ là nhu cầu tính được từ liên kết hợp lệ, KHÔNG phải tổng nhu cầu đầy đủ:</div>
-                  <ul className="list-disc pl-4 space-y-0.5">{materialNeedResult.warnings.slice(0, 8).map((w, idx) => <li key={`${w.code}-${idx}`}>{w.message}</li>)}</ul>
+                  <ul className="list-disc pl-4 space-y-0.5">{(showAllNeedWarnings?materialNeedResult.warnings:materialNeedResult.warnings.slice(0,8)).map((w, idx) => <li key={`${w.code}-${idx}`}>{w.message}</li>)}</ul>
+                  {materialNeedResult.warnings.length>8&&<button type="button" className="flex items-center gap-1 mt-1 font-semibold" aria-expanded={showAllNeedWarnings} onClick={()=>setShowAllNeedWarnings(v=>!v)}>{showAllNeedWarnings?'Thu gọn':`Xem tất cả (${materialNeedResult.warnings.length})`}<ChevronDown data-open={showAllNeedWarnings} className="hnl-disclosure-chevron h-4 w-4" aria-hidden="true"/></button>}
                 </div>
               )}
             </div>
@@ -4913,6 +4922,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
                       value={issuePurpose}
                       onChange={(e) => {
                         const next = e.target.value as InventoryIssuePurpose;
+                        ['sourceStructureGroupId','sourceFloorId','sourceRoomId','sourceTeamId','sourceWorkCategoryId','sourceNormId'].forEach(k=>editedIssueScopeRef.current.add(k));
                         setIssuePurpose(next);
                         if (next !== 'project-work') {
                           setIssueStructureGroupId('');
@@ -4958,6 +4968,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
                             <select
                               value={issueStructureGroupId}
                               onChange={(e) => {
+                                ['sourceStructureGroupId','sourceFloorId','sourceRoomId','sourceWorkCategoryId','sourceNormId'].forEach(k=>editedIssueScopeRef.current.add(k));
                                 setIssueStructureGroupId(e.target.value);
                                 setIssueFloorId('');
                                 setIssueRoomId('');
@@ -4977,6 +4988,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
                             value={issueFloorId}
                             onChange={(e) => {
                               const floorId = e.target.value;
+                              ['sourceStructureGroupId','sourceFloorId','sourceRoomId','sourceWorkCategoryId','sourceNormId'].forEach(k=>editedIssueScopeRef.current.add(k));
                               setIssueFloorId(floorId);
                               setIssueRoomId('');
                               setIssueWorkCategoryId('');
@@ -4996,6 +5008,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
                             value={issueRoomId}
                             onChange={(e) => {
                               const roomId = e.target.value;
+                              ['sourceRoomId','sourceWorkCategoryId','sourceNormId'].forEach(k=>editedIssueScopeRef.current.add(k));
                               setIssueRoomId(roomId);
                               setIssueWorkCategoryId('');
                               const room = roomProgressList.find((item) => item.id === roomId);
@@ -5014,7 +5027,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
 
                         <label className="space-y-1">
                           <span className="block text-[10px] font-bold text-slate-600">{itemKind === 'equipment' ? 'Đội nhận thiết bị' : 'Đội thi công'} <span className="font-medium text-slate-400">(không bắt buộc)</span></span>
-                          <select value={issueTeamId} onChange={(e) => setIssueTeamId(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs font-semibold">
+                          <select value={issueTeamId} onChange={(e) => {editedIssueScopeRef.current.add('sourceTeamId');setIssueTeamId(e.target.value);}} className="w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs font-semibold">
                             <option value="">— Chưa phân bổ —</option>
                             {teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
                           </select>
@@ -5023,7 +5036,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
                         {itemKind === 'material' && (
                           <label className="space-y-1 sm:col-span-2">
                             <span className="block text-[10px] font-bold text-slate-600">Hạng mục thi công <span className="font-medium text-slate-400">(không bắt buộc, nên chọn khi đối chiếu định mức)</span></span>
-                            <select value={issueWorkCategoryId} onChange={(e) => setIssueWorkCategoryId(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs font-semibold">
+                            <select value={issueWorkCategoryId} onChange={(e) => {editedIssueScopeRef.current.add('sourceWorkCategoryId');editedIssueScopeRef.current.add('sourceNormId');setIssueWorkCategoryId(e.target.value);}} className="w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs font-semibold">
                               <option value="">— Chưa phân bổ —</option>
                               {issueWorkCategoryOptions.map((item) => <option key={item.id} value={item.workCategoryId || item.id}>{item.title}</option>)}
                             </select>

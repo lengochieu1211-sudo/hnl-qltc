@@ -1,4 +1,4 @@
-name: HNL QLTC DEV only | material child selection (Hosting only)
+name: HNL QLTC DEV only | audit fixes: allocation and same-project backup (Hosting only)
 on:
   push:
     branches: [dev]
@@ -15,7 +15,7 @@ jobs:
   dev-child-catalog-release:
     runs-on: ubuntu-24.04
     timeout-minutes: 85
-    if: github.event.before == '0e10243ea73f5b53a1e20ec3b41d05ac0c552c91'
+    if: github.event.before == '4430ac3fb5e9eb0a29375081998e3b290520a988'
     env:
       VITE_APP_ENV: DEV
       VITE_RUNTIME_BACKEND: firebase-only
@@ -45,35 +45,38 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          parent=0e10243ea73f5b53a1e20ec3b41d05ac0c552c91
-          live_base=0e10243ea73f5b53a1e20ec3b41d05ac0c552c91
+          parent=4430ac3fb5e9eb0a29375081998e3b290520a988
+          live_base=4430ac3fb5e9eb0a29375081998e3b290520a988
           test "$GITHUB_REPOSITORY" = lengochieu1211-sudo/hnl-qltc
           test "$GITHUB_EVENT_NAME" = push
           test "$GITHUB_REF" = refs/heads/dev
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(jq -r .before "$GITHUB_EVENT_PATH")" = "$parent"
           test "$(git rev-parse HEAD^1)" = "$parent"
-          test "$(git rev-parse HEAD^1^{tree})" = e40d7d26728bce27f99e8b4d10433dfca5fc77c9
+          test "$(git rev-parse HEAD^1^{tree})" = 09f4484082412ab3d00841fe82a6903c1f981a31
           test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$GITHUB_SHA"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = 363543076feebbfd8376d44a107717200bdb384b
           git diff --name-only "$live_base" HEAD | LC_ALL=C sort > "$RUNNER_TEMP/actual-catalog-paths"
           cat <<'PATHS' | LC_ALL=C sort > "$RUNNER_TEMP/expected-catalog-paths"
           .github/scripts/hnl-dev-material-child-selection-state.mjs
           .github/workflows/hnl-dev-material-child-selection-20261224.yml
-          scripts/firebase-rules-behavior.mjs
-          scripts/fixtures/child-catalog-qa/material-tree.mjs
-          scripts/fixtures/child-catalog-qa/run.sh
+          scripts/fixtures/child-catalog-qa/catalog-restore.mjs
           scripts/fixtures/child-catalog-qa/seed-ui.mjs
           scripts/fixtures/child-catalog-qa/view.tsx.fixture
+          scripts/fixtures/child-catalog-qa/vite.config.mjs
+          scripts/linkage-calculation-source-golden.mjs
           scripts/material-child-selection-golden.ts
           src/App.tsx
           src/components/MaterialNormModal.tsx
-          src/lib/firebaseBase.ts
-          src/types.ts
-          src/utils/excelExport.ts
-          src/utils/materialChildSelection.ts
+          src/components/ProjectManagerModal.tsx
+          src/components/RoomHighlightModal.tsx
+          src/components/WarehouseTab.tsx
+          src/lib/projectAuxiliaryBackup.ts
+          src/lib/teamPaymentDraftStore.ts
+          src/utils/dataNormalizer.ts
+          src/utils/linkageIntegrity.ts
+          src/utils/materialCategoryOption.ts
           src/utils/materialNeedEngine.ts
-          src/utils/teamMaterialReconciliation.ts
           PATHS
           cmp "$RUNNER_TEMP/expected-catalog-paths" "$RUNNER_TEMP/actual-catalog-paths"
           git diff --exit-code "$live_base" HEAD -- firestore.rules storage.rules firebase.json firebase.prod.json .firebaserc package.json package-lock.json .github/dev-release-approval.json cloudflare/
@@ -127,6 +130,10 @@ jobs:
           node --import tsx scripts/material-need-mixed-unit-golden.ts
           node --import tsx scripts/material-parent-allocation-golden.ts
           node --import tsx scripts/material-child-selection-golden.ts
+          node scripts/linkage-calculation-source-golden.mjs
+          node --import tsx scripts/json-project-scope-audit-golden.ts
+          node scripts/project-manager-json-authority-golden.mjs
+          node --import tsx scripts/warehouse-order-cloud-golden.ts
           node --import tsx scripts/material-need-golden.ts
           node --import tsx scripts/material-need-legacy-team-golden.ts
           node --import tsx scripts/material-need-scope-hardening-golden.ts

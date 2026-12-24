@@ -659,7 +659,8 @@ export function smartMergeProjectData(localData: any, incomingData: any): any {
         const lTime = parseLegacyTimestamp(localItem?.updatedAt || localItem?.date, 0);
 
         if (iTime > lTime) {
-          map.set(id, { ...incomingItem });
+          const preserveAllocation=keyName==='materialNorms'&&!Object.prototype.hasOwnProperty.call(incomingItem,'workCategoryChildCatalogIdsById')&&Object.prototype.hasOwnProperty.call(localItem,'workCategoryChildCatalogIdsById');
+          map.set(id, { ...incomingItem,...(preserveAllocation?{workCategoryChildCatalogIdsById:localItem.workCategoryChildCatalogIdsById}:{}) });
         } else if (lTime > iTime) {
           // Keep localItem
         } else {

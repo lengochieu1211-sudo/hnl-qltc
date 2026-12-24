@@ -1,0 +1,87 @@
+import {collection,getDocsFromServer,doc,runTransaction} from 'firebase/firestore';
+import {db,getCurrentRealFirebaseUser,fetchProjectUserRoleFromCloud} from './firebase';
+import {readPaymentBackup,restoreMissingPaymentBackup,validatePaymentBackup,type PaymentBackupCell} from './teamPaymentDraftStore';
+import {cloudOrderRecord,loadPendingOrderChanges,type CloudOrderEntry} from '../utils/warehouseOrderSyncCore';
+import {equipmentCatalogId,saveEquipmentCatalogBatch,type EquipmentCatalogRecord} from './equipmentCatalog';
+
+export const AUX_BACKUP_KEY='projectAuxiliaryBackup';
+export type AuxiliaryBackup={projectId:string;payment:PaymentBackupCell[];orders:CloudOrderEntry[];equipment:EquipmentCatalogRecord[]};
+async function assertAdmin(projectId:string,uid:string){
+  const actor=getCurrentRealFirebaseUser();
+  if(!actor||actor.uid!==uid)throw Error('Phiên đăng nhập đã đổi.');
+  const role=await fetchProjectUserRoleFromCloud(projectId,actor);
+  if(!role.allowed||role.role!=='ADMIN')throw Error('Cần ADMIN đúng dự án.');
+}
+function checkedEquipment(raw:unknown,projectId:string):EquipmentCatalogRecord[]{
+  if(!Array.isArray(raw))throw Error('Danh mục thiết bị trong JSON không hợp lệ.');
+  const seen=new Set<string>();
+  return raw.map(r=>{
+    if(!r||r.projectId!==projectId||typeof r.name!=='string'||r.id!==equipmentCatalogId(r.name)||seen.has(r.id)
+      ||!Number.isSafeInteger(r.revision)||r.revision<1||typeof r.unit!=='string'||!r.unit
+      ||['category','brand','model','specifications','notes'].some(k=>typeof r[k]!=='string')
+      ||(r.displayName!==undefined&&(typeof r.displayName!=='string'||!r.displayName.trim()))
+      ||(r.kgPerUnit!=null&&(typeof r.kgPerUnit!=='number'||!Number.isFinite(r.kgPerUnit)||r.kgPerUnit<=0||r.kgPerUnit>1e12))
+      ||(r.order!==undefined&&(!Number.isSafeInteger(r.order)||r.order<1)))throw Error('Bản sao chứa thiết bị không hợp lệ hoặc trùng ID.');
+    seen.add(r.id);return r as EquipmentCatalogRecord;
+  });
+}
+function checkedOrders(raw:unknown,projectId:string):CloudOrderEntry[]{
+  if(!Array.isArray(raw))throw Error('Bản nháp đặt hàng trong JSON không hợp lệ.');
+  const seen=new Set<string>();
+  return raw.map(r=>{
+    const row=r&&cloudOrderRecord(r,encodeURIComponent(r.itemKey),projectId);
+    if(!row||seen.has(row.itemKey)||row.quantityExpression!==r.quantityExpression||row.kgPerUnitExpression!==r.kgPerUnitExpression)throw Error('Bản nháp đặt hàng không hợp lệ hoặc trùng ID.');
+    seen.add(row.itemKey);return row;
+  });
+}
+export function readAuxiliaryBackup(raw:any,projectId:string):AuxiliaryBackup|undefined{
+  if(raw?.[AUX_BACKUP_KEY]===undefined)return undefined;
+  const section=raw[AUX_BACKUP_KEY];
+  if(!section||section.schemaVersion!==1||!Array.isArray(section.projects)||new Set(section.projects.map((p:any)=>p?.projectId)).size!==section.projects.length)throw Error('Phiên bản sao lưu dữ liệu bổ sung không hợp lệ.');
+  const record=section.projects.find((p:any)=>p?.projectId===projectId);
+  if(!record)return undefined;
+  return {projectId,payment:validatePaymentBackup(record.payment),orders:checkedOrders(record.orders,projectId),equipment:checkedEquipment(record.equipment,projectId)};
+}
+export async function exportAuxiliaryBackup(projectId:string,uid:string):Promise<AuxiliaryBackup>{
+  await assertAdmin(projectId,uid);
+  if(Object.keys(loadPendingOrderChanges(projectId,uid)).length)throw Error('Bản nháp đặt hàng còn dữ liệu chưa đồng bộ trên máy. Đồng bộ trước khi sao lưu.');
+  const [payment,orders,equipment]=await Promise.all([
+    readPaymentBackup(projectId,uid),
+    getDocsFromServer(collection(db,'projects',projectId,'warehouse_order_drafts')),
+    getDocsFromServer(collection(db,'projects',projectId,'equipment_catalog')),
+  ]);
+  if(orders.metadata.hasPendingWrites||equipment.metadata.hasPendingWrites)throw Error('Dữ liệu kho chưa đồng bộ.');
+  await assertAdmin(projectId,uid);
+  return {projectId,payment,orders:checkedOrders(orders.docs.map(row=>{
+    const rec=cloudOrderRecord(row.data(),row.id,projectId);if(!rec)throw Error('ID dòng đặt hàng không hợp lệ.');return rec;
+  }),projectId),equipment:checkedEquipment(equipment.docs.map(row=>({...row.data(),id:row.id})),projectId)};
+}
+export async function restoreAuxiliaryBackup(backup:AuxiliaryBackup,projectId:string,uid:string){
+  if(backup.projectId!==projectId)throw Error('Không phục hồi dữ liệu thanh toán/đặt hàng sang dự án khác.');
+  await assertAdmin(projectId,uid);
+  const payment=await restoreMissingPaymentBackup(projectId,uid,backup.payment);
+  let orders=0;
+  for(let offset=0;offset<backup.orders.length;offset+=100){
+    await assertAdmin(projectId,uid);
+    const page=backup.orders.slice(offset,offset+100);
+    orders+=await runTransaction(db,async tx=>{
+      if(getCurrentRealFirebaseUser()?.uid!==uid)throw Error('Phiên đăng nhập đã đổi.');
+      const refs=page.map(r=>doc(db,'projects',projectId,'warehouse_order_drafts',encodeURIComponent(r.itemKey)));
+      const current=await Promise.all(refs.map(ref=>tx.get(ref)));
+      let count=0;
+      page.forEach((r,i)=>{if(current[i].exists())return;tx.set(refs[i],{...r,revision:1,updatedAt:Date.now(),updatedByUid:uid});count++;});
+      return count;
+    });
+  }
+  const existing=await getDocsFromServer(collection(db,'projects',projectId,'equipment_catalog'));
+  const ids=new Set(existing.docs.map(row=>row.id));
+  const missing=backup.equipment.filter(r=>!ids.has(r.id)&&r.deletedAt==null&&r.trashDiscardedAt==null);
+  const skippedArchived=backup.equipment.filter(r=>!ids.has(r.id)&&(r.deletedAt!=null||r.trashDiscardedAt!=null)).length;
+  for(let i=0;i<missing.length;i+=50){
+    await assertAdmin(projectId,uid);
+    // No expectedRevision: the established catalog writer rejects any competing creation,
+    // and verifies historical warehouse units instead of rewriting ledger quantities.
+    await saveEquipmentCatalogBatch(projectId,missing.slice(i,i+50).map(({revision:_revision,...r})=>r));
+  }
+  return {payment,orders,equipment:missing.length,skippedArchived};
+}

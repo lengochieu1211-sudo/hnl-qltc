@@ -56,7 +56,7 @@ import { inspectRoomFormula, storeRoomFormulaDraft, remapRoomCategoryFormulas } 
 import { prepareRoomCategoryRebind } from '../utils/roomCategoryRebindGuard';
 import type { MetricMeasure } from '../utils/highlightMetricGeometry';
 import { buildMaterialAliasMap, getMaterialIdentityKey, resolveNormMaterialId, normalizeMaterialNameKey } from '../utils/inventoryUtils';
-import { computeMaterialNeeds } from '../utils/materialNeedEngine';
+import { computeMaterialNeeds, resolveMaterialAutoIssueOwner } from '../utils/materialNeedEngine';
 import { validateInventoryOutProvenance } from '../utils/linkageIntegrity';
 import { MoveOrderControls } from './MoveOrderControls';
 import { ContactMenu } from './ContactMenu';
@@ -1206,10 +1206,10 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
       rooms: [draftRoom],
       materialNorms,
       inventory,
-      workVolumes,
+      workVolumes, teams,
       scope: { roomId: draftRoom.id },
     });
-  }, [materialPreviewActive, roomItem, floorId, floorName, roomName, workCategory, categoryVolumes, subItems, workVolume, volumeUnit, assignedTeam, materialNorms, inventory, workVolumes]);
+  }, [materialPreviewActive, roomItem, floorId, floorName, roomName, workCategory, categoryVolumes, subItems, workVolume, volumeUnit, assignedTeam, materialNorms, inventory, workVolumes, teams]);
 
   const roomMaterialEstimates = React.useMemo(() => (roomMaterialNeedResult?.lines ?? []).map((line) => {
     const issued = currentRoomAutoIssuedMap[line.materialKey] || { total: line.rawAlreadyIssued, stableRecordQty: 0 };
@@ -1325,7 +1325,21 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
         preflightErrors.push(`${item.materialName}: ${provenance.reason || 'provenance OUT không hợp lệ'}.`);
         continue;
       }
-      plannedIssues.push({ item, sourceNormId: normIds[0], sourceWorkCategoryId: categoryIds[0], sourceTeamId: provenance.teamId });
+      const norm=materialNorms.find(n=>n.id===normIds[0]);
+      if(!norm){preflightErrors.push(`${item.materialName}: thiếu định mức nguồn.`);continue;}
+      const owner=resolveMaterialAutoIssueOwner(draftRoom,norm,categoryIds[0],workVolumes,teams);
+      const savedOwner=resolveMaterialAutoIssueOwner(roomItem,norm,categoryIds[0],workVolumes,teams);
+      if(owner!==savedOwner){preflightErrors.push(`${item.materialName}: đội nhận đã đổi trong bản nháp. Lưu căn/phòng trước khi xuất.`);continue;}
+      const hasAssignedTeam=Boolean(draftRoom.teamId||draftRoom.assignedTeam||(draftRoom.subItems||[]).some(s=>s.teamId||s.assignedTeam));
+      if(!owner&&(hasAssignedTeam||Object.keys(norm.workCategoryChildCatalogIdsById||{}).length)){
+        preflightErrors.push(`${item.materialName}: chưa xác định duy nhất đội nhận theo định mức. Hãy xuất phiếu thủ công đúng đội.`);continue;
+      }
+      const deterministicId=createDeterministicId('AUTO-XK',`${roomItem.id}|${item.materialKey}`);
+      const prior=inventory.find(tx=>tx.id===deterministicId);
+      if(prior&&(prior.sourceTeamId!==owner||prior.sourceNormId!==normIds[0]||prior.sourceWorkCategoryId!==categoryIds[0])){
+        preflightErrors.push(`${item.materialName}: nguồn phiếu tự động cũ khác nguồn hiện tại. Hãy xuất bổ sung bằng phiếu riêng, không ghi đè lịch sử.`);continue;
+      }
+      plannedIssues.push({ item, sourceNormId: normIds[0], sourceWorkCategoryId: categoryIds[0], sourceTeamId: owner });
     }
 
     if (preflightErrors.length > 0 || plannedIssues.length !== needsIssue.length) {
@@ -1351,7 +1365,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
           unit: item.unit,
           quantity: cumulativeStableQty,
           location: `${floorName} - ${roomName || 'Căn / Phòng'}`,
-          handler: assignedTeam || 'Đội thi công Căn / Phòng',
+          handler: teams.find(team=>team.id===planned.sourceTeamId)?.name || assignedTeam || 'Đội thi công Căn / Phòng',
           date: toLocalDateInputValue(new Date()),
           notes: `Tự động xuất kho dự toán tổng hợp cho [${roomName || 'Căn / Phòng'}] gồm các hạng mục: ${catDetailsStr}`,
           sourceType: 'room-auto',
