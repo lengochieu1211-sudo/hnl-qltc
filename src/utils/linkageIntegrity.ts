@@ -1,6 +1,6 @@
 import type { InventoryItem, MaterialNorm, RoomProgressItem, TeamInfo, WorkVolume } from '../types';
 import { areSameUnit, normalizeUnit } from './unitUtils';
-import { getMaterialIdentityKey, normalizeMaterialNameKey, resolveLegacyMaterialId, resolveNormMaterialId } from './inventoryUtils';
+import { getMaterialIdentityKey, normalizeMaterialNameKey, resolveLegacyMaterialId, resolveNormMaterialId, buildMaterialAliasMap, isProjectConsumptionOut } from './inventoryUtils';
 
 export type LinkResolutionState = 'resolved' | 'missing' | 'ambiguous' | 'floor-mismatch';
 export interface WorkVolumeResolution {
@@ -351,7 +351,7 @@ export function validateMaterialNormCatalog(norms: MaterialNorm[], workVolumes: 
 
 export function resolveUniqueMaterialIdentity(params: { materialId?: string; materialName?: string; unit?: string; materialNorms: MaterialNorm[] }): { state: 'resolved' | 'missing' | 'ambiguous'; materialId?: string } {
   const explicit = String(params.materialId || '').trim();
-  if (explicit) return { state: 'resolved', materialId: explicit };
+  if (explicit) return { state: 'resolved', materialId: buildMaterialAliasMap(params.materialNorms.filter(isActiveRecord)).get(explicit) || explicit };
   const name = normalizeMaterialNameKey(params.materialName);
   const unit = normalizeUnit(params.unit || '') || String(params.unit || '').trim();
   if (!name || !unit) return { state: 'missing' };
@@ -375,12 +375,14 @@ interface TeamResolver {
 export function buildTeamResolver(teams: TeamInfo[]): TeamResolver {
   const idsByName = new Map<string, Set<string>>();
   teams.filter(isActiveRecord).forEach((team) => {
-    const key = String(team.name || "").trim().toLocaleLowerCase("vi-VN");
     const id = String(team.id || '').trim();
-    if (!key || !id) return;
-    const ids = idsByName.get(key) || new Set<string>();
-    ids.add(id);
-    idsByName.set(key, ids);
+    if (!id) return;
+    for (const value of [team.name, team.leader]) {
+      const key = String(value || '').trim().toLocaleLowerCase('vi-VN');
+      if (!key) continue;
+      const ids = idsByName.get(key) || new Set<string>();
+      ids.add(id); idsByName.set(key, ids);
+    }
   });
 
   const uniqueIdByName = new Map<string, string>();
@@ -403,11 +405,7 @@ export function resolveStageTeamId(stage: Pick<NonNullable<RoomProgressItem['sub
   return stage.teamId || stage.assignedTeam ? resolveTeamId(stage.teamId,stage.assignedTeam,resolver) : resolveTeamId(room.teamId,room.assignedTeam,resolver);
 }
 
-/** Transfers and external issues affect physical stock only. */
-export function isProjectConsumptionOut(tx: InventoryItem): boolean {
-  return tx.type==='out' && !['external-project','project-transfer','other'].includes(tx.issuePurpose||'')
-    && tx.sourceType!=='project-transfer-out' && !tx.warehouseTransferId;
-}
+export { isProjectConsumptionOut };
 
 export interface InventoryOutProvenanceResult {
   state: 'resolved' | 'ambiguous' | 'invalid';

@@ -44,17 +44,27 @@ export function getMaterialIdentityKey(materialId?: string, materialName?: strin
 
 export function buildMaterialAliasMap(materialNorms: MaterialNorm[] = []): Map<string, string> {
   const aliases = new Map<string, string>();
-  materialNorms.forEach((norm) => {
+  const candidates = new Map<string, Set<string>>();
+  // Actual material IDs always win. Never let a legacy row ID overwrite one.
+  for (const norm of materialNorms) {
     const resolved = resolveNormMaterialId(norm);
-    if (!resolved) return;
+    if (!resolved) continue;
     aliases.set(resolved, resolved);
-    if (norm.materialId) aliases.set(String(norm.materialId), resolved);
-    if (norm.id) {
-      aliases.set(String(norm.id), resolved); // oldest legacy inventory may store norm.id
-      aliases.set(`MAT-${String(norm.id)}`, resolved); // prior app versions derived materialId from norm.id
+    for (const alias of norm.id ? [String(norm.id), `MAT-${String(norm.id)}`] : []) {
+      const ids = candidates.get(alias) || new Set<string>();
+      ids.add(resolved); candidates.set(alias, ids);
     }
-  });
+  }
+  for (const [alias, ids] of candidates) {
+    if (!aliases.has(alias) && ids.size === 1) aliases.set(alias, [...ids][0]);
+  }
   return aliases;
+}
+
+/** Transfers and external issues affect physical stock only. */
+export function isProjectConsumptionOut(tx: InventoryItem): boolean {
+  return tx.type === 'out' && !['external-project','project-transfer','other'].includes(tx.issuePurpose || '')
+    && tx.sourceType !== 'project-transfer-out' && !tx.warehouseTransferId;
 }
 
 export interface MaterialStockSummary {
@@ -168,19 +178,20 @@ export function calculateStockSummary(
     else {
       const qty = Number(item.quantity) || 0;
       stockMap[key].totalOut += qty;
-      if(itemKind === 'material' && item.issuePurpose !== 'external-project' && item.issuePurpose !== 'other') stockMap[key].projectOut += qty;
+      if(itemKind === 'material' && isProjectConsumptionOut(item)) stockMap[key].projectOut += qty;
     }
   });
 
   return Object.values(stockMap).map((m) => {
     // An ID alone cannot move a quota between different units; no conversion
     // is implied by this summary. Keep alias, matching order and ledger totals.
-    const matchingIndices = m.itemKind === 'equipment' ? [] : [
-      ...new Set([
-        ...(m.materialId ? byMaterialIdUnit.get(m.materialId)?.get(normalizeUnit(m.unit) || m.unit) || [] : []),
-        ...(findNormGroup(m.materialName, m.unit)?.indices || []),
-      ]),
-    ].sort((a, b) => a - b);
+    const matchingIndices = m.itemKind === 'equipment' ? [] : m.materialId
+      ? (byMaterialIdUnit.get(m.materialId)?.get(normalizeUnit(m.unit) || m.unit) || [])
+      : (() => {
+          const group = findNormGroup(m.materialName, m.unit);
+          // A name-only ledger row may join only one proven material identity.
+          return group?.resolvedIds.size === 1 ? group.indices : [];
+        })();
     const matchingNorms = matchingIndices.map(index => materialNorms[index]);
     const norm = matchingNorms[0];
 

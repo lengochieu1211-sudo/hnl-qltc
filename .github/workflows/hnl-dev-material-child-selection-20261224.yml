@@ -1,4 +1,4 @@
-name: "HNL QLTC DEV only | audit fixes: allocation and same-project backup (Hosting only)"
+name: "HNL QLTC DEV only | deep linkage and photo preview alignment (Hosting only)"
 on:
   push:
     branches: [dev]
@@ -15,7 +15,7 @@ jobs:
   dev-child-catalog-release:
     runs-on: ubuntu-24.04
     timeout-minutes: 85
-    if: github.event.before == 'fe1302490f264b5d5d02f1c85382c5663a8eaee5'
+    if: github.event.before == 'ded56d6d7c6a8e45cc628fd31e57d043cc840869'
     env:
       VITE_APP_ENV: DEV
       VITE_RUNTIME_BACKEND: firebase-only
@@ -45,37 +45,29 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          parent=fe1302490f264b5d5d02f1c85382c5663a8eaee5
-          live_base=17d06857294f233f266bee2ee3c96973f1b26f54
+          parent=ded56d6d7c6a8e45cc628fd31e57d043cc840869
+          live_base=ded56d6d7c6a8e45cc628fd31e57d043cc840869
           test "$GITHUB_REPOSITORY" = lengochieu1211-sudo/hnl-qltc
           test "$GITHUB_EVENT_NAME" = push
           test "$GITHUB_REF" = refs/heads/dev
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(jq -r .before "$GITHUB_EVENT_PATH")" = "$parent"
           test "$(git rev-parse HEAD^1)" = "$parent"
-          test "$(git rev-parse HEAD^1^{tree})" = 8d9288e73df730cd53ae7a4905bbdf4ba4e9e998
+          test "$(git rev-parse HEAD^1^{tree})" = 78bac891dc1c32c42b26d30ab01599424e58f4c9
           test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$GITHUB_SHA"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = 363543076feebbfd8376d44a107717200bdb384b
           git diff --name-only "$live_base" HEAD | LC_ALL=C sort > "$RUNNER_TEMP/actual-catalog-paths"
           cat <<'PATHS' | LC_ALL=C sort > "$RUNNER_TEMP/expected-catalog-paths"
           .github/scripts/hnl-dev-material-child-selection-state.mjs
           .github/workflows/hnl-dev-material-child-selection-20261224.yml
-          scripts/fixtures/child-catalog-qa/view.tsx.fixture
-          scripts/linkage-calculation-source-golden.mjs
-          scripts/material-child-selection-golden.ts
-          scripts/stability-gate.mjs
-          src/components/MaterialNormModal.tsx
-          src/components/ProjectManagerModal.tsx
-          src/components/WarehouseTab.tsx
-          src/lib/equipmentCatalog.ts
-          src/lib/projectAuxiliaryBackup.ts
-          src/utils/equipmentRestoreOrder.ts
-          src/utils/excelExport.ts
-          src/utils/excelImportUtils.ts
+          scripts/deep-linkage-followup-golden.ts
+          scripts/project-photo-library-browser.mjs
+          scripts/warehouse-ledger-reconcile-golden.ts
+          src/components/ProjectPhotoLibrary.tsx
+          src/utils/inventoryUtils.ts
           src/utils/linkageIntegrity.ts
-          src/utils/materialCategoryOption.ts
           src/utils/materialNeedEngine.ts
-          src/utils/teamMaterialReconciliation.ts
+          src/utils/teamUtils.ts
           PATHS
           cmp "$RUNNER_TEMP/expected-catalog-paths" "$RUNNER_TEMP/actual-catalog-paths"
           git diff --exit-code "$live_base" HEAD -- firestore.rules storage.rules firebase.json firebase.prod.json .firebaserc package.json package-lock.json .github/dev-release-approval.json cloudflare/
@@ -129,6 +121,7 @@ jobs:
           node --import tsx scripts/material-need-mixed-unit-golden.ts
           node --import tsx scripts/material-parent-allocation-golden.ts
           node --import tsx scripts/material-child-selection-golden.ts
+          node --import tsx scripts/deep-linkage-followup-golden.ts
           node scripts/linkage-calculation-source-golden.mjs
           node --import tsx scripts/json-project-scope-audit-golden.ts
           node scripts/project-manager-json-authority-golden.mjs
@@ -175,7 +168,16 @@ jobs:
           cp "$jar" "$RUNNER_TEMP/quantity-emulators/cloud-firestore-emulator-v1.19.8.jar"
           FIREBASE_EMULATORS_PATH="$RUNNER_TEMP/quantity-emulators" VITE_USE_FIREBASE_EMULATORS=true VITE_FIREBASE_EMULATOR_PROJECT_ID=demo-hnl-qltc-dev VITE_FIREBASE_EMULATOR_HOST=127.0.0.1 npx --yes firebase-tools@13.35.1 emulators:exec --config firebase.rules-ci.json --only auth,firestore --project demo-hnl-qltc-dev "node scripts/room-quantity-adjustment-browser.mjs"
           FIREBASE_EMULATORS_PATH="$RUNNER_TEMP/quantity-emulators" DEV_AUTO_TEST_ENV=isolated-emulator HNL_QA_RATE_SIZING_DIRECT_FIXTURE=1 HNL_QA_TEST_CALC_FIXES=1 HNL_QA_TEST_CALC_FIXES_ONLY=1 VITE_USE_FIREBASE_EMULATORS=true VITE_FIREBASE_EMULATOR_PROJECT_ID=demo-hnl-qltc-dev VITE_FIREBASE_EMULATOR_HOST=127.0.0.1 npx --yes firebase-tools@13.35.1 emulators:exec --config firebase.rules-ci.json --only auth,firestore --project demo-hnl-qltc-dev "node scripts/team-payment-durable-browser.mjs"
+          node --experimental-strip-types scripts/project-photo-library-golden.mjs
+          node --experimental-strip-types scripts/warehouse-photo-golden.mjs
+          FIREBASE_EMULATORS_PATH="$RUNNER_TEMP/quantity-emulators" DEV_AUTO_TEST_ENV=isolated-emulator VITE_USE_FIREBASE_EMULATORS=true VITE_FIREBASE_EMULATOR_PROJECT_ID=demo-hnl-qltc-dev VITE_FIREBASE_EMULATOR_HOST=127.0.0.1 VITE_BINARY_STORAGE_PROVIDER=firebase-storage VITE_HNL_AI_ENABLED=false npx --yes firebase-tools@13.35.1 emulators:exec --config firebase.rules-ci.json --only auth,firestore,storage --project demo-hnl-qltc-dev "node scripts/project-photo-library-browser.mjs"
           git diff --exit-code
+      - name: Preserve reviewed photo action screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: HNL-DEV-photo-preview-actions-${{ github.run_id }}
+          path: runtime-evidence/project-photo-library/editor-preview-actions-*.png
+          if-no-files-found: error
       - name: Preserve reviewed calculation and quantity screenshots
         uses: actions/upload-artifact@v4
         with:

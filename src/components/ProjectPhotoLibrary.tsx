@@ -390,7 +390,10 @@ export const ProjectPhotoLibrary: React.FC<Props> = ({projectId,accessUid,projec
       <p data-hnl-library-filename="true" className="[overflow-wrap:anywhere] text-[11px] text-slate-500">{libraryFileName(viewed)} · {displayDate(viewed)} · {formatLibraryBytes(viewed.photo.fileSize)}</p>
       <img src={view.url} alt="Ảnh đầy đủ" className="w-full max-h-[55dvh] object-contain rounded-xl bg-slate-50"/>
       {viewed.photo.caption&&<p>Ghi chú ảnh: {viewed.photo.caption}</p>}{viewed.parentNote&&<p>Ghi chú bản ghi: {viewed.parentNote}</p>}<details className="text-[11px] text-slate-500"><summary className="cursor-pointer font-medium">Thông tin bản ghi</summary><p className="break-all">ID bản ghi: {viewed.photo.entityId}</p></details>
-      <button disabled={busy||mutating} onClick={()=>void download([view.id])} className="min-h-10 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Tải bản ảnh đầy đủ</button>{mutationButton(viewed)}
+      <div data-hnl-library-preview-actions="true" className="flex min-w-0 flex-wrap items-center gap-2">
+        <button type="button" disabled={busy||mutating} onClick={()=>void download([view.id])} className={actionButton}><Download className="h-4 w-4" aria-hidden="true"/>Tải bản ảnh đầy đủ</button>
+        {mutationButton(viewed)}
+      </div>
     </div>}
     {loading?<p>Đang đọc danh sách ảnh...</p>:!filtered.length?<p>{!listVerified?'Chưa xác minh được danh sách ảnh.':showDeleted&&!rows.length?'Không có ảnh đã xóa có bản ghi gốc còn hiệu lực.':'Không có ảnh phù hợp.'}</p>:mode==='details'?
       <div data-hnl-library-table-shell="true" className="min-w-0 rounded-xl border border-slate-200 bg-white p-1">

@@ -191,17 +191,18 @@ function referenceStockSummary(
     else {
       const qty = Number(item.quantity) || 0;
       stockMap[key].totalOut += qty;
-      if(itemKind === 'material' && item.issuePurpose !== 'external-project' && item.issuePurpose !== 'other') stockMap[key].projectOut += qty;
+      if(itemKind === 'material' && !['external-project','project-transfer','other'].includes(item.issuePurpose || '') && item.sourceType !== 'project-transfer-out' && !item.warehouseTransferId) stockMap[key].projectOut += qty;
     }
   });
 
   return Object.values(stockMap).map((m) => {
-    const matchingNorms = m.itemKind === 'equipment' ? [] : materialNorms.filter((n) => {
-      if ((normalizeUnit(n.unit) || n.unit) !== (normalizeUnit(m.unit) || m.unit)) return false;
-      const resolved = resolveNormMaterialId(n);
-      if (m.materialId && resolved === m.materialId) return true;
-      return normalizeMaterialNameKey(n.materialName) === normalizeMaterialNameKey(m.materialName);
-    });
+    // The independent slow reference must use durable ID before display name.
+    // A name-only bucket with a nonunique identity has no provable quota.
+    const unitNorms = materialNorms.filter(n => (normalizeUnit(n.unit) || n.unit) === (normalizeUnit(m.unit) || m.unit));
+    const named = unitNorms.filter(n => normalizeMaterialNameKey(n.materialName) === normalizeMaterialNameKey(m.materialName));
+    const matchingNorms = m.itemKind === 'equipment' ? [] : m.materialId
+      ? unitNorms.filter(n => resolveNormMaterialId(n) === m.materialId)
+      : new Set(named.map(resolveNormMaterialId).filter(Boolean)).size === 1 ? named : [];
     const norm = matchingNorms[0];
 
     // One physical material may legitimately have several norm rows (for example the

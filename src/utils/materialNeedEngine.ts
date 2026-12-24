@@ -79,6 +79,7 @@ interface NeedContribution {
   workCategoryId?: string;
   workCategoryName: string;
   sourceUnit: string;
+  parentUnit?: string;
   volume: number;
   normId?: string;
 }
@@ -236,7 +237,7 @@ function buildContributions(
   const activeTeams = teams.filter(isActiveLifecycle);
   const teamResolver = buildTeamResolver(activeTeams);
   const selectedTeamNameKeys = new Set(
-    activeTeams.filter((team) => scopedTeamIds.includes(team.id)).map((team) => textKey(team.name)).filter(Boolean)
+    activeTeams.filter((team) => scopedTeamIds.includes(team.id)).flatMap((team) => [textKey(team.name), textKey(team.leader)]).filter(Boolean)
   );
 
   rooms.forEach((room) => {
@@ -274,7 +275,7 @@ function buildContributions(
       const sourceUnit = sourceUnitForRoomCategory(room, categoryRef, workVolumes);
 
       const {valid:categorySubs,unresolved:unresolvedSubs}=categoryStages(room,canonicalCategoryId,cat.name,workVolumes);
-      const base:NeedContribution={roomId:room.id,floorId:room.floorId,workCategoryId:canonicalCategoryId,workCategoryName:cat.name,sourceUnit,volume:totalVolume};
+      const base:NeedContribution={roomId:room.id,floorId:room.floorId,workCategoryId:canonicalCategoryId,workCategoryName:cat.name,sourceUnit,parentUnit:activeWork.unit,volume:totalVolume};
       if (!hasTeamScope) {
         // Keep physical demand based on the parent even when allocation is stale.
         if (!completedOnly) contributions.push(base);
@@ -362,7 +363,7 @@ function buildContributions(
 }
 
 export function resolveMaterialAutoIssueOwner(room:RoomProgressItem,norm:MaterialNorm,categoryId:string,workVolumes:WorkVolume[],teams:TeamInfo[]):string|undefined {
-  const owners=teams.filter(isActiveLifecycle).filter(team=>buildContributions([room],workVolumes,teams,{teamId:team.id,workCategoryId:categoryId},[],[norm]).some(c=>c.normId===norm.id&&c.workCategoryId===categoryId));
+  const owners=teams.filter(isActiveLifecycle).filter(team=>buildContributions([room],workVolumes,teams,{teamId:team.id,workCategoryId:categoryId},[],[norm]).some(c=>c.normId===norm.id&&c.workCategoryId===categoryId&&(factorForContribution(c,norm,workVolumes)??0)>0));
   return owners.length===1?owners[0].id:undefined;
 }
 
@@ -387,6 +388,9 @@ function matchingNormsForContribution(c: NeedContribution, norms: MaterialNorm[]
 }
 
 function factorForContribution(c: NeedContribution, norm: MaterialNorm, workVolumes: WorkVolume[]): number | null {
+  // A category-specific factor is still denominated in the canonical parent
+  // physical unit. A legacy room override cannot silently turn m² into m.
+  if (c.parentUnit && !areSameUnit(c.parentUnit, c.sourceUnit)) return null;
   const validFactor = (value: unknown): number | null => {
     // Keep legacy numeric strings compatible, but do not interpret missing/blank as zero.
     if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null;
@@ -574,6 +578,10 @@ export function computeMaterialNeeds(params: {
 
   inventory.forEach((tx) => {
     if (!isProjectConsumptionOut(tx)) return;
+    // A voucher with a known active room outside the requested room filter
+    // cannot affect this scope, even when its other provenance is inconsistent.
+    if (scopedRoomIds.length > 0 && tx.sourceRoomId && !scopedRoomIds.includes(tx.sourceRoomId)
+      && rooms.some(room => room.id === tx.sourceRoomId)) return;
 
     let key = canonicalKey(tx.materialId, tx.materialName, tx.unit);
     if (!tx.materialId) {

@@ -1,0 +1,42 @@
+import { computeMaterialNeeds, resolveMaterialAutoIssueOwner } from '../src/utils/materialNeedEngine';
+import { validateInventoryOutProvenance } from '../src/utils/linkageIntegrity';
+import { calculateStockSummary, buildMaterialAliasMap } from '../src/utils/inventoryUtils';
+import { calculateTeamStatistics } from '../src/utils/teamUtils';
+import { buildTeamPaymentGroups } from '../src/utils/teamPaymentModel';
+import assert from 'node:assert/strict';
+const work={id:'P',title:'Trần',unit:'m²',planned:100} as any;
+const a={id:'A',name:'Đội A',leader:'Hiếu'} as any,b={id:'B',name:'Đội B',leader:'Hiếu'} as any;
+const stage={id:'K',childCatalogId:'CH-K',teamId:'A',name:'Khung',category:'Trần',workCategoryId:'P',workVolume:100,volumeUnit:'m²',status:'Đã hoàn thành',inspectionStatus:'Đạt nghiệm thu'} as any;
+const room={id:'R',floorId:'F',floorName:'Tầng 1',roomName:'Căn thử',workCategoryId:'P',workCategory:'Trần',workVolume:100,volumeUnit:'m²',categoryVolumes:{P:100},categoryVolumeUnits:{P:'m²'},subItems:[stage],teamId:'A',x:0,y:0,width:100,height:100,frameStatus:'Đang làm',boardStatus:'Đang làm',inspectionStatus:'Chưa nghiệm thu',updatedAt:1} as any;
+const norm={id:'N1',materialId:'M1',materialName:'Tấm',category:'Tấm',unit:'Tấm',quotaQuantity:100,workCategoryId:'P',workCategoryIds:['P'],unitNormPerM2:1,normBasisUnit:'m²'} as any;
+const tx={id:'OUT',type:'out',materialId:'M1',materialName:'Tấm',unit:'Tấm',quantity:20,sourceRoomId:'R',sourceFloorId:'F',sourceWorkCategoryId:'P',sourceNormId:'N1',sourceTeamId:'A',issuePurpose:'project-work'} as any;
+const inv={...tx,id:'IN',type:'in',quantity:100};
+const base={rooms:[room],materialNorms:[norm],inventory:[inv,tx],workVolumes:[work],teams:[a,b]};
+let bad=0,good=0;
+function check(name:string,fun:()=>unknown,expected:unknown){try{const actual=fun();try{assert.deepEqual(actual,expected);good++;console.log('PASS',name,JSON.stringify(actual))}catch{bad++;console.log('DIFF',name,'actual',JSON.stringify(actual),'expected',JSON.stringify(expected))}}catch(e){bad++;console.log('ERROR',name,String(e))}}
+check('control: main 100, issued 20, stock 80',()=>{let x=computeMaterialNeeds(base).lines[0];return [x.rawEstimatedQty,x.rawAlreadyIssued,x.rawStockQty]},[100,20,80]);
+check('legacy transfer affects physical stock, not project consumption in stock summary',()=>{const s=calculateStockSummary([inv,{...tx,sourceType:'project-transfer-out'}],[norm])[0];return [s.currentStock,s.projectOut,s.remainingNeed]},[80,0,100]);
+check('distinct IDs with identical title/unit retain own quotas',()=>calculateStockSummary([],[norm,{...norm,id:'N2',materialId:'M2',quotaQuantity:250}]).map(x=>[x.materialId,x.normQuantity]),[['M1',100],['M2',250]]);
+check('legacy norm-id alias valid for OUT sourceNormId',()=>{const result=computeMaterialNeeds({...base,inventory:[inv,{...tx,materialId:'N1'}]});return [result.lines[0].rawAlreadyIssued,result.lines[0].rawUnallocatedIssued]},[20,0]);
+check('invalid OUT from known different room does not pollute scoped room',()=>{const other={...room,id:'R2',floorId:'F2',floorName:'Tầng 2',roomName:'Căn 2'};const result=computeMaterialNeeds({...base,rooms:[room,other],inventory:[inv,tx,{...tx,id:'OTHER',sourceRoomId:'R2',sourceFloorId:'F_BAD',quantity:50}],scope:{roomId:'R'}});return [result.lines[0].rawAlreadyIssued,result.lines[0].rawUnallocatedIssued,result.warnings.filter(w=>w.voucherId==='OTHER').length]},[20,0,0]);
+check('override factor never applied with mismatched actual parent unit',()=>{const r={...room,categoryVolumeUnits:{P:'m'}};const result=computeMaterialNeeds({...base,rooms:[r],materialNorms:[{...norm,workCategoryNormsById:{P:2}}],inventory:[]});return [result.lines.length,result.failClosed]},[0,true]);
+check('ambiguous leader cannot assign same child payment to two teams',()=>{const r={...room,teamId:undefined,assignedTeam:undefined,subItems:[{...stage,teamId:undefined,assignedTeam:'Hiếu'}]};const stats=calculateTeamStatistics({teams:[a,b],roomProgressList:[r],workVolumes:[work],crewRecords:[],defects:[]});return [stats.A.teamSubItemDetails?.length,stats.B.teamSubItemDetails?.length]},[0,0]);
+check('legacy child no parent ref inherits explicit main like material allocation',()=>{const r={...room,subItems:[{...stage,workCategoryId:undefined,category:undefined}]};const stats=calculateTeamStatistics({teams:[a,b],roomProgressList:[r],workVolumes:[work],crewRecords:[],defects:[]});return stats.A.teamSubItemDetails?.map(x=>x.quantity)},[100]);
+check('control: correct child payment 100',()=>{const stats=calculateTeamStatistics({teams:[a,b],roomProgressList:[room],workVolumes:[work],crewRecords:[],defects:[]});return buildTeamPaymentGroups({team:a,teams:[a,b],rooms:[room],main:stats.A.teamRoomDetails,children:stats.A.teamSubItemDetails||[],basis:'assigned'}).flatMap(g=>g.items.flatMap(i=>i.details.map(d=>d.quantity)))},[100]);
+console.log({good,bad});
+check('unique legacy team leader name resolves same material demand as team statistics',()=>{const r={...room,teamId:undefined,assignedTeam:undefined,subItems:[{...stage,teamId:undefined,assignedTeam:'Hiếu'}]};const result=computeMaterialNeeds({...base,rooms:[r],teams:[a],inventory:[],scope:{teamId:'A'}});const stats=calculateTeamStatistics({teams:[a],roomProgressList:[r],workVolumes:[work],crewRecords:[],defects:[]});return [stats.A.teamSubItemDetails?.length,result.lines[0]?.rawEstimatedQty??0]},[1,100]);
+check('control: same material disjoint parent quotas aggregate only once',()=>calculateStockSummary([],[norm,{...norm,id:'N2',workCategoryId:'P2',workCategoryIds:['P2'],quotaQuantity:250}]).map(x=>[x.materialId,x.normQuantity]),[['M1',350]]);
+check('control: completed stage owner assigned by explicit ID remains consistent',()=>{let x=computeMaterialNeeds({...base,scope:{teamId:'A'},completedOnly:true}).lines[0];return x?.rawEstimatedQty},100);
+console.log({good,bad});
+check('ambiguous legacy leader cannot double count assigned parent volume',()=>{const r={...room,teamId:undefined,assignedTeam:undefined,subItems:[{...stage,teamId:undefined,assignedTeam:'Hiếu'}]};const stats=calculateTeamStatistics({teams:[a,b],roomProgressList:[r],workVolumes:[work],crewRecords:[],defects:[]});return [stats.A.totalTeamVol,stats.B.totalTeamVol]},[0,0]);
+console.log({good,bad});
+
+assert.equal(bad,0, "Every reproduced regression must be fixed");
+assert.equal(good,13);
+// Additional guard: actual IDs cannot be overwritten by an old norm alias.
+assert.equal(buildMaterialAliasMap([norm,{...norm,id:'M1',materialId:'M2'}]).get('M1'),'M1');
+assert.equal(resolveMaterialAutoIssueOwner({...room,categoryVolumeUnits:{P:'m'}},{...norm,workCategoryNormsById:{P:2}},'P',[work],[a]),undefined);
+const invalidStage={...room,subItems:[{...stage,workCategoryId:'DELETED',category:'Trần'}]};
+const invalidStats=calculateTeamStatistics({teams:[a,b],roomProgressList:[invalidStage],workVolumes:[work],crewRecords:[],defects:[]});
+assert.equal(invalidStats.A.teamSubItemDetails?.length,0,'Explicit invalid child parent must not be rebound by name');
+console.log('PASS durable-ID collision guard, invalid-unit auto-issue owner and stale explicit parent');

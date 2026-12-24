@@ -374,6 +374,26 @@ try{
      assert(layout.fits&&layout.rootFits,'Photo card actions stay inside panel '+width+' '+mode+' '+JSON.stringify(layout));
      assert.deepEqual(layout.ids,expectedRoleRows,'Mode keeps the exact verified IDs');
    }
+   await ep.getByLabel('Kiểu hiển thị ảnh').selectOption('list');
+   await ep.locator('[data-hnl-library-row="photo:b"]').getByRole('button',{name:'Xem Xuất kho: Tấm',exact:true}).click();
+   const preview=ep.locator('[data-hnl-library-full-preview]');
+   await preview.waitFor({timeout:30000});
+   const previewActions=preview.locator('[data-hnl-library-preview-actions]');
+   const buttons=previewActions.getByRole('button');
+   assert.equal(await buttons.count(),2);
+   const geometry=await previewActions.evaluate(el=>{
+     const [a,b]=Array.from(el.querySelectorAll('button')).map(button=>button.getBoundingClientRect());
+     return {gap:b.left-a.right,topDelta:Math.abs(a.top-b.top),heightDelta:Math.abs(a.height-b.height),height:a.height,fits:el.scrollWidth<=el.clientWidth+1};
+   });
+   assert(geometry.gap>=7&&geometry.topDelta<=1&&geometry.heightDelta<=1&&geometry.height>=36&&geometry.fits,'Full preview action alignment at '+width+'px '+JSON.stringify(geometry));
+   assert.equal(await buttons.first().innerText(),'Tải bản ảnh đầy đủ');
+   assert.equal(await buttons.last().innerText(),'Xóa');
+   await previewActions.scrollIntoViewIfNeeded();
+   await ep.screenshot({path:out+'/editor-preview-actions-'+width+'.png',fullPage:true});
+   await buttons.last().click();
+   await ep.getByRole('button',{name:'Hủy',exact:true}).click();
+   assert.deepEqual(await read(a+'/photos/b'),beforeMutation);
+   await preview.getByRole('button',{name:'Đóng ảnh',exact:true}).click();
    await ep.screenshot({path:out+'/editor-display-'+width+'.png',fullPage:true});
  }
  await ep.setViewportSize({width:393,height:852});
