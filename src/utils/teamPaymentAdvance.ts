@@ -1,9 +1,11 @@
-import { evaluateInputArithmetic, isInputArithmetic } from './inputArithmetic.ts';
+import { evaluateInputArithmetic, evaluateExactIntegerArithmetic, isInputArithmetic } from './inputArithmetic.ts';
+import { isTeamUnitRate } from './projectTeamRates.ts';
 
 export type TeamAdvanceDraft = { period: string; amounts: Readonly<Record<string, number>>; cells?: Readonly<Record<string, TeamPaymentCellValues>>; history?: Readonly<Record<string, TeamPaymentHistory>> };
 export type TeamAdvanceInput = { period: string; amount?: number };
+export const MAX_ADVANCE_AMOUNT = 9_999_999_999_999;
 export const isAdvanceAmount = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 9_999_999_999_999;
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= MAX_ADVANCE_AMOUNT;
 
 type InputNumberPreset = 'dot_comma'|'comma_dot';
 
@@ -13,13 +15,13 @@ function parsePaymentNumberToken(input: string, preset: InputNumberPreset, fract
   const decimal=en?/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/ : /^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/;
   if (!(fractional ? decimal : whole).test(input)) return null;
   const value=Number(en?input.replace(/,/g,''):input.replace(/\./g,'').replace(',','.'));
-  return Number.isFinite(value) && value <= 9_999_999_999_999 ? value : null;
+  return Number.isFinite(value) && value <= MAX_ADVANCE_AMOUNT ? value : null;
 }
 
 export function parseAdvanceAmount(raw: string, preset: InputNumberPreset = 'dot_comma'): number | null {
   const input=raw.trim();
   const value=isInputArithmetic(input)
-    ? evaluateInputArithmetic(input, token=>parsePaymentNumberToken(token,preset))
+    ? evaluateExactIntegerArithmetic(input, token=>parsePaymentNumberToken(token,preset)===null?null:preset==='comma_dot'?token.replace(/,/g,''):token.replace(/\./g,'').replace(',','.'))
     : parsePaymentNumberToken(input,preset,false);
   return isAdvanceAmount(value) ? value : null;
 }
@@ -35,8 +37,14 @@ export type TeamPaymentCellValues = Readonly<Record<string, string | number>>;
 export type TeamPaymentCell = { key: string; type: TeamPaymentCellType };
 export function isPaymentCellValue(value:unknown, type:TeamPaymentCellType):value is string|number {
   if (type==='text') return typeof value==='string' && value.length>0 && value.length<=240;
-  if (type==='money'||type==='advance') return isAdvanceAmount(value);
+  if (type==='money') return isTeamUnitRate(value);
+  if (type==='advance') return isAdvanceAmount(value);
   return typeof value==='number' && Number.isFinite(value) && value>=0 && value<=(type==='percent'?1:9_999_999_999);
+}
+// Historical oversize prices were accepted by older clients. Read them as-is
+// so one legacy value cannot block all team/period drafts; new edits are strict.
+export function isPersistedPaymentCellValue(value:unknown,type:TeamPaymentCellType):value is string|number {
+  return type==='money'?isAdvanceAmount(value):isPaymentCellValue(value,type);
 }
 export function parsePaymentCell(raw:string, type:TeamPaymentCellType, preset:'dot_comma'|'comma_dot') {
   let clean=raw.trim();
@@ -44,7 +52,7 @@ export function parsePaymentCell(raw:string, type:TeamPaymentCellType, preset:'d
   if(type==='text')return isPaymentCellValue(clean,type)?{ok:true as const,value:clean}:{ok:false as const};
   if(type==='money'||type==='advance'){
     const value=parseAdvanceAmount(clean,preset);
-    return value!==null?{ok:true as const,value}:{ok:false as const};
+    return value!==null&&isPaymentCellValue(value,type)?{ok:true as const,value}:{ok:false as const};
   }
   if(type==='percent')clean=clean.replace(/%$/,'').trim();
   const parsed=isInputArithmetic(clean)

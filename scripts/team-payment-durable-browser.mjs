@@ -44,7 +44,7 @@ try{
  const team={id:'TEAM-QA-PAY',name:'Đội QA Thanh Toán',leader:'QA',defaultCount:2};
  const category={id:'CAT-QA',workCategoryId:'CAT-QA',title:'Trần QA',floor:'Tầng QA',floorId:'F-QA',category:'Trần',unit:'m²',planned:70,actual:0,unitPrice:987654,status:'Đang thi công'};
  const floor={id:'F-QA',floorName:'Tầng QA',imageUrl:'',uploadedAt:'2026-12-21'};
- const room=(id,qty,status)=>({id,floorId:floor.id,floorName:floor.floorName,roomName:id,workCategory:category.title,workCategoryId:category.id,teamId:team.id,assignedTeam:team.name,workVolume:qty,volumeUnit:'m²',x:10,y:10,width:10,height:10,frameStatus:status,boardStatus:'Chưa làm',subItems:[{id:'SUB-'+id,name:'Lắp khung',category:category.title,workCategoryId:category.id,status,inspectionStatus:'Chưa nghiệm thu',teamId:team.id,assignedTeam:team.name,workVolume:qty,volumeUnit:'m²'}]});
+ const room=(id,qty,status)=>({id,floorId:floor.id,floorName:floor.floorName,roomName:id,workCategory:category.title,workCategoryId:category.id,teamId:team.id,assignedTeam:team.name,workVolume:qty,volumeUnit:'m²',x:10,y:10,width:10,height:10,frameStatus:status,boardStatus:'Chưa làm',subItems:[{id:'SUB-'+id,name:'Lắp khung',category:category.title,workCategoryId:category.id,status,inspectionStatus:'Chưa nghiệm thu',teamId:team.id,assignedTeam:team.name,workVolume:qty,volumeUnit:process.env.HNL_QA_TEST_CALC_FIXES==='1'?'Theo chính':'m²'}]});
  const equipment={id:'QA-EQUIPMENT-ISSUE',type:'out',itemKind:'equipment',materialName:'Áo công nhân ngắn tay',unit:'Cái',quantity:33,sourceTeamId:team.id,date:'2026-12-15',location:'Kho QA',handler:'QA'};
  const material={id:'QA-MATERIAL-ISSUE',type:'out',itemKind:'material',materialName:'Vật tư thử',unit:'Cái',quantity:5,sourceTeamId:team.id,date:'2026-12-15',location:'Kho QA',handler:'QA',notes:'Phiếu vật tư gốc'};
  const payload={inventory:[{...equipment,id:'QA-EQUIPMENT-RECEIPT',type:'in',date:'2026-12-14',sourceTeamId:undefined},equipment,{...material,id:'QA-MATERIAL-RECEIPT',type:'in',date:'2026-12-14',sourceTeamId:undefined,quantity:10},material],materialNorms:[],workVolumes:[category],floorPlans:[floor],defects:[],roomProgressList:[room('QA-R101',12,'Đang làm'),room('QA-R102',8,'Đã hoàn thành'),room('QA-R103',50,'Chưa làm')],checklist:[],crewRecords:[],teams:[team]};
@@ -138,6 +138,46 @@ try{
  const cloudCells=async()=>{const r=await fetch(root+'/projects/'+pid+'/team_payment_cells?pageSize=100',{headers});assert(r.ok);const j=await r.json();return (j.documents??[]).map(d=>Object.fromEntries(Object.entries(d.fields).map(([k,v])=>[k,decode(v)])))};
  const businessBefore=await get(docPath('rooms','QA-R101'));
  await paymentTab().click();await grid().waitFor({timeout:60000});await period().fill('2026-12-15');
+ if(process.env.HNL_QA_TEST_CALC_FIXES==='1'){
+   // Only loopback emulator, seed a real legacy oversized draft at its exact
+   // stable cell identity, then correct it in the actual payment editor.
+   pass('Inherited unit displayed as parent m²',(await item().locator('[data-hnl-payment-preview-col="C"]').innerText()).trim(),'m²');
+   await edit(item(),'F','125000','125.000');
+   const beforePrice=(await cloudCells()).find(r=>r.teamId===team.id&&r.period==='2026-12-15'&&r.kind==='money');
+   assert(beforePrice);
+   const {createHash}=await import('node:crypto');
+   const id='cell-'+createHash('sha256').update(JSON.stringify([team.id,beforePrice.period,beforePrice.cellKey])).digest('hex');
+   const legacy=1000000000001;
+   const response=await fetch(root+'/'+docPath('team_payment_cells',id)+'?updateMask.fieldPaths=value&updateMask.fieldPaths=revision',{
+     method:'PATCH',headers,body:JSON.stringify({fields:{value:encode(legacy),revision:encode(beforePrice.revision+1)}})
+   });
+   assert(response.ok,await response.text());
+   await preview().getByRole('alert').filter({hasText:'Có đơn giá đã lưu vượt giới hạn'}).waitFor({timeout:30000});
+   pass('Legacy oversized price retained and shown',(await cell(item(),'F').innerText()).trim(),'1.000.000.000.001');
+   pass('Legacy invalid gross stays blank',(await firstDetail().locator('[data-hnl-payment-preview-col="G"]').innerText()).trim(),'');
+   await page.screenshot({path:dir+'/legacy-oversized-price.png'});
+   const blocked=await page.evaluate(async({pid,uid,teamId,key,legacy})=>{
+     const m=await import('/src/lib/teamPaymentDraftStore.ts');
+     try{await m.persistPaymentCells(pid,uid,teamId,[{period:'2026-12-15',key,type:'money',before:legacy,after:legacy+1}]);return false}catch{return true}
+   },{pid,uid,teamId:team.id,key:beforePrice.cellKey,legacy});
+   pass('New oversized price write rejected',blocked,true);
+   await edit(item(),'F','=0,29*100','29');
+   pass('Exact decimal formula saved through actual editor',(await cloudCells()).find(r=>r.cellKey===beforePrice.cellKey&&r.period==='2026-12-15')?.value,29);
+   await preview().getByRole('alert').filter({hasText:'Có đơn giá đã lưu vượt giới hạn'}).waitFor({state:'hidden'});
+   pass('Valid price calculates actual gross',(await firstDetail().locator('[data-hnl-payment-preview-col="G"]').innerText()).trim(),'348');
+   await page.reload();await reopen();await period().fill('2026-12-15');
+   pass('Exact corrected price retained after reload',(await cell(item(),'F').innerText()).trim(),'29');
+   const correctedDownload=page.waitForEvent('download',{timeout:60000});
+   await page.locator('[data-hnl-team-statistics-excel]').click();
+   await (await correctedDownload).saveAs(dir+'/corrected-calc.xlsx');
+   const correctedBook=XLSX.read(fs.readFileSync(dir+'/corrected-calc.xlsx'),{type:'buffer',cellFormula:true});
+   const correctedSheet=correctedBook.Sheets['Thanh Toán'];
+   const correctedRow=Number(Object.keys(correctedSheet).find(k=>/^B\d+$/.test(k)&&correctedSheet[k].v==='Lắp khung')?.slice(1));
+   pass('Corrected price exported as numeric',[correctedSheet['F'+correctedRow]?.v,correctedSheet['G'+(correctedRow+1)]?.v],[29,348]);
+   await page.screenshot({path:dir+'/corrected-calc.png'});
+   await edit(item(),'F','125000','125.000');
+ }
+ if(process.env.HNL_QA_TEST_CALC_FIXES_ONLY!=='1'){
  await edit(firstDetail(),'H','50','50%');
  await edit(firstDetail(),'D','=2+3','5');
  await edit(item(),'F','125000','125.000');
@@ -247,6 +287,7 @@ try{
  const editorRead=await fetch(root+'/projects/'+pid+'/team_payment_cells',{headers:{Authorization:'Bearer '+editorToken}});
  pass('Project editor cannot read private payment drafts',editorRead.status,403);
  await editorCtx.close();
+ }
  report.status='PASS';
  }catch(e){report.status='FAIL';report.error=String(e?.stack||e);if(page){console.log('SYNTHETIC_UI_DIAGNOSTIC '+(await page.locator('body').innerText().catch(()=>'' )).slice(0,10000));await page.screenshot({path:dir+'/failure.png'}).catch(()=>{});}throw e}
  finally{fs.writeFileSync(dir+'/report.json',JSON.stringify(report,null,2));if(browser)await browser.close();if(server)server.kill('SIGTERM')}

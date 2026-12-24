@@ -160,3 +160,27 @@ assert.match(String(unitWs['B'+unitRow].v),/ĐVT hiện hành: m · ĐVT thanh t
 assert.equal(unitWs['E'+unitRow].v,20);
 assert.equal(unitReport.currentCatalogUnits.get(unitRow),'m');
 console.log('PASS Excel displays current catalog unit separately; source unit and totals retained');
+
+// Oversize historical values stay visible, not silently replaced by catalog
+// defaults. Values are blocked for new edits and both Web/XLSX amounts stay blank.
+const oversizeKey=form.editable.get('F'+leaf)!.key;
+const oversize=1000000000001;
+const oldInvalid=buildTeamPaymentForm({...fixture,cellValues:{[oversizeKey]:oversize}});
+const badRow=oldInvalid.kinds.findIndex(k=>k==='item')+1;
+assert.equal(oldInvalid.rows[badRow-1][5],oversize);
+assert.ok(oldInvalid.rows.some(row=>String(row[0]).includes('vượt giới hạn')));
+const bodyRow=badRow+1;
+assert.equal(oldInvalid.formulas.find(x=>x.cell==='G'+bodyRow)?.value,'');
+assert.match(oldInvalid.formulas.find(x=>x.cell==='G'+bodyRow)!.formula,/<=1000000000000/);
+assert.match(oldInvalid.formulas.find(x=>x.cell==='G'+bodyRow)!.formula,/MOD\(/);
+const extraRow=oldInvalid.kinds.findIndex(k=>k==='extra')+1;
+const extras=Object.fromEntries(['B','C','D','F'].map((col,i)=>[oldInvalid.editable.get(col+extraRow)!.key,['Công việc','m²',10,oversize][i]]));
+const extraInvalid=buildTeamPaymentForm({...fixture,cellValues:extras});
+const badExtra=extraInvalid.kinds.findIndex(k=>k==='extra')+1;
+assert.equal(extraInvalid.formulas.find(x=>x.cell==='G'+badExtra)?.value,'');
+assert.match(extraInvalid.formulas.find(x=>x.cell==='G'+badExtra)!.formula,/<=1000000000000/);
+const fixed=buildTeamPaymentForm({...fixture,cellValues:{[oversizeKey]:12000}});
+const fixedRow=fixed.kinds.findIndex(k=>k==='item')+1;
+assert.equal(fixed.rows[fixedRow-1][5],12000);
+assert.equal(typeof fixed.formulas.find(x=>x.cell==='G'+(fixedRow+1))?.value,'number');
+console.log('PASS legacy oversized money stays visible, Web/XLSX formula limits agree, correction restores payment');

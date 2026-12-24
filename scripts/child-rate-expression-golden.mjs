@@ -34,3 +34,20 @@ assert.equal(planTeamRateRestore([record],[{...record,expression:'3000*4',expres
 assert.throws(()=>makeTeamRateBackupProject('p',[{...record,amount:1}]));
 assert.equal([...selectTeamRates([record],items).values()][0],12000);
 console.log('PASS original rate formula: safe arithmetic, locale retention, same-value edits, zero/null, backups, numeric payment');
+// Exact decimal arithmetic: binary rounding must neither reject whole VND
+// amounts nor accidentally accept genuinely fractional ones.
+for(const [raw,preset,amount] of [['0,29*100','dot_comma',29],['(0,1+0,2)*100','dot_comma',30],['0.29*100','comma_dot',29],['(0.1+0.2)*100','comma_dot',30],['1/3*3','dot_comma',1],['1000000000000/2*2','dot_comma',1000000000000]]){
+  const saved=parseChildRateInput(raw,preset);
+  assert.deepEqual(saved,{amount,expression:raw,expressionPreset:preset});
+  assert.equal(validRateExpression(amount,raw,preset),true);
+  assert.deepEqual(parseChildRateInput(rateInput(saved),preset==='dot_comma'?'comma_dot':'dot_comma',saved),saved);
+}
+for(const raw of ['1/3','0,29*10','1000000000000+0,00001','0,999999999999999999999','1,000000000000000000001','1/0','1000000000000+1']){
+  assert.equal(parseChildRateInput(raw,'dot_comma'),undefined,raw);
+}
+// Old persisted price/formula remains readable, but new fractional input rejects.
+const historical={amount:1,expression:'1,000000000000000000001+0',expressionPreset:'dot_comma'};
+assert.equal(validRateExpression(historical.amount,historical.expression,historical.expressionPreset),true);
+assert.deepEqual(parseChildRateInput(historical.expression,'dot_comma',historical),historical);
+assert.equal(parseChildRateInput(historical.expression,'dot_comma'),undefined);
+console.log('PASS exact VND rational arithmetic, saved legacy expression preserved, fractional and overflow rejected');

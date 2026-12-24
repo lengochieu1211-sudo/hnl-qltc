@@ -172,6 +172,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
     {loading && <p role="status" className="text-[12px] text-slate-600">Đang tải đơn giá hiện hành…</p>}
     {error && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">Chưa đọc được đơn giá từ máy chủ. Các ô giá đang để trống. Bấm Tải lại giá để thử lại.</p>}
     {draftSaving&&<p role="status" className="text-[12px] text-slate-600">Đang lưu thanh toán…</p>}
+    {report.invalidSavedMoney&&<p role="alert" className="text-[12px] text-amber-800">Có đơn giá đã lưu vượt giới hạn; kiểm tra và sửa ô giá để tính lại thành tiền.</p>}
     {entryNotice&&!cellEdit&&<p role="alert" className="text-[12px] text-rose-700">Giá trị không hợp lệ, đã giữ số cũ.</p>}
     {cellEdit?.error && <p role="alert" className="text-[12px] text-rose-700">{cellEdit.cell.type==='percent'?'Nhập tỷ lệ từ 0 đến 100%.':cellEdit.cell.type==='text'?'Nhập tối đa 240 ký tự.':'Số không hợp lệ. Kiểm tra dấu phân cách và giá trị.'}</p>}
     <div data-hnl-payment-scroll className="max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white" tabIndex={0} aria-label="Bảng Thanh toán chi tiết, cuộn ngang để xem đủ cột">

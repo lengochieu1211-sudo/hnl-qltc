@@ -28,6 +28,16 @@ export function normalizeUnit(unit?: string | null): string {
   return raw;
 }
 
+/** Explicit inheritance is a unit selector, not a physical unit. */
+export function isInheritedChildUnit(unit?: string | null): boolean {
+  return /^theo\s+(hạng mục\s+)?chính$/iu.test(String(unit ?? '').trim().normalize('NFC'));
+}
+export function resolveEffectiveChildUnit(child?: string | null, parent?: string | null): string {
+  const explicit = isInheritedChildUnit(child) ? '' : normalizeUnit(child);
+  if (explicit) return explicit;
+  return isInheritedChildUnit(parent) ? '' : normalizeUnit(parent);
+}
+
 /** Stable key used for grouping/comparison. */
 export function unitKey(unit?: string | null): string {
   return normalizeUnit(unit).trim().toLocaleLowerCase('vi-VN');

@@ -1,5 +1,5 @@
 import { TeamInfo, RoomProgressItem, DefectItem, CrewRecord, FloorPlan, TeamRoomDetail, RoomSubItem, WorkVolume } from '../types';
-import { normalizeUnit } from './unitUtils';
+import { normalizeUnit, isInheritedChildUnit, resolveEffectiveChildUnit, unitKey } from './unitUtils';
 import { getCrewShiftCounts } from './crewUtils';
 import { makeTeamRateStageRef, type TeamRateItem } from './projectTeamRates';
 import { isActiveRecord, canonicalWorkCategoryId, getCanonicalRoomCategoryEntries, resolveAuthoritativeWorkVolumeRef, resolveWorkVolumeRef } from './linkageIntegrity';
@@ -23,16 +23,17 @@ export function getSubItemEffectiveWeight(s: Partial<RoomSubItem> | any): number
  * Pick one progress-weight system for a whole sibling group. Never mix m²/m with
  * percentage weights in the same calculation.
  */
-export function getSubItemGroupWeightMode(items: Array<Partial<RoomSubItem> | any>): 'workVolume' | 'progressWeight' | 'equal' {
+export function getSubItemGroupWeightMode(items: Array<Partial<RoomSubItem> | any>, parentUnit?: string): 'workVolume' | 'progressWeight' | 'equal' {
   const list = (items || []).filter(Boolean);
   if (list.length === 0) return 'equal';
-  if (list.every((s) => typeof s.workVolume === 'number' && Number.isFinite(s.workVolume) && s.workVolume > 0)) return 'workVolume';
+  const units = new Set(list.map(s => unitKey(resolveEffectiveChildUnit(s.volumeUnit, parentUnit))));
+  if (units.size === 1 && !units.has('') && list.every((s) => typeof s.workVolume === 'number' && Number.isFinite(s.workVolume) && s.workVolume > 0)) return 'workVolume';
   if (list.every((s) => typeof s.progressWeight === 'number' && Number.isFinite(s.progressWeight) && s.progressWeight > 0)) return 'progressWeight';
   return 'equal';
 }
 
-export function getSubItemGroupWeight(items: Array<Partial<RoomSubItem> | any>, item: Partial<RoomSubItem> | any): number {
-  const mode = getSubItemGroupWeightMode(items);
+export function getSubItemGroupWeight(items: Array<Partial<RoomSubItem> | any>, item: Partial<RoomSubItem> | any, parentUnit?: string): number {
+  const mode = getSubItemGroupWeightMode(items, parentUnit);
   if (mode === 'workVolume') return Number(item?.workVolume || 0);
   if (mode === 'progressWeight') return Number(item?.progressWeight || 0);
   return 1;
@@ -136,7 +137,7 @@ export function getProjectTeamRateItems(rooms: RoomProgressItem[], workVolumes: 
     getRoomTeamCategoryInputs(room, workVolumes, floorNames.get(room.floorId)).flatMap(({category,allSubItems})=>
       allSubItems.map(sub=>({
         workCategoryId:category.id, workCategoryName:category.name, name:sub.name,
-        unit:/^theo\s+(hạng mục\s+)?chính$/iu.test(String(sub.volumeUnit??'').trim()) ? normalizeUnit(category.unit) : normalizeUnit(sub.volumeUnit)||normalizeUnit(category.unit),
+        unit:resolveEffectiveChildUnit(sub.volumeUnit,resolveEffectiveChildUnit(category.unit,room.volumeUnit)),
         stageRef:makeTeamRateStageRef(room.id,sub.id),
       }))));
 }
@@ -232,6 +233,8 @@ export interface TeamSubItemDetail {
   workCategoryId?: string;
   workCategoryName: string;
   parentUnit: string;
+  legacyPaymentParentUnit?: string;
+  legacyPaymentUnit?: string;
   subItemId: string;
   name: string;
   quantity: number | null;
@@ -363,7 +366,8 @@ export function calculateTeamStatistics(params: {
       assignments.forEach((assignment) => {
         const { allSubItems, teamSubItems } = assignment;
         const catTotal = Math.max(0, Number(assignment.totalVolume) || 0);
-        const unit = normalizeUnit(assignment.unit || '') || assignment.unit || 'm²';
+        const priorParentUnit = normalizeUnit(assignment.unit || '') || assignment.unit || 'm²';
+        const unit = resolveEffectiveChildUnit(priorParentUnit,room.volumeUnit);
         // Reuse canonical category assignment, but fail closed on conflicting
         // explicit team IDs, ambiguous legacy names or duplicate stage IDs.
         for (const sub of teamSubItems) {
@@ -371,18 +375,21 @@ export function calculateTeamStatistics(params: {
           if (ownerId !== team.id || !sub.id || stageIdCounts.get(sub.id)!==1 || seenStageIds.has(sub.id)) continue;
           seenStageIds.add(sub.id);
           const quantity = typeof sub.workVolume === 'number' && Number.isFinite(sub.workVolume) && sub.workVolume >= 0 ? sub.workVolume : null;
+          const priorChildUnit = normalizeUnit(sub.volumeUnit) || priorParentUnit;
           teamSubItemDetails.push({
             roomId: room.id, roomName: room.roomName, floorId: room.floorId || fp?.id || '', floorName,
             teamId: team.id, teamName: team.name,
             workCategoryId: assignment.workCategoryId, workCategoryName: assignment.name, parentUnit: unit,
-            subItemId: sub.id, name: sub.name, quantity, unit: normalizeUnit(sub.volumeUnit) || unit,
+            subItemId: sub.id, name: sub.name, quantity, unit: resolveEffectiveChildUnit(sub.volumeUnit,unit),
+            ...(isInheritedChildUnit(priorParentUnit)?{legacyPaymentParentUnit:priorParentUnit}:{}),
+            ...(isInheritedChildUnit(priorChildUnit)?{legacyPaymentUnit:priorChildUnit}:{}),
             status: sub.status || 'Chưa làm', inspectionStatus: sub.inspectionStatus || 'Chưa nghiệm thu', targetDate: sub.targetDate || '',
           });
         }
         let assigned = assignment.isMain ? catTotal : 0;
         if (allSubItems.length > 0) {
-          const totalWeight = allSubItems.reduce((sum, sub) => sum + getSubItemGroupWeight(allSubItems, sub), 0);
-          const teamWeight = teamSubItems.reduce((sum, sub) => sum + getSubItemGroupWeight(allSubItems, sub), 0);
+          const totalWeight = allSubItems.reduce((sum, sub) => sum + getSubItemGroupWeight(allSubItems, sub, unit), 0);
+          const teamWeight = teamSubItems.reduce((sum, sub) => sum + getSubItemGroupWeight(allSubItems, sub, unit), 0);
           assigned = totalWeight > 0 ? catTotal * (teamWeight / totalWeight) : 0;
         }
 
@@ -391,10 +398,10 @@ export function calculateTeamStatistics(params: {
         let board = 0;
         let inspected = 0;
         if (allSubItems.length > 0 && teamSubItems.length > 0) {
-          const totalWeight = allSubItems.reduce((sum, sub) => sum + getSubItemGroupWeight(allSubItems, sub), 0);
+          const totalWeight = allSubItems.reduce((sum, sub) => sum + getSubItemGroupWeight(allSubItems, sub, unit), 0);
           const doneWeight = (predicate: (sub: RoomSubItem) => boolean) => teamSubItems
             .filter(predicate)
-            .reduce((sum, sub) => sum + getSubItemGroupWeight(allSubItems, sub), 0);
+            .reduce((sum, sub) => sum + getSubItemGroupWeight(allSubItems, sub, unit), 0);
           constructed = totalWeight > 0 ? catTotal * (doneWeight((sub) => sub.status === 'Đã hoàn thành') / totalWeight) : 0;
           inspected = totalWeight > 0 ? catTotal * (doneWeight((sub) => sub.status === 'Đã hoàn thành' && sub.inspectionStatus === 'Đạt nghiệm thu') / totalWeight) : 0;
           frame = totalWeight > 0 ? catTotal * (doneWeight((sub) => sub.name.toLocaleLowerCase('vi-VN').includes('khung') && sub.status === 'Đã hoàn thành') / totalWeight) : 0;

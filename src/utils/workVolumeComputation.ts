@@ -1,5 +1,6 @@
 import type { FloorPlan, RoomProgressItem, RoomSubItem, WorkVolume } from '../types';
 import { getSubItemGroupWeight } from './teamUtils';
+import { resolveEffectiveChildUnit } from './unitUtils';
 import {
   canonicalWorkCategoryId,
   getCanonicalRoomCategoryEntries,
@@ -126,6 +127,7 @@ export function computeWorkVolumeDetailBreakdown(
     if (!categoryEntry) return;
 
     const assignedVolume = Math.max(0, Number(categoryEntry.quantity) || 0);
+    const parentUnit = resolveEffectiveChildUnit(categoryEntry.unit || 'm²', room.volumeUnit);
     const categorySubItems = (room.subItems || []).filter((sub) =>
       subItemBelongsToCategory(sub, room, categoryId, workVolumes, floorName),
     );
@@ -137,17 +139,17 @@ export function computeWorkVolumeDetailBreakdown(
     let actualVolume = 0;
     if (assignedVolume > 0 && categorySubItems.length > 0) {
       const totalWeight = categorySubItems.reduce(
-        (sum, sub) => sum + getSubItemGroupWeight(categorySubItems, sub),
+        (sum, sub) => sum + getSubItemGroupWeight(categorySubItems, sub, parentUnit),
         0,
       );
       const scopedSubItems = teamFilter
         ? categorySubItems.filter((sub) => matchesTeam(sub.teamId, sub.assignedTeam))
         : categorySubItems;
       if (teamFilter && scopedSubItems.length === 0) return;
-      const scopedWeight = scopedSubItems.reduce((sum, sub) => sum + getSubItemGroupWeight(categorySubItems, sub), 0);
+      const scopedWeight = scopedSubItems.reduce((sum, sub) => sum + getSubItemGroupWeight(categorySubItems, sub, parentUnit), 0);
       const completedWeight = scopedSubItems.reduce((sum, sub) => {
         if (sub.status !== 'Đã hoàn thành') return sum;
-        return sum + getSubItemGroupWeight(categorySubItems, sub);
+        return sum + getSubItemGroupWeight(categorySubItems, sub, parentUnit);
       }, 0);
       scopedAssignedVolume = totalWeight > 0 ? assignedVolume * Math.min(1, scopedWeight / totalWeight) : 0;
       actualVolume = totalWeight > 0 ? assignedVolume * Math.min(1, completedWeight / totalWeight) : 0;
