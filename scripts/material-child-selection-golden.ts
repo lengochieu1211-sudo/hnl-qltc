@@ -76,3 +76,10 @@ assert.deepEqual(smartMergeProjectData(local,{materialNorms:[legacyIncoming]}).m
 assert.deepEqual(smartMergeProjectData(local,{materialNorms:[{...legacyIncoming,workCategoryChildCatalogIdsById:{}}]}).materialNorms[0].workCategoryChildCatalogIdsById,{});
 assert.equal(validateInventoryOutProvenance({tx:{...inventory[1],sourceTeamId:''},rooms:[room([stage('K','CH-K','A')])],workVolumes:[work],materialNorms:norms,teams}).teamId,undefined);
 console.log('AUDIT EDGE GOLDEN PASS: wrong-stage OUT ledger intact, per-norm auto recipients, completion, unknown parent, distinct category IDs, merge/reset and explicit unallocation');
+
+import {reconcileMaterialNormWorkCategoryLinks} from '../src/utils/projectReconciliation';
+const separateFactors={...norms[0],workCategoryIds:['P','P2'],workCategories:['Trần'],workCategoryNormsById:{P2:3},workCategoryNorms:{'Trần':3}};
+const reconciled=reconcileMaterialNormWorkCategoryLinks([separateFactors],duplicateCatalog).materialNorms[0];
+assert.equal(reconciled.workCategoryNormsById?.P2,3);
+assert.equal(reconciled.workCategoryNormsById?.P,undefined,'A specific factor cannot leak to another same-title parent');
+console.log('PASS separate same-title factor and default identity');

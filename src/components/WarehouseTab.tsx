@@ -2461,7 +2461,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         category: norm.category,
         unit: norm.unit,
         kgPerUnit: formatWarehouseOrderEditableNumber(norm.kgPerUnit, 'kgPerUnit'),
-        workCategory: work ? materialCategoryOption(work,workVolumes||[]) : legacyName || workCategoryId,
+        workCategory: work ? materialCategoryOption(work,workVolumes||[]) : workCategoryId,
         normSource: hasSpecific ? 'Riêng theo hạng mục' : 'Dùng định mức chung',
         specificNorm: hasSpecific
           ? (norm.inputExpressions?.[`workCategoryNorm:${workCategoryId}`] || Number(specific))
@@ -2996,7 +2996,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
             const specific = evaluateMathExpression(specificRaw);
             if (specific === null || specific < 0) throw new Error(`ĐM riêng của “${workName}” không hợp lệ.`);
             selectedSpecific[categoryId] = specific;
-            selectedSpecificByName[work.title] = specific;
+            if(materialCategoryMatches(work.title,workVolumes||[]).length>0)selectedSpecificByName[work.title] = specific;
           }
         }
 

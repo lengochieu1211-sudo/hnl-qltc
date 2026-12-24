@@ -15,7 +15,7 @@ jobs:
   dev-child-catalog-release:
     runs-on: ubuntu-24.04
     timeout-minutes: 85
-    if: github.event.before == '5403addf35af820f2ce696bdb19e7169377ce17f'
+    if: github.event.before == 'c37288dfc5b56a94ec15757cdeac15caf7962e9a'
     env:
       VITE_APP_ENV: DEV
       VITE_RUNTIME_BACKEND: firebase-only
@@ -45,7 +45,7 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          parent=5403addf35af820f2ce696bdb19e7169377ce17f
+          parent=c37288dfc5b56a94ec15757cdeac15caf7962e9a
           live_base=4430ac3fb5e9eb0a29375081998e3b290520a988
           test "$GITHUB_REPOSITORY" = lengochieu1211-sudo/hnl-qltc
           test "$GITHUB_EVENT_NAME" = push
@@ -53,7 +53,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(jq -r .before "$GITHUB_EVENT_PATH")" = "$parent"
           test "$(git rev-parse HEAD^1)" = "$parent"
-          test "$(git rev-parse HEAD^1^{tree})" = 68217ea568a89daebcc698f08e943cfc4fd49cc7
+          test "$(git rev-parse HEAD^1^{tree})" = c79898c432f51637d13b8c215ffef38c1a0e2eb6
           test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$GITHUB_SHA"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = 363543076feebbfd8376d44a107717200bdb384b
           git diff --name-only "$live_base" HEAD | LC_ALL=C sort > "$RUNNER_TEMP/actual-catalog-paths"
@@ -77,6 +77,7 @@ jobs:
           src/utils/linkageIntegrity.ts
           src/utils/materialCategoryOption.ts
           src/utils/materialNeedEngine.ts
+          src/utils/projectReconciliation.ts
           PATHS
           cmp "$RUNNER_TEMP/expected-catalog-paths" "$RUNNER_TEMP/actual-catalog-paths"
           git diff --exit-code "$live_base" HEAD -- firestore.rules storage.rules firebase.json firebase.prod.json .firebaserc package.json package-lock.json .github/dev-release-approval.json cloudflare/

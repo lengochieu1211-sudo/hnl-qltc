@@ -1047,7 +1047,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
     });
 
     const actualNames=workCategories.map(label=>materialCategoryMatches(label,activeWorkVolumes)[0]?.title||label);
-    const legacyNorms=Object.fromEntries(workCategories.filter(label=>submittedCategoryNorms[label]!==undefined).map(label=>[materialCategoryMatches(label,activeWorkVolumes)[0]?.title||label,submittedCategoryNorms[label]]));
+    const legacyNorms=Object.fromEntries(workCategories.filter(label=>submittedCategoryNorms[label]!==undefined&&(!activeWorkVolumes.length||materialCategoryMatches(materialCategoryMatches(label,activeWorkVolumes)[0]?.title||label,activeWorkVolumes).length>0)).map(label=>[materialCategoryMatches(label,activeWorkVolumes)[0]?.title||label,submittedCategoryNorms[label]]));
     const normData: Omit<MaterialNorm, 'id'> = {
       category: finalCategory,
       workCategoryId: selectedWorkCategoryIds[0] || '',
