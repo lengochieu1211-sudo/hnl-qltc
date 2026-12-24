@@ -1,4 +1,4 @@
-name: HNL QLTC DEV only | audit fixes: allocation and same-project backup (Hosting only)
+name: "HNL QLTC DEV only | audit fixes: allocation and same-project backup (Hosting only)"
 on:
   push:
     branches: [dev]
@@ -15,7 +15,7 @@ jobs:
   dev-child-catalog-release:
     runs-on: ubuntu-24.04
     timeout-minutes: 85
-    if: github.event.before == '4430ac3fb5e9eb0a29375081998e3b290520a988'
+    if: github.event.before == '5403addf35af820f2ce696bdb19e7169377ce17f'
     env:
       VITE_APP_ENV: DEV
       VITE_RUNTIME_BACKEND: firebase-only
@@ -45,7 +45,7 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          parent=4430ac3fb5e9eb0a29375081998e3b290520a988
+          parent=5403addf35af820f2ce696bdb19e7169377ce17f
           live_base=4430ac3fb5e9eb0a29375081998e3b290520a988
           test "$GITHUB_REPOSITORY" = lengochieu1211-sudo/hnl-qltc
           test "$GITHUB_EVENT_NAME" = push
@@ -53,7 +53,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(jq -r .before "$GITHUB_EVENT_PATH")" = "$parent"
           test "$(git rev-parse HEAD^1)" = "$parent"
-          test "$(git rev-parse HEAD^1^{tree})" = 09f4484082412ab3d00841fe82a6903c1f981a31
+          test "$(git rev-parse HEAD^1^{tree})" = 68217ea568a89daebcc698f08e943cfc4fd49cc7
           test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$GITHUB_SHA"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = 363543076feebbfd8376d44a107717200bdb384b
           git diff --name-only "$live_base" HEAD | LC_ALL=C sort > "$RUNNER_TEMP/actual-catalog-paths"
