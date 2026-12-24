@@ -97,7 +97,7 @@ import { getDefectOverdueInfo, getDefectShortCode, getDefectStatusLabel } from '
 import { addLocalCalendarDaysToDateInput, formatDateDDMMYYYY, parseLegacyTimestamp, toLocalDateInputValue } from '../utils/dateFormatter';
 import { useFormatSettings, parseExcelNumber, formatDecimal } from '../utils/numberUtils';
 import { createEntityId } from '../utils/idUtils';
-import { normalizeUnit, unitKey } from '../utils/unitUtils';
+import { normalizeUnit, unitKey, isInheritedChildUnit, resolveEffectiveChildUnit } from '../utils/unitUtils';
 import { ImageViewerModal } from './ImageViewerModal';
 import { ImageEditorModal } from './ImageEditorModal';
 import { RoomSidecarDemoBridge } from './RoomSidecarDemoBridge';
@@ -773,15 +773,18 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     return ()=>{active=false;unsubscribe?.();};
   },[displayScope,isActive,roleResolved]);
   const displayParents=React.useMemo(()=>{
-    const map=new Map<string,Set<string>>();
-    for(const [parent,stages] of prepareCurrentProjectChildSources(roomProgressList,workVolumes,floorPlans).byParent)for(const {room,stage} of stages){
-      const k=JSON.stringify([room.id,stage.id]);const parents=map.get(k)??new Set<string>();parents.add(parent);map.set(k,parents);
+    const map=new Map<string,Map<string,Set<string>>>();
+    for(const [parent,stages] of prepareCurrentProjectChildSources(roomProgressList,workVolumes,floorPlans).byParent)for(const {room,stage,effectiveUnit} of stages){
+      const k=JSON.stringify([room.id,stage.id]);const parents=map.get(k)??new Map<string,Set<string>>();
+      const units=parents.get(parent)??new Set<string>();units.add(effectiveUnit);parents.set(parent,units);map.set(k,parents);
     } return map;
   },[roomProgressList,workVolumes,floorPlans]);
   const resolveDisplay=React.useMemo(()=>createProjectChildDisplayResolver(displayCatalog?.scope===displayScope&&isActive?displayCatalog.rows:[]),[displayCatalog,displayScope,isActive]);
   const displayChild=(room:Pick<RoomProgressItem,'id'>,stage:NonNullable<RoomProgressItem['subItems']>[number])=>{
     const parents=displayParents.get(JSON.stringify([room.id,stage.id]));
-    return resolveDisplay(stage,parents?.size===1?[...parents][0]:undefined);
+    const unique=parents?.size===1?[...parents.entries()][0]:undefined;
+    const unit=resolveEffectiveChildUnit(stage.volumeUnit,unique?.[1].size===1?[...unique[1]][0]:undefined);
+    return resolveDisplay({...stage,volumeUnit:unit},unique?.[0]);
   };
 
   const normalizedUserRole: UserRole = userRole === 'ADMIN' || userRole === 'EDITOR' ? userRole : 'VIEWER';
@@ -3587,6 +3590,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
           __canReassignCategory:canReassign,
           __vars:vars,__mainOriginalRaw:mainRaw,__mainOriginalValue:group.value??null,
           __subOriginalRaw:subRaw,__subOriginalValue:subItem?.workVolume??null,__subOriginalUnit:subUnit,__subOriginalName:subItem?.name||'',__subOriginalCatalogId:subItem?.childCatalogId||'',
+          __subEffectiveUnit:subItem?resolveEffectiveChildUnit(subItem.volumeUnit,subGroup.writable?subGroup.unit:undefined):'',
           __subFormulaConflict:!!(subItem&&readRoomQuantityFormula(room,subGroup,subItem)?.conflict),
           structureGroup:groupId,floorName:floor?.floorName||room.floorName||'',roomName:room.roomName,
           mainCategory:group.category,mainVolume:mainRaw,mainUnit:group.unit,
@@ -3713,11 +3717,12 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     const selected=options.find(item=>childChoiceValue(item)===row.childCatalogChoice);
     if(changed&&selected&&!row.__subItemId)return {...row,subItemName:selected.name,subUnit:selected.displayUnit||selected.unit};
     if(!changed&&row.__subItemId){
-      const name=String(row.__subOriginalName||row.subItemName||''),unit=String(row.__subOriginalUnit||'');
+      const name=String(row.__subOriginalName||row.subItemName||''),rawUnit=String(row.__subOriginalUnit||'');
+      const unit=String(row.__subEffectiveUnit||resolveEffectiveChildUnit(rawUnit));
       const presentation=createProjectChildDisplayResolver(quickChildCatalog.rows)({name,volumeUnit:unit,childCatalogId:String(row.__subOriginalCatalogId||'')||undefined},String(row.__catalogParentId));
       const key=teamRateKey(String(row.__catalogParentId),name,unit);
       const legacy=!row.childCatalogChoice?options.find(item=>!item.catalog&&item.billingKey===key):undefined;
-      return {...row,subItemName:presentation.name,subUnit:presentation.unit||(row.subUnit||''),...(legacy?{childCatalogChoice:childChoiceValue(legacy)}:{})};
+      return {...row,subItemName:presentation.name,subUnit:presentation.unit||(isInheritedChildUnit(rawUnit)?'Chưa rõ ĐVT':row.subUnit||''),...(legacy?{childCatalogChoice:childChoiceValue(legacy)}:{})};
     }
     return row;
   };
@@ -3986,12 +3991,14 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
           next.subItems = [...(next.subItems || []), sub];
         }
         if(choiceDirty){
+          const choiceGroup=resolveRoomQuantityGroup(next,sub.category||next.workCategory||'',workVolumes,sub);
+          const parentUnit=choiceGroup.writable&&choiceGroup.workCategoryId===choiceParent?choiceGroup.unit:undefined;
           if(choice?.catalog){
-            const linked=linkStageToCatalog(sub,choiceParent!,choice.catalog,true);
+            const linked=linkStageToCatalog(sub,choiceParent!,choice.catalog,true,parentUnit);
             if(sub.childCatalogId!==linked.childCatalogId){sub.childCatalogId=linked.childCatalogId;sub.workCategoryId=choiceParent;childSelectionChanged=true;}
           }else if(choice){
             // A legacy option only describes the same existing stage; selecting it is not a rename or detach.
-            if(sub.childCatalogId||teamRateKey(choiceParent,sub.name,sub.volumeUnit)!==choice.billingKey)
+            if(sub.childCatalogId||teamRateKey(choiceParent,sub.name,resolveEffectiveChildUnit(sub.volumeUnit,parentUnit))!==choice.billingKey)
               throw Error('Tên/ĐVT của dòng đã lưu khác. Không tự đổi khối lượng hay liên kết.');
           }else if(sub.childCatalogId){delete sub.childCatalogId;childSelectionChanged=true;}
         }
@@ -10675,7 +10682,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                                       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                                         {sub.workVolume !== undefined && sub.workVolume !== null && (
                                           <span data-hnl-room-subitem-quantity="true" className="max-w-full rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-800 break-words">
-                                            KL: {formatDecimal(sub.workVolume)} {displayChild(room,sub).unit || sub.volumeUnit || 'm²'}
+                                            KL: {formatDecimal(sub.workVolume)} {displayChild(room,sub).unit || 'Chưa rõ ĐVT'}
                                           </span>
                                         )}
                                         {sub.assignedTeam && (

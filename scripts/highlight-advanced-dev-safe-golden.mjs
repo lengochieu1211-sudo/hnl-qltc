@@ -51,3 +51,12 @@ assert.match(css,/\[data-hnl-map-measure-display-row="true"\] \[data-hnl-map-dis
 assert.match(css,/position: absolute !important/);
 assert.match(css,/\[data-hnl-map-measure-display-row="true"\] \[data-hnl-map-calibration-popover="true"\]/);
 console.log('HIGHLIGHT ADVANCED DEV SAFE GOLDEN PASS: inherited units and rejects, locked stages, CAS, draft guard, UI-only navigation, mobile paired popovers');
+
+for(const marker of ['Theo chính','Theo hạng mục chính']){
+ const inherited={...room,subItems:room.subItems.map(s=>s.id==='stage-inherit'?{...s,volumeUnit:marker}:s)};
+ assert.equal(getDirectHighlightEffectiveUnit(inherited,'Ceiling','stage-inherit'),'m');
+ assert.equal(canApplyDirectHighlightQuantity(inherited,request('stage-inherit','m')),true);
+ assert.equal(canApplyDirectHighlightQuantity(inherited,request('stage-inherit','m²')),false);
+ assert.equal(getDirectHighlightEffectiveUnit({...inherited,workCategory:'Other',categoryVolumeUnits:{}},'Ceiling','stage-inherit'),'');
+}
+console.log('PASS direct Highlight inherited selectors use physical parent unit and retain save guard');

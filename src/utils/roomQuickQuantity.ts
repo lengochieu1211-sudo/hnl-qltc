@@ -2,7 +2,7 @@ import type { FloorPlan, RoomProgressItem, RoomQuantityFormulaSetting, RoomSubIt
 import { evaluateRoomQuantityFormula, hasLinkedQuantityVariables, type QuantityVariables } from './roomQuantityFormula';
 import { measureBasicRoomQuantitySource } from './roomHighlightBasicMetric';
 import { normalizeMathExpression } from './numberUtils';
-import { normalizeUnit, areSameUnit, isHighlightLengthUnit } from './unitUtils';
+import { normalizeUnit, areSameUnit, isHighlightLengthUnit, resolveEffectiveChildUnit, isInheritedChildUnit } from './unitUtils';
 import { recalculateLinkedRoomQuantities } from './roomQuantityAutoUpdate';
 import { inspectRoomFormula } from './roomFormulaRetention';
 const norm=(s?:string)=>String(s||'').trim().toLocaleLowerCase('vi-VN');
@@ -35,7 +35,7 @@ export function resolveRoomQuantityGroup(room:RoomProgressItem,category:string,c
 }
 export function readRoomQuantityFormula(room:RoomProgressItem,group:RoomQuantityGroup,stage?:RoomSubItem) {
   return inspectRoomFormula(room.quantityFormulaSettings?.[stage?'sub:'+stage.id:'main:'+group.categoryKey],
-    group.categoryKey,normalizeUnit(stage?.volumeUnit||group.unit),stage?stage.workVolume:group.value);
+    group.categoryKey,stage?resolveEffectiveChildUnit(stage.volumeUnit,group.unit):group.unit,stage?stage.workVolume:group.value);
 }
 export function readRoomQuantityRaw(room:RoomProgressItem,group:RoomQuantityGroup,stage?:RoomSubItem):string|number {
   const value=stage?stage.workVolume:group.value;
@@ -71,7 +71,7 @@ export function isRoomQuantityLocked(room:RoomProgressItem,stage?:RoomSubItem) {
 }
 export function childGridUnit(value:unknown,mainUnit:string) {
   const raw=String(value??'').trim();
-  return raw==='Theo chính'||raw===''?{stored:'',effective:mainUnit}:{stored:normalizeUnit(raw),effective:normalizeUnit(raw)};
+  return {stored:!raw||isInheritedChildUnit(raw)?'':normalizeUnit(raw),effective:resolveEffectiveChildUnit(raw,mainUnit)};
 }
 function writeSetting(settings:Record<string,RoomQuantityFormulaSetting>,id:string,group:RoomQuantityGroup,unit:string,raw:unknown,value:number) {
   const expression=String(raw).trim().replace(/^=/,'');
@@ -111,7 +111,7 @@ export function applyRoomGridQuantities(room:RoomProgressItem,floor:FloorPlan|un
       writeSetting(next.quantityFormulaSettings,id,group,group.unit,edit.raw,result.value);
       continue;
     }
-    const previous=normalizeUnit(stage.volumeUnit||group.unit);
+    const previous=resolveEffectiveChildUnit(stage.volumeUnit,group.unit);
     const unit=edit.unitDirty?childGridUnit(edit.unit,group.unit):{stored:stage.volumeUnit||'',effective:previous};
     if(!unit.effective||unit.stored.length>24)throw Error('Đơn vị con phải có 1–24 ký tự hoặc Theo chính.');
     if(edit.unitDirty)stage.volumeUnit=unit.stored;

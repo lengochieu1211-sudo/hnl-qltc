@@ -100,9 +100,25 @@ export function commitPaymentCells(draft:TeamAdvanceDraft,edits:readonly {cell:T
 export function commitPaymentCell(draft:TeamAdvanceDraft,cell:TeamPaymentCell,value:CellValue):TeamAdvanceDraft {
   return value!==undefined&&!isPaymentCellValue(value,cell.type)?draft:commitPaymentCells(draft,[{cell,value}]);
 }
+/** Reject a history replay before it can reach the cloud write path. A
+ * historic oversized price may be corrected, but undo must never recreate
+ * an invalid price. Keep the history barrier instead of undoing another cell.
+ */
+export function paymentReplayBlockReason(draft:TeamAdvanceDraft,direction:'undo'|'redo'):string|undefined {
+  const step=paymentDraftHistory(draft)[direction].at(-1);
+  if(!step||step.some(change=>draftCell(draft,change.cell)!==(direction==='undo'?change.after:change.before)))return;
+  const invalid=step.find(change=>{
+    const value=direction==='undo'?change.before:change.after;
+    return value!==undefined&&!isPaymentCellValue(value,change.cell.type);
+  });
+  if(!invalid)return;
+  return invalid.cell.type==='money'
+    ? 'Không thể '+(direction==='undo'?'hoàn tác':'làm lại')+' về đơn giá không hợp lệ. Đơn giá đã chỉnh hợp lệ được giữ nguyên.'
+    : 'Không thể khôi phục giá trị thanh toán không hợp lệ. Dữ liệu hiện tại được giữ nguyên.';
+}
 export function replayPaymentCell(draft:TeamAdvanceDraft,direction:'undo'|'redo'):TeamAdvanceDraft {
   const h=paymentDraftHistory(draft), step=h[direction].at(-1);
-  if(!step||step.some(change=>draftCell(draft,change.cell)!==(direction==='undo'?change.after:change.before)))return draft;
+  if(!step||step.some(change=>draftCell(draft,change.cell)!==(direction==='undo'?change.after:change.before))||paymentReplayBlockReason(draft,direction))return draft;
   const next=direction==='undo'?{undo:h.undo.slice(0,-1),redo:[...h.redo,step]}:{undo:[...h.undo,step],redo:h.redo.slice(0,-1)};
   const updated=step.reduce((d,change)=>writeDraftCell(d,change.cell,direction==='undo'?change.before:change.after),draft);
   return {...updated,history:{...draft.history,[draft.period]:next}};

@@ -5,6 +5,7 @@
  */
 import type { FloorPlan, HighlightRegionShape, RoomProgressItem, WorkVolume } from '../types';
 import { measureHighlightAreaM2, getValidFloorMetricCalibration } from './highlightMetricGeometry.ts';
+import { resolveEffectiveChildUnit } from './unitUtils.ts';
 import { getSavedDirectHighlightShapes, getDirectHighlightCategoryNames, getDirectStageCategory, measureDirectHighlightArea, isDirectPrimaryCategory } from './floorHighlightDirectShapes.ts';
 
 export type CalibratedHighlightRow = {
@@ -54,7 +55,7 @@ export function getCalibratedHighlightRows(
       // An empty child inherits the main zone, as in RoomHighlightModal, but is
       // not an additional quantity to add to the main category.
       const area = measureDirectHighlightArea(floor,image,room,category,stage.id,ownShapes.length ? ownShapes : mainRegion);
-      const storedUnit = stage.volumeUnit || unit;
+      const storedUnit = resolveEffectiveChildUnit(stage.volumeUnit,unit);
       rows.push({
         id: `${category}:${stage.id}`, category, target: stage.id, categoryName,
         label: stage.name, savedQuantity: stage.workVolume, storedUnit,

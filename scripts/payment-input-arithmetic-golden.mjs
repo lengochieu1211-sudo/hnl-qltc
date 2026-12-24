@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {parseAdvanceAmount,parsePaymentCell,commitPaymentCell,replayPaymentCell} from '../src/utils/teamPaymentAdvance.ts';
+import {parseAdvanceAmount,parsePaymentCell,commitPaymentCell,commitPaymentCells,replayPaymentCell,paymentReplayBlockReason} from '../src/utils/teamPaymentAdvance.ts';
 import {evaluateWarehouseOrderInput} from '../src/utils/warehouseCatalogOrder.ts';
 assert.equal(parseAdvanceAmount('=25.000*4','dot_comma'),100000);
 assert.equal(parseAdvanceAmount('=25,000*4','comma_dot'),100000);
@@ -34,3 +34,20 @@ assert.deepEqual(parsePaymentCell('10000000000000','advance','dot_comma'),{ok:fa
 assert.equal(parseAdvanceAmount('0,29*100'),29);
 assert.equal(parseAdvanceAmount('9999999999999+0,01'),null);
 console.log('PASS exact money formula and distinct VND/unit-price vs advance limits');
+
+// Old out-of-range prices can be repaired, not resurrected by undo.
+// The barrier cannot accidentally undo an earlier cell or half a quick-grid batch.
+const historicalKey={key:JSON.stringify(['item','old','price']),type:'money'};
+const otherCell={key:JSON.stringify(['detail','old','room','rate']),type:'percent'};
+const historical={period:'2026-12-24',amounts:{},cells:{'2026-12-24':{[historicalKey.key]:1000000000001,[otherCell.key]:0.9}}};
+const repaired=commitPaymentCells(historical,[{cell:historicalKey,value:29},{cell:otherCell,value:0.5}]);
+assert.match(paymentReplayBlockReason(repaired,'undo'),/Không thể hoàn tác về đơn giá không hợp lệ/);
+assert.strictEqual(replayPaymentCell(repaired,'undo'),repaired,'invalid historical price cannot enter cloud write');
+assert.equal(repaired.cells[historical.period][otherCell.key],0.5,'atomic correction is not partially undone');
+const validChange=commitPaymentCell(repaired,historicalKey,30);
+assert.equal(paymentReplayBlockReason(validChange,'undo'),undefined);
+const validUndo=replayPaymentCell(validChange,'undo');
+assert.equal(validUndo.cells[historical.period][historicalKey.key],29);
+assert.strictEqual(replayPaymentCell(validUndo,'undo'),validUndo);
+assert.equal(replayPaymentCell(validUndo,'redo').cells[historical.period][historicalKey.key],30);
+console.log('PASS legacy invalid price correction protects undo barrier, normal undo/redo stays enabled');

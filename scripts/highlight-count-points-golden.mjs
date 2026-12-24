@@ -51,3 +51,18 @@ console.log('HIGHLIGHT_COUNT_POINTS_GOLDEN PASS: stage unit isolation; 4-point s
 
 assert.equal(canSaveHighlightCount({...room,quantityFormulaSettings:{'sub:stage-cai':{auto:true,expression:'KL*0.5',value:5}}},{...base,mode:'points'}),false,'count must not overwrite a formula source');
 assert.equal(canSaveHighlightCount({...room,subItems:[stage,stage]},base),false,'duplicate stage ID must fail closed');
+
+for (const marker of ['', 'Theo chính','Theo hạng mục chính']) {
+ const inherited={...room,workCategory:'Cửa',workCategoryId:'CAT-C',volumeUnit:'Cái',categoryVolumeUnits:{'CAT-C':'Cái'},subItems:[{...stage,category:'Cửa',workCategoryId:'CAT-C',volumeUnit:marker}]};
+ assert.equal(canSaveHighlightCount(inherited,base),true);
+ const applied=applyHighlightCount(inherited,{...base,mode:'points'});
+ assert.equal(applied.subItems[0].volumeUnit,'Cái','explicit count save pins physical count unit');
+ assert.equal(inherited.subItems[0].volumeUnit,marker,'original selector stays unchanged');
+ assert.equal(applied.subItems[0].workVolume,4);
+ const unrelated={...inherited,subItems:[{...inherited.subItems[0],category:'Khác',workCategoryId:'OTHER'}]};
+ assert.equal(canSaveHighlightCount(unrelated,base),false,'cannot inherit another group from primary');
+ const other={...room,categoryVolumeUnits:{'OTHER':'Cái'},subItems:unrelated.subItems};
+ assert.equal(canSaveHighlightCount(other,base),true,'non-primary stage resolves own saved ID');
+ const conflict={...inherited,categoryVolumeUnits:{'Cửa':'m²','CAT-C':'Cái'}};
+ assert.equal(canSaveHighlightCount(conflict,base),false,'conflicting parent aliases not counted');
+}

@@ -358,3 +358,20 @@ assert.ok(reportSource.includes('appendTeamSubItemExcelSheet(wb, stat.teamSubIte
 assert.ok(reportSource.includes("'Công thức HNL':typeof raw==='string'?raw:''"));
 assert.ok(reportSource.includes('appendTeamSubItemExcelSheet(wb, activeTeams.flatMap'));
 console.log('TEAM SUBITEM DETAILS GOLDEN PASS: exact quantity/unit, team/category IDs, zero vs missing, no duplicates, existing totals untouched, XLSX readback and responsive layout markers');
+
+// #09 must retain the saved expression when the child inherits its parent's physical unit.
+const inheritedFormulaRoom=room('R-FORMULA','F1',{'CAT-F1':8},{
+  workCategoryId:'CAT-F1',workCategory:w1.title,workVolume:8,volumeUnit:'m²',
+  teamId:teamA.id,assignedTeam:teamA.name,
+  subItems:[{id:'S-INHERIT',name:'Khung',workCategoryId:'CAT-F1',category:w1.title,teamId:teamA.id,workVolume:16,volumeUnit:'Theo chính',status:'Đang làm'}],
+  quantityFormulaSettings:{'sub:S-INHERIT':{expression:'KL*2',auto:true,categoryKey:'id:CAT-F1',unit:'m²',value:16}},
+});
+const inheritedFormulaBefore=JSON.stringify(inheritedFormulaRoom);
+const inheritedFormulaDetails=calculateTeamStatistics({teams:[teamA],roomProgressList:[inheritedFormulaRoom],defects:[],crewRecords:[],workVolumes:[w1]})[teamA.id].teamSubItemDetails!;
+assert.equal(inheritedFormulaDetails.length,1);
+const formulaBook=XLSX.utils.book_new();
+appendTeamSubItemExcelSheet(formulaBook,[inheritedFormulaDetails[0],{...inheritedFormulaDetails[0],unit:'m'},{...inheritedFormulaDetails[0],quantity:15}], [inheritedFormulaRoom],[w1]);
+const formulaRecords=XLSX.utils.sheet_to_json<Record<string,unknown>>(XLSX.read(XLSX.write(formulaBook,{type:'array',bookType:'xlsx'}),{type:'array'}).Sheets['09-Chi tiết hạng mục con'],{defval:''});
+assert.deepEqual(formulaRecords.map(r=>[r['ĐVT'],r['Khối Lượng Con'],r['Công thức HNL']]),[['m²',16,'KL*2'],['m',16,''],['m²',15,'']]);
+assert.equal(JSON.stringify(inheritedFormulaRoom),inheritedFormulaBefore);
+console.log('PASS #09 inherited formula retained, mismatching report quantity/unit excluded, source unchanged');

@@ -1,5 +1,5 @@
 import { desktopRefreshProblem } from './utils/desktopRefreshGate';
-import { paymentDraftHistory, replayPaymentCell } from './utils/teamPaymentAdvance';
+import { paymentDraftHistory, paymentReplayBlockReason, replayPaymentCell } from './utils/teamPaymentAdvance';
 import { useTeamPaymentDraftSync } from './lib/useTeamPaymentDraftSync';
 import { assertMaterialCatalogDeletionAllowed, localMaterialOrderRows, sameMaterialDeletionTarget } from './lib/materialCatalogDeletion';
 import { materialDeletionError, materialDeletionWarnings } from './utils/materialCatalogDeletion';
@@ -4074,7 +4074,12 @@ function AuthenticatedApp() {
     // While payment is open, never fall through to project/business history.
     if(paymentHistoryScope.editing||!paymentSync.ready||paymentSync.saving)return;
     const key=paymentHistoryScope.key,draft=teamAdvanceDrafts.get(key);
-    if(draft){const next=replayPaymentCell(draft,direction);if(next!==draft)void paymentSync.change(key,next,draft);}
+    if(draft){
+      const blocked=paymentReplayBlockReason(draft,direction);
+      if(blocked){alert(blocked);return;}
+      const next=replayPaymentCell(draft,direction);
+      if(next!==draft)void paymentSync.change(key,next,draft);
+    }
   };
   const handleUndo = () => runSharedHistory('undo');
   const handleRedo = () => runSharedHistory('redo');

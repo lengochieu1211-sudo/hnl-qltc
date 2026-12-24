@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createFloorMetricCalibration } from '../src/utils/highlightMetricGeometry';
-import { applyRoomGridQuantities, resolveRoomQuantityGroup, readRoomQuantityRaw } from '../src/utils/roomQuickQuantity';
+import { applyRoomGridQuantities, resolveRoomQuantityGroup, readRoomQuantityRaw, readRoomQuantityFormula } from '../src/utils/roomQuickQuantity';
 import type { FloorPlan,RoomProgressItem,WorkVolume } from '../src/types';
 const f:FloorPlan={id:'F1',floorName:'F1',imageUrl:'https://example.invalid/f.png',uploadedAt:'2026-11-30'};
 f.highlightMetricCalibration=createFloorMetricCalibration(f,{width:1000,height:500},{x:0,y:0},{x:10,y:0},1)!;
@@ -25,3 +25,13 @@ assert.throws(()=>applyRoomGridQuantities({...r,categoryVolumes:{...r.categoryVo
 assert.equal(JSON.stringify(r),before);
 assert.equal(applyRoomGridQuantities(r,f,catalog,[]),r);
 console.log('ROOM QUICK QUANTITY GOLDEN PASS: per-category aliases, formulas, linked auto, units, locks, no mutation');
+
+for(const marker of ['', 'Theo chính','Theo hạng mục chính']){
+ const inherited={...a,subItems:a.subItems!.map((s,i)=>!i?{...s,volumeUnit:marker}:s)};
+ assert.equal(readRoomQuantityFormula(inherited,resolveRoomQuantityGroup(inherited,'Trần',catalog),inherited.subItems[0])?.warning,undefined);
+ const edited=applyRoomGridQuantities(inherited,f,catalog,[{category:'Trần',stageId:'S1',raw:'KL',volumeDirty:true}]);
+ assert.equal(edited.subItems![0].workVolume,16);
+ assert.equal(edited.subItems![0].volumeUnit,marker);
+ const len={...r,subItems:r.subItems!.map((s,i)=>i===2?{...s,volumeUnit:marker}:s)};
+ assert.equal(applyRoomGridQuantities(len,f,catalog,[{category:'Vách',stageId:'S3',raw:'L',volumeDirty:true}]).subItems![2].workVolume,12);
+}

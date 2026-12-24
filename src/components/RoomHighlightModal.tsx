@@ -3,7 +3,7 @@ import { getCurrentRealFirebaseUser } from '../lib/firebase';
 import { readProjectChildCatalog, observeProjectChildDisplay, getProjectChildDisplayUid, writeProjectChildCatalogQuickBatch } from '../lib/projectChildCatalogStore';
 import { createProjectChildDisplayResolver } from '../utils/projectChildDisplay';
 import { linkStageToCatalog, type ProjectChildCatalogItem } from '../utils/projectChildCatalog';
-import { getCurrentProjectChildInventory, isInheritedChildUnit } from '../utils/projectChildCatalogInventory';
+import { getCurrentProjectChildInventory } from '../utils/projectChildCatalogInventory';
 import { isNewRoomPreset, roomPresetChoices, planRoomPresetCatalogRegistration } from '../utils/roomPresetCatalog';
 import { teamRateKey } from '../utils/projectTeamRates';
 import React, { useState, useEffect } from 'react';
@@ -44,7 +44,7 @@ import { formatDecimal, formatAdaptiveDecimal, evaluateMathExpression, useFormat
 import { MathNumberInput } from './MathNumberInput';
 import { createEntityId, createDeterministicId } from '../utils/idUtils';
 import { toLocalDateInputValue } from '../utils/dateFormatter';
-import { normalizeUnit, areSameUnit, isHighlightLengthUnit } from '../utils/unitUtils';
+import { normalizeUnit, areSameUnit, isHighlightLengthUnit, resolveEffectiveChildUnit, isInheritedChildUnit } from '../utils/unitUtils';
 import { totalCountPoints } from '../utils/highlightCountPoints';
 import { getRoomWorkCategoryUnit } from '../utils/roomCategoryUnit';
 import { ADVANCED_HIGHLIGHT_ENABLED, getBasicRoomMetricUnit, type BasicRoomQuantitySource } from '../utils/roomHighlightBasicMetric';
@@ -336,7 +336,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
   const resolveChildDisplay=(stage:RoomSubItem,categoryName:string)=>{
     const parent=eligibleCatalogParent(categoryName,stage.workCategoryId);
     const cached=parent?catalogByParent[parent]:undefined;
-    const sourceUnit=parent&&isInheritedChildUnit(stage.volumeUnit)?normalizeUnit(getRoomWorkCategoryUnit(parent,workVolumes,floorId)):stage.volumeUnit;
+    const sourceUnit=resolveStageUnit(categoryName,stage);
     return (liveChildDisplayResolver??createProjectChildDisplayResolver(cached?.scope===catalogScope?cached.rows:[]))({...stage,volumeUnit:sourceUnit},parent);
   };
   const catalogSourceRooms=React.useMemo(()=>{
@@ -868,6 +868,28 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     return normalizeUnit(catalogUnit || roomItem?.categoryVolumeUnits?.[cat] || volumeUnit || 'm²') || 'm²';
   };
 
+  // A marker/blank is not a physical unit. Resolve the actual parent; do
+  // not borrow a primary room unit when another group is missing/conflicting.
+  const resolveStageParentUnit = (cat:string, stage?:RoomSubItem) => {
+    const key=(v?:string)=>String(v||'').trim().toLocaleLowerCase('vi-VN');
+    const all=workVolumes.filter(v=>!v.deletedAt&&(v.id===cat||v.workCategoryId===cat||key(v.title)===key(cat)));
+    const scoped=all.filter(v=>v.floorId===floorId||v.floorIds?.includes(floorId));
+    const rows=scoped.length?scoped:all;
+    const ids=[...new Set(rows.map(v=>v.workCategoryId||v.id))];
+    if(ids.length>1 || (stage?.workCategoryId&&rows.length&&!rows.some(v=>v.id===stage.workCategoryId||v.workCategoryId===stage.workCategoryId)))return '';
+    const aliases=new Set([cat,...rows.flatMap(v=>[v.id,v.workCategoryId,v.title])].map(key).filter(Boolean));
+    if(stage?.workCategoryId)aliases.add(key(stage.workCategoryId));
+    const primary=aliases.has(key(workCategory));
+    // Existing saved aliases must agree with the catalog. No numeric conversion.
+    const saved=Object.entries(roomItem?.categoryVolumeUnits||{}).filter(([k])=>aliases.has(key(k))).map(([,v])=>v);
+    if(primary&&roomItem?.volumeUnit&&aliases.has(key(roomItem.workCategory)))saved.push(roomItem.volumeUnit);
+    const units=[...rows.map(v=>v.unit),...saved].map(v=>resolveEffectiveChildUnit(undefined,v)).filter(Boolean);
+    if(!units.length&&primary)return resolveEffectiveChildUnit(undefined,volumeUnit);
+    return units[0]&&units.every(v=>areSameUnit(v,units[0]))?units[0]:'';
+  };
+  const resolveStageUnit = (cat:string,stage:RoomSubItem) =>
+    resolveEffectiveChildUnit(stage.volumeUnit,resolveStageParentUnit(cat,stage));
+
   const getCategoryInputKey = (cat: string) => {
     const catalog = workVolumes.find(v => v.title.trim().toLocaleLowerCase('vi-VN') === cat.trim().toLocaleLowerCase('vi-VN'));
     return Object.prototype.hasOwnProperty.call(categoryVolumes, cat) ? cat :
@@ -895,8 +917,9 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
   const computeDraftFormula = (cat: string, expression: string, source: string, stage?: RoomSubItem) => {
     const fail = (reason: string) => ({ valid: false as const, reason });
     if (quantityLocked || stage?.inspectionStatus === 'Đạt nghiệm thu') return fail('Khối lượng đã khóa hoặc đã chốt.');
-    const unit = normalizeUnit(stage?.volumeUnit || getCategorySourceUnit(cat));
-    if (['area','perimeter','length'].includes(source) && !stage?.volumeUnit && !getBasicMeasureUnit(cat)) return fail('Chưa xác định ĐVT đo của hạng mục.');
+    const unit = stage?resolveStageUnit(cat,stage):getCategorySourceUnit(cat);
+    if (stage&&!unit) return fail('Chưa xác định ĐVT hạng mục con.');
+    if (['area','perimeter','length'].includes(source) && !stage && !getBasicMeasureUnit(cat)) return fail('Chưa xác định ĐVT đo của hạng mục.');
     if ((source === 'area' && !areSameUnit(unit,'m²')) || ((source === 'perimeter' || source === 'length') && !isHighlightLengthUnit(unit)))
       return fail('Nguồn đo và ĐVT kết quả không khớp. Dùng công thức nếu cần hệ số chuyển đổi.');
     const variables: QuantityVariables = {};
@@ -911,7 +934,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     }
     if (names.includes('KL')) {
       if (!stage) return fail('KL chỉ dùng cho hạng mục con.');
-      if (source === 'parent' && !areSameUnit(unit,getCategorySourceUnit(cat))) return fail('ĐVT con khác ĐVT chính; hãy dùng công thức phù hợp.');
+      if (source === 'parent' && !areSameUnit(unit,resolveStageParentUnit(cat,stage))) return fail('ĐVT con khác ĐVT chính; hãy dùng công thức phù hợp.');
       const key = getCategoryInputKey(cat);
       const raw = categoryVolumes[key] ?? (workCategory.trim().toLocaleLowerCase('vi-VN') === cat.trim().toLocaleLowerCase('vi-VN') && workVolume !== '' ? Number(workVolume) : undefined);
       if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 0) return fail('Chưa có KL chính hợp lệ.');
@@ -954,7 +977,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
   const getQuantityInput = (cat:string, stage?:RoomSubItem) => {
     const id=formulaId(cat,stage);
     const actual=stage?stage.workVolume:categoryVolumes[getCategoryInputKey(cat)] ?? (workCategory===cat&&workVolume!==''?Number(workVolume):undefined);
-    const unit=normalizeUnit(stage?.volumeUnit||getCategorySourceUnit(cat));
+    const unit=stage?resolveStageUnit(cat,stage):getCategorySourceUnit(cat);
     const saved=(remappedFormulaSettings ?? roomItem?.quantityFormulaSettings)?.[id];
     const stored=inspectRoomFormula(saved,formulaCategoryKey(cat),unit,actual);
     const draft=quantityDrafts[id];
@@ -1019,7 +1042,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     room: getHighlightRoom(), total: getHighlightTotalShapes(cat), main: getHighlightMainShapes(cat),
   });
   const canDeriveStageHighlightQuantity = (cat: string, stage: RoomSubItem): boolean =>
-    isAreaHighlightUnit(stage.volumeUnit || getCategorySourceUnit(cat)) && stage.highlightCountMode !== 'points' && Number.isFinite(getHighlightTotalQuantity(cat)) && getHighlightTotalQuantity(cat) >= 0 &&
+    isAreaHighlightUnit(resolveStageUnit(cat,stage)) && stage.highlightCountMode !== 'points' && Number.isFinite(getHighlightTotalQuantity(cat)) && getHighlightTotalQuantity(cat) >= 0 &&
     (hasIndependentTotal(cat) || !(stage.highlightShapes?.length)) &&
     stage.status !== 'Đã hoàn thành' && stage.inspectionStatus !== 'Đạt nghiệm thu';
 
@@ -1664,9 +1687,9 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
 
       return {
         ...s,
-        ...(ADVANCED_HIGHLIGHT_ENABLED && s.highlightVolumeMode === 'area' && s.status !== 'Đã hoàn thành' && s.inspectionStatus !== 'Đạt nghiệm thu' ? {
+        ...(ADVANCED_HIGHLIGHT_ENABLED && s.highlightVolumeMode === 'area' && isAreaHighlightUnit(resolveStageUnit(sCat,s)) && s.status !== 'Đã hoàn thành' && s.inspectionStatus !== 'Đạt nghiệm thu' ? {
           workVolume: Math.round(getHighlightTotalQuantity(sCat) * getStageHighlightResult(sCat, s).ratio * 10000) / 10000,
-          volumeUnit: getCategorySourceUnit(sCat),
+          ...(!s.volumeUnit || isInheritedChildUnit(s.volumeUnit) ? {} : {volumeUnit:resolveStageUnit(sCat,s)}),
         } : {}),
         workCategoryId: subWorkCategoryId,
         teamId: subTeamId
@@ -1676,7 +1699,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     const categoryVolumeUnits = activeCategories.reduce<Record<string, string>>((acc, cat) => {
       const explicitSubUnits = finalSubItems
         .filter((sub) => (sub.category || workCategory || '') === cat && sub.volumeUnit)
-        .map((sub) => normalizeUnit(sub.volumeUnit || ''))
+        .map((sub) => resolveEffectiveChildUnit(sub.volumeUnit,undefined))
         .filter(Boolean);
       const uniqueSubUnits = Array.from(new Set(explicitSubUnits));
       const catalogUnit = getRoomWorkCategoryUnit(cat, workVolumes, floorId);
@@ -1690,7 +1713,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
       if(!draft)return;
       const ref=formulaMeasuredRef.current[stage?'sub:'+stage.id:'main:'+cat];
       const actual=stage?stage.workVolume:finalCategoryVolumes[getCategoryInputKey(cat)];
-      const unit=normalizeUnit(stage?.volumeUnit||getCategorySourceUnit(cat));
+      const unit=stage?resolveStageUnit(cat,stage):getCategorySourceUnit(cat);
       storeRoomFormulaDraft(quantityFormulaSettings,id,formulaCategoryKey(cat),unit,draft.raw,actual,ref);
     };
     if(!structureReadOnly) {
@@ -2496,7 +2519,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                       const hasSavedStage=Boolean(roomItem?.subItems?.some(row=>row.id===item.id));
                       const preserveStage=hasSavedStage||Number(item.workVolume??0)!==0||!!quantityDrafts['sub:'+item.id];
                       const useCatalogDropdown=Boolean(catalogParentId&&!structureReadOnly);
-                      const effectiveChoiceUnit=catalogParentId&&isInheritedChildUnit(item.volumeUnit)?normalizeUnit(getRoomWorkCategoryUnit(catalogParentId,workVolumes,floorId)):item.volumeUnit;
+                      const effectiveChoiceUnit=resolveStageUnit(catName,item);
                       const currentChoiceKey=catalogParentId?teamRateKey(catalogParentId,item.name,effectiveChoiceUnit):undefined;
                       const legacySelected=chosenLegacyUnits[item.id];
                       const fixedCatalogUnit=useCatalogDropdown||Boolean(item.childCatalogId||(legacySelected?.scope===catalogScope&&legacySelected?.key===currentChoiceKey));
@@ -2589,7 +2612,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                     if(!choice||catalogOffline||(typeof navigator!=='undefined'&&!navigator.onLine))return;
                                     try{
                                       if(choice.catalog){
-                                        const linked=linkStageToCatalog(item,catalogParentId,choice.catalog,preserveStage);
+                                        const linked=linkStageToCatalog(item,catalogParentId,choice.catalog,preserveStage,resolveStageParentUnit(catName,item));
                                         handleUpdateSubItem(item.id,{childCatalogId:linked.childCatalogId,name:linked.name,volumeUnit:linked.volumeUnit,workCategoryId:catalogParentId});
                                       }else if(!item.childCatalogId&&(!preserveStage||choice.billingKey===currentChoiceKey)){
                                         if(!preserveStage)handleUpdateSubItem(item.id,{name:choice.name,volumeUnit:choice.unit,workCategoryId:catalogParentId});
@@ -2665,7 +2688,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                       <strong className="tabular-nums">{validNumber ? formatDecimal(Number(displayedVolume)) : 'Chưa có'}</strong>
                                       {unit&&<span aria-label={'Đơn vị: '+unit} className="shrink-0 whitespace-nowrap font-black text-emerald-800">{unit}</span>}
                                       {canAuto && <span className="text-sky-700" title="Tự tính theo vùng">↻</span>}
-                                      {ADVANCED_HIGHLIGHT_ENABLED && normalizeUnit(item.volumeUnit || getCategorySourceUnit(catName)) === 'Cái' && <span title="Tổng điểm đánh dấu" className="text-teal-700 font-bold"> · {totalCountPoints(item.highlightCountPoints || [])} cái đếm</span>}
+                                      {ADVANCED_HIGHLIGHT_ENABLED && resolveStageUnit(catName,item) === 'Cái' && <span title="Tổng điểm đánh dấu" className="text-teal-700 font-bold"> · {totalCountPoints(item.highlightCountPoints || [])} cái đếm</span>}
                                       {ADVANCED_HIGHLIGHT_ENABLED && !structureReadOnly && roomItem?.id && (
                                         <button type="button" data-hnl-ui-only="true" aria-label={`Vẽ vùng highlight cho ${item.name}`}
                                           disabled={item.status === 'Đã hoàn thành' || item.inspectionStatus === 'Đạt nghiệm thu' || roomItem.inspectionStatus === 'Đạt nghiệm thu' || roomItem.positionLocked === true}
@@ -2689,12 +2712,12 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                 })()}
                               </div>}
                               {/* ĐVT Cái: count positions are stored separately from m² highlights and Defects. */}
-                              {!structureReadOnly && (!fixedCatalogUnit||(ADVANCED_HIGHLIGHT_ENABLED&&normalizeUnit(item.volumeUnit||getCategorySourceUnit(catName))==='Cái')) && <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10.5px]" data-hnl-sub-unit-spacing="true">
+                              {!structureReadOnly && (!fixedCatalogUnit||(ADVANCED_HIGHLIGHT_ENABLED&&resolveStageUnit(catName,item)==='Cái')) && <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10.5px]" data-hnl-sub-unit-spacing="true">
                                 {!fixedCatalogUnit&&<label className="font-bold text-slate-600"><span className="whitespace-nowrap">Đơn vị con:</span>
                                   <select aria-label={`Đơn vị hạng mục con ${item.name}`} data-hnl-sub-count-unit="true"
                                     disabled={item.status === 'Đã hoàn thành' || item.inspectionStatus === 'Đạt nghiệm thu' || roomItem?.inspectionStatus === 'Đạt nghiệm thu'}
                                     className="ml-1.5 rounded-lg border border-slate-200 px-2 py-1.5 bg-white text-slate-800"
-                                    value={!item.volumeUnit ? '__main__' :
+                                    value={!item.volumeUnit || isInheritedChildUnit(item.volumeUnit) ? '__main__' :
                                       ['m²','m','md','m³','Cái','Thanh'].includes(normalizeUnit(item.volumeUnit))
                                         ? normalizeUnit(item.volumeUnit) : '__custom__'}
                                     onChange={event => {
@@ -2703,8 +2726,8 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                         setCustomUnitStageId(item.id);
                                         setCustomUnitText(item.volumeUnit || '');return;
                                       }
-                                      const effectiveBefore = normalizeUnit(item.volumeUnit || getCategorySourceUnit(catName));
-                                      const effectiveAfter = normalizeUnit(next === '__main__' ? getCategorySourceUnit(catName) : next);
+                                      const effectiveBefore = resolveStageUnit(catName,item);
+                                      const effectiveAfter = resolveEffectiveChildUnit(next === '__main__' ? '' : next,resolveStageParentUnit(catName,item));
                                       if (effectiveBefore !== effectiveAfter && !window.confirm('Đổi ĐVT không tự quy đổi KL đã lưu; chế độ tự tính hiện tại sẽ chuyển về nhập tay. Tiếp tục?')) return;
                                       roomDraftDirtyRef.current = true;
                                       if(effectiveBefore!==effectiveAfter){delete formulaMeasuredRef.current['sub:'+item.id];setQuantityDrafts(prev=>({...prev,[formulaId(catName,item)]:{raw:item.workVolume===undefined?'':formatDecimal(item.workVolume),auto:false}}));}
@@ -2714,18 +2737,18 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                       });
                                       setCustomUnitStageId(null);
                                     }}>
-                                    <option value="__main__">Theo chính ({getCategorySourceUnit(catName)})</option>
+                                    <option value="__main__">Theo chính ({resolveStageParentUnit(catName,item)})</option>
                                     {['m²','m','md','m³','Cái','Thanh'].map(unit =>
                                       <option key={unit} value={unit}>{unit}</option>)}
                                     {suggestedUnits.length > 0 && <optgroup label="ĐVT từ các phòng khác">
                                       {suggestedUnits.map(unit => <option key={unit} value={unit}>{unit}</option>)}
                                     </optgroup>}
-                                    {item.volumeUnit && !['m²','m','md','m³','Cái','Thanh'].includes(normalizeUnit(item.volumeUnit))
+                                    {item.volumeUnit && !isInheritedChildUnit(item.volumeUnit) && !['m²','m','md','m³','Cái','Thanh'].includes(normalizeUnit(item.volumeUnit))
                                       ? <option value="__custom__">{item.volumeUnit} (đã lưu)</option>
                                       : <option value="__custom__">Nhập đơn vị khác…</option>}
                                   </select>
                                 </label>}
-                                {!fixedCatalogUnit && customUnitStageId !== item.id && item.volumeUnit &&
+                                {!fixedCatalogUnit && customUnitStageId !== item.id && item.volumeUnit && !isInheritedChildUnit(item.volumeUnit) &&
                                   !['m²','m','md','m³','Cái','Thanh'].includes(normalizeUnit(item.volumeUnit)) &&
                                   item.status !== 'Đã hoàn thành' && item.inspectionStatus !== 'Đạt nghiệm thu' && roomItem?.inspectionStatus !== 'Đạt nghiệm thu' && (
                                     <button type="button" data-hnl-sub-unit-edit-button="true" className="text-indigo-700 underline font-bold whitespace-nowrap"
@@ -2740,7 +2763,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                       onClick={() => {
                                         const raw = normalizeUnit(customUnitText);
                                         if (!raw || raw.length > 24) { window.alert('ĐVT phải có 1–24 ký tự.');return; }
-                                        const previous = normalizeUnit(item.volumeUnit || getCategorySourceUnit(catName));
+                                        const previous = resolveStageUnit(catName,item);
                                         if (previous !== raw && !window.confirm('Đổi ĐVT không tự quy đổi KL đã lưu; chế độ tự tính sẽ chuyển về nhập tay. Tiếp tục?')) return;
                                         roomDraftDirtyRef.current = true;
                                         if(previous!==raw){delete formulaMeasuredRef.current['sub:'+item.id];setQuantityDrafts(prev=>({...prev,[formulaId(catName,item)]:{raw:item.workVolume===undefined?'':formatDecimal(item.workVolume),auto:false}}));}
@@ -2751,7 +2774,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                     <button type="button" className="px-1 text-slate-500" onClick={() => setCustomUnitStageId(null)}>Hủy</button>
                                   </div>
                                 )}
-                                {ADVANCED_HIGHLIGHT_ENABLED && normalizeUnit(item.volumeUnit || getCategorySourceUnit(catName)) === 'Cái' && <>
+                                {ADVANCED_HIGHLIGHT_ENABLED && resolveStageUnit(catName,item) === 'Cái' && <>
                                   <span className="rounded-md border border-teal-200 bg-teal-50 px-1.5 py-1 font-bold text-teal-800">
                                     {item.highlightCountMode === 'points' ? 'Đếm theo điểm' : 'Nhập tay'} · {totalCountPoints(item.highlightCountPoints || [])} cái tự đếm
                                   </span>

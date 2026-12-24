@@ -1,7 +1,7 @@
 /** Pure room geometry-stage selectors. No mutations, Firebase calls, ID or quantity changes. */
 import type { FloorPlan, HighlightRegionShape, Point2D, RoomProgressItem } from '../types';
 import { floorMetricSourceKey, getValidFloorMetricCalibration, measureHighlightAreaM2, measureHighlightLengthM, measureWallAreaM2, type MetricMeasure } from './highlightMetricGeometry.ts';
-import { isHighlightLengthUnit } from './unitUtils.ts';
+import { isHighlightLengthUnit, resolveEffectiveChildUnit } from './unitUtils.ts';
 import { findRoomObjectSnap } from './roomHighlightObjectSnap.ts';
 import { applyCadDrawingGuide } from './roomHighlightCadShortcuts.ts';
 import { calculateHighlightTotalRatio, getHighlightStageShapes, validateHighlightShape } from './highlightTotalGeometry.ts';
@@ -28,10 +28,10 @@ export const getDirectHighlightEffectiveUnit = (
 ): string => {
   const categoryUnit = String(room.categoryVolumeUnits?.[category] ||
     (isDirectPrimaryCategory(room, category) ? room.volumeUnit || '' : '')).trim();
-  if (target === 'main') return categoryUnit;
+  if (target === 'main') return resolveEffectiveChildUnit(undefined,categoryUnit);
   const stage = room.subItems?.find(item => item.id === target && getDirectStageCategory(item, room) === category);
   if (!stage) return '';
-  return String(stage.volumeUnit || categoryUnit).trim();
+  return resolveEffectiveChildUnit(stage.volumeUnit,categoryUnit);
 };
 
 /** Return saved shapes ONLY. Never include the computed whole-room fallback as a stored drawing. */

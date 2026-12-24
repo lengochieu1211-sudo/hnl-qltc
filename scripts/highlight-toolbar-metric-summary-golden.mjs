@@ -60,3 +60,9 @@ assert.equal(fallback.find(r=>r.target==='main').areaM2,100,'full room bounds ar
 const invalid=getCalibratedHighlightRows(room,{...source,imageRevision:123},image);
 assert.deepEqual(invalid,[],'never show a calibrated area using a changed floor image');
 console.log('HIGHLIGHT_TOOLBAR_METRIC_SUMMARY_GOLDEN PASS: stable tool mapping both modes, actual m² per main/stage, inherited areas, unit guards, no data writes');
+
+const inheritedMarker={...room,subItems:room.subItems.map(x=>x.id==='stage1'?{...x,volumeUnit:'Theo chính'}:x)};
+const markerBefore=JSON.stringify(inheritedMarker);
+const inheritedRow=getCalibratedHighlightRows(inheritedMarker,source,image).find(x=>x.target==='stage1');
+assert.equal(inheritedRow.storedUnit,'m²');assert.equal(inheritedRow.warning,undefined);assert.equal(inheritedRow.savedQuantity,40);assert.equal(JSON.stringify(inheritedMarker),markerBefore);
+console.log('PASS calibrated Highlight summary resolves inheritance without changing saved quantity');

@@ -97,6 +97,18 @@ assert.equal(recalculated.subItems?.[1].workVolume,12,'Completed but not accepte
 assert.equal(recalculated.subItems?.[2].workVolume,7);
 assert.equal(recalculated.quantityFormulaSettings?.['main:id:cat1'].value,12);
 assert.equal(recalculated.quantityFormulaSettings?.['sub:sub1'].value,24);
+for (const inherited of ['', 'Theo chính', 'Theo hạng mục chính', 'THEO CHÍNH']) {
+  const inheritedRoom={...resized,subItems:resized.subItems!.map((stage,i)=>i===0?{...stage,volumeUnit:inherited}:stage)};
+  const result=recalculateLinkedRoomQuantities(inheritedRoom,floor,catalog);
+  assert.equal(result.subItems?.[0].workVolume,24,inherited);
+  assert.equal(result.subItems?.[0].volumeUnit,inherited,'saved selector remains intact');
+  assert.equal(result.quantityFormulaSettings?.['sub:sub1'].expression,'KL*2');
+  assert.equal(result.quantityFormulaSettings?.['sub:sub1'].unit,'m²');
+  assert.equal(inheritedRoom.subItems![0].workVolume,16,'input immutable');
+}
+const conflictingInherited={...resized,subItems:resized.subItems!.map((stage,i)=>i===0?{...stage,volumeUnit:'Theo chính'}:stage),
+  quantityFormulaSettings:{...resized.quantityFormulaSettings!,'sub:sub1':{...resized.quantityFormulaSettings!['sub:sub1'],unit:'Cái'}}};
+assert.equal(recalculateLinkedRoomQuantities(conflictingInherited,floor,catalog).subItems?.[0].workVolume,16,'physical unit conflict does not rebind formula');
 assert.equal(linked.workVolume,8);
 assert.equal(linked.subItems?.[0].workVolume,16);
 assert.equal(recalculateLinkedRoomQuantities(recalculated,floor,catalog),recalculated);

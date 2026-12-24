@@ -95,3 +95,15 @@ const correctedRooms=[room('corrected',[{...child('s','Khung cũ',12,'m²','A'),
 const correctedSummary=buildFloorChildQuantitySummaries(correctedRooms,catalog,false,undefined,[{id:'cc',parentId:'A',name:'Khung mới',originName:'Khung cũ',unit:'m²',displayUnit:'m',archived:false,revision:2}]);
 assert.equal(correctedSummary.get('Trần chính')?.rows[0]?.unit,'m');assert.equal(correctedSummary.get('Trần chính')?.rows[0]?.quantity,12);assert.equal(correctedRooms[0].subItems![0].volumeUnit,'m²');
 console.log('PASS corrected catalog unit visible in floor totals; raw room quantity and original unit unchanged');
+
+// Explicit inheritance is a selector; it must never appear as a physical unit.
+const markerRooms=[room('explicit',[child('e','Lắp khung',7,'m²')]),room('marker',[child('i','Lắp khung',3,'Theo chính')])];
+assert.deepEqual(byUnit(markerRooms),[[['Lắp khung','m²',10]],0]);
+assert.deepEqual(buildProjectChildSuggestions(markerRooms,catalog).units('Lắp khung','A'),['m²']);
+assert.deepEqual(byUnit([confirmed,{...contradictory,subItems:[child('two','Lắp khung',3,'Theo chính')]}]),[[['Lắp khung','m²',12]],1]);
+const inheritedLinked=room('inherited-link',[{...child('i','Lắp cũ',4,'  Theo hạng mục chính  '),childCatalogId:'C'}]);
+const inheritedBefore=JSON.stringify(inheritedLinked);
+const inheritedSummary=buildFloorChildQuantitySummaries([inheritedLinked,room('a',[aLinked])],catalog,false,undefined,[childCat]).get('Trần chính')!;
+assert.deepEqual(inheritedSummary.rows.map(({name,unit,quantity})=>[name,unit,quantity]),[['Lắp mới','m²',6]]);
+assert.equal(JSON.stringify(inheritedLinked),inheritedBefore);
+console.log('PASS inherited marker summaries, suggestions, ambiguous parent guard and catalog link without source mutation');

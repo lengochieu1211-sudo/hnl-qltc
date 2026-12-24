@@ -4,14 +4,14 @@ import {
   buildOperationalFloorCategoryCatalog, isOperationalFloorRecord, resolveOperationalFloorCategoryIdentity,
   resolveOperationalFloorSubCategoryIdentity, type OperationalCategoryIdentity,
 } from './operationalFloorCategories';
-import { normalizeUnit, unitKey } from './unitUtils';
+import { isInheritedChildUnit, normalizeUnit, resolveEffectiveChildUnit, unitKey } from './unitUtils';
 import { createProjectChildIdentityResolver } from './projectChildDisplay';
 import type { ProjectChildCatalogItem } from './projectChildCatalog';
 
 const compareVi = (a: string, b: string) => a.localeCompare(b, 'vi', { numeric: true, sensitivity: 'base' });
 const nameLabel = (name?: string) => String(name || '').normalize('NFC').trim().replace(/\s+/g, ' ');
 const normalizedName = (name?: string) => nameLabel(name).toLocaleLowerCase('vi-VN');
-const uniqueUnits = (values: Array<string | undefined>) => [...new Map(values.map(normalizeUnit).filter(Boolean).map(unit => [unitKey(unit), unit])).values()];
+const uniqueUnits = (values: Array<string | undefined>) => [...new Map(values.filter(unit => !isInheritedChildUnit(unit)).map(normalizeUnit).filter(Boolean).map(unit => [unitKey(unit), unit])).values()];
 
 function createCatalogById(workVolumes: WorkVolume[]) {
   const index = new Map<string, WorkVolume[]>();
@@ -24,7 +24,7 @@ function createCatalogById(workVolumes: WorkVolume[]) {
 }
 
 function effectiveChildUnit(room: RoomProgressItem, stage: RoomSubItem, category: OperationalCategoryIdentity, rows: WorkVolume[], isPrimary: boolean) {
-  const explicitUnit = normalizeUnit(stage.volumeUnit);
+  const explicitUnit = resolveEffectiveChildUnit(stage.volumeUnit);
   if (explicitUnit) return explicitUnit;
   const catalogUnits = rows.filter(row => workVolumeAppliesToFloor(row, room.floorId, room.floorName)).map(row => row.unit);
   const ids = new Set([category.id, ...rows.map(row => row.id)]);
@@ -58,10 +58,11 @@ function stageFacts(rooms: RoomProgressItem[], workVolumes: WorkVolume[], allowL
     for (const stage of room.subItems || []) {
       const category = resolveOperationalFloorSubCategoryIdentity(catalog, room, stage);
       if (!category || !stage.id) continue;
-      const presentation=resolveDisplay(stage,category.id);
+      const unit=effectiveChildUnit(room, stage, category, unitsById.get(category.id) || [], primary?.id === category.id);
+      const presentation=resolveDisplay({...stage,volumeUnit:unit},category.id);
       const fact = {
         roomId: room.id, stageId: stage.id, category, name: nameLabel(presentation.name), catalogId:presentation.catalogId,
-        unit: presentation.catalogId?presentation.unit:effectiveChildUnit(room, stage, category, unitsById.get(category.id) || [], primary?.id === category.id),
+        unit: presentation.catalogId?presentation.unit:unit,
         quantity: stage.workVolume,
       };
       const key = JSON.stringify([room.id, stage.id]);

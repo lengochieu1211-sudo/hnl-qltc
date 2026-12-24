@@ -3,7 +3,7 @@ import type { FloorPlan,RoomProgressItem,RoomSubItem,WorkVolume } from '../types
 import { resolveRoomQuantityGroup,readRoomQuantityRaw,readRoomQuantityFormula,applyRoomGridQuantities,isRoomQuantityLocked, type GridQuantityEdit } from './roomQuickQuantity';
 import { evaluateRoomQuantityFormula,hasLinkedQuantityVariables } from './roomQuantityFormula';
 import { normalizeMathExpression } from './numberUtils';
-import { normalizeUnit,areSameUnit } from './unitUtils';
+import { normalizeUnit,areSameUnit,isInheritedChildUnit } from './unitUtils';
 import { readExcelFormulaByHeaders } from './excelImportUtils';
 export const ROOM_QUANTITY_SHEET='Khoi_Luong_HNL';
 const HEADERS=['__recordId','__floorId','__workCategoryId','__subItemId','Tầng','Căn / Phòng','Hạng mục chính','Hạng mục con','Khối lượng','Đơn vị','Công thức HNL','Cảnh báo'];
@@ -110,7 +110,8 @@ export function applyRoomExcelQuantityRows(room:RoomProgressItem,before:RoomProg
    if(!text&&!present(numeric)&&actual!==undefined)throw Error('Không được xóa khối lượng bằng ô trống; nhập 0 nếu cần.');
    const unit=String(row['Đơn vị']||'').trim();
    const oldUnit=stage?(stage.volumeUnit||'Theo chính'):(before.categoryVolumeUnits?.[group.key]||before.categoryVolumeUnits?.[group.category]||(group.primary?before.volumeUnit:'')||group.unit);
-   const unitDirty=Boolean(stage)&&!areSameUnit(unit||'Theo chính',oldUnit);
+   const inherited=(value:string)=>!value.trim()||isInheritedChildUnit(value);
+   const unitDirty=Boolean(stage)&&!(inherited(unit)&&inherited(oldUnit))&&!areSameUnit(unit||'Theo chính',oldUnit);
    if(!stage&&!areSameUnit(unit,oldUnit))throw Error('Đơn vị chính lấy từ danh mục; không đổi bằng Excel.');
    const volumeDirty=Boolean(textChanged||numericChanged);
    if(!volumeDirty&&!unitDirty)continue;

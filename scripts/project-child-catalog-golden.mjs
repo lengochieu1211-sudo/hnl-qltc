@@ -50,3 +50,16 @@ assert.equal(protectedPlan.rates.length,0);
 assert.throws(()=>planMissingChildCatalogRestore(parsed,{projectId:'p1',items:[],rates:[]},new Set()),/Thiếu hạng mục chính/);
 assert.throws(()=>readChildCatalogBackupProject({projectChildCatalogBackup:{schemaVersion:1,projects:[{...saved,rates:[{...price,unit:'m'}]}]}},'p1'),/không khớp/);
 console.log('PASS JSON catalog restore: exact project and IDs, explicit stopped rate, no overwrite 0/null, missing parent and unit conflict rejected');
+
+const inheritedStage={...stage,volumeUnit:'Theo hạng mục chính'};
+const inheritedStageBefore=JSON.stringify(inheritedStage);
+const inheritedLinked=linkStageToCatalog(inheritedStage,child.parentId,child,true,child.unit);
+assert.equal(inheritedLinked.childCatalogId,child.id);
+assert.equal(inheritedLinked.volumeUnit,inheritedStage.volumeUnit);
+assert.equal(inheritedLinked.workVolume,inheritedStage.workVolume);
+assert.equal(resolveCatalogStage(inheritedLinked,child.parentId,[child],child.unit).state,'linked');
+assert.equal(resolveCatalogStage(inheritedStage,child.parentId,[child],child.unit).state,'suggestion-only');
+assert.throws(()=>linkStageToCatalog(inheritedStage,child.parentId,child,true));
+assert.throws(()=>linkStageToCatalog(inheritedStage,child.parentId,child,true,'Cái'));
+assert.equal(JSON.stringify(inheritedStage),inheritedStageBefore);
+console.log('PASS explicit catalog link on inherited unit preserves raw stored selector and rejects unknown/mismatch');

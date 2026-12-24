@@ -2,7 +2,7 @@ import type {FloorPlan,RoomProgressItem,RoomSubItem,WorkVolume} from '../types';
 import {isActiveRecord} from './linkageIntegrity';
 import {getProjectTeamRateItems} from './teamUtils';
 import {collectTeamRateItems,makeTeamRateStageRef,teamRateKey,type EligibleTeamRateItem} from './projectTeamRates';
-import {normalizeUnit,unitKey} from './unitUtils';
+import {normalizeUnit,unitKey,isInheritedChildUnit as isInheritedUnitMarker} from './unitUtils';
 import {catalogCurrentUnit,type ProjectChildCatalogItem} from './projectChildCatalog';
 
 export type CurrentProjectChildRow={
@@ -13,7 +13,7 @@ export type CurrentProjectChildRow={
 };
 
 type StageSource={room:RoomProgressItem;stage:RoomSubItem;ref?:string;effectiveUnit:string};
-export const isInheritedChildUnit=(unit?:string)=>!String(unit??"").trim()||/^theo\s+(hạng mục\s+)?chính$/iu.test(String(unit).trim());
+export const isInheritedChildUnit=(unit?:string)=>!String(unit??"").trim()||isInheritedUnitMarker(unit);
 export function prepareCurrentProjectChildSources(rooms:RoomProgressItem[],volumes:WorkVolume[],floors:FloorPlan[]){
  const activeRooms=rooms.filter(isActiveRecord);
  const rawRates=getProjectTeamRateItems(activeRooms,volumes,floors);

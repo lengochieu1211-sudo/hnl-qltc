@@ -1,5 +1,5 @@
 import { InventoryItem, MaterialNorm, RoomProgressItem, TeamInfo, WorkVolume } from '../types';
-import { areSameUnit, normalizeUnit } from './unitUtils';
+import { areSameUnit, normalizeUnit, resolveEffectiveChildUnit } from './unitUtils';
 import { buildMaterialAliasMap, getMaterialIdentityKey, normalizeMaterialNameKey, resolveNormMaterialId } from './inventoryUtils';
 import { naturalCompare } from './sortUtils';
 import {
@@ -321,9 +321,36 @@ function buildContributions(
         const resolvedTeamId = resolveTeamId(sub.teamId, sub.assignedTeam, teamResolver);
         return Boolean(resolvedTeamId && scopedTeamIds.includes(resolvedTeamId));
       });
-      const explicitVolume = matchingSubs.reduce((sum, sub) => sum + (Number(sub.workVolume) || 0), 0);
+      // A parent-category norm measures the parent's physical unit, not the sum of
+      // unrelated child units. An explicit category factor cannot convert Cái into m².
+      // Validate each contributing child before summing; blank/"Theo chính" inherits
+      // the actual parent unit. Zero-quantity stages do not contribute to the sum.
+      const quantitySubs = matchingSubs.filter((sub) => (Number(sub.workVolume) || 0) !== 0);
+      // Unlike legacy display fallbacks, a partial team contribution requires
+      // physical parent-unit evidence from the matched catalog or saved group.
+      const groupEntry = getMaterialRoomCategoryEntries(room, workVolumes).find(entry=>entry.workCategoryId===canonicalCategoryId);
+      const aliases = new Set([categoryRef, cat.name, activeWork.id, activeWork.workCategoryId, activeWork.title, groupEntry?.sourceKey].filter(Boolean).map(textKey));
+      const primary = room.workCategoryId ? room.workCategoryId===canonicalCategoryId || room.workCategoryId===activeWork.id
+        : !!room.workCategory && aliases.has(textKey(room.workCategory));
+      const parentEvidence = [activeWork.unit, ...Object.entries(room.categoryVolumeUnits||{}).filter(([key])=>aliases.has(textKey(key))).map(([,unit])=>unit), ...(primary?[room.volumeUnit]:[])]
+        .map(unit=>resolveEffectiveChildUnit(undefined,unit)).filter(Boolean);
+      const parentUnit = parentEvidence.length&&parentEvidence.every(unit=>areSameUnit(unit,parentEvidence[0]))?parentEvidence[0]:'';
+      const childUnits = quantitySubs.map((sub) => resolveEffectiveChildUnit(sub.volumeUnit, parentUnit));
+      if (quantitySubs.length > 0 && (!parentUnit || childUnits.some((unit) => !unit || !areSameUnit(unit, parentUnit)))) {
+        const units = Array.from(new Set(childUnits.map((unit) => unit || 'chưa rõ'))).join(', ');
+        warnings.push({
+          code: 'MIXED_WORK_UNIT',
+          roomId: room.id,
+          floorId: room.floorId,
+          teamId: scopedTeamIds.length === 1 ? scopedTeamIds[0] : undefined,
+          workCategoryId: canonicalCategoryId,
+          message: `Căn ${room.roomName}: hạng mục ${cat.name} có ĐVT khối lượng con (${units}) không xác định hoặc không tương thích với ĐVT chính (${parentUnit || 'chưa rõ'}). Đã bỏ qua nhu cầu vật tư của phạm vi đội này; không tự quy đổi.`,
+        });
+        return;
+      }
+      const explicitVolume = quantitySubs.reduce((sum, sub) => sum + (Number(sub.workVolume) || 0), 0);
       if (explicitVolume > 0) {
-        contributions.push({ roomId: room.id, floorId: room.floorId, workCategoryId: canonicalCategoryId, workCategoryName: cat.name, sourceUnit: normalizeUnit(matchingSubs[0]?.volumeUnit || sourceUnit) || sourceUnit, volume: explicitVolume });
+        contributions.push({ roomId: room.id, floorId: room.floorId, workCategoryId: canonicalCategoryId, workCategoryName: cat.name, sourceUnit: parentUnit, volume: explicitVolume });
         return;
       }
 

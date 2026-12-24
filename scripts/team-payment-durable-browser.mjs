@@ -165,6 +165,18 @@ try{
    pass('Exact decimal formula saved through actual editor',(await cloudCells()).find(r=>r.cellKey===beforePrice.cellKey&&r.period==='2026-12-15')?.value,29);
    await preview().getByRole('alert').filter({hasText:'Có đơn giá đã lưu vượt giới hạn'}).waitFor({state:'hidden'});
    pass('Valid price calculates actual gross',(await firstDetail().locator('[data-hnl-payment-preview-col="G"]').innerText()).trim(),'348');
+   await cell(item(),'F').focus();await page.keyboard.press('Control+z');
+   for(let i=0;i<100&&!dialogs.some(d=>d.includes('Không thể hoàn tác về đơn giá không hợp lệ'));i++)await wait(100);
+   pass('Historic invalid value undo explained without write',dialogs.some(d=>d.includes('Không thể hoàn tác về đơn giá không hợp lệ')),true);
+   pass('Blocked undo preserves corrected cloud value',(await cloudCells()).find(r=>r.cellKey===beforePrice.cellKey&&r.period==='2026-12-15')?.value,29);
+   await edit(item(),'F','30','30');
+   await cell(item(),'F').focus();await page.keyboard.press('Control+z');
+   for(let i=0;i<100&&(await cell(item(),'F').innerText()).trim()!=='29';i++)await wait(100);
+   pass('Valid price undo remains available',(await cell(item(),'F').innerText()).trim(),'29');
+   await page.keyboard.press('Control+y');
+   for(let i=0;i<100&&(await cell(item(),'F').innerText()).trim()!=='30';i++)await wait(100);
+   pass('Valid price redo remains available',(await cell(item(),'F').innerText()).trim(),'30');
+   await edit(item(),'F','29','29');
    await page.reload();await reopen();await period().fill('2026-12-15');
    // The payment grid mounts while rate loading / selected-period sync is still
    // in progress. Require persisted cloud value and wait for actual UI hydration.

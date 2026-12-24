@@ -2,7 +2,7 @@ import type { FloorMetricCalibration, FloorPlan, RoomProgressItem, RoomQuantityF
 import { getValidFloorMetricCalibration, floorMetricSourceKey } from './highlightMetricGeometry';
 import { measureBasicRoomQuantitySource } from './roomHighlightBasicMetric';
 import { evaluateRoomQuantityFormula, hasLinkedQuantityVariables, type QuantityVariables } from './roomQuantityFormula';
-import { normalizeUnit, areSameUnit, isHighlightLengthUnit } from './unitUtils';
+import { normalizeUnit, areSameUnit, isHighlightLengthUnit, resolveEffectiveChildUnit } from './unitUtils';
 
 const norm = (s:string) => s.trim().toLocaleLowerCase('vi-VN');
 const own = (o:object,k:string) => Object.prototype.hasOwnProperty.call(o,k);
@@ -144,7 +144,7 @@ export function recalculateLinkedRoomQuantities(room:RoomProgressItem,floor:Floo
       'id:'+(v.workCategoryId||v.id)===resolved.categoryKey)) return stage;
     if((room.subItems||[]).filter(s=>s.id===stage.id).length!==1)return stage;
     if(failedMain.has(resolved.categoryKey)&&/\bKL\b/i.test(setting.expression))return stage;
-    const unit=normalizeUnit(stage.volumeUnit||resolved.unit);
+    const unit=resolveEffectiveChildUnit(stage.volumeUnit,resolved.unit);
     const value=evaluate(setting,stage.workVolume,unit,nextVolumes[resolved.key],resolved.unit);
     if(value===null)return stage;
     options.evaluated?.add(id);

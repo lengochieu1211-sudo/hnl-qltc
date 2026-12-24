@@ -19,3 +19,9 @@ assert.throws(()=>applyRoomExcelQuantityRows(a,a,[{...rows[1],__subItemId:'unkno
 assert.throws(()=>applyRoomExcelQuantityRows(a,a,[{...rows[0],'Khối lượng':999}],f,[c]));
 sheet.I2={t:'n',v:1,f:'HYPERLINK("https://example.invalid","x")'};assert.throws(()=>readRoomExcelQuantityRows(XLSX,sheet));
 console.log('ROOM QUANTITY XLSX ROUNDTRIP PASS: bytes, raw text, formula, IDs, linked quantities, locks, reject foreign expressions');
+
+for(const marker of ['', 'Theo chính','Theo hạng mục chính']){
+ const inherited={...a,subItems:a.subItems!.map(s=>({...s,volumeUnit:marker}))};
+ const unchanged=rows.map(row=>({...row,...(row.__subItemId?{'Đơn vị':'Theo hạng mục chính'}:{})}));
+ assert.equal(applyRoomExcelQuantityRows(inherited,inherited,unchanged,f,[c]),inherited,'equivalent inherited selectors do not become unit edits');
+}

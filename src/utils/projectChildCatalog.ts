@@ -1,6 +1,6 @@
 import {validRateExpression,rateExpressionFields,type RateExpression} from './childRateExpression.ts';
 import type { RoomSubItem } from '../types';
-import { normalizeUnit } from './unitUtils.ts';
+import { normalizeUnit, resolveEffectiveChildUnit } from './unitUtils.ts';
 
 /** Project-scoped metadata only. Amounts belong to a separate Admin-only record. */
 export interface ProjectChildCatalogItem {
@@ -44,23 +44,24 @@ export function validateChildCatalogEdit(old: ProjectChildCatalogItem | undefine
       || key(x.name)===key(next.originName)||key(x.originName)===key(next.name)) && [x.unit,catalogCurrentUnit(x)].some(u=>[next.unit,catalogCurrentUnit(next)].some(v=>unitKey(u)===unitKey(v)))))
     throw Error('Tên và ĐVT này đã có trong cùng hạng mục chính.');
 }
-export function resolveCatalogStage(stage: StageIdentity, parentId: string, rows: readonly ProjectChildCatalogItem[]) {
+export function resolveCatalogStage(stage: StageIdentity, parentId: string, rows: readonly ProjectChildCatalogItem[], parentUnit?:string) {
+  const sourceUnit=resolveEffectiveChildUnit(stage.volumeUnit,parentUnit);
   const siblings=rows.filter(row=>row.parentId===parentId && !row.archived);
   if(stage.childCatalogId) {
-    const linked=siblings.filter(row=>row.id===stage.childCatalogId && unitKey(row.unit)===unitKey(stage.volumeUnit || ''));
+    const linked=siblings.filter(row=>row.id===stage.childCatalogId && unitKey(row.unit)===unitKey(sourceUnit));
     return linked.length===1 ? {state:'linked' as const,item:linked[0]} : {state:'invalid-link' as const};
   }
-  if(!text(stage.volumeUnit||''))return {state:'needs-unit' as const};
-  const matches=siblings.filter(row=>key(row.originName)===key(stage.name)&&unitKey(row.unit)===unitKey(stage.volumeUnit||''));
+  if(!sourceUnit)return {state:'needs-unit' as const};
+  const matches=siblings.filter(row=>key(row.originName)===key(stage.name)&&unitKey(row.unit)===unitKey(sourceUnit));
   return matches.length===1 ? {state:'suggestion-only' as const,item:matches[0]}
     : {state:matches.length>1?'ambiguous' as const:'unmatched' as const};
 }
 export function linkStageToCatalog<T extends StageIdentity>(stage:T,parentId:string,item:ProjectChildCatalogItem,
-  preserveExistingQuantity:boolean):T & {childCatalogId:string} {
+  preserveExistingQuantity:boolean,parentUnit?:string):T & {childCatalogId:string} {
   if (item.parentId!==parentId || item.archived || !validId(item.id)) throw Error('Mục danh mục không thuộc đúng hạng mục chính.');
   if (preserveExistingQuantity && key(stage.name)!==key(item.originName))
     throw Error('Tên lịch sử không khớp mục danh mục; giữ nguyên liên kết và thanh toán cũ.');
-  if (preserveExistingQuantity && unitKey(stage.volumeUnit || '')!==unitKey(item.unit))
+  if (preserveExistingQuantity && unitKey(resolveEffectiveChildUnit(stage.volumeUnit,parentUnit))!==unitKey(item.unit))
     throw Error('ĐVT hiện tại khác hoặc chưa rõ; không tự đổi hay quy đổi khối lượng cũ.');
   return {...stage,childCatalogId:item.id,name:preserveExistingQuantity?stage.name:item.originName,volumeUnit:preserveExistingQuantity?stage.volumeUnit:item.unit};
 }

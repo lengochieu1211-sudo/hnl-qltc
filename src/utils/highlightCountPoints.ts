@@ -3,7 +3,7 @@
  * explicitly confirms saving a point-count quantity. Never infer Cái from m².
  */
 import type { RoomProgressItem, RoomSubItem } from '../types';
-import { normalizeUnit } from './unitUtils.ts';
+import { resolveEffectiveChildUnit, areSameUnit } from './unitUtils.ts';
 
 export type CountPoint = { id: string; x: number; y: number; count?: number };
 export type CountMode = 'manual' | 'points';
@@ -11,8 +11,22 @@ export type CountRegionMode = 'main' | 'own' | 'none';
 export const MAX_COUNT_MARKERS = 250;
 export const MAX_COUNT_SUM = 100000;
 
+/** Resolve only the saved parent of this stage, never borrow a different group's unit. */
+export function savedCountParentUnit(stage: RoomSubItem, room: RoomProgressItem): string {
+  const key=(s?:string)=>String(s||'').trim().toLocaleLowerCase('vi-VN');
+  const primaryAliases=[room.workCategory,room.workCategoryId].map(key).filter(Boolean);
+  const stageAliases=[stage.category,stage.workCategoryId].map(key).filter(Boolean);
+  const isPrimary=stageAliases.length===0 || stageAliases.some(a=>primaryAliases.includes(a));
+  if(isPrimary&&stage.category&&room.workCategory&&key(stage.category)!==key(room.workCategory)&&!primaryAliases.includes(key(stage.category)))return '';
+  if(isPrimary && stage.workCategoryId && room.workCategoryId && stage.workCategoryId!==room.workCategoryId) return '';
+  const aliases=new Set(isPrimary?[...stageAliases,...primaryAliases]:stageAliases);
+  const units=Object.entries(room.categoryVolumeUnits||{}).filter(([name])=>aliases.has(key(name))).map(([,unit])=>resolveEffectiveChildUnit(undefined,unit)).filter(Boolean);
+  if(isPrimary && room.volumeUnit) units.push(resolveEffectiveChildUnit(undefined,room.volumeUnit));
+  const first=units[0]||'';
+  return first && units.every(unit=>areSameUnit(unit,first))?first:'';
+}
 export const isCountStage = (stage: RoomSubItem, room: RoomProgressItem): boolean =>
-  normalizeUnit(stage.volumeUnit || room.categoryVolumeUnits?.[stage.category || room.workCategory || ''] || room.volumeUnit) === 'Cái';
+  resolveEffectiveChildUnit(stage.volumeUnit,savedCountParentUnit(stage,room)) === 'Cái';
 
 export const totalCountPoints = (points: readonly CountPoint[]): number =>
   points.reduce((total, point) => total + (point.count ?? 1), 0);

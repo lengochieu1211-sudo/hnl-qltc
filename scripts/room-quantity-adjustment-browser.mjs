@@ -32,7 +32,7 @@ try{
    assert.deepEqual(roomFrom(await serverRead()),roomFrom(before));
    await redraw();await dialog.getByRole('button',{name:'Xác nhận điều chỉnh'}).click();await dialog.waitFor({state:'hidden'});
    const after=await serverRead();const exact=Math.round(roomFrom(after).width*roomFrom(after).height*.005*100)/100;assert.equal(roomFrom(after).workVolume,exact);assert.notEqual(exact,8);assert.equal(roomFrom(after).subItems[0].workVolume,Math.round(exact*2*100)/100);assert.equal(roomFrom(after).subItems[1].workVolume,7);
-   assert.equal(roomFrom(after).inspectionStatus,'Đạt nghiệm thu');assert.equal(roomFrom(after).subItems[0].childCatalogId,'existing-catalog-id');
+   assert.equal(roomFrom(after).inspectionStatus,'Đạt nghiệm thu');assert.equal(roomFrom(after).subItems[0].childCatalogId,'existing-catalog-id');assert.equal(roomFrom(after).subItems[0].volumeUnit,'Theo hạng mục chính');
    assert.equal(after.logs.length,before.logs.length+1);assert.equal(after.logs[0].beforeData.quantities[0].value,8);assert.equal(after.logs[0].afterData.quantities[0].value,exact);
    assert.equal(await page.evaluate(()=>window.adjustFixture.replay()),true,'old token rejected');
    assert.equal(await page.evaluate(()=>window.adjustFixture.assertEditorDenied()),true,'non admin rejected');
