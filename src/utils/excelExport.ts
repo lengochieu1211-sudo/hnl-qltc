@@ -1029,6 +1029,7 @@ export function exportMaterialNormTemplate(materialNorms?: MaterialNorm[]) {
     '__workCategoryId': n.workCategoryId || '',
     '__workCategoryIds': JSON.stringify(n.workCategoryIds || []),
     '__workCategoryNormsById': JSON.stringify(n.workCategoryNormsById || {}),
+    '__workCategoryChildCatalogIdsById': JSON.stringify(n.workCategoryChildCatalogIdsById || {}),
     '__inputExpressions': JSON.stringify(n.inputExpressions || {}),
     'Phân Loại': n.category,
     'Tên Hạng Mục Thi Công': n.workCategory || (n.workCategories ? n.workCategories.join(', ') : ''),
@@ -1043,7 +1044,7 @@ export function exportMaterialNormTemplate(materialNorms?: MaterialNorm[]) {
 
   const templateHeaders = [
     'STT', '__normId', '__materialId', '__workCategoryId', '__workCategoryIds',
-    '__workCategoryNormsById', '__inputExpressions', 'Phân Loại', 'Tên Hạng Mục Thi Công',
+    '__workCategoryNormsById', '__workCategoryChildCatalogIdsById', '__inputExpressions', 'Phân Loại', 'Tên Hạng Mục Thi Công',
     'Tên Vật Tư', 'Đơn Vị Tính', 'KL/đơn vị (kg)', 'Số Lượng Định Mức',
     'Định Mức Tiêu Hao (1m2)', 'ĐVT Khối Lượng Nguồn', 'Ghi Chú',
   ];
@@ -1806,6 +1807,7 @@ export function exportWarehouseUpdateTemplate(
       '__workCategoryId': n.workCategoryId || '',
       '__workCategoryIds': JSON.stringify(n.workCategoryIds || []),
       '__workCategoryNormsById': JSON.stringify(n.workCategoryNormsById || {}),
+    '__workCategoryChildCatalogIdsById': JSON.stringify(n.workCategoryChildCatalogIdsById || {}),
       '__inputExpressions': JSON.stringify(n.inputExpressions || {}),
       'Chủng Loại': n.category || 'Vật tư thạch cao',
       'Tên Hạng Mục Thi Công': workCatStr || '',
@@ -1821,7 +1823,7 @@ export function exportWarehouseUpdateTemplate(
 
   const normHeaders = [
     'STT', '__normId', '__materialId', '__workCategoryId', '__workCategoryIds',
-    '__workCategoryNormsById', '__inputExpressions', 'Chủng Loại', 'Tên Hạng Mục Thi Công', 'Tên Vật Tư',
+    '__workCategoryNormsById', '__workCategoryChildCatalogIdsById', '__inputExpressions', 'Chủng Loại', 'Tên Hạng Mục Thi Công', 'Tên Vật Tư',
     'Đơn Vị Tính', 'KL/đơn vị (kg)', 'Số Lượng Định Mức', 'Định Mức Hao Phí / m2',
     'ĐVT Khối Lượng Nguồn', 'Ghi Chú',
   ];

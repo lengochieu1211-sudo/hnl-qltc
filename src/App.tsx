@@ -4,6 +4,7 @@ import { useTeamPaymentDraftSync } from './lib/useTeamPaymentDraftSync';
 import { assertMaterialCatalogDeletionAllowed, localMaterialOrderRows, sameMaterialDeletionTarget } from './lib/materialCatalogDeletion';
 import { materialDeletionError, materialDeletionWarnings } from './utils/materialCatalogDeletion';
 import { mergeMaterialNormUpserts } from './utils/materialNormImportDelta';
+import { pruneMaterialChildSelection } from './utils/materialChildSelection';
 import {useWarehouseOrderSync} from './hooks/useWarehouseOrderSync';
 import { createWarehouseReadCache } from './utils/warehouseReadCache';
 import { getHnlPrimaryThemeColors } from './utils/hnlPrimaryTheme';
@@ -6370,7 +6371,15 @@ function AuthenticatedApp() {
       unit: normalizeUnit(norm.unit) || norm.unit,
       normBasisUnit: norm.normBasisUnit ? (normalizeUnit(norm.normBasisUnit) || norm.normBasisUnit) : undefined,
     };
-    return reconcileMaterialNormWorkCategoryLinks([normalized], catalog).materialNorms[0] || normalized;
+    const canonical = reconcileMaterialNormWorkCategoryLinks([normalized], catalog).materialNorms[0] || normalized;
+    if(canonical.workCategoryChildCatalogIdsById!==undefined){
+      // Parent removals from Quick Edit/Excel and form edits clear their scope.
+      // Preserve invalid legacy payloads for fail-closed reconciliation, never
+      // silently expand a malformed selection to every child.
+      try {canonical.workCategoryChildCatalogIdsById=pruneMaterialChildSelection(canonical.workCategoryChildCatalogIdsById,[...(canonical.workCategoryIds||[]),...(canonical.workCategoryId?[canonical.workCategoryId]:[])]);}
+      catch {}
+    }
+    return canonical;
   };
 
   const handleAddNorm = (normData: Omit<MaterialNorm, 'id'>): string | null => {
@@ -6558,7 +6567,8 @@ function AuthenticatedApp() {
         return;
       }
       const materialId = raw.materialId || knownIds[0] || resolveNormMaterialId({ ...raw, unit: normalizedUnit });
-      const item = normalizeMaterialNormCandidate({ ...raw, unit: normalizedUnit, materialId }, present.workVolumes);
+      const existingForSelection = present.materialNorms.find(n=>n.id===raw.id);
+      const item = normalizeMaterialNormCandidate({ ...raw, ...(raw.workCategoryChildCatalogIdsById===undefined&&existingForSelection?.workCategoryChildCatalogIdsById!==undefined?{workCategoryChildCatalogIdsById:existingForSelection.workCategoryChildCatalogIdsById}:{}), unit: normalizedUnit, materialId }, present.workVolumes);
       canonical.push(item);
       if (materialId) {
         const ids = materialIdsByLegacyKey.get(key) || new Set<string>();

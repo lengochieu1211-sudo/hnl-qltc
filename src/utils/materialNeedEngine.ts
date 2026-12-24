@@ -1,5 +1,6 @@
 import { InventoryItem, MaterialNorm, RoomProgressItem, TeamInfo, WorkVolume } from '../types';
 import { areSameUnit, normalizeUnit, resolveEffectiveChildUnit } from './unitUtils';
+import { materialChildSelection } from './materialChildSelection';
 import { buildMaterialAliasMap, getMaterialIdentityKey, normalizeMaterialNameKey, resolveNormMaterialId } from './inventoryUtils';
 import { naturalCompare } from './sortUtils';
 import {
@@ -20,6 +21,8 @@ export interface MaterialNeedWarning {
   floorId?: string;
   teamId?: string;
   workCategoryId?: string;
+  /** When present, only this material norm is affected by this warning. */
+  normId?: string;
 }
 
 export interface MaterialNeedLine {
@@ -76,6 +79,7 @@ interface NeedContribution {
   workCategoryName: string;
   sourceUnit: string;
   volume: number;
+  normId?: string;
 }
 
 interface TeamResolver {
@@ -252,6 +256,7 @@ function buildContributions(
   teams: TeamInfo[],
   scope: MaterialNeedScope,
   warnings: MaterialNeedWarning[],
+  materialNorms: MaterialNorm[],
   completedOnly = false,
 ): NeedContribution[] {
   const contributions: NeedContribution[] = [];
@@ -301,57 +306,72 @@ function buildContributions(
       const sourceUnit = sourceUnitForRoomCategory(room, categoryRef, workVolumes);
 
       const {valid:categorySubs,unresolved:unresolvedSubs}=categoryStages(room,canonicalCategoryId,cat.name,workVolumes);
-      const add = () => {
-        if (completedOnly && !completedMainCategory(room,cat.name,categorySubs)) return;
-        contributions.push({ roomId: room.id, floorId: room.floorId, workCategoryId: canonicalCategoryId, workCategoryName: cat.name, sourceUnit, volume: totalVolume });
-      };
+      const base:NeedContribution={roomId:room.id,floorId:room.floorId,workCategoryId:canonicalCategoryId,workCategoryName:cat.name,sourceUnit,volume:totalVolume};
       if (!hasTeamScope) {
-        // Parent norm is attached to the main category, not to its child stages.
-        add();
+        // Project/room totals always count the physical main category once.
+        if(!completedOnly||completedMainCategory(room,cat.name,categorySubs)) contributions.push(base);
         return;
       }
 
-      // Only allocate a full physical main category once where all child owners
-      // are known and included. A child without owner inherits the explicit room
-      // owner only when it does not contain a conflicting/unresolved team name.
       const owner = (sub: typeof categorySubs[number]) =>
         sub.teamId || sub.assignedTeam ? resolveTeamId(sub.teamId,sub.assignedTeam,teamResolver) : roomOwnerId;
-      const owners = categorySubs.length > 0 ? categorySubs.map(owner) : [roomOwnerId];
       const selected = (id?:string) => Boolean(id && scopedTeamIds.includes(id) && teamResolver.activeIds.has(id));
       const ambiguousLegacy = (id: string|undefined,name: string|undefined) => !id && Boolean(name && selectedTeamNameKeys.has(textKey(name)) && teamResolver.ambiguousNames.has(textKey(name)));
-      const intersects = owners.some(selected)
-        || categorySubs.some(sub=>ambiguousLegacy(sub.teamId,sub.assignedTeam))
-        || unresolvedSubs.some(sub=>selected(owner(sub))||ambiguousLegacy(sub.teamId,sub.assignedTeam))
-        || (owners.some(id=>!id||!teamResolver.activeIds.has(id)) && (selected(roomOwnerId)||ambiguousLegacy(room.teamId,room.assignedTeam)));
-      if (!intersects) return;
-      const duplicate = categorySubs.some(sub=>!sub.id || allStageIdCounts.get(sub.id)!==1);
-      const allSelected = owners.length>0 && owners.every(selected);
-      if (allSelected && !duplicate && unresolvedSubs.length===0) {
-        // Full-team allocation still requires a real, compatible parent unit.
-        // Never let a legacy display fallback (m²) authorize a material norm.
-        const groupEntry=getMaterialRoomCategoryEntries(room,workVolumes).find(entry=>entry.workCategoryId===canonicalCategoryId);
-        const aliases=new Set([categoryRef,cat.name,activeWork.id,activeWork.workCategoryId,activeWork.title,groupEntry?.sourceKey].filter(Boolean).map(textKey));
-        const primary=room.workCategoryId ? canonicalWorkCategoryId(resolveAuthoritativeWorkVolumeRef({workVolumes,workCategoryId:room.workCategoryId,floorId:room.floorId,floorName:room.floorName}).work)===canonicalCategoryId : !!room.workCategory && aliases.has(textKey(room.workCategory));
-        const evidence=[activeWork.unit,...Object.entries(room.categoryVolumeUnits||{}).filter(([key])=>aliases.has(textKey(key))).map(([,value])=>value),...(primary?[room.volumeUnit]:[])].map(value=>resolveEffectiveChildUnit(undefined,value)).filter(Boolean);
-        if(evidence.length===0 || evidence.some(unit=>!areSameUnit(unit,sourceUnit))) {
-          warnings.push({code:'MIXED_WORK_UNIT',roomId:room.id,floorId:room.floorId,workCategoryId:canonicalCategoryId,message:`Căn ${room.roomName}: ĐVT hạng mục chính ${cat.name} chưa rõ hoặc không thống nhất. Không suy đoán định mức vật tư theo đội.`});
-          return;
+      const intersectsStages=(stages:typeof categorySubs)=>stages.some(sub=>selected(owner(sub))||ambiguousLegacy(sub.teamId,sub.assignedTeam));
+      const anyRoomRelevant=intersectsStages(categorySubs)||intersectsStages(unresolvedSubs)||selected(roomOwnerId)||ambiguousLegacy(room.teamId,room.assignedTeam);
+      let evidenceCache:string[]|undefined;
+      const parentEvidence=()=>{
+        if(evidenceCache)return evidenceCache;
+          const groupEntry=getMaterialRoomCategoryEntries(room,workVolumes).find(entry=>entry.workCategoryId===canonicalCategoryId);
+          const aliases=new Set([categoryRef,cat.name,activeWork.id,activeWork.workCategoryId,activeWork.title,groupEntry?.sourceKey].filter(Boolean).map(textKey));
+          const primary=room.workCategoryId ? canonicalWorkCategoryId(resolveAuthoritativeWorkVolumeRef({workVolumes,workCategoryId:room.workCategoryId,floorId:room.floorId,floorName:room.floorName}).work)===canonicalCategoryId : !!room.workCategory && aliases.has(textKey(room.workCategory));
+          const evidence=[activeWork.unit,...Object.entries(room.categoryVolumeUnits||{}).filter(([key])=>aliases.has(textKey(key))).map(([,value])=>value),...(primary?[room.volumeUnit]:[])].map(value=>resolveEffectiveChildUnit(undefined,value)).filter(Boolean);
+        return evidenceCache=evidence;
+      };
+      const matched=matchingNormsForContribution(base,materialNorms,workVolumes);
+      // Evaluate ownership for each material, not for the entire parent group:
+      // frame and board materials may have different explicit child usage.
+      const candidates: Array<MaterialNorm|undefined> = matched.length ? matched.filter(norm=>factorForContribution(base,norm,workVolumes)!==0) : [undefined];
+      for(const norm of candidates){
+        const selection=materialChildSelection(norm?.workCategoryChildCatalogIdsById,canonicalCategoryId);
+        let stages=categorySubs;
+        let invalidSelection=selection.mode==='invalid';
+        if(selection.mode==='subset'){
+          stages=categorySubs.filter(sub=>!!sub.childCatalogId&&selection.ids.includes(sub.childCatalogId));
+          const present=new Set(stages.map(sub=>sub.childCatalogId));
+          // An unlinked legacy stage could belong to the selected child; require
+          // stable, authoritative identities instead of guessing from its label.
+          invalidSelection=selection.ids.some(id=>!present.has(id)) || categorySubs.some(sub=>!sub.childCatalogId);
         }
-        add();
-        return;
+        const label=norm ? `${norm.materialName}: ` : '';
+        const warn=(code:MaterialNeedWarning['code'],message:string)=>warnings.push({
+          code,roomId:room.id,floorId:room.floorId,teamId:scopedTeamIds.length===1?scopedTeamIds[0]:undefined,
+          workCategoryId:canonicalCategoryId,...(norm?{normId:norm.id}:{}),message:`${label}Căn ${room.roomName}: ${message}`,
+        });
+        if(invalidSelection){
+          if(anyRoomRelevant) warn('AMBIGUOUS_TEAM',`Hạng mục ${cat.name} có mục con chưa liên kết ID hoặc lựa chọn không còn hợp lệ. Hãy đối chiếu danh mục và căn/phòng; không tự phân bổ vật tư.`);
+          continue;
+        }
+        const owners=stages.length>0?stages.map(owner):[roomOwnerId];
+        const intersects=owners.some(selected)||stages.some(sub=>ambiguousLegacy(sub.teamId,sub.assignedTeam))
+          ||unresolvedSubs.some(sub=>selected(owner(sub))||ambiguousLegacy(sub.teamId,sub.assignedTeam))
+          ||(owners.some(id=>!id||!teamResolver.activeIds.has(id))&&(selected(roomOwnerId)||ambiguousLegacy(room.teamId,room.assignedTeam)));
+        if(!intersects) continue;
+        const duplicate=stages.some(sub=>!sub.id||allStageIdCounts.get(sub.id)!==1);
+        if(owners.length>0&&owners.every(selected)&&!duplicate&&unresolvedSubs.length===0){
+          const evidence=parentEvidence();
+          if(evidence.length===0||evidence.some(unit=>!areSameUnit(unit,sourceUnit))){
+            warn('MIXED_WORK_UNIT',`ĐVT hạng mục chính ${cat.name} chưa rõ hoặc không thống nhất. Không suy đoán định mức vật tư theo đội.`);
+            continue;
+          }
+          if(!completedOnly||completedMainCategory(room,cat.name,stages)) contributions.push({...base,...(norm?{normId:norm.id}:{})});
+          continue;
+        }
+        const matchingSubs=stages.filter(sub=>selected(owner(sub))&&(Number(sub.workVolume)||0)!==0);
+        const sourcePhysical=resolveEffectiveChildUnit(undefined,sourceUnit);
+        const mixed=matchingSubs.some(sub=>!sourcePhysical||!areSameUnit(resolveEffectiveChildUnit(sub.volumeUnit,sourcePhysical),sourcePhysical));
+        warn(mixed?'MIXED_WORK_UNIT':'AMBIGUOUS_TEAM',`Hạng mục ${cat.name} ${duplicate?'có ID công đoạn trùng':unresolvedSubs.length?'có liên kết công đoạn chưa rõ':mixed?'có ĐVT công đoạn không tương thích':'có nhiều đội hoặc công đoạn chưa rõ đội'}; định mức chỉ gán theo KL hạng mục chính. Chưa xác định phân bổ vật tư theo phạm vi đội này, không cộng KL con hay tự chia định mức.`);
       }
-      // Never add child areas or apportion a parent norm by progress weight.
-      // Maintain specific mixed-unit diagnostics for partial selections; neither
-      // same-unit child totals nor independent Highlight geometry authorize a
-      // material allocation. A warning makes the incomplete result explicit.
-      const matchingSubs=categorySubs.filter(sub=>selected(owner(sub)) && (Number(sub.workVolume)||0)!==0);
-      const sourcePhysical=resolveEffectiveChildUnit(undefined,sourceUnit);
-      const mixed=matchingSubs.some(sub=>!sourcePhysical || !areSameUnit(resolveEffectiveChildUnit(sub.volumeUnit,sourcePhysical),sourcePhysical));
-      warnings.push({
-        code: mixed ? 'MIXED_WORK_UNIT' : 'AMBIGUOUS_TEAM',
-        roomId:room.id, floorId:room.floorId, teamId:scopedTeamIds.length===1?scopedTeamIds[0]:undefined,workCategoryId:canonicalCategoryId,
-        message: `Căn ${room.roomName}: hạng mục ${cat.name} ${duplicate?'có ID công đoạn trùng':unresolvedSubs.length?'có liên kết công đoạn chưa rõ':mixed?'có ĐVT công đoạn không tương thích': 'có nhiều đội hoặc công đoạn chưa rõ đội'}; định mức chỉ gán theo KL hạng mục chính. Chưa xác định phân bổ vật tư theo phạm vi đội này, không cộng KL con hay tự chia định mức.`,
-      });
     });
   });
   return contributions;
@@ -449,7 +469,7 @@ export function computeMaterialNeeds(params: {
   });
 
   rooms.forEach((room) => { if (!scopeIncludes(scopeIds(scope.roomId, scope.roomIds), room.id) || !scopeIncludes(scopeIds(scope.floorId, scope.floorIds), room.floorId)) return; Object.keys(room.categoryVolumes || {}).forEach((raw) => { const authoritativeRefs = [room.workCategoryId, ...(room.subItems || []).map((item) => item.workCategoryId)].filter(Boolean) as string[]; const hasAuthoritativeMatch = authoritativeRefs.some((ref) => { const resolved = resolveWorkVolumeStrict(ref, workVolumes); return resolved.state === 'resolved' && textKey(resolved.work?.title) === textKey(raw); }); if (hasAuthoritativeMatch || workVolumes.some((work) => String(work.id || '').trim() === raw || String(work.workCategoryId || '').trim() === raw)) return; const titleMatches = workVolumes.filter((work) => textKey(work.title) === textKey(raw)); const ids = new Set(titleMatches.map((work) => canonicalWorkCategoryId(work)).filter(Boolean)); if (ids.size > 1 && !warnings.some((warning) => warning.code === 'AMBIGUOUS_LINK' && warning.roomId === room.id && warning.message.includes(raw))) warnings.push({ code: 'AMBIGUOUS_LINK', roomId: room.id, floorId: room.floorId, message: `Căn ${room.roomName}: liên kết hạng mục ${raw} trùng nhiều hạng mục đang hoạt động. Không suy đoán nhu cầu vật tư.` }); }); });
-  const contributions = buildContributions(rooms, workVolumes, teams, scope, warnings, params.completedOnly === true);
+  const contributions = buildContributions(rooms, workVolumes, teams, scope, warnings, materialNorms.filter(norm=>!blockedNormIds.has(norm.id)), params.completedOnly === true);
   const aliasMap = buildMaterialAliasMap(materialNorms);
   const canonicalKey = (materialId?: string, materialName?: string, unit?: string) => {
     const resolved = materialId ? (aliasMap.get(String(materialId)) || String(materialId)) : undefined;
@@ -458,7 +478,7 @@ export function computeMaterialNeeds(params: {
 
   const demand = new Map<string, { materialId?: string; materialName: string; category: string; unit: string; qty: number; normIds: Set<string>; normDetails: Map<string, { normId: string; workCategory: string; workCategoryId?: string; factor: number; basisUnit: string }> }>();
   contributions.forEach((c) => {
-    const norms = matchingNormsForContribution(c, materialNorms.filter((norm) => !blockedNormIds.has(norm.id)), workVolumes);
+    const norms = matchingNormsForContribution(c, materialNorms.filter((norm) => !blockedNormIds.has(norm.id) && (!c.normId || c.normId===norm.id)), workVolumes);
     let usable = 0;
     norms.forEach((norm) => {
       const factor = factorForContribution(c, norm, workVolumes);
@@ -481,6 +501,7 @@ export function computeMaterialNeeds(params: {
         floorId: c.floorId,
         teamId: c.teamId,
         workCategoryId: c.workCategoryId,
+        ...(c.normId?{normId:c.normId}:{}),
         message: hasMatchedNorm
           ? `Hạng mục ${c.workCategoryName} (${c.sourceUnit}) không có hệ số định mức tương thích. Không suy đoán vật tư.`
           : `Hạng mục ${c.workCategoryName} chưa có định mức vật tư. Không suy đoán vật tư.`,
@@ -654,6 +675,7 @@ export function computeMaterialNeeds(params: {
     if (hasTeamScope) {
       if (provenance.teamId && scopedTeamIds.includes(provenance.teamId)) {
         const blocked = warnings.some(w => (w.code === 'AMBIGUOUS_TEAM' || w.code === 'MIXED_WORK_UNIT') && w.roomId
+          && (!w.normId || demand.get(key)?.normIds.has(w.normId) || materialNorms.some(n=>n.id===w.normId && canonicalKey(resolveNormMaterialId(n),n.materialName,n.unit)===key))
           && (!tx.sourceRoomId || w.roomId === tx.sourceRoomId)
           && (!provenance.workCategoryId || !w.workCategoryId || w.workCategoryId === provenance.workCategoryId));
         if (blocked) {

@@ -266,6 +266,10 @@ export interface MaterialNorm {
   normBasisUnit?: string; // Đơn vị khối lượng nguồn áp dụng cho unitNormPerM2 (m², m, bộ...).
   workCategoryNorms?: Record<string, number>; // Định mức riêng theo tên hạng mục
   workCategoryNormsById?: Record<string, number>; // Định mức riêng theo ID hạng mục
+  /** Optional stable child catalog IDs for material usage, per canonical parent ID.
+   * Missing parent key = all available children; [] = main-only; neither splits
+   * the main norm by stage quantity or progress. Project-specific IDs only. */
+  workCategoryChildCatalogIdsById?: Record<string, string[]>;
   /** Original safe arithmetic expressions for general/specific norm inputs. */
   inputExpressions?: NumericInputExpressions;
   notes?: string;

@@ -218,6 +218,7 @@ try {
     category: 'Tấm', unit: 'Tấm', quotaQuantity: 0, unitNormPerM2: 0.35,
     workCategoryIds: ['A', 'B'], workCategories: ['Trần.A', 'Trần B'],
     workCategoryNormsById: { A: 0.5, B: 0.8 },
+    workCategoryChildCatalogIdsById: { A: ['stage-frame'], B: ['stage-board'] },
     workCategoryNorms: { 'Trần.A': 0.5, 'Trần B': 0.8 },
     inputExpressions: { 'workCategoryNorm:A': '1/2', 'workCategoryNorm:B': '4/5', unitNormPerM2: '7/20' },
     revision: 1, updatedAt: Date.now(), deleted: false, deletedAt: null,
@@ -230,11 +231,12 @@ try {
   };
   await expectAllowed('ADMIN clears one override and expression, preserving zero and other keys', async () => {
     await replaceNormMaps({
-      workCategoryNormsById: { B: 0 }, workCategoryNorms: { 'Trần B': 0 },
+      workCategoryNormsById: { B: 0 }, workCategoryNorms: { 'Trần B': 0 }, workCategoryChildCatalogIdsById: { B: ['stage-board'] },
       inputExpressions: { unitNormPerM2: '7/20' }, revision: 2, updatedAt: Date.now() + 1,
     });
     const stored = (await getDocFromServer(normResetRef)).data();
     assert.deepEqual(stored.workCategoryNormsById, { B: 0 });
+    assert.deepEqual(stored.workCategoryChildCatalogIdsById, { B: ['stage-board'] });
     assert.deepEqual(stored.workCategoryNorms, { 'Trần B': 0 });
     assert.deepEqual(stored.inputExpressions, { unitNormPerM2: '7/20' });
     assert.equal(stored.materialId, normResetFixture.materialId);
@@ -260,7 +262,7 @@ try {
       await disableNetwork(reconnectDb);
       networkDisabled = true;
       const payload = {
-        workCategoryNormsById: {}, workCategoryNorms: {}, inputExpressions: { unitNormPerM2: '7/20' },
+        workCategoryNormsById: {}, workCategoryNorms: {}, inputExpressions: { unitNormPerM2: '7/20' }, workCategoryChildCatalogIdsById: {},
         revision: 3, updatedAt: Date.now() + 3,
       };
       const batch = writeBatch(reconnectDb);
@@ -273,6 +275,7 @@ try {
       // Read from the independent primary client to verify server durability.
       const stored = (await getDocFromServer(normResetRef)).data();
       assert.deepEqual(stored.workCategoryNormsById, {});
+      assert.deepEqual(stored.workCategoryChildCatalogIdsById, {});
       assert.deepEqual(stored.workCategoryNorms, {});
       assert.deepEqual(stored.inputExpressions, { unitNormPerM2: '7/20' });
       assert.equal(stored.unitNormPerM2, 0.35);
@@ -285,11 +288,11 @@ try {
   });
   await signIn(editorEmail);
   await expectDenied('EDITOR cannot overwrite norm maps', () => replaceNormMaps({
-    workCategoryNormsById: { B: 9 }, revision: 4, updatedAt: Date.now() + 4,
+    workCategoryNormsById: { B: 9 }, workCategoryChildCatalogIdsById:{B:['forbidden']}, revision: 4, updatedAt: Date.now() + 4,
   }));
   await signIn(viewerEmail);
   await expectDenied('VIEWER cannot overwrite norm maps', () => replaceNormMaps({
-    workCategoryNormsById: { B: 9 }, revision: 4, updatedAt: Date.now() + 4,
+    workCategoryNormsById: { B: 9 }, workCategoryChildCatalogIdsById:{B:['forbidden']}, revision: 4, updatedAt: Date.now() + 4,
   }));
   await signIn(ownerEmail);
 

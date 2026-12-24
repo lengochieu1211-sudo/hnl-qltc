@@ -33,3 +33,4 @@ node "$fixture/create-parent-stage.mjs"
 node "$fixture/preset-room.mjs"
 node "$fixture/catalog-scroll.mjs"
 
+node "$fixture/material-tree.mjs"

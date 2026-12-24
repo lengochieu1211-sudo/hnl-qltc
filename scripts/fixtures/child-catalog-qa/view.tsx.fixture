@@ -20,7 +20,19 @@ const viewer=new URL(location.href).searchParams.get('role')==='VIEWER';
 const noop=()=>{throw Error('Unexpected work-volume write');};
 const main={id:'PARENT',workCategoryId:'PARENT',title:'Mẫu nhóm khung',floor:'Tầng 1',category:'Vách',unit:'m²',planned:10,actual:0,unitPrice:0,status:'Chưa thi công'};
 const picked=new URL(location.href).searchParams.get('room');
-if(new URL(location.href).searchParams.has('native-settings')){
+if(new URL(location.href).searchParams.has('material-tree')){
+ const {MaterialNormModal}=await import('../src/components/MaterialNormModal');
+ const projectId='p-material-tree',normRef=doc(db,'projects',projectId,'material_norms','MAT-NORM');
+ const saved=(await getDocFromServer(normRef)).data() as any;
+ const work:any={id:'MAT-PARENT',workCategoryId:'MAT-PARENT',title:'Trần mẫu',unit:'m²',planned:100};
+ function MaterialView(){
+  const [norm,setNorm]=React.useState(saved);
+  const [error,setError]=React.useState('');
+  return <><div data-hnl-test-material-save-result={error||JSON.stringify(norm.workCategoryChildCatalogIdsById??{})} /><MaterialNormModal isOpen initialTarget={{name:saved.materialName,unit:saved.unit}} userRole="ADMIN" roleResolved currentProjectId={projectId} materialNorms={[norm]} inventory={[]} workVolumes={[work]}
+   onClose={noop} onAddNorm={noop} onUpdateNorm={(id,updated)=>{const value={...norm,...updated,id,revision:norm.revision+1,updatedAt:Date.now()};const clean=Object.fromEntries(Object.entries(value).filter(([key,v])=>v!==undefined));void setDoc(normRef,clean,{mergeFields:Object.keys(clean).map(k=>new FieldPath(k))}).then(async()=>setNorm((await getDocFromServer(normRef)).data())).catch(e=>setError(String(e)));}} onDeleteNorm={async()=>false}/></>;
+ }
+ createRoot(document.getElementById('root')!).render(<MaterialView/>);
+} else if(new URL(location.href).searchParams.has('native-settings')){
  document.documentElement.dataset.hnlPcWorkspace='modern';
  document.documentElement.dataset.hnlPcWorkspacePro='gemini';
  createRoot(document.getElementById('root')!).render(<main className="min-h-[1200px] px-8 pt-[320px]">

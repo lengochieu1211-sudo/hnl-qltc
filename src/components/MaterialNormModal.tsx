@@ -22,7 +22,8 @@ import {
   FileSpreadsheet,
   Sparkles,
   ArrowUpDown,
-  Calculator
+  Calculator,
+  ChevronDown
 } from 'lucide-react';
 import { MaterialNorm, InventoryItem, WorkVolume } from '../types';
 import { confirmAsync } from '../utils/confirmAsync';
@@ -45,6 +46,9 @@ import { MoveOrderControls } from './MoveOrderControls';
 import { EquipmentCatalogPanel } from './EquipmentCatalogPanel';
 import { CatalogTemplatePickerModal } from './CatalogTemplatePickerModal';
 import { AddSourceMenu } from './AddSourceMenu';
+import { getProjectChildDisplayUid, observeProjectChildDisplay } from '../lib/projectChildCatalogStore';
+import type { ProjectChildCatalogItem } from '../utils/projectChildCatalog';
+import { materialChildSelection, toggleMaterialChildSelection, pruneMaterialChildSelection, type MaterialChildSelectionMap } from '../utils/materialChildSelection';
 
 interface MaterialNormModalProps {
   isOpen: boolean;
@@ -616,6 +620,38 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
   };
 
   const [workCategories, setWorkCategories] = useState<string[]>([]);
+  const [childSelection,setChildSelection]=useState<MaterialChildSelectionMap>({});
+  const [expandedChildParents,setExpandedChildParents]=useState<Set<string>>(()=>new Set());
+  const catalogUid=getProjectChildDisplayUid(currentProjectId);
+  const catalogScope=currentProjectId&&catalogUid?currentProjectId+'|'+catalogUid:'';
+  const [childDisplay,setChildDisplay]=useState<{scope:string;rows:ProjectChildCatalogItem[];source:'server'|'offline'}>();
+  React.useEffect(()=>{
+    setChildDisplay(undefined);
+    if(!isOpen||!hasManageAccess||!currentProjectId||!catalogUid)return;
+    let active=true;let unsubscribe:(()=>void)|undefined;
+    try{unsubscribe=observeProjectChildDisplay(currentProjectId,catalogUid,(rows,source)=>{if(active)setChildDisplay({scope:catalogScope,rows,source});},()=>{if(active)setChildDisplay(undefined);});}
+    catch{setChildDisplay(undefined);}
+    return ()=>{active=false;unsubscribe?.();};
+  },[isOpen,hasManageAccess,currentProjectId,catalogUid,catalogScope]);
+  const catalogRows=childDisplay?.scope===catalogScope?childDisplay.rows:[];
+  const canEditChildren=hasManageAccess&&childDisplay?.scope===catalogScope&&childDisplay.source==='server';
+  const parentIdsFor=(name:string):string[]=>Array.from(new Set<string>(activeWorkVolumes.filter(w=>w.title.trim()===name||w.id===name||w.workCategoryId===name).map(w=>String(w.workCategoryId||w.id||'')).filter(Boolean)));
+  const toggleParent=(name:string,checked:boolean)=>{
+    setWorkCategories(prev=>checked?Array.from(new Set([...prev,name])):prev.filter(x=>x!==name));
+    // Re-selecting a parent always starts with all available children.
+    setChildSelection(prev=>{const next={...prev};parentIdsFor(name).forEach(id=>delete next[id]);return next;});
+    setMaterialDraftDirty(true);
+  };
+  const toggleChild=(name:string,parentId:string,id:string,available:readonly string[],checked:boolean)=>{
+    if(!canEditChildren)return;
+    if(!workCategories.includes(name)){
+      if(!checked)return;
+      setWorkCategories(prev=>Array.from(new Set([...prev,name])));
+      setChildSelection(prev=>{const next={...prev};if(available.length===1)delete next[parentId];else next[parentId]=[id];return next;});
+    }else setChildSelection(prev=>toggleMaterialChildSelection(prev,parentId,id,available,checked));
+    setMaterialDraftDirty(true);
+  };
+
 
   const selectedWorkCategoryUnits = React.useMemo(() => {
     const result: Record<string, string> = {};
@@ -683,6 +719,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
     setCategory(COMMON_CATEGORIES[0]);
     setCustomCategory('');
     setWorkCategories([workCategoriesList[0] || WORK_CATEGORIES_LIST[0]]);
+    setChildSelection({});setExpandedChildParents(new Set());
     setMaterialName('');
     setKgPerUnitText('');
     setUnit(COMMON_UNITS[0]);
@@ -700,6 +737,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
 
   const handleOpenEdit = async (norm: MaterialNorm) => {
     setEditingId(norm.id);
+    setChildSelection(norm.workCategoryChildCatalogIdsById||{});setExpandedChildParents(new Set());
     if (materialCategoryOptions.includes(norm.category)) {
       setCategory(norm.category);
       setCustomCategory('');
@@ -962,6 +1000,18 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
     });
 
     const editingNormForQuota = mode === 'edit' && editingId ? materialNorms.find((item) => item.id === editingId) : undefined;
+    let savedChildSelection:MaterialChildSelectionMap;
+    try {savedChildSelection=pruneMaterialChildSelection(childSelection,selectedWorkCategoryIds);}
+    catch {alert('Dữ liệu phân bổ hạng mục con không hợp lệ. Chưa lưu thay đổi.');return;}
+    const previousChildSelection=editingNormForQuota?.workCategoryChildCatalogIdsById||{};
+    for(const [parentId,ids] of Object.entries(savedChildSelection)){
+      if(JSON.stringify(ids)===JSON.stringify(previousChildSelection[parentId]))continue;
+      const selection=materialChildSelection(savedChildSelection,parentId);
+      if(selection.mode==='invalid'||!canEditChildren||ids.some(id=>!catalogRows.some(child=>child.id===id&&child.parentId===parentId&&!child.archived))){
+        alert('Danh mục hạng mục con chưa đồng bộ hoặc mục chọn không còn hợp lệ. Vui lòng mở lại định mức và kiểm tra lựa chọn.');
+        return;
+      }
+    }
     const derivedQuotaQuantity = computedAutoQuota !== null
       ? computedAutoQuota
       : Math.max(0, Number(editingNormForQuota?.quotaQuantity || 0));
@@ -988,6 +1038,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
       workCategories: workCategories,
       workCategoryNorms: submittedCategoryNorms,
       workCategoryNormsById: normCategoryNormsById,
+      workCategoryChildCatalogIdsById: savedChildSelection,
       materialName: materialName.trim(),
       unit: finalUnit,
       kgPerUnit: parsedKgPerUnit,
@@ -1011,6 +1062,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
         setUnitNormPerM2Str('');
         setWorkCategoryNorms({});
         setWorkCategoryNormsStr({});
+        setChildSelection({});setExpandedChildParents(new Set());
         setNotes('');
         setEditingId(null);
         setMode('add');
@@ -1414,25 +1466,41 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
               
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2 max-h-48 overflow-y-auto">
                 {workCategoriesList.map((wCat) => {
-                  const isChecked = workCategories.includes(wCat);
+                  const isChecked=workCategories.includes(wCat);
+                  const parentIds=parentIdsFor(wCat);
+                  const parentId=parentIds.length===1?parentIds[0]:'';
+                  const children=parentId?catalogRows.filter(row=>row.parentId===parentId&&!row.archived).slice().sort((a,b)=>a.name.localeCompare(b.name,'vi',{numeric:true})): [];
+                  const available=children.map(row=>row.id);
+                  const choice=materialChildSelection(childSelection,parentId);
+                  const expanded=expandedChildParents.has(wCat);
+                  const stale=choice.mode==='invalid'||(choice.mode==='subset'&&choice.ids.some(id=>!available.includes(id)));
+                  const hasDisclosure=children.length>0||stale;
                   return (
-                    <label key={wCat} className="flex items-start gap-2.5 p-1.5 hover:bg-white rounded-lg transition-colors cursor-pointer text-xs font-semibold text-slate-700">
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setWorkCategories(prev => [...prev, wCat]);
-                          } else {
-                            setWorkCategories(prev => prev.filter(item => item !== wCat));
-                          }
-                        }}
-                        className="mt-0.5 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300 w-4 h-4"
-                      />
-                      <span>{wCat}</span>
-                    </label>
+                    <div key={wCat} data-hnl-material-child-parent={parentId||undefined} className="rounded-lg">
+                      <div className="flex items-start gap-1 p-1.5 hover:bg-white rounded-lg">
+                        {hasDisclosure?<button type="button" aria-label={`${expanded?'Thu gọn':'Mở'} hạng mục con ${wCat}`} aria-expanded={expanded} onClick={()=>setExpandedChildParents(prev=>{const next=new Set(prev);if(next.has(wCat))next.delete(wCat);else next.add(wCat);return next;})} className="mt-0.5 shrink-0 p-0.5 rounded text-slate-500">
+                          <ChevronDown data-open={expanded} className="hnl-disclosure-chevron h-4 w-4" aria-hidden="true" />
+                        </button>:<span className="w-5 shrink-0" aria-hidden="true"/>}
+                        <label className="flex min-w-0 flex-1 items-start gap-2.5 cursor-pointer text-xs font-semibold text-slate-700">
+                          <input type="checkbox" checked={isChecked} onChange={e=>toggleParent(wCat,e.target.checked)} className="mt-0.5 shrink-0 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300 w-4 h-4"/>
+                          <span className="min-w-0 break-words">{wCat}</span>
+                        </label>
+                      </div>
+                      {isChecked&&parentIds.length>1&&<p className="ml-7 text-[10px] text-amber-700">Tên hạng mục chính trùng, chưa thể chọn mục con theo ID.</p>}
+                      {expanded&&hasDisclosure&&<div data-hnl-material-child-list={parentId} className="ml-7 pl-2 border-l border-slate-200 space-y-0.5">
+                        {children.map(child=>{
+                          const checked=isChecked&&(choice.mode==='all'||choice.mode==='subset'&&choice.ids.includes(child.id));
+                          return <label key={child.id} className="flex items-start gap-2.5 p-1.5 hover:bg-white rounded-lg text-xs font-normal text-slate-700 cursor-pointer">
+                            <input type="checkbox" data-hnl-material-child-id={child.id} checked={checked} disabled={!canEditChildren} onChange={e=>toggleChild(wCat,parentId,child.id,available,e.target.checked)} className="mt-0.5 shrink-0 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300 w-4 h-4"/>
+                            <span className="min-w-0 break-words">{child.name}</span>
+                          </label>;
+                        })}
+                        {isChecked&&stale&&<div className="text-[10px] text-amber-700 px-1.5 py-1">Có lựa chọn hạng mục con chưa xác định. {canEditChildren&&<button type="button" className="underline font-bold" onClick={()=>{setChildSelection(prev=>{const next={...prev};delete next[parentId];return next;});setMaterialDraftDirty(true);}}>Tích hết</button>}</div>}
+                      </div>}
+                    </div>
                   );
                 })}
+                {!canEditChildren&&catalogScope&&<p className="text-[10px] text-slate-500 px-1.5">Khi danh mục con đồng bộ xong mới cho thay đổi lựa chọn.</p>}
               </div>
               {workCategories.length === 0 && (
                 <p className="text-[10px] text-rose-500 font-bold mt-1">⚠️ Vui lòng chọn ít nhất 1 hạng mục thi công liên kết.</p>
@@ -1735,6 +1803,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
               const id = createEntityId('norm-template');
               merged.push({
                 ...source,
+                workCategoryChildCatalogIdsById: {},
                 id,
                 materialId: resolveNormMaterialId({ id, materialName: source.materialName, unit: normalizedUnit }),
                 unit: normalizedUnit,

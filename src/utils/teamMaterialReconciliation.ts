@@ -94,6 +94,7 @@ export function computeTeamMaterialReconciliation(params: {
       // fragments from other rooms), rather than showing a false zero/partial sum.
       if(!warning.roomId||!warning.workCategoryId) continue;
       for(const norm of materialNorms) {
+        if(warning.normId && warning.normId!==norm.id) continue;
         const scope=canonicalNormCategoryIds(norm,workVolumes);
         if(scope.unresolved.length|| (scope.ids.length>0&&!scope.ids.includes(warning.workCategoryId))) continue;
         const line=ensure(norm);
@@ -131,7 +132,8 @@ export function computeTeamMaterialReconciliation(params: {
       const expectedConstructedQty = round2(line.expectedConstructedQty);
       const issuedQty = round2(line.issuedQty);
       const varianceQty = round2(issuedQty - expectedConstructedQty);
-      const integrityWarning = Array.from(warningByMaterial.get(line.materialKey) || []).join('; ');
+      const warnings=Array.from(warningByMaterial.get(line.materialKey)||[]);
+      const integrityWarning=warnings.slice(0,2).join('; ')+(warnings.length>2?` · Còn ${warnings.length-2} liên kết cần kiểm tra`:'');
       return {
         ...line,
         materialName: names.forItem(line),

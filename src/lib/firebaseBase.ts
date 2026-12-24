@@ -2096,7 +2096,7 @@ function businessRecordMergeOptions(subcollection: string, payload: Record<strin
 function sanitizeSubcollectionItemForCloud(subcollection: string, item: any): any {
   const sanitized = sanitizePayloadForCloud(item);
   if (subcollection === 'material_norms' && sanitized && typeof sanitized === 'object') {
-    for (const key of ['workCategoryNorms', 'workCategoryNormsById', 'inputExpressions']) {
+    for (const key of ['workCategoryNorms', 'workCategoryNormsById', 'inputExpressions', 'workCategoryChildCatalogIdsById']) {
       if (sanitized[key] === undefined) sanitized[key] = {};
     }
   }
