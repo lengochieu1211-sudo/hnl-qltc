@@ -2345,10 +2345,15 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
       ? issueWorkCategoryId
       : '';
 
-    const editedScope=type==='out'?buildWarehouseIssueScope(itemKind,issuePurpose,{
-      sourceStructureGroupId:finalIssueStructureGroupId,sourceFloorId:finalIssueFloor?.id,
-      sourceRoomId:linkedIssueRoom?.id,sourceTeamId:finalIssueTeamId,sourceWorkCategoryId:finalIssueWorkCategoryId,
-    }):{};
+    const editedScope = type === 'out' ? {
+      ...buildWarehouseIssueScope(itemKind, issuePurpose, {
+        sourceStructureGroupId: finalIssueStructureGroupId,
+        sourceFloorId: finalIssueFloor?.id,
+        sourceRoomId: linkedIssueRoom?.id,
+        sourceTeamId: finalIssueTeamId,
+        sourceWorkCategoryId: finalIssueWorkCategoryId,
+      }),
+    } : {};
     const explicitClears=editingInventory?Object.fromEntries([...editedIssueScopeRef.current]
       .filter(key=>!editedScope[key as keyof typeof editedScope]).map(key=>[key,''])):{};
     if(editingInventory&&editedIssueScopeRef.current.size&&!(await confirmAsync('Thay đổi liên kết phân bổ của phiếu xuất đã lưu? Số lượng và lịch sử kho được giữ theo phiếu.')))return;
