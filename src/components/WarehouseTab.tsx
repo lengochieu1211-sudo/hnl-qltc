@@ -1,4 +1,5 @@
-import {materialCategoryOption,materialCategoryMatches} from '../utils/materialCategoryOption';
+import {getProjectChildDisplayUid,readProjectChildCatalogList} from '../lib/projectChildCatalogStore';
+import {materialCategoryOptions,materialCategoryMatches,materialCategoryValue} from '../utils/materialCategoryOption';
 import { displaySearchTokens, matchesDisplaySearch, matchesDisplaySearchWithinField } from '../utils/displaySearch';
 import { isActiveWarehouseLedgerItem } from '../utils/warehouseLedgerMath';
 import { collectMaterialNormUpserts } from '../utils/materialNormImportDelta';
@@ -48,7 +49,7 @@ import { createEntityId } from '../utils/idUtils';
 import { normalizeUnit, areSameUnit } from '../utils/unitUtils';
 import { listWarehouseMaterialCategories, resolveWarehouseMaterialCategory } from '../utils/warehouseMaterialCategory';
 import { canonicalWorkCategoryId, normalizeLinkText } from '../utils/linkageIntegrity';
-import { assertSafeExcelImportFile, parseExcelNumberRecord, parseExcelStringArray, parseExcelStringRecord, readExcelFormulaByHeaders, sameStringSet } from '../utils/excelImportUtils';
+import { assertSafeExcelImportFile, parseExcelChildAllocation, validateExcelChildAllocation, parseExcelNumberRecord, parseExcelStringArray, parseExcelStringRecord, readExcelFormulaByHeaders, sameStringSet } from '../utils/excelImportUtils';
 import { QuickSortBar } from './QuickSortBar';
 import { QuickViewBar, QuickViewSortToolbar } from './QuickViewSortToolbar';
 import { useViewPreferences } from '../hooks/useViewPreferences';
@@ -885,7 +886,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
               notes: notesStr,
               sourceType: rawSourceType ? String(rawSourceType).trim() : (existingIdx >= 0 ? newInventory[existingIdx].sourceType : undefined),
               issuePurpose: rawIssuePurpose
-                ? (String(rawIssuePurpose).trim() === 'external-project' || String(rawIssuePurpose).trim().toLocaleLowerCase('vi-VN').includes('ngoài dự án')
+                ? (['external-project','project-transfer'].includes(String(rawIssuePurpose).trim()) || String(rawIssuePurpose).trim().toLocaleLowerCase('vi-VN').includes('ngoài dự án')
                     ? 'external-project'
                     : String(rawIssuePurpose).trim() === 'other' || String(rawIssuePurpose).trim().toLocaleLowerCase('vi-VN').includes('khác')
                       ? 'other'
@@ -960,6 +961,11 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
             if (rawIdStr && existingIdx < 0) throw new Error(`Dòng ${rIdx + 2}: Mã Phiếu không tồn tại trong dự án hiện tại: ${rawIdStr}. Hãy để trống ID cho phiếu mới.`);
             
             const existingItem = existingIdx >= 0 ? newInventory[existingIdx] : undefined;
+            if(String(rawSourceType||existingItem?.sourceType||'').startsWith('project-transfer-')||existingItem?.warehouseTransferId){
+              if(existingItem&&existingItem.materialName===materialNameStr&&areSameUnit(existingItem.unit,unitStr)&&existingItem.quantity===quantityNum&&existingItem.date===dateStr&&existingItem.handler===handlerStr&&existingItem.location===locationStr&&(existingItem.notes||'')===notesStr)return;
+              throw Error('Phiếu điều chuyển phải xử lý bằng luồng điều chuyển kho, không nhập sửa qua Excel.');
+            }
+
             if (existingItem && existingItem.type !== 'out') throw new Error(`Dòng ${rIdx + 2}: Mã Phiếu ${rawIdStr} không phải phiếu Xuất kho.`);
             const preservesExistingIdentity = Boolean(existingItem
               && (existingItem.itemKind === 'equipment' ? 'equipment' : 'material') === importedItemKind
@@ -993,7 +999,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
               notes: notesStr,
               sourceType: rawSourceType ? String(rawSourceType).trim() : (existingIdx >= 0 ? newInventory[existingIdx].sourceType : undefined),
               issuePurpose: rawIssuePurpose
-                ? (String(rawIssuePurpose).trim() === 'external-project' || String(rawIssuePurpose).trim().toLocaleLowerCase('vi-VN').includes('ngoài dự án')
+                ? (['external-project','project-transfer'].includes(String(rawIssuePurpose).trim()) || String(rawIssuePurpose).trim().toLocaleLowerCase('vi-VN').includes('ngoài dự án')
                     ? 'external-project'
                     : String(rawIssuePurpose).trim() === 'other' || String(rawIssuePurpose).trim().toLocaleLowerCase('vi-VN').includes('khác')
                       ? 'other'
@@ -1030,6 +1036,11 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
           const sheet = workbook.Sheets[normSheetName];
           const jsonData = XLSX.utils.sheet_to_json<any>(sheet);
           
+          const importedChildMaps=jsonData.map(row=>parseExcelChildAllocation(row['__workCategoryChildCatalogIdsById'] ?? row['workCategoryChildCatalogIdsById']));
+          const requiresChildCatalog=importedChildMaps.some(map=>map&&Object.values(map).some(ids=>ids.length>0));
+          const childUid=requiresChildCatalog?getProjectChildDisplayUid(currentProjectId):'';
+          if(requiresChildCatalog&&(!childUid||!currentProjectId))throw Error('Cần đăng nhập và đồng bộ danh mục hạng mục con trước khi nhập.');
+          const importedChildCatalog=requiresChildCatalog?await readProjectChildCatalogList(currentProjectId!,childUid):[];
           jsonData.forEach((row, rIdx) => {
             const materialNameRaw = row['Tên Vật Tư'] || row['materialName'] || row['Vật tư'] || row['Vat tu'];
             if (!materialNameRaw) return;
@@ -1039,8 +1050,8 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
             const workCategoryRaw = row['Tên Hạng Mục Thi Công'] || row['Hạng Mục Thi Công'] || row['Hạng mục thi công'] || row['Tên Hạng Mục'] || row['workCategory'];
             const workCategoryStr = workCategoryRaw ? String(workCategoryRaw).trim() : undefined;
             const unitStr = String(row['Đơn Vị Tính'] || row['unit'] || 'Tấm').trim();
-            const quotaQuantityNum = parseVietnameseNumber(row['Hao phí định mức'] || row['quotaQuantity'] || 0);
-            const unitNormPerM2Num = row['Định Mức / m2'] || row['Định Mức Hao Phí / m2'] || row['Định mức tiêu hao'] || row['unitNormPerM2'];
+            const quotaQuantityNum = parseVietnameseNumber(row['Hao phí định mức'] ?? row['Số Lượng Định Mức'] ?? row['quotaQuantity'] ?? 0);
+            const unitNormPerM2Num = row['Định Mức / m2'] ?? row['Định Mức Hao Phí / m2'] ?? row['Định mức tiêu hao'] ?? row['unitNormPerM2'];
             const notesStr = String(row['Ghi Chú'] || row['notes'] || '').trim();
 
             const rawId = row['__normId'] || row['__recordId'] || row['Mã Định Mức'] || row['id'];
@@ -1083,6 +1094,9 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
             const finalWorkCategoryId = rawWorkCategoryId
               ? String(rawWorkCategoryId).trim()
               : (finalWorkCategoryIds?.[0] || existingNorm?.workCategoryId);
+            const importedChildMap=importedChildMaps[rIdx];
+            validateExcelChildAllocation(importedChildMap,[...(finalWorkCategoryIds||[]),...(finalWorkCategoryId?[finalWorkCategoryId]:[])],workVolumes||[],importedChildCatalog);
+
 
             const nextInputExpressions = { ...(importedInputExpressions || existingNorm?.inputExpressions || {}) };
             delete nextInputExpressions.unitNormPerM2;
@@ -1098,6 +1112,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
               workCategories: importedWorkCategories || existingNorm?.workCategories,
               workCategoryIds: finalWorkCategoryIds,
               workCategoryNormsById: importedWorkCategoryNormsById || existingNorm?.workCategoryNormsById,
+              ...(importedChildMap!==undefined?{workCategoryChildCatalogIdsById:importedChildMap}:{}),
               materialName: materialNameStr,
               unit: normalizedImportedUnit,
               kgPerUnit: readCatalogMassFromExcel(
@@ -1105,7 +1120,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
                 existingNorm?.kgPerUnit, rIdx + 2,
               ),
               quotaQuantity: quotaQuantityNum,
-              unitNormPerM2: generalNormFormulaValue !== null ? generalNormFormulaValue : (unitNormPerM2Num ? parseExcelNumber(unitNormPerM2Num) : undefined),
+              unitNormPerM2: generalNormFormulaValue !== null ? generalNormFormulaValue : (unitNormPerM2Num===undefined||unitNormPerM2Num===null||unitNormPerM2Num===''?undefined:parseExcelNumber(unitNormPerM2Num)),
               inputExpressions: Object.keys(nextInputExpressions).length ? nextInputExpressions : undefined,
               normBasisUnit: normalizeUnit(row['ĐVT Khối Lượng Nguồn'] || row['Đơn Vị Khối Lượng Nguồn'] || row['normBasisUnit'] || '') || existingNorm?.normBasisUnit,
               notes: notesStr || undefined
@@ -2466,7 +2481,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         category: norm.category,
         unit: norm.unit,
         kgPerUnit: formatWarehouseOrderEditableNumber(norm.kgPerUnit, 'kgPerUnit'),
-        workCategory: work ? materialCategoryOption(work,workVolumes||[]) : workCategoryId,
+        workCategory: work ? materialCategoryValue(work) : workCategoryId,
         normSource: hasSpecific ? 'Riêng theo hạng mục' : 'Dùng định mức chung',
         specificNorm: hasSpecific
           ? (norm.inputExpressions?.[`workCategoryNorm:${workCategoryId}`] || Number(specific))
@@ -2629,7 +2644,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
   }, [showQuickEdit, quickEditMode, inventory, materialNorms, equipmentCatalog, displayNames]);
   const warehouseFloorOptions = useMemo(() => showQuickEdit ? floorPlans.map((floor) => floor.floorName) : [], [showQuickEdit, floorPlans]);
   const warehouseTeamOptions = useMemo(() => showQuickEdit ? teams.map((team) => team.name) : [], [showQuickEdit, teams]);
-  const warehouseNormWorkOptions = useMemo(()=>showQuickEdit?Array.from(new Set((workVolumes||[]).filter(w=>w.deletedAt==null).map(w=>materialCategoryOption(w,workVolumes||[])))):[],[showQuickEdit,workVolumes]);
+  const warehouseNormWorkOptions = useMemo(()=>showQuickEdit?materialCategoryOptions(workVolumes||[]):[],[showQuickEdit,workVolumes]);
   const warehouseWorkOptions = useMemo(() => showQuickEdit ? (workVolumes || []).map((work) => work.title) : [], [showQuickEdit, workVolumes]);
   const warehouseRoomOptions = useMemo(() => showQuickEdit ? roomProgressList.map((room) => room.roomName) : [], [showQuickEdit, roomProgressList]);
 

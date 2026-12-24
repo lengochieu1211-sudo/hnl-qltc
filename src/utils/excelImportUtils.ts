@@ -1,3 +1,27 @@
+import {materialChildSelection,type MaterialChildSelectionMap} from './materialChildSelection';
+import {canonicalWorkCategoryId,resolveAuthoritativeWorkVolumeRef} from './linkageIntegrity';
+import type {WorkVolume} from '../types';
+import type {ProjectChildCatalogItem} from './projectChildCatalog';
+
+/** Missing column keeps legacy allocation. Explicit {} resets to dynamic all;
+ * {parent:[]} preserves main-only. Never coerce bad JSON to an empty map. */
+export function parseExcelChildAllocation(raw:unknown):MaterialChildSelectionMap|undefined{
+ if(raw===undefined||raw===null||raw==='')return undefined;
+ let value:unknown=raw;
+ if(typeof raw==='string'){try{value=JSON.parse(raw);}catch{throw Error('Bản đồ định mức hạng mục con không phải JSON hợp lệ.');}}
+ if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Bản đồ định mức hạng mục con không hợp lệ.');
+ const entries=Object.entries(value);
+ if(entries.some(([id])=>!id||id.length>160||/[\/\u0000-\u001f]/u.test(id)||['__proto__','constructor','prototype','.','..'].includes(id)||materialChildSelection(value,id).mode==='invalid'))throw Error('Bản đồ định mức hạng mục con chứa ID không hợp lệ.');
+ return Object.fromEntries(entries) as MaterialChildSelectionMap;
+}
+export function validateExcelChildAllocation(map:MaterialChildSelectionMap|undefined,parentRefs:readonly string[],workVolumes:WorkVolume[],children:readonly ProjectChildCatalogItem[]):void{
+ if(!map)return;
+ const parents=new Set(parentRefs.map(ref=>canonicalWorkCategoryId(resolveAuthoritativeWorkVolumeRef({workVolumes,workCategoryId:ref}).work)));
+ for(const [parent,ids] of Object.entries(map)){
+   if(!parents.has(parent)||!parent||ids.some(id=>!children.some(child=>child.id===id&&child.parentId===parent&&!child.archived)))
+     throw Error('Định mức có ID hạng mục con/chính không thuộc danh mục hiện hành. Kiểm tra đúng dự án trước khi nhập.');
+ }
+}
 export function parseExcelStringArray(value: unknown): string[] | undefined {
   if (Array.isArray(value)) {
     const items = value.map((item) => String(item ?? '').trim()).filter(Boolean);

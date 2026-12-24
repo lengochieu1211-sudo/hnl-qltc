@@ -15,7 +15,7 @@ jobs:
   dev-child-catalog-release:
     runs-on: ubuntu-24.04
     timeout-minutes: 85
-    if: github.event.before == 'fff4b560a6ae70ebd833e11146ac5dda5490b5ff'
+    if: github.event.before == '17d06857294f233f266bee2ee3c96973f1b26f54'
     env:
       VITE_APP_ENV: DEV
       VITE_RUNTIME_BACKEND: firebase-only
@@ -45,40 +45,37 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          parent=fff4b560a6ae70ebd833e11146ac5dda5490b5ff
-          live_base=4430ac3fb5e9eb0a29375081998e3b290520a988
+          parent=17d06857294f233f266bee2ee3c96973f1b26f54
+          live_base=17d06857294f233f266bee2ee3c96973f1b26f54
           test "$GITHUB_REPOSITORY" = lengochieu1211-sudo/hnl-qltc
           test "$GITHUB_EVENT_NAME" = push
           test "$GITHUB_REF" = refs/heads/dev
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(jq -r .before "$GITHUB_EVENT_PATH")" = "$parent"
           test "$(git rev-parse HEAD^1)" = "$parent"
-          test "$(git rev-parse HEAD^1^{tree})" = 68b5c908306d14df5ff324aea3692198e77c202e
+          test "$(git rev-parse HEAD^1^{tree})" = f1316c048fedc3419338a9f94dc5ca6266469324
           test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$GITHUB_SHA"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = 363543076feebbfd8376d44a107717200bdb384b
           git diff --name-only "$live_base" HEAD | LC_ALL=C sort > "$RUNNER_TEMP/actual-catalog-paths"
           cat <<'PATHS' | LC_ALL=C sort > "$RUNNER_TEMP/expected-catalog-paths"
           .github/scripts/hnl-dev-material-child-selection-state.mjs
           .github/workflows/hnl-dev-material-child-selection-20261224.yml
-          scripts/fixtures/child-catalog-qa/catalog-restore.mjs
-          scripts/fixtures/child-catalog-qa/seed-ui.mjs
           scripts/fixtures/child-catalog-qa/view.tsx.fixture
-          scripts/fixtures/child-catalog-qa/vite.config.mjs
           scripts/linkage-calculation-source-golden.mjs
           scripts/material-child-selection-golden.ts
-          scripts/room-editor-category-resize-golden.ts
-          src/App.tsx
+          scripts/stability-gate.mjs
           src/components/MaterialNormModal.tsx
           src/components/ProjectManagerModal.tsx
-          src/components/RoomHighlightModal.tsx
           src/components/WarehouseTab.tsx
+          src/lib/equipmentCatalog.ts
           src/lib/projectAuxiliaryBackup.ts
-          src/lib/teamPaymentDraftStore.ts
-          src/utils/dataNormalizer.ts
+          src/utils/equipmentRestoreOrder.ts
+          src/utils/excelExport.ts
+          src/utils/excelImportUtils.ts
           src/utils/linkageIntegrity.ts
           src/utils/materialCategoryOption.ts
           src/utils/materialNeedEngine.ts
-          src/utils/projectReconciliation.ts
+          src/utils/teamMaterialReconciliation.ts
           PATHS
           cmp "$RUNNER_TEMP/expected-catalog-paths" "$RUNNER_TEMP/actual-catalog-paths"
           git diff --exit-code "$live_base" HEAD -- firestore.rules storage.rules firebase.json firebase.prod.json .firebaserc package.json package-lock.json .github/dev-release-approval.json cloudflare/

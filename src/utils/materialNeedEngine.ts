@@ -4,7 +4,7 @@ import { materialChildSelection } from './materialChildSelection';
 import { buildMaterialAliasMap, getMaterialIdentityKey, normalizeMaterialNameKey, resolveNormMaterialId } from './inventoryUtils';
 import { naturalCompare } from './sortUtils';
 import {
-  canonicalNormCategoryIds,
+  canonicalNormCategoryIds, buildTeamResolver, resolveTeamId, resolveStageTeamId, isProjectConsumptionOut,
   canonicalWorkCategoryId as canonicalWorkCategoryIdShared,
   getCanonicalRoomCategoryEntries,
   resolveAuthoritativeWorkVolumeRef,
@@ -23,6 +23,7 @@ export interface MaterialNeedWarning {
   workCategoryId?: string;
   /** When present, only this material norm is affected by this warning. */
   normId?: string;
+  voucherId?: string;
 }
 
 export interface MaterialNeedLine {
@@ -82,44 +83,11 @@ interface NeedContribution {
   normId?: string;
 }
 
-interface TeamResolver {
-  uniqueIdByName: Map<string, string>;
-  ambiguousNames: Set<string>;
-  activeIds: Set<string>;
-}
-
 const round2 = (value: number) => Math.round((Number(value) || 0) * 100) / 100;
 const textKey = (value?: string) => String(value || '').trim().toLocaleLowerCase('vi-VN');
 const isActiveLifecycle = <T extends { deletedAt?: number | null }>(item: T): boolean => item.deletedAt === undefined || item.deletedAt === null;
 const scopeIds = (single?: string, multiple?: string[]): string[] => Array.from(new Set([...(multiple || []), ...(single ? [single] : [])].map((value) => String(value || '').trim()).filter(Boolean)));
 const scopeIncludes = (ids: string[], value?: string): boolean => ids.length === 0 || Boolean(value && ids.includes(value));
-
-function buildTeamResolver(teams: TeamInfo[]): TeamResolver {
-  const idsByName = new Map<string, Set<string>>();
-  teams.filter(isActiveLifecycle).forEach((team) => {
-    const key = textKey(team.name);
-    const id = String(team.id || '').trim();
-    if (!key || !id) return;
-    const ids = idsByName.get(key) || new Set<string>();
-    ids.add(id);
-    idsByName.set(key, ids);
-  });
-
-  const uniqueIdByName = new Map<string, string>();
-  const ambiguousNames = new Set<string>();
-  idsByName.forEach((ids, key) => {
-    if (ids.size === 1) uniqueIdByName.set(key, Array.from(ids)[0]);
-    else ambiguousNames.add(key);
-  });
-  return { uniqueIdByName, ambiguousNames, activeIds: new Set(teams.filter(isActiveLifecycle).map(team => team.id)) };
-}
-
-function resolveTeamId(teamId: string | undefined, assignedTeam: string | undefined, resolver: TeamResolver): string | undefined {
-  const explicitId = String(teamId || '').trim();
-  if (explicitId) return explicitId;
-  const nameKey = textKey(assignedTeam);
-  return nameKey ? resolver.uniqueIdByName.get(nameKey) : undefined;
-}
 
 type WorkVolumeResolution = { work?: WorkVolume; state: 'resolved' | 'missing' | 'ambiguous' };
 
@@ -308,19 +276,27 @@ function buildContributions(
       const {valid:categorySubs,unresolved:unresolvedSubs}=categoryStages(room,canonicalCategoryId,cat.name,workVolumes);
       const base:NeedContribution={roomId:room.id,floorId:room.floorId,workCategoryId:canonicalCategoryId,workCategoryName:cat.name,sourceUnit,volume:totalVolume};
       if (!hasTeamScope) {
-        // Project/room totals always count the physical main category once.
-        if(!completedOnly) contributions.push(base);
-        else for(const norm of matchingNormsForContribution(base,materialNorms,workVolumes)){
+        // Keep physical demand based on the parent even when allocation is stale.
+        if (!completedOnly) contributions.push(base);
+        for (const norm of matchingNormsForContribution(base,materialNorms,workVolumes)) {
           const selection=materialChildSelection(norm.workCategoryChildCatalogIdsById,canonicalCategoryId);
+          const map=norm.workCategoryChildCatalogIdsById;
+          const unknownParent=map&&Object.keys(map).some(id=>!canonicalNormCategoryIds(norm,workVolumes).ids.includes(id));
           const stages=selection.mode==='subset'?categorySubs.filter(sub=>!!sub.childCatalogId&&selection.ids.includes(sub.childCatalogId)):categorySubs;
-          if(selection.mode==='invalid'||(selection.mode==='subset'&&(selection.ids.some(id=>!stages.some(sub=>sub.childCatalogId===id))||categorySubs.some(sub=>!sub.childCatalogId)||unresolvedSubs.length)))continue;
-          if(completedMainCategory(room,cat.name,stages))contributions.push({...base,normId:norm.id});
+          const invalid=selection.mode==='invalid'||Boolean(unknownParent)||unresolvedSubs.length>0
+            || stages.some(sub=>!sub.id||allStageIdCounts.get(sub.id)!==1)
+            ||(selection.mode==='subset'&&(selection.ids.some(id=>!stages.some(sub=>sub.childCatalogId===id))||categorySubs.some(sub=>!sub.childCatalogId)));
+          if(invalid){
+            warnings.push({code:'AMBIGUOUS_TEAM',roomId:room.id,floorId:room.floorId,workCategoryId:canonicalCategoryId,normId:norm.id,message:`${norm.materialName}: Căn ${room.roomName} có liên kết công đoạn chưa hợp lệ. Tổng vật lý giữ theo KL chính; chưa xác định phần hoàn thành/phân bổ.`});
+            continue;
+          }
+          if(completedOnly&&completedMainCategory(room,cat.name,stages))contributions.push({...base,normId:norm.id});
         }
         return;
       }
 
       const owner = (sub: typeof categorySubs[number]) =>
-        sub.teamId || sub.assignedTeam ? resolveTeamId(sub.teamId,sub.assignedTeam,teamResolver) : roomOwnerId;
+        resolveStageTeamId(sub,room,teamResolver);
       const selected = (id?:string) => Boolean(id && scopedTeamIds.includes(id) && teamResolver.activeIds.has(id));
       const ambiguousLegacy = (id: string|undefined,name: string|undefined) => !id && Boolean(name && selectedTeamNameKeys.has(textKey(name)) && teamResolver.ambiguousNames.has(textKey(name)));
       const intersectsStages=(stages:typeof categorySubs)=>stages.some(sub=>selected(owner(sub))||ambiguousLegacy(sub.teamId,sub.assignedTeam));
@@ -597,10 +573,7 @@ export function computeMaterialNeeds(params: {
   };
 
   inventory.forEach((tx) => {
-    if (tx.type !== 'out') return;
-    // External/other issues reduce physical stock but are not project consumption and
-    // must never be compared against project/team material norms.
-    if (tx.issuePurpose === 'external-project' || tx.issuePurpose === 'other') return;
+    if (!isProjectConsumptionOut(tx)) return;
 
     let key = canonicalKey(tx.materialId, tx.materialName, tx.unit);
     if (!tx.materialId) {
@@ -632,7 +605,7 @@ export function computeMaterialNeeds(params: {
     if (provenance.state !== 'resolved' && !categoryAmbiguousButMaterialAllocatable) {
       unallocated.set(key, (unallocated.get(key) || 0) + qty);
       warnings.push({
-        code: 'UNALLOCATED_ISSUE',
+        code: 'UNALLOCATED_ISSUE', voucherId: tx.id,
         roomId: tx.sourceRoomId,
         floorId: tx.sourceFloorId,
         teamId: tx.sourceTeamId,
@@ -648,7 +621,7 @@ export function computeMaterialNeeds(params: {
       // totals can still subtract the physical OUT exactly once.
       unallocated.set(key, (unallocated.get(key) || 0) + qty);
       warnings.push({
-        code: 'UNALLOCATED_ISSUE',
+        code: 'UNALLOCATED_ISSUE', voucherId: tx.id,
         roomId: tx.sourceRoomId,
         floorId: provenance.floorId || tx.sourceFloorId,
         teamId: tx.sourceTeamId,
@@ -662,7 +635,7 @@ export function computeMaterialNeeds(params: {
       if (tx.sourceRoomId && !scopedRoomIds.includes(tx.sourceRoomId)) return;
       if (!tx.sourceRoomId) {
         unallocated.set(key, (unallocated.get(key) || 0) + qty);
-        warnings.push({ code: 'UNALLOCATED_ISSUE', floorId: tx.sourceFloorId, message: `Phiếu ${tx.id} chưa có sourceRoomId để chứng minh thuộc căn đã chọn. Không trừ vào nhu cầu căn.` });
+        warnings.push({ code: 'UNALLOCATED_ISSUE', voucherId: tx.id, floorId: tx.sourceFloorId, message: `Phiếu ${tx.id} chưa có sourceRoomId để chứng minh thuộc căn đã chọn. Không trừ vào nhu cầu căn.` });
         return;
       }
     }
@@ -672,7 +645,7 @@ export function computeMaterialNeeds(params: {
       if (resolvedFloorId && !scopedFloorIds.includes(resolvedFloorId)) return;
       if (!resolvedFloorId) {
         unallocated.set(key, (unallocated.get(key) || 0) + qty);
-        warnings.push({ code: 'UNALLOCATED_ISSUE', roomId: tx.sourceRoomId, message: `Phiếu ${tx.id} chưa có sourceFloorId/sourceRoomId đủ rõ để chứng minh thuộc tầng đã chọn. Không trừ vào nhu cầu tầng.` });
+        warnings.push({ code: 'UNALLOCATED_ISSUE', voucherId: tx.id, roomId: tx.sourceRoomId, message: `Phiếu ${tx.id} chưa có sourceFloorId/sourceRoomId đủ rõ để chứng minh thuộc tầng đã chọn. Không trừ vào nhu cầu tầng.` });
         return;
       }
     }
@@ -684,7 +657,7 @@ export function computeMaterialNeeds(params: {
     if (workCategoryScopeState === 'ambiguous') {
       unallocated.set(key, (unallocated.get(key) || 0) + qty);
       warnings.push({
-        code: 'UNALLOCATED_ISSUE',
+        code: 'UNALLOCATED_ISSUE', voucherId: tx.id,
         roomId: tx.sourceRoomId,
         floorId: tx.sourceFloorId,
         workCategoryId: scopedWorkCategoryIds.length === 1 ? scopedWorkCategoryIds[0] : undefined,
@@ -708,13 +681,13 @@ export function computeMaterialNeeds(params: {
         // in the physical ledger, but never offset another room's planned need.
         if (blocked || wrongRoomScope) {
           unallocated.set(key,(unallocated.get(key)||0)+qty);
-          warnings.push({code:'UNALLOCATED_ISSUE',roomId:tx.sourceRoomId,floorId:provenance.floorId,teamId:provenance.teamId,workCategoryId:provenance.workCategoryId,message:`Phiếu ${tx.id} thuộc phạm vi chưa xác định phân bổ vật tư. Không trừ vào nhu cầu của hạng mục khác.`});
+          warnings.push({code:'UNALLOCATED_ISSUE',voucherId:tx.id,roomId:tx.sourceRoomId,floorId:provenance.floorId,teamId:provenance.teamId,workCategoryId:provenance.workCategoryId,message:`Phiếu ${tx.id} thuộc phạm vi chưa xác định phân bổ vật tư. Không trừ vào nhu cầu của hạng mục khác.`});
         } else issued.set(key, (issued.get(key) || 0) + qty);
       }
       else if (provenance.teamId) return;
       else {
         unallocated.set(key, (unallocated.get(key) || 0) + qty);
-        warnings.push({ code: 'UNALLOCATED_ISSUE', roomId: tx.sourceRoomId, floorId: provenance.floorId, teamId: scopedTeamIds.length === 1 ? scopedTeamIds[0] : undefined, message: `Phiếu ${tx.id} không suy ra duy nhất đội nguồn. Không trừ vào nhu cầu đội.` });
+        warnings.push({ code: 'UNALLOCATED_ISSUE', voucherId: tx.id, roomId: tx.sourceRoomId, floorId: provenance.floorId, teamId: scopedTeamIds.length === 1 ? scopedTeamIds[0] : undefined, message: `Phiếu ${tx.id} không suy ra duy nhất đội nguồn. Không trừ vào nhu cầu đội.` });
       }
       return;
     }

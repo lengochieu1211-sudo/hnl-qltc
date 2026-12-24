@@ -1037,7 +1037,7 @@ export function exportMaterialNormTemplate(materialNorms?: MaterialNorm[]) {
     'Đơn Vị Tính': n.unit,
     'KL/đơn vị (kg)': n.kgPerUnit ?? '',
     'Số Lượng Định Mức': n.quotaQuantity,
-    'Định Mức Tiêu Hao (1m2)': n.unitNormPerM2 || 0,
+    'Định Mức Tiêu Hao (1m2)': n.unitNormPerM2 ?? '',
     'ĐVT Khối Lượng Nguồn': n.normBasisUnit || 'm²',
     'Ghi Chú': n.notes || ''
   }));
@@ -1815,7 +1815,7 @@ export function exportWarehouseUpdateTemplate(
       'Đơn Vị Tính': n.unit || 'Tấm',
       'KL/đơn vị (kg)': n.kgPerUnit ?? '',
       'Số Lượng Định Mức': n.quotaQuantity || 0,
-      'Định Mức Hao Phí / m2': n.unitNormPerM2 || 0,
+      'Định Mức Hao Phí / m2': n.unitNormPerM2 ?? '',
       'ĐVT Khối Lượng Nguồn': n.normBasisUnit || 'm²',
       'Ghi Chú': n.notes || ''
     };

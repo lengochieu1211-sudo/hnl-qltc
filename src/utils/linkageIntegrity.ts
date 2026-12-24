@@ -366,6 +366,49 @@ export function resolveUniqueMaterialIdentity(params: { materialId?: string; mat
   return independentId ? { state: 'resolved', materialId: independentId } : { state: 'missing' };
 }
 
+interface TeamResolver {
+  uniqueIdByName: Map<string, string>;
+  ambiguousNames: Set<string>;
+  activeIds: Set<string>;
+}
+
+export function buildTeamResolver(teams: TeamInfo[]): TeamResolver {
+  const idsByName = new Map<string, Set<string>>();
+  teams.filter(isActiveRecord).forEach((team) => {
+    const key = String(team.name || "").trim().toLocaleLowerCase("vi-VN");
+    const id = String(team.id || '').trim();
+    if (!key || !id) return;
+    const ids = idsByName.get(key) || new Set<string>();
+    ids.add(id);
+    idsByName.set(key, ids);
+  });
+
+  const uniqueIdByName = new Map<string, string>();
+  const ambiguousNames = new Set<string>();
+  idsByName.forEach((ids, key) => {
+    if (ids.size === 1) uniqueIdByName.set(key, Array.from(ids)[0]);
+    else ambiguousNames.add(key);
+  });
+  return { uniqueIdByName, ambiguousNames, activeIds: new Set(teams.filter(isActiveRecord).map(team => team.id)) };
+}
+
+export function resolveTeamId(teamId: string | undefined, assignedTeam: string | undefined, resolver: TeamResolver): string | undefined {
+  const explicitId = String(teamId || '').trim();
+  if (explicitId) return explicitId;
+  const nameKey = String(assignedTeam || "").trim().toLocaleLowerCase("vi-VN");
+  return nameKey ? resolver.uniqueIdByName.get(nameKey) : undefined;
+}
+
+export function resolveStageTeamId(stage: Pick<NonNullable<RoomProgressItem['subItems']>[number],'teamId'|'assignedTeam'>, room: Pick<RoomProgressItem,'teamId'|'assignedTeam'>, resolver: TeamResolver): string|undefined {
+  return stage.teamId || stage.assignedTeam ? resolveTeamId(stage.teamId,stage.assignedTeam,resolver) : resolveTeamId(room.teamId,room.assignedTeam,resolver);
+}
+
+/** Transfers and external issues affect physical stock only. */
+export function isProjectConsumptionOut(tx: InventoryItem): boolean {
+  return tx.type==='out' && !['external-project','project-transfer','other'].includes(tx.issuePurpose||'')
+    && tx.sourceType!=='project-transfer-out' && !tx.warehouseTransferId;
+}
+
 export interface InventoryOutProvenanceResult {
   state: 'resolved' | 'ambiguous' | 'invalid';
   ambiguityAt?: 'material' | 'workCategory';
@@ -388,7 +431,7 @@ export function validateInventoryOutProvenance(params: {
   if (tx.type !== 'out') return { state: 'resolved' };
   // OUT transactions used outside the active project must remain in the physical
   // warehouse ledger but never be forced into project/team/category provenance.
-  if (tx.issuePurpose === 'external-project' || tx.issuePurpose === 'other') return { state: 'resolved' };
+  if (!isProjectConsumptionOut(tx)) return { state: 'resolved' };
   const room = tx.sourceRoomId ? params.rooms.find((item) => item.id === tx.sourceRoomId && isActiveRecord(item)) : undefined;
   if (tx.sourceRoomId && !room) return { state: 'invalid', reason: 'sourceRoomId không tồn tại/hoạt động' };
   const floorId = String(tx.sourceFloorId || room?.floorId || '').trim() || undefined;
@@ -441,19 +484,20 @@ export function validateInventoryOutProvenance(params: {
   let teamId = String(tx.sourceTeamId || '').trim() || undefined;
   if (teamId && params.teams && !params.teams.some((team) => team.id === teamId && isActiveRecord(team))) return { state: 'invalid', room, floorId, workCategoryId: categoryId, teamId, normId: norm?.id, reason: 'sourceTeamId không tồn tại' };
   if (room) {
-    const categoryTeams = categoryId ? Array.from(new Set((room.subItems || []).filter((sub) => {
-      if (sub.workCategoryId) {
-        const resolved = resolveAuthoritativeWorkVolumeRef({ workVolumes, workCategoryId: sub.workCategoryId, floorId: room.floorId, floorName: room.floorName });
-        return resolved.state === 'resolved' && canonicalWorkCategoryId(resolved.work) === categoryId;
-      }
-      if (!sub.category) return false;
-      const resolved = resolveWorkVolumeRef({ workVolumes, workCategoryName: sub.category, floorId: room.floorId, floorName: room.floorName });
-      return resolved.state === 'resolved' && canonicalWorkCategoryId(resolved.work) === categoryId;
-    }).map((sub) => String(sub.teamId || '').trim()).filter(Boolean))) : [];
-    const anyRoomTeams = Array.from(new Set([
-      String(room.teamId || '').trim(),
-      ...(room.subItems || []).map((sub) => String(sub.teamId || '').trim()),
-    ].filter(Boolean)));
+    const resolver=buildTeamResolver(params.teams||[]);
+    const roomTeam=resolveTeamId(room.teamId,room.assignedTeam,resolver);
+    const matchingStages=categoryId ? (room.subItems||[]).filter(sub=>{
+      const resolved=sub.workCategoryId
+        ? resolveAuthoritativeWorkVolumeRef({workVolumes,workCategoryId:sub.workCategoryId,floorId:room.floorId,floorName:room.floorName})
+        : sub.category ? resolveWorkVolumeRef({workVolumes,workCategoryName:sub.category,floorId:room.floorId,floorName:room.floorName})
+        : room.workCategoryId ? resolveAuthoritativeWorkVolumeRef({workVolumes,workCategoryId:room.workCategoryId,floorId:room.floorId,floorName:room.floorName})
+        : resolveWorkVolumeRef({workVolumes,workCategoryName:room.workCategory,floorId:room.floorId,floorName:room.floorName});
+      return resolved.state==='resolved'&&canonicalWorkCategoryId(resolved.work)===categoryId;
+    }) : [];
+    const categoryOwners=matchingStages.length?matchingStages.map(stage=>resolveStageTeamId(stage,room,resolver)):[roomTeam];
+    const anyOwners=[roomTeam,...(room.subItems||[]).map(stage=>resolveStageTeamId(stage,room,resolver))];
+    const categoryTeams=categoryId?Array.from(new Set(categoryOwners.filter(Boolean) as string[])):[];
+    const anyRoomTeams=Array.from(new Set(anyOwners.filter(Boolean) as string[]));
     if (teamId && categoryId && categoryTeams.length > 0 && !categoryTeams.includes(teamId)) {
       return { state: 'invalid', room, floorId, workCategoryId: categoryId, teamId, normId: norm?.id, reason: 'sourceTeamId không phụ trách hạng mục trong sourceRoomId' };
     }
@@ -462,7 +506,8 @@ export function validateInventoryOutProvenance(params: {
     }
     if (!teamId && tx.sourceTeamId !== '') {
       const fallbackTeams = categoryTeams.length > 0 ? categoryTeams : anyRoomTeams;
-      if (fallbackTeams.length === 1) teamId = fallbackTeams[0];
+      const relevantOwners=categoryId?categoryOwners:((room.subItems||[]).length?anyOwners.slice(1):anyOwners);
+      if (fallbackTeams.length === 1 && relevantOwners.every(id=>id===fallbackTeams[0]) && (!params.teams||resolver.activeIds.has(fallbackTeams[0]))) teamId = fallbackTeams[0];
       // Multiple candidate teams are acceptable for floor/project allocation, but
       // remain unallocated for team-scoped Material Need because teamId stays empty.
     }

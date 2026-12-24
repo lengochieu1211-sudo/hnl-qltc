@@ -8,7 +8,7 @@ const [mode, dir]=process.argv.slice(2);
 assert.ok(['before','recheck','after'].includes(mode));
 assert.ok(dir && path.isAbsolute(dir));
 const DEV='hnl-qltc-dev';
-const previous='4430ac3fb5e9eb0a29375081998e3b290520a988'; // Require exact preceding release live before next scoped deploy.
+const previous='17d06857294f233f266bee2ee3c96973f1b26f54'; // Require exact preceding release live before next scoped deploy.
 const sha=process.env.GITHUB_SHA;
 assert.match(sha,/^[a-f0-9]{40}$/);
 const aliases=['https://hnl-qltc-dev.web.app','https://hnl-qltc-dev.firebaseapp.com'];

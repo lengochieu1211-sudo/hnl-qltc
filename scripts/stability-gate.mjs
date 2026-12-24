@@ -830,7 +830,7 @@ pass('DEV read amplification + full-snapshot stall guards retained');
   const teams = read('src/utils/teamMaterialReconciliation.ts');
   const health = read('src/healthCenter/HealthCenterPanelBase.tsx');
   if (!needs.includes("issue.code === 'ORPHAN_CATEGORY'") || !needs.includes('if (scope.unresolved.length > 0) return false')) throw new Error('Missing fail-closed material norm scope guard');
-  if (!teams.includes('const assigned = computeMaterialNeeds(request)') || !teams.includes('validateMaterialNormCatalog(materialNorms, workVolumes)') || !teams.includes('scope.unresolved.length')) throw new Error('Team material reconciliation must use the shared fail-closed parent material engine and reject orphaned norms');
+  if ((!teams.includes('const assigned = computeMaterialNeeds({...request,inventory})') || !teams.includes('warningsByVoucher.get(tx.id)') || !teams.includes('resolveUniqueMaterialIdentity({materialId:tx.materialId')) || !teams.includes('validateMaterialNormCatalog(materialNorms, workVolumes)') || !teams.includes('scope.unresolved.length')) throw new Error('Team material reconciliation must use the shared fail-closed parent material engine and reject orphaned norms');
   if (!health.includes('Kiểm tra lại dữ liệu hiện có') || !health.includes('Chi tiết kỹ thuật') || !health.includes("defects: 'Defect'")) throw new Error('Health Center labels and Defect terminology regression');
 }
 

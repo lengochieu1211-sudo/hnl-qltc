@@ -1,6 +1,6 @@
 import type { InventoryItem, MaterialNorm, RoomProgressItem, TeamInfo, WorkVolume } from '../types';
 import type { TeamStatistics } from './teamUtils';
-import { canonicalNormCategoryIds, validateMaterialNormCatalog } from './linkageIntegrity';
+import { canonicalNormCategoryIds, validateMaterialNormCatalog, resolveUniqueMaterialIdentity, validateInventoryOutProvenance, isProjectConsumptionOut } from './linkageIntegrity';
 import { buildMaterialAliasMap, getMaterialIdentityKey, resolveNormMaterialId } from './inventoryUtils';
 import { normalizeUnit } from './unitUtils';
 import { naturalCompare } from './sortUtils';
@@ -75,7 +75,7 @@ export function computeTeamMaterialReconciliation(params: {
   // Actual stock issuance is reconciled separately from the estimate. Avoid
   // contaminating allocation/complete-main decisions with unrelated OUT warnings.
   const request = {team, rooms, materialNorms, inventory: [], workVolumes, teams, scope:{teamId:team.id}};
-  const assigned = computeMaterialNeeds(request);
+  const assigned = computeMaterialNeeds({...request,inventory});
   const constructed = computeMaterialNeeds({...request, completedOnly:true});
   function ensure(norm: MaterialNorm): TeamMaterialReconciliationLine {
     const materialId=resolveNormMaterialId(norm);
@@ -92,7 +92,7 @@ export function computeTeamMaterialReconciliation(params: {
       // Catalog-wide warnings were already processed by the shared validator.
       // A room/category warning masks only affected norm rows (including valid
       // fragments from other rooms), rather than showing a false zero/partial sum.
-      if(!warning.roomId||!warning.workCategoryId) continue;
+      if(warning.code==='UNALLOCATED_ISSUE'||!warning.roomId||!warning.workCategoryId) continue;
       for(const norm of materialNorms) {
         if(warning.normId && warning.normId!==norm.id) continue;
         const scope=canonicalNormCategoryIds(norm,workVolumes);
@@ -104,10 +104,12 @@ export function computeTeamMaterialReconciliation(params: {
     }
   }
 
+  const issueWarnings=assigned.warnings;
+  const warningsByVoucher=new Map(issueWarnings.filter(w=>w.code==='UNALLOCATED_ISSUE'&&w.voucherId).map(w=>[w.voucherId,w.message]));
   inventory.forEach((tx) => {
-    if (tx.type !== 'out' || tx.sourceTeamId !== team.id) return;
-    if (tx.issuePurpose === 'external-project' || tx.issuePurpose === 'other') return;
-    const materialId = tx.materialId ? (aliasMap.get(String(tx.materialId)) || String(tx.materialId)) : undefined;
+    if (!isProjectConsumptionOut(tx) || tx.sourceTeamId !== team.id) return;
+    const resolved=resolveUniqueMaterialIdentity({materialId:tx.materialId,materialName:tx.materialName,unit:tx.unit,materialNorms});
+    const materialId=resolved.state==='resolved'?resolved.materialId:undefined;
     const key = canonicalKey(materialId, tx.materialName, tx.unit);
     const existing: TeamMaterialReconciliationLine = lines.get(key) || {
       materialKey: key,
@@ -123,6 +125,13 @@ export function computeTeamMaterialReconciliation(params: {
     existing.issuedQty += Math.max(0, Number(tx.quantity) || 0);
     existing.voucherIds = [...(existing.voucherIds || []), tx.id];
     lines.set(key, existing);
+    const provenance=validateInventoryOutProvenance({tx,rooms,teams,workVolumes,materialNorms});
+    const hasChildScope=materialNorms.some(n=>canonicalKey(resolveNormMaterialId(n),n.materialName,n.unit)===key&&Object.keys(n.workCategoryChildCatalogIdsById||{}).length>0&&(!tx.sourceNormId||tx.sourceNormId===n.id));
+    // Team-only historical vouchers are valid actual issues. Flag ambiguous
+    // allocation only where an explicit link or child-specific norm needs proof.
+    const requiresAllocationProof=!!(tx.sourceRoomId||tx.sourceWorkCategoryId||tx.sourceNormId)||hasChildScope;
+    const warning=(requiresAllocationProof?warningsByVoucher.get(tx.id):undefined) || (provenance.state!=='resolved'? `Phiếu ${tx.id}: ${provenance.reason||'liên kết chưa rõ'}; cần đối chiếu.`:undefined);
+    if(warning){const messages=warningByMaterial.get(key)||new Set<string>();messages.add(warning);warningByMaterial.set(key,messages);}
   });
 
   const names = createWarehouseDisplayNames(materialNorms);

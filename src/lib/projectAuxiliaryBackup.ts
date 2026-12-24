@@ -1,8 +1,9 @@
-import {collection,getDocsFromServer,doc,runTransaction} from 'firebase/firestore';
+import {collection,getDocsFromServer,doc,runTransaction,query,limit} from 'firebase/firestore';
 import {db,getCurrentRealFirebaseUser,fetchProjectUserRoleFromCloud} from './firebase';
 import {readPaymentBackup,restoreMissingPaymentBackup,validatePaymentBackup,type PaymentBackupCell} from './teamPaymentDraftStore';
 import {cloudOrderRecord,loadPendingOrderChanges,type CloudOrderEntry} from '../utils/warehouseOrderSyncCore';
 import {equipmentCatalogId,saveEquipmentCatalogBatch,type EquipmentCatalogRecord} from './equipmentCatalog';
+import {planMissingEquipmentOrder} from '../utils/equipmentRestoreOrder';
 
 export const AUX_BACKUP_KEY='projectAuxiliaryBackup';
 export type AuxiliaryBackup={projectId:string;payment:PaymentBackupCell[];orders:CloudOrderEntry[];equipment:EquipmentCatalogRecord[]};
@@ -11,6 +12,15 @@ async function assertAdmin(projectId:string,uid:string){
   if(!actor||actor.uid!==uid)throw Error('Phiên đăng nhập đã đổi.');
   const role=await fetchProjectUserRoleFromCloud(projectId,actor);
   if(!role.allowed||role.role!=='ADMIN')throw Error('Cần ADMIN đúng dự án.');
+}
+/** Non-destructive cross-project preflight. Only check existence, not contents. */
+export async function readAuxiliaryPresence(projectId:string,uid:string):Promise<string[]>{
+  await assertAdmin(projectId,uid);
+  const sections=[['team_payment_cells','Thanh toán'],['warehouse_order_drafts','Đặt hàng'],['equipment_catalog','Thiết bị']] as const;
+  const rows=await Promise.all(sections.map(([name])=>getDocsFromServer(query(collection(db,'projects',projectId,name),limit(1)))));
+  await assertAdmin(projectId,uid);
+  if(rows.some(row=>row.metadata.hasPendingWrites)||Object.keys(loadPendingOrderChanges(projectId,uid)).length)throw Error('Dữ liệu bổ sung chưa đồng bộ. Đồng bộ trước khi hợp nhất.');
+  return sections.filter((_,i)=>!rows[i].empty).map(([,label])=>label);
 }
 function checkedEquipment(raw:unknown,projectId:string):EquipmentCatalogRecord[]{
   if(!Array.isArray(raw))throw Error('Danh mục thiết bị trong JSON không hợp lệ.');
@@ -77,11 +87,13 @@ export async function restoreAuxiliaryBackup(backup:AuxiliaryBackup,projectId:st
   const ids=new Set(existing.docs.map(row=>row.id));
   const missing=backup.equipment.filter(r=>!ids.has(r.id)&&r.deletedAt==null&&r.trashDiscardedAt==null);
   const skippedArchived=backup.equipment.filter(r=>!ids.has(r.id)&&(r.deletedAt!=null||r.trashDiscardedAt!=null)).length;
-  for(let i=0;i<missing.length;i+=50){
+  // Keep existing ranks. Restore original ranks when possible, shift collisions
+  // in the original missing-row order; never reorder an existing record.
+  const plan=planMissingEquipmentOrder(missing,existing.docs.map(row=>({...row.data(),id:row.id})));
+  for(let i=0;i<plan.length;i+=50){
     await assertAdmin(projectId,uid);
-    // No expectedRevision: the established catalog writer rejects any competing creation,
-    // and verifies historical warehouse units instead of rewriting ledger quantities.
-    await saveEquipmentCatalogBatch(projectId,missing.slice(i,i+50).map(({revision:_revision,...r})=>r));
+    await saveEquipmentCatalogBatch(projectId,plan.slice(i,i+50).map(({revision:_revision,order:_order,...r})=>r));
   }
+
   return {payment,orders,equipment:missing.length,skippedArchived};
 }

@@ -1,4 +1,4 @@
-import {AUX_BACKUP_KEY,exportAuxiliaryBackup,readAuxiliaryBackup,restoreAuxiliaryBackup} from '../lib/projectAuxiliaryBackup';
+import {AUX_BACKUP_KEY,exportAuxiliaryBackup,readAuxiliaryBackup,restoreAuxiliaryBackup,readAuxiliaryPresence} from '../lib/projectAuxiliaryBackup';
 function linkedChildCatalogRefs(data:any):Array<{id:string;parentId?:string}> {
   const refs:Array<{id:string;parentId?:string}>=[];
   for(const room of Array.isArray(data?.roomProgressList)?data.roomProgressList:[])
@@ -3336,8 +3336,9 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
       for(const {project,record} of records){
         if(project.id===target.id)continue;
         const sourceData=getCloudPayload(record as any)||{};
-        const catalog=await readChildCatalogBackup(project.id,currentUser.uid);
-        if(linkedChildCatalogRefs(sourceData).length||catalog.items.length||catalog.rates.length)
+        const [catalog,aux,legacyRates]=await Promise.all([readChildCatalogBackup(project.id,currentUser.uid),readAuxiliaryPresence(project.id,currentUser.uid),readProjectTeamRates(project.id,currentUser.uid)]);
+        if(aux.length)throw Error('Dự án nguồn còn dữ liệu riêng: '+aux.join(', ')+'. Chưa hỗ trợ ánh xạ sang dự án khác; không ghi dữ liệu hoặc chuyển hướng.');
+        if(linkedChildCatalogRefs(sourceData).length||catalog.items.length||catalog.rates.length||legacyRates.length)
           throw Error('Dự án nguồn có danh mục hạng mục con/đơn giá. Chưa hỗ trợ ánh xạ sang dự án khác; không ghi dữ liệu hoặc chuyển hướng.');
       }
       const comparisonLines = records.map(({ project, record }) => {
@@ -3359,6 +3360,10 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
       );
       if (!accepted) return;
 
+      for(const source of sources){
+        const [catalog,aux,legacyRates]=await Promise.all([readChildCatalogBackup(source.id,currentUser.uid),readAuxiliaryPresence(source.id,currentUser.uid),readProjectTeamRates(source.id,currentUser.uid)]);
+        if(aux.length||catalog.items.length||catalog.rates.length||legacyRates.length)throw Error('Dữ liệu nguồn đã thay đổi hoặc có dữ liệu riêng chưa ánh xạ. Hủy hợp nhất.');
+      }
       const targetRecord = records.find((item) => item.project.id === target.id)!.record!;
       let mergedPayload: any = getCloudPayload(targetRecord) || {};
       for (const source of sources) {

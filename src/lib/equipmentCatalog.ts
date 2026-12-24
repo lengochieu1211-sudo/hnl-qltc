@@ -35,7 +35,7 @@ export interface EquipmentCatalogRecord {
 
 export type EquipmentCatalogInput = Pick<EquipmentCatalogRecord,
   'name' | 'unit' | 'category' | 'brand' | 'model' | 'specifications' | 'notes' | 'displayName' | 'kgPerUnit'>
-  & { id?: string; revision?: number };
+  & { id?: string; revision?: number; restoreOrder?: number };
 
 const clean = (v: unknown, max = 500) => String(v ?? '').trim().slice(0, max);
 export const equipmentIdentityKey = (name: string) => normalizeMaterialNameKey(name);
@@ -90,6 +90,7 @@ export async function saveEquipmentCatalogBatch(projectId: string, entries: Equi
     if (entry.kgPerUnit != null && (!Number.isFinite(entry.kgPerUnit) || entry.kgPerUnit <= 0 || entry.kgPerUnit > 1e12)) {
       throw new Error('Khối lượng/đơn vị thiết bị phải là số kg dương hợp lệ.');
     }
+    if(entry.restoreOrder!==undefined&&(!Number.isSafeInteger(entry.restoreOrder)||entry.restoreOrder<1||entry.revision!==undefined))throw Error('Thứ tự phục hồi thiết bị không hợp lệ.');
     const id = equipmentCatalogId(name);
     if (entry.id && entry.id !== id) throw new Error('Không được sửa mã hoặc tên thiết bị cũ qua bảng. Tạo thiết bị mới nếu là mặt hàng khác.');
     return {
@@ -102,6 +103,7 @@ export async function saveEquipmentCatalogBatch(projectId: string, entries: Equi
       // Quick-edit and legacy callers do not send mass: preserve existing value.
       ...(Object.prototype.hasOwnProperty.call(entry, 'kgPerUnit') ? { kgPerUnit: entry.kgPerUnit ?? null } : {}),
       expectedRevision: entry.revision,
+      restoreOrder: entry.restoreOrder,
     };
   });
   if (new Set(payload.map(p => p.id)).size !== payload.length) throw new Error('Danh sách có tên thiết bị trùng nhau.');
@@ -144,6 +146,9 @@ export async function saveEquipmentCatalogBatch(projectId: string, entries: Equi
       if (!usedLabels.has(key)) usedLabels.set(key, row.id);
     }
   });
+  const requestedRanks=payload.map(p=>p.restoreOrder).filter((rank):rank is number=>rank!==undefined);
+  const occupiedRanks=new Set(catalogSnapshot.docs.filter(row=>row.data().deletedAt==null).map(row=>row.data().order));
+  if(new Set(requestedRanks).size!==requestedRanks.length||requestedRanks.some(rank=>occupiedRanks.has(rank)))throw Error('Thứ tự thiết bị thay đổi; kiểm tra lại bản sao trước khi phục hồi.');
   const stagedLabels = new Map<string, string>();
   for (const next of payload) {
     for (const label of [next.name, next.displayName]) {
@@ -196,7 +201,7 @@ export async function saveEquipmentCatalogBatch(projectId: string, entries: Equi
       } else if (next.expectedRevision !== undefined) {
         throw new Error('Thiết bị không còn trong danh mục Cloud. Hãy tải lại.');
       }
-      const { expectedRevision: _ignored, ...data } = next;
+      const { expectedRevision: _ignored, restoreOrder, ...data } = next;
       if (existing) {
         // Update just metadata fields. Never drop soft-delete / order / immutable
         // identity fields of a previously created catalog row.
@@ -209,6 +214,7 @@ export async function saveEquipmentCatalogBatch(projectId: string, entries: Equi
       } else {
         tx.set(refs[index], {
           ...data,
+          ...(restoreOrder!==undefined?{order:restoreOrder}:{}),
           revision: 1,
           createdAt: timestamp,
           updatedAt: timestamp,

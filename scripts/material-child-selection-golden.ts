@@ -83,3 +83,78 @@ const reconciled=reconcileMaterialNormWorkCategoryLinks([separateFactors],duplic
 assert.equal(reconciled.workCategoryNormsById?.P2,3);
 assert.equal(reconciled.workCategoryNormsById?.P,undefined,'A specific factor cannot leak to another same-title parent');
 console.log('PASS separate same-title factor and default identity');
+
+import {materialCategoryValue,materialCategoryLabel} from '../src/utils/materialCategoryOption';
+import {parseExcelChildAllocation,validateExcelChildAllocation} from '../src/utils/excelImportUtils';
+import {planMissingEquipmentOrder} from '../src/utils/equipmentRestoreOrder';
+const inherited=room([stage('K','CH-K','',{teamId:undefined,assignedTeam:undefined}),stage('T','CH-T','B')],{teamId:'A'});
+assert.equal(resolveMaterialAutoIssueOwner(inherited,norms[0],'P',[work],teams),'A');
+assert.equal(validateInventoryOutProvenance({tx:inventory[1],rooms:[inherited],workVolumes:[work],materialNorms:norms,teams}).state,'resolved');
+assert.equal(by(need([inherited],['A'],false,[norms[0]]),'FRAME')?.alreadyIssued,20);
+const badRec=computeTeamMaterialReconciliation({team:A,stats:calculateTeamStatistics({teams,roomProgressList:[r,reversed],workVolumes:[work],crewRecords:[],defects:[]})[A.id],rooms:[r,reversed],teams,materialNorms:norms,inventory:[...inventory,wrong],workVolumes:[work]});
+const frameRec=badRec.find(l=>l.materialId==='FRAME')!;
+assert.ok(frameRec.integrityWarning?.includes('WRONG'));
+assert.equal(frameRec.issuedQty,70);
+assert.equal(frameRec.issuedVsConstructedPercent,undefined);
+assert.deepEqual(frameRec.voucherIds,['OUT','WRONG']);
+const transfer={...inventory[1],id:'TRANSFER',issuePurpose:'project-transfer',sourceRoomId:undefined,sourceFloorId:undefined,sourceWorkCategoryId:undefined,sourceNormId:undefined,sourceTeamId:undefined,quantity:50} as InventoryItem;
+for(const item of [transfer,{...transfer,issuePurpose:'external-project',sourceType:'project-transfer-out'} as InventoryItem,{...transfer,issuePurpose:'project-work',sourceType:'project-transfer-out'} as InventoryItem]){
+ const result=computeMaterialNeeds({rooms:[r],materialNorms:norms,inventory:[...inventory,item],workVolumes:[work],teams});
+ assert.equal(by(result,'FRAME')?.alreadyIssued,20);assert.equal(by(result,'FRAME')?.stockQty,230);
+}
+const onlyStale=need([stale],[],false,[norms[0]]);
+assert.ok(onlyStale.warnings.some(w=>w.normId==='FRAME'));assert.equal(by(onlyStale,'FRAME')?.estimatedQty,200);
+assert.equal(by(need([room([stage('K','CH-K','A')])],[],true,[orphan]),'FRAME'),undefined);
+assert.equal(need([r],['A'],false,[norm('ZERO',['CH-K'],0)]).failClosed,false);
+const colliding={...work,id:'P3',title:materialCategoryOption(duplicateCatalog[0],duplicateCatalog),floor:'Tầng 3',floorId:'F3'};
+const labels=[...duplicateCatalog,colliding];
+assert.equal(new Set(materialCategoryMatches(materialCategoryOption(duplicateCatalog[0],labels),labels).map(x=>x.id)).size,1);
+assert.equal(new Set(labels.map(w=>materialCategoryLabel(materialCategoryValue(w),labels))).size,3);
+for(const w of labels)assert.equal(materialCategoryMatches(materialCategoryValue(w),labels)[0]?.id,w.id);
+assert.equal(materialCategoryMatches('Trần',labels).length,0);
+const legacyOut={...inventory[1],id:'LEGACY',materialId:undefined,quantity:20};
+const legacyRec=computeTeamMaterialReconciliation({team:A,stats:calculateTeamStatistics({teams,roomProgressList:[r],workVolumes:[work],crewRecords:[],defects:[]})[A.id],rooms:[r],teams,materialNorms:norms,inventory:[legacyOut],workVolumes:[work]});
+assert.equal(legacyRec.find(l=>l.materialId==='FRAME')?.issuedQty,20);
+assert.equal(legacyRec.filter(l=>l.materialName==='FRAME').length,1);
+const child={id:'CH-K',parentId:'P',name:'Khung',originName:'Khung',unit:'m²',archived:false,revision:1};
+assert.equal(parseExcelChildAllocation(undefined),undefined);assert.deepEqual(parseExcelChildAllocation('{}'),{});
+assert.deepEqual(parseExcelChildAllocation('{"P":[]}'),{P:[]});assert.deepEqual(parseExcelChildAllocation('{"P":["CH-K"]}'),{P:['CH-K']});
+validateExcelChildAllocation(parseExcelChildAllocation('{"P":["CH-K"]}'),['P'],[work],[child]);
+for(const raw of ['null','[]','{"P":null}','{"P":["CH-K","CH-K"]}','{"__proto__":[]}','{"P":[4]}'])assert.throws(()=>parseExcelChildAllocation(raw));
+assert.throws(()=>validateExcelChildAllocation({P:['CH-K']},['P'],[work],[{...child,archived:true}]));
+assert.throws(()=>validateExcelChildAllocation({P:['CH-K']},['P'],[work],[{...child,parentId:'OTHER'}]));
+assert.throws(()=>validateExcelChildAllocation({OTHER:[]},['P'],[work],[]));
+const plan=planMissingEquipmentOrder([{id:'E3',order:3},{id:'E2',order:2},{id:'E4'}],[{id:'KEEP',order:2}]);
+assert.deepEqual(plan.map(x=>[x.id,x.restoreOrder]),[['E2',3],['E3',4],['E4',undefined]]);
+console.log('DEEP AUDIT REGRESSION PASS: shared owner, actual voucher warning, legacy material identity, transfer purpose, stale child warning/completion, canonical dropdown identity, Excel child map, missing equipment rank');
+
+// Real workbook round-trip from both existing exporters; capture the download
+// destination in Node only, not a rewritten exporter or a mock workbook.
+import * as XLSX from 'xlsx';
+import {exportMaterialNormTemplate,exportWarehouseUpdateTemplate} from '../src/utils/excelExport';
+let downloaded:Blob|undefined;
+const originalCreate=URL.createObjectURL,originalRevoke=URL.revokeObjectURL;
+const originalDocument=Object.getOwnPropertyDescriptor(globalThis,'document');
+try{
+ URL.createObjectURL=((blob:Blob)=>{downloaded=blob;return 'blob:test-material-norm';}) as typeof URL.createObjectURL;
+ URL.revokeObjectURL=()=>{};
+ Object.defineProperty(globalThis,'document',{configurable:true,value:{createElement:()=>({click(){},remove(){}}),body:{appendChild(){}}}});
+ const rows=[norm('ONLY-FRAME',['CH-K'],0),norm('PARENT-ONLY',[],1),{...norm('NO-RATE'),unitNormPerM2:undefined}];
+ for(const exportBook of [()=>exportMaterialNormTemplate(rows),()=>exportWarehouseUpdateTemplate(rows,[work],[],'QA')]){
+  downloaded=undefined;await exportBook();
+  assert.ok(downloaded,'real XLSX download did not produce bytes');
+  const file=XLSX.read(await (downloaded as Blob).arrayBuffer(),{type:'array',cellFormula:true});
+  const sheet=file.Sheets[file.SheetNames.find(name=>/dinh muc|định mức/i.test(name))!];
+  const cells=XLSX.utils.sheet_to_json<Record<string,unknown>>(sheet);
+  assert.equal(cells.length,3);
+  assert.deepEqual(parseExcelChildAllocation(cells[0].__workCategoryChildCatalogIdsById),{P:['CH-K']});
+  assert.deepEqual(parseExcelChildAllocation(cells[1].__workCategoryChildCatalogIdsById),{P:[]});
+  assert.deepEqual(parseExcelChildAllocation(cells[2].__workCategoryChildCatalogIdsById),{});
+  const readGeneral=(row:Record<string,unknown>)=>row['Định Mức Tiêu Hao (1m2)']??row['Định Mức Hao Phí / m2'];
+  assert.equal(readGeneral(cells[0]),0);assert.equal(readGeneral(cells[2]),'');
+ }
+}finally{
+ URL.createObjectURL=originalCreate;URL.revokeObjectURL=originalRevoke;
+ if(originalDocument)Object.defineProperty(globalThis,'document',originalDocument);else Reflect.deleteProperty(globalThis,'document');
+}
+console.log('PASS real XLSX norm/warehouse exports: subset, main-only, all, explicit zero vs blank readback');
