@@ -15,6 +15,8 @@ try {
   await page.setViewportSize({width,height:850});
   const row=await nameRow.boundingBox(), b=await create.boundingBox(), label=await nameRow.locator('label').boundingBox();
   assert.ok(row&&b&&label&&Math.abs(b.x+b.width-row.x-row.width)<3&&b.x>=label.x+label.width-1,'Create action stays right aligned on name row without overlap');
+  const style=await create.evaluate(el=>{const c=getComputedStyle(el);return {bg:c.backgroundColor,border:c.borderTopWidth,size:parseFloat(c.fontSize)};});
+  assert.notEqual(style.bg,'rgba(0, 0, 0, 0)');assert.equal(style.border,'1px');assert.ok(style.size>=11&&style.size<=12);
   await page.screenshot({path:'.catalog-ui-output/PARENT-CREATE-NAME-ACTION-'+width+'.png'});
  }
  await page.setViewportSize({width:1280,height:850});

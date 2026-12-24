@@ -51,6 +51,23 @@ try {
     const b=await editAction.boundingBox(), row=await editName.boundingBox(), label=await editName.locator('label').boundingBox();
     assert.ok(b&&row&&label&&Math.abs(b.x+b.width-row.x-row.width)<3&&b.x>=label.x+label.width-1,'Child action stays on name row, right aligned, with no label overlap');
     await sizes(editAction,11,12,'edit launcher');
+    const launchStyle=await editAction.evaluate(el=>({bg:getComputedStyle(el).backgroundColor,border:getComputedStyle(el).borderTopWidth}));
+    assert.notEqual(launchStyle.bg,'rgba(0, 0, 0, 0)','Form launcher has subtle secondary background');
+    assert.equal(launchStyle.border,'1px','Form launcher gets a thin border');
+    const due=page.locator('[data-hnl-volume-due-date]'),price=page.locator('[data-hnl-volume-unit-price]');
+    const dueCss=await due.evaluate(el=>({bg:getComputedStyle(el).backgroundColor,padding:getComputedStyle(el).paddingLeft,border:getComputedStyle(el).borderLeftWidth}));
+    assert.equal(dueCss.bg,'rgba(0, 0, 0, 0)','Date section has no isolated background');
+    assert.equal(dueCss.padding,'0px');assert.equal(dueCss.border,'0px');
+    const dateBox=await due.locator('input').boundingBox(),priceBox=await price.locator('input').boundingBox(),dueBox=await due.boundingBox();
+    assert.ok(dateBox&&priceBox&&dueBox&&Math.abs(dateBox.x-dueBox.x)<=1&&Math.abs(dateBox.width-dueBox.width)<=1,'Date field fills its column');
+    if(w>=1024)assert.ok(Math.abs(dateBox.y-priceBox.y)<=2&&Math.abs(dateBox.height-priceBox.height)<=1,'Date and unit price align on PC');
+    const quickStyles=await due.locator('[data-hnl-volume-due-quick] button').evaluateAll(els=>els.map(el=>{const c=getComputedStyle(el);return [c.backgroundColor,c.color,c.borderColor,c.fontSize,c.height];}));
+    assert.equal(quickStyles.length,4);assert.ok(quickStyles.every(s=>JSON.stringify(s)===JSON.stringify(quickStyles[0])),'All quick dates use matching style');
+    await due.getByRole('button',{name:'+3 ngày',exact:true}).click();
+    assert.ok(await due.locator('input').inputValue(),'Quick date changes the form draft');
+    await due.getByRole('button',{name:'✕ Xóa hạn',exact:true}).click();
+    assert.equal(await due.locator('input').inputValue(),'','Clear date works');
+    console.log('PASS compact form date and child launcher '+w+'px');
     await page.screenshot({path:'.catalog-ui-output/PARENT-EDIT-NAME-ACTION-'+w+'.png'});
    }
    await page.setViewportSize({width,height:850});

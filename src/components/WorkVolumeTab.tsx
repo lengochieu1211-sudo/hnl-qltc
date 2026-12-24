@@ -176,10 +176,11 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
     };
     void check();return()=>{active=false;if(timer)clearTimeout(timer);};
   },[pendingCatalogParent,currentProjectId,isActive,workVolumes]);
-  const catalogEntry=(item:WorkVolume)=>isActive&&currentProjectId&&<button type="button"
+  const formCatalogActionClass = workVolumeInlineActionClass+' shrink-0 whitespace-nowrap rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 hover:bg-indigo-100';
+  const catalogEntry=(item:WorkVolume,inForm=false)=>isActive&&currentProjectId&&<button type="button"
     data-hnl-child-catalog-entry={item.workCategoryId||item.id}
     aria-haspopup="dialog"
-    className={workVolumeInlineActionClass}
+    className={inForm?formCatalogActionClass:workVolumeInlineActionClass}
     onClick={event=>{
       event.stopPropagation();
       const current=workVolumes.find(row=>!row.deletedAt&&row.id===item.id&&(row.workCategoryId||row.id)===(item.workCategoryId||item.id));
@@ -1711,7 +1712,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                 <div data-hnl-volume-name-row className="mb-1 flex items-center justify-between gap-2">
                   <label className="min-w-0 flex-1 text-slate-700 font-bold">Tên hạng mục Công Việc *</label>
                   <div data-hnl-child-catalog-context={editingVolume?'parent-edit':'parent-create'} className="shrink-0 whitespace-nowrap">
-                    {editingVolume ? catalogEntry(editingVolume) : currentProjectId&&<button type="button" className={workVolumeInlineActionClass} title="Lưu hạng mục chính rồi mở Hạng mục con sau khi đồng bộ" onClick={event=>{
+                    {editingVolume ? catalogEntry(editingVolume,true) : currentProjectId&&<button type="button" className={formCatalogActionClass} title="Lưu hạng mục chính rồi mở Hạng mục con sau khi đồng bộ" onClick={event=>{
                       const form=event.currentTarget.form;
                       if(!form||!form.reportValidity()||!window.confirm('Lưu hạng mục chính đang nhập rồi mở danh mục hạng mục con khi đã đồng bộ?'))return;
                       openCatalogAfterSubmit.current=true;try{form.requestSubmit();}finally{openCatalogAfterSubmit.current=false;}
@@ -1867,8 +1868,8 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
               </div>
 
               {hasFinancialAccess && (
-                <div className="lg:col-span-3">
-                  <label className="block text-slate-700 font-bold mb-1 flex items-center justify-between">
+                <div data-hnl-volume-unit-price="true" className="lg:col-span-3 min-w-0">
+                  <label className="text-slate-700 font-bold mb-1 flex items-center justify-between">
                     <span>Đơn giá VNĐ / {unit}</span>
                     {liveUnitPriceCalc !== null && (
                       <span className="text-indigo-600 bg-indigo-50 px-1 py-0.5 rounded text-[9px] font-extrabold animate-pulse" title="Kết quả tính toán">
@@ -1889,18 +1890,15 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                       const parsed = evaluateMathExpression(unitPriceStr);
                       if (parsed !== null) setUnitPrice(parsed);
                     }}
-                    className="w-full border border-slate-200 rounded-xl p-2.5 font-bold focus:ring-2 focus:ring-indigo-500"
+                    className="w-full border border-slate-200 rounded-xl p-2.5 font-bold focus:ring-2 focus:ring-indigo-500 lg:h-9"
                   />
                 </div>
               )}
 
               {/* Ngày Hạn Định (DueDate) */}
-              <div className={`bg-slate-50 p-3 rounded-2xl border border-slate-200/80 space-y-1.5 ${hasFinancialAccess ? 'lg:col-span-3' : 'lg:col-span-6'}`}>
-                <div className="flex items-center justify-between">
-                  <label className="text-slate-800 font-extrabold text-xs flex items-center gap-1.5">
-                    <Calendar className="w-4 h-4 text-indigo-600" />
-                    <span>Hạn hoàn thành</span>
-                  </label>
+              <div data-hnl-volume-due-date="true" className={`min-w-0 ${hasFinancialAccess ? 'lg:col-span-3' : 'lg:col-span-6'}`}>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label htmlFor="hnl-volume-due-date" className="text-slate-700 font-bold">Hạn hoàn thành</label>
                   {dueDate && (
                     <button
                       type="button"
@@ -1912,12 +1910,13 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                   )}
                 </div>
                 <input
+                  id="hnl-volume-due-date"
                   type="date"
                   value={dueDate}
                   onChange={(e) => setDueDate(e.target.value)}
-                  className="w-full bg-white border border-slate-300 rounded-xl p-2 text-xs font-bold text-slate-900 focus:ring-2 focus:ring-indigo-500"
+                  className="w-full bg-white border border-slate-200 rounded-xl p-2.5 font-bold text-slate-900 focus:ring-2 focus:ring-indigo-500 lg:h-9"
                 />
-                <div className="flex items-center gap-1.5 flex-wrap text-[10px] pt-0.5">
+                <div data-hnl-volume-due-quick="true" className="mt-1.5 flex items-center gap-1.5 flex-wrap text-[10px]">
                   <span className="text-slate-500 font-semibold">Chọn nhanh:</span>
                   <button
                     type="button"
@@ -1929,21 +1928,21 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                   <button
                     type="button"
                     onClick={() => setDueDate(addDaysToDateString(getTodayDateString(), 1))}
-                    className="px-2 py-1 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg font-bold text-blue-700 cursor-pointer shadow-2xs"
+                    className="px-2 py-1 bg-white hover:bg-slate-200 border border-slate-200 rounded-lg font-bold text-slate-700 cursor-pointer shadow-2xs"
                   >
                     +1 ngày
                   </button>
                   <button
                     type="button"
                     onClick={() => setDueDate(addDaysToDateString(getTodayDateString(), 3))}
-                    className="px-2 py-1 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg font-bold text-amber-700 cursor-pointer shadow-2xs"
+                    className="px-2 py-1 bg-white hover:bg-slate-200 border border-slate-200 rounded-lg font-bold text-slate-700 cursor-pointer shadow-2xs"
                   >
                     +3 ngày
                   </button>
                   <button
                     type="button"
                     onClick={() => setDueDate(addDaysToDateString(getTodayDateString(), 7))}
-                    className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg font-bold text-emerald-700 cursor-pointer shadow-2xs"
+                    className="px-2 py-1 bg-white hover:bg-slate-200 border border-slate-200 rounded-lg font-bold text-slate-700 cursor-pointer shadow-2xs"
                   >
                     +7 ngày
                   </button>
