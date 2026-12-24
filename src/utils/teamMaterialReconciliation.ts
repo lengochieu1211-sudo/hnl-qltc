@@ -107,7 +107,8 @@ export function computeTeamMaterialReconciliation(params: {
   const issueWarnings=assigned.warnings;
   const warningsByVoucher=new Map(issueWarnings.filter(w=>w.code==='UNALLOCATED_ISSUE'&&w.voucherId).map(w=>[w.voucherId,w.message]));
   inventory.forEach((tx) => {
-    if (!isProjectConsumptionOut(tx) || tx.sourceTeamId !== team.id) return;
+    if (tx.type !== 'out' || tx.sourceTeamId !== team.id) return;
+    if (!isProjectConsumptionOut(tx)) return;
     const resolved=resolveUniqueMaterialIdentity({materialId:tx.materialId,materialName:tx.materialName,unit:tx.unit,materialNorms});
     const materialId=resolved.state==='resolved'?resolved.materialId:undefined;
     const key = canonicalKey(materialId, tx.materialName, tx.unit);
