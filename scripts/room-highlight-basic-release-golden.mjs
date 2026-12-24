@@ -31,7 +31,8 @@ assert.match(modal, /onMeasureBasicRoom\(roomItem, metric === 'area' \? 'm²' : 
 assert.match(modal, /const current = computeDraftFormula\(measured.cat,measured.expression,measured.source,validationStage\)/);
 assert.match(modal, /current.value !== measured.value \|\| actual !== measured.value/);
 assert.match(modal, /ADVANCED_HIGHLIGHT_ENABLED && mapPickerCategory/);
-assert.match(modal, /ADVANCED_HIGHLIGHT_ENABLED && normalizeUnit.*=== 'Cái'/);
+assert.match(modal, /ADVANCED_HIGHLIGHT_ENABLED && resolveStageUnit\(catName,item\) === 'Cái'/);
+assert.match(modal, /resolveEffectiveChildUnit\(/, 'Count UI uses effective inherited unit while preserving the advanced feature gate');
 assert.match(modal, /if \(!ADVANCED_HIGHLIGHT_ENABLED \|\| !categoryHighlightAutoMode\[cat\]/);
 assert.match(modal, /categoryHighlightAutoMode \? \{ categoryHighlightAutoMode \}/);
 assert.match(tab, /ADVANCED_HIGHLIGHT_ENABLED && canManageStructure && onSaveDirectHighlightShapes/);
