@@ -12,6 +12,12 @@ try{
   await picker.locator('option:not([disabled])').filter({hasText:/^Khung mẫu mới$/}).waitFor({state:'attached'});
   await picker.selectOption({label:'Khung mẫu mới'});
   const stage=picker.locator('xpath=ancestor::*[@data-hnl-room-subitem-card]');
+  const hiddenLabel=await picker.evaluate(el=>{const l=el.labels?.[0],r=l?.getBoundingClientRect();return {text:l?.textContent?.trim(),position:l?getComputedStyle(l).position:null,width:r?.width,height:r?.height,margin:getComputedStyle(el).marginTop};});
+  assert.equal(hiddenLabel.text,'Hạng mục con','Accessible label remains associated');
+  assert.equal(hiddenLabel.position,'absolute','Label does not occupy a visible row');
+  assert.ok(hiddenLabel.width<=1&&hiddenLabel.height<=1,'Label is visually hidden');
+  assert.equal(hiddenLabel.margin,'0px','No empty margin above dropdown');
+  console.log('PASS compact child selector without redundant visible label '+width+'px');
   const team=stage.locator('[data-hnl-room-team-contact-row] select');
   const contact=stage.getByRole('button',{name:'Liên hệ',exact:true});
   await contact.waitFor();
