@@ -166,6 +166,11 @@ try{
    await preview().getByRole('alert').filter({hasText:'Có đơn giá đã lưu vượt giới hạn'}).waitFor({state:'hidden'});
    pass('Valid price calculates actual gross',(await firstDetail().locator('[data-hnl-payment-preview-col="G"]').innerText()).trim(),'348');
    await page.reload();await reopen();await period().fill('2026-12-15');
+   // The payment grid mounts while rate loading / selected-period sync is still
+   // in progress. Require persisted cloud value and wait for actual UI hydration.
+   pass('Corrected value remains in cloud after reload',(await cloudCells()).find(r=>r.cellKey===beforePrice.cellKey&&r.period==='2026-12-15')?.value,29);
+   await preview().getByText('Đang tải đơn giá hiện hành…',{exact:true}).waitFor({state:'hidden',timeout:30000});
+   for(let i=0;i<150&&(await cell(item(),'F').innerText()).trim()!=='29';i++)await wait(100);
    pass('Exact corrected price retained after reload',(await cell(item(),'F').innerText()).trim(),'29');
    const correctedDownload=page.waitForEvent('download',{timeout:60000});
    await page.locator('[data-hnl-team-statistics-excel]').click();

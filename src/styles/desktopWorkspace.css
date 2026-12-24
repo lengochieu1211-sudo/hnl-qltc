@@ -432,6 +432,13 @@ html[data-hnl-theme="dark"] .hnl-pc-classic-return{background:#0f172a;color:#e2e
     outline: 2px solid var(--hnl-v3-accent); outline-offset: 1px;
   }
   html[data-hnl-pc-workspace="modern"] [data-hnl-pc-v3-form] button:not([disabled]) { min-height: 36px; }
+  /* Text action occupies the shared 24px label row; not a standalone form button. */
+  html[data-hnl-pc-workspace="modern"] [data-hnl-pc-v3-form="volume"] button[data-hnl-volume-due-clear] {
+    min-height: 24px;
+    height: 24px;
+    padding-block: 0;
+  }
+
 
   /* Project, Security, System, Notification, AI and Chat inner surfaces share consistent density. */
   html[data-hnl-pc-workspace="modern"] [data-hnl-pc-v3-center] :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {

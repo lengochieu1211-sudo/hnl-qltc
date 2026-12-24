@@ -528,6 +528,49 @@ html[data-hnl-theme="dark"] .hnl-crew-report-table tfoot td {
   }
 }
 
+/* Windows EXE toolbar occupies a native top inset: dim the entire web
+ * viewport, but reserve exactly the same inner content space as before.
+ * The injected native rule is appended after this stylesheet and is important.
+ * Limit the override to the shared safe modal shell and dedicated backdrops,
+ * not fixed navigation, fullscreen viewers, or arbitrary fixed elements. */
+html[data-hnl-native-rail-toolbar="true"] body .hnl-ios-safe-modal.fixed:is(.inset-0,.inset-y-0):not([role="dialog"][aria-modal="true"]) {
+  box-sizing: border-box;
+  top: 0 !important;
+  max-height: 100dvh !important;
+  padding-top: calc(var(--hnl-native-rail-top, 0px) + var(--hnl-native-modal-top-pad, 0px)) !important;
+}
+html[data-hnl-native-rail-toolbar="true"] body .hnl-ios-safe-modal:is(.p-2,.py-2) {
+  --hnl-native-modal-top-pad: .5rem;
+}
+html[data-hnl-native-rail-toolbar="true"] body .hnl-ios-safe-modal.p-3 {
+  --hnl-native-modal-top-pad: .75rem;
+}
+html[data-hnl-native-rail-toolbar="true"] body .hnl-ios-safe-modal.p-4 {
+  --hnl-native-modal-top-pad: 1rem;
+}
+@media (min-width: 640px) {
+  html[data-hnl-native-rail-toolbar="true"] body .hnl-ios-safe-modal[class~="sm:p-4"] {
+    --hnl-native-modal-top-pad: 1rem;
+  }
+}
+/* The modal body must also fit the reduced contents area at small EXE sizes. */
+html[data-hnl-native-rail-toolbar="true"] body .hnl-ios-safe-modal.fixed:not([role="dialog"][aria-modal="true"]) > .hnl-ios-safe-dialog {
+  min-height: 0;
+  max-height: min(100dvh - 1rem, 100dvh - var(--hnl-native-rail-top, 0px) - 2 * var(--hnl-native-modal-top-pad, 0px));
+}
+@media (min-width: 640px) {
+  html[data-hnl-native-rail-toolbar="true"] body .hnl-ios-safe-modal.fixed:not([role="dialog"][aria-modal="true"]) > .hnl-ios-safe-dialog {
+    max-height: min(100dvh - 2rem, 100dvh - var(--hnl-native-rail-top, 0px) - 2 * var(--hnl-native-modal-top-pad, 0px));
+  }
+}
+html[data-hnl-native-rail-toolbar="true"] body .hnl-ios-safe-modal[data-hnl-pc-v32-window="material-norm"] > .hnl-ios-safe-dialog {
+  max-height: min(92vh, 100dvh - var(--hnl-native-rail-top, 0px) - 2 * var(--hnl-native-modal-top-pad, 0px));
+}
+html[data-hnl-native-rail-toolbar="true"] body [data-hnl-settings-sheet-backdrop].fixed.inset-0 {
+  top: 0 !important;
+  max-height: 100dvh !important;
+}
+
 /* PR374: mobile map display panel is viewport-contained on Android and iOS.
  * Desktop keeps the existing anchored popover. No changes to canvas transforms.
  */

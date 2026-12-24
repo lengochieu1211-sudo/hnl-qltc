@@ -2577,7 +2577,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
 
                             {useCatalogDropdown&&catalogParentId?
                               <div className="min-w-0 xl:col-start-1 xl:row-start-2 xl:grid xl:grid-cols-[6.25rem_minmax(0,1fr)] xl:items-center xl:gap-x-1.5 xl:pl-2" data-hnl-room-catalog-chooser="true">
-                                <label htmlFor={`${childNameInputPrefix}-${item.id}`} className="sr-only">Hạng mục con</label>
+                                <label htmlFor={`${childNameInputPrefix}-${item.id}`} className="sr-only xl:not-sr-only xl:col-start-1 xl:row-start-1 xl:text-[10.5px] xl:font-bold xl:text-slate-600 xl:whitespace-nowrap">Hạng mục con:</label>
                                 <select id={`${childNameInputPrefix}-${item.id}`} aria-label="Chọn hạng mục con trong danh mục"
                                   data-hnl-room-catalog-choice="true" className={`block w-full min-w-0 xl:col-start-2 xl:row-start-1 ${roomStageSelectClass}`}
                                   disabled={catalogOffline||quantityLocked||item.status==='Đã hoàn thành'||item.inspectionStatus==='Đạt nghiệm thu'}

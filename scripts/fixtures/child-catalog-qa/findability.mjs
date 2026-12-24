@@ -65,8 +65,12 @@ try {
     assert.equal(quickStyles.length,4);assert.ok(quickStyles.every(s=>JSON.stringify(s)===JSON.stringify(quickStyles[0])),'All quick dates use matching style');
     await due.getByRole('button',{name:'+3 ngày',exact:true}).click();
     assert.ok(await due.locator('input').inputValue(),'Quick date changes the form draft');
+    const afterPick=await due.locator('input').boundingBox(), afterPrice=await price.locator('input').boundingBox();
+    if(w>=1024)assert.ok(Math.abs(afterPick.y-afterPrice.y)<=2&&Math.abs(afterPick.height-afterPrice.height)<=1,'Selected date must stay aligned');
     await due.getByRole('button',{name:'✕ Xóa hạn',exact:true}).click();
     assert.equal(await due.locator('input').inputValue(),'','Clear date works');
+    const afterClear=await due.locator('input').boundingBox(), clearedPrice=await price.locator('input').boundingBox();
+    if(w>=1024)assert.ok(Math.abs(afterClear.y-clearedPrice.y)<=2,'Cleared date must stay aligned');
     console.log('PASS compact form date and child launcher '+w+'px');
     await page.screenshot({path:'.catalog-ui-output/PARENT-EDIT-NAME-ACTION-'+w+'.png'});
    }

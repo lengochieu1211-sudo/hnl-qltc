@@ -44,6 +44,35 @@ try{
   await ctx.route('**/*',r=>/^http:\/\/127\.0\.0\.1:(4814|4815)\//.test(r.request().url())?r.continue():r.abort());
   const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   if(width>=1024){
+   // Same actual form as the user screenshot, with native CSS appended last.
+   await page.goto('http://127.0.0.1:4815/.catalog-ui-test/?layout=1&role=ADMIN');
+   await page.evaluate(()=>document.documentElement.dataset.hnlPcWorkspace='modern');
+   await applyNative(page,inset);
+   await page.getByRole('button',{name:'Sửa hạng mục khối lượng Mẫu nhóm khung'}).click();
+   const form=page.locator('[data-hnl-pc-v3-form="volume"]');
+   await form.waitFor({state:'visible'});
+   const root=form.locator('xpath=ancestor::*[contains(concat(" ",normalize-space(@class)," ")," hnl-ios-safe-modal ")][1]');
+   const geom=await root.evaluate(el=>{
+    const r=el.getBoundingClientRect(),content=el.firstElementChild.getBoundingClientRect(),c=getComputedStyle(el);
+    const hit=document.elementFromPoint(Math.min(innerWidth-2,r.left+10),1);
+    return {top:r.top,bottom:r.bottom,pad:parseFloat(c.paddingTop),bg:c.backgroundColor,contentTop:content.top,contentBottom:content.bottom,hit:hit===el||el.contains(hit)};
+   });
+   assert(geom.top<=1&&geom.bottom>=height-1&&geom.hit&&geom.bg!=='rgba(0, 0, 0, 0)', 'native modal backdrop gap '+JSON.stringify(geom));
+   assert(geom.pad>=inset&&geom.contentTop>=inset-1&&geom.contentBottom<=height+1,'native controls/content clipped '+JSON.stringify(geom));
+   const due=form.locator('[data-hnl-volume-due-date]'),price=form.locator('[data-hnl-volume-unit-price]');
+   const aligned=async phase=>{
+    const d=await due.locator('input').boundingBox(),p=await price.locator('input').boundingBox();
+    assert(d&&p&&Math.abs(d.y-p.y)<=2&&Math.abs(d.height-p.height)<=1,phase+' misaligned '+JSON.stringify({d,p}));
+   };
+   await aligned('modern initial');
+   await due.getByRole('button',{name:'+3 ngày',exact:true}).click();
+   await aligned('modern selected');
+   const clear=due.getByRole('button',{name:'✕ Xóa hạn',exact:true});
+   const clearHeight=await clear.evaluate(el=>el.getBoundingClientRect().height);
+   assert(clearHeight<=25,'Clear date expanded label '+clearHeight);
+   await page.screenshot({path:dir+'/NATIVE-SHEET-'+width+'-'+dpr+'-volume-date-selected.png'});
+   await clear.click();await aligned('modern cleared');
+   console.log('PASS native full backdrop and stable modern date alignment '+width+' '+JSON.stringify(geom));
    await page.goto('http://127.0.0.1:4815/.catalog-ui-test/?child-progress&role=ADMIN');
    await applyNative(page,inset);
    const entry=page.locator('[data-hnl-child-catalog-entry="PARENT"]');await entry.scrollIntoViewIfNeeded();
@@ -71,6 +100,9 @@ try{
    await trigger.scrollIntoViewIfNeeded();await trigger.click({trial:true});const y=await page.evaluate(()=>scrollY);
    await trigger.click();const sheet=page.getByRole('dialog',{name:key,exact:true});
    await check(sheet,height,inset,width+'-'+dpr+'-'+key,key!=='native-standard-sheet');
+   const cover=page.locator('[data-hnl-settings-sheet-backdrop="'+key+'"]');
+   const backdrop=await cover.boundingBox();
+   assert(backdrop&&backdrop.y<=1&&backdrop.height>=height-1,'Settings backdrop must cover whole viewport');
    await sheet.getByRole('button',{name:'Đóng '+key}).click();await sheet.waitFor({state:'hidden'});
    await page.waitForFunction(key=>document.activeElement?.getAttribute('data-hnl-settings-sheet-trigger')===key,key);
    assert(Math.abs((await page.evaluate(()=>scrollY))-y)<=2,'settings close maintains scroll');

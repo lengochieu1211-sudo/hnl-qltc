@@ -1869,7 +1869,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
 
               {hasFinancialAccess && (
                 <div data-hnl-volume-unit-price="true" className="lg:col-span-3 min-w-0">
-                  <label className="text-slate-700 font-bold mb-1 flex items-center justify-between">
+                  <label className="h-6 text-slate-700 font-bold mb-1 flex items-center justify-between">
                     <span>Đơn giá VNĐ / {unit}</span>
                     {liveUnitPriceCalc !== null && (
                       <span className="text-indigo-600 bg-indigo-50 px-1 py-0.5 rounded text-[9px] font-extrabold animate-pulse" title="Kết quả tính toán">
@@ -1897,13 +1897,14 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
 
               {/* Ngày Hạn Định (DueDate) */}
               <div data-hnl-volume-due-date="true" className={`min-w-0 ${hasFinancialAccess ? 'lg:col-span-3' : 'lg:col-span-6'}`}>
-                <div className="mb-1 flex items-center justify-between gap-2">
+                <div className="h-6 mb-1 flex items-center justify-between gap-2">
                   <label htmlFor="hnl-volume-due-date" className="text-slate-700 font-bold">Hạn hoàn thành</label>
                   {dueDate && (
                     <button
                       type="button"
                       onClick={() => setDueDate('')}
-                      className="text-[11px] text-rose-600 hover:underline font-bold cursor-pointer"
+                      data-hnl-volume-due-clear="true"
+                      className="h-6 min-h-0 shrink-0 text-[11px] text-rose-600 hover:underline font-bold cursor-pointer"
                     >
                       ✕ Xóa hạn
                     </button>

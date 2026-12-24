@@ -13,11 +13,16 @@ try{
   await picker.selectOption({label:'Khung mẫu mới'});
   const stage=picker.locator('xpath=ancestor::*[@data-hnl-room-subitem-card]');
   const hiddenLabel=await picker.evaluate(el=>{const l=el.labels?.[0],r=l?.getBoundingClientRect();return {text:l?.textContent?.trim(),position:l?getComputedStyle(l).position:null,width:r?.width,height:r?.height,margin:getComputedStyle(el).marginTop};});
-  assert.equal(hiddenLabel.text,'Hạng mục con','Accessible label remains associated');
-  assert.equal(hiddenLabel.position,'absolute','Label does not occupy a visible row');
-  assert.ok(hiddenLabel.width<=1&&hiddenLabel.height<=1,'Label is visually hidden');
+  assert.equal(hiddenLabel.text,'Hạng mục con:','Accessible label remains associated');
+  if(!touch&&width>=1280){
+    assert.notEqual(hiddenLabel.position,'absolute','Wide PC label fills existing empty column, without adding a row');
+    assert.ok(hiddenLabel.width>40&&hiddenLabel.height>8,'PC child label visible');
+  }else{
+    assert.equal(hiddenLabel.position,'absolute','Narrow/touch label does not occupy a visible row');
+    assert.ok(hiddenLabel.width<=1&&hiddenLabel.height<=1,'Narrow/touch label remains visually hidden');
+  }
   assert.equal(hiddenLabel.margin,'0px','No empty margin above dropdown');
-  console.log('PASS compact child selector without redundant visible label '+width+'px');
+  console.log('PASS responsive child selector label (visible only at wide PC grid) '+width+'px');
   const team=stage.locator('[data-hnl-room-team-contact-row] select');
   const contact=stage.getByRole('button',{name:'Liên hệ',exact:true});
   await contact.waitFor();
@@ -59,6 +64,9 @@ try{
   if(!touch&&width>=1280){
     const nameBounds=await picker.boundingBox(),teamBounds=await team.boundingBox();
     assert.ok(nameBounds&&teamBounds&&Math.abs(nameBounds.x-before.input.x)<=2&&Math.abs(teamBounds.x-before.input.x)<=2,'Child name, quantity and team inputs vertically aligned');
+    const label=await picker.evaluate(el=>{const l=el.labels[0],r=l.getBoundingClientRect(),c=getComputedStyle(l);return {x:r.x,y:r.y,width:r.width,height:r.height,font:c.fontSize};});
+    assert.ok(label.x+label.width<=nameBounds.x+1&&Math.abs(cy({y:label.y,h:label.height})-(nameBounds.y+nameBounds.height/2))<=2,'PC name label stays in the blank left column');
+    assert.ok(Math.abs(label.x-qtyLabelBounds.x)<=2,'PC child label aligns with quantity label');
   }
   console.log('PASS same main/child input height, aligned labels and red trash '+width+'px '+JSON.stringify({main:mainBounds.height,child:before.input.h}));
   if(touch){
