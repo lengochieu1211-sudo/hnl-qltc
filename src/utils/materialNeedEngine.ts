@@ -4,7 +4,7 @@ import { materialChildSelection } from './materialChildSelection';
 import { buildMaterialAliasMap, getMaterialIdentityKey, normalizeMaterialNameKey, resolveNormMaterialId } from './inventoryUtils';
 import { naturalCompare } from './sortUtils';
 import {
-  canonicalNormCategoryIds, buildTeamResolver, resolveTeamId, resolveStageTeamId, isProjectConsumptionOut,
+  isActiveRecord, canonicalNormCategoryIds, buildTeamResolver, resolveTeamId, resolveStageTeamId, isProjectConsumptionOut,
   canonicalWorkCategoryId as canonicalWorkCategoryIdShared,
   getCanonicalRoomCategoryEntries,
   resolveAuthoritativeWorkVolumeRef,
@@ -581,7 +581,12 @@ export function computeMaterialNeeds(params: {
     // A voucher with a known active room outside the requested room filter
     // cannot affect this scope, even when its other provenance is inconsistent.
     if (scopedRoomIds.length > 0 && tx.sourceRoomId && !scopedRoomIds.includes(tx.sourceRoomId)
-      && rooms.some(room => room.id === tx.sourceRoomId)) return;
+      && rooms.some(room => room.id === tx.sourceRoomId && isActiveRecord(room))) return;
+    // A proven active source room determines the physical floor, even if the
+    // voucher claims a contradictory floor. Preserve project/actual-floor
+    // warnings, and keep global stock accounting unchanged.
+    const knownRoom = tx.sourceRoomId ? rooms.find(room => room.id === tx.sourceRoomId && isActiveRecord(room)) : undefined;
+    if (scopedFloorIds.length && knownRoom?.floorId && !scopedFloorIds.includes(knownRoom.floorId)) return;
 
     let key = canonicalKey(tx.materialId, tx.materialName, tx.unit);
     if (!tx.materialId) {
@@ -610,6 +615,11 @@ export function computeMaterialNeeds(params: {
     const categoryAmbiguousButMaterialAllocatable =
       (provenance.state === 'ambiguous' && provenance.ambiguityAt === 'workCategory')
       || (provenance.state === 'resolved' && !provenance.workCategoryId);
+    if (provenance.state === 'resolved') {
+      if (scopedFloorIds.length && provenance.floorId && !scopedFloorIds.includes(provenance.floorId)) return;
+      if (hasWorkCategoryScope && provenance.workCategoryId && !scopedWorkCategoryIds.includes(provenance.workCategoryId)) return;
+      if (hasTeamScope && provenance.teamId && !scopedTeamIds.includes(provenance.teamId)) return;
+    }
     if (provenance.state !== 'resolved' && !categoryAmbiguousButMaterialAllocatable) {
       unallocated.set(key, (unallocated.get(key) || 0) + qty);
       warnings.push({

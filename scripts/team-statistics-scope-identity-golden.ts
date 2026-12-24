@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import {calculateTeamStatistics} from '../src/utils/teamUtils';
+import {computeMaterialNeeds} from '../src/utils/materialNeedEngine';
+import {exportTeamStatisticsToExcel} from '../src/utils/excelExport';
+const work={id:'P',title:'Trần',unit:'m²',planned:100} as any;
+const a={id:'A',name:'Đội A',leader:'Hiếu'} as any,b={id:'B',name:'Đội B',leader:'Hiếu'} as any;
+const stage={id:'K',childCatalogId:'CH-K',teamId:'A',name:'Khung',category:'Trần',workCategoryId:'P',workVolume:100,volumeUnit:'m²',status:'Đã hoàn thành',inspectionStatus:'Đạt nghiệm thu'} as any;
+const room={id:'R',floorId:'F',floorName:'Tầng 1',roomName:'Căn thử',workCategoryId:'P',workCategory:'Trần',workVolume:100,volumeUnit:'m²',categoryVolumes:{P:100},categoryVolumeUnits:{P:'m²'},subItems:[stage],teamId:'A',inspectionStatus:'Chưa nghiệm thu'} as any;
+const other={...room,id:'R2',floorId:'F2'};
+const otherCategory={...other,workCategoryId:'P2',categoryVolumes:{P2:100},categoryVolumeUnits:{P2:'m²'},subItems:[{...stage,workCategoryId:'P2'}]};
+const norm={id:'N1',materialId:'M1',materialName:'Tấm',category:'Tấm',unit:'Tấm',quotaQuantity:100,workCategoryId:'P',workCategoryIds:['P'],unitNormPerM2:1,normBasisUnit:'m²'} as any;
+const tx={id:'OUT',type:'out',materialId:'M1',materialName:'Tấm',unit:'Tấm',quantity:20,sourceRoomId:'R',sourceFloorId:'F',sourceWorkCategoryId:'P',sourceNormId:'N1',sourceTeamId:'A',issuePurpose:'project-work'} as any;
+const inv={...tx,id:'IN',type:'in',quantity:100};
+const malformed={...tx,id:'BAD',sourceRoomId:'R2',sourceFloorId:'F',quantity:50};
+const base={rooms:[room,other],materialNorms:[norm],inventory:[inv,tx,malformed],workVolumes:[work],teams:[a,b]};
+const quantities=(scope:any)=>{const result=computeMaterialNeeds({...base,scope});return [result.lines[0].rawAlreadyIssued,result.lines[0].rawUnallocatedIssued,result.lines[0].rawStockQty,result.failClosed]};
+assert.deepEqual(quantities({floorId:'F',teamId:'A',workCategoryId:'P'}),[20,0,30,false]);
+assert.deepEqual(quantities({floorId:'F2'}),[0,50,30,true]);
+assert.deepEqual(quantities({}),[20,50,30,true]);
+console.log('PASS proven actual-floor scope, true-floor/project warning, physical stock');
+const stats=(rooms:any[],extra:Record<string,any>={})=>calculateTeamStatistics({teams:[a,b],roomProgressList:rooms,workVolumes:[work,{...work,id:'P2'}],crewRecords:[],defects:[],...extra});
+const s=stats([room,otherCategory]).A;
+assert.equal(Object.keys(s.floorGroupMap).length,2);
+assert.deepEqual(Object.values(s.floorGroupMap).map(f=>[f.floorId,f.floorName,f.totalVol]),[['F','Tầng 1',100],['F2','Tầng 1',100]]);
+assert.deepEqual(s.categoryBreakdown.map(c=>[c.workCategoryId,c.assignedVol]),[['P',100],['P2',100]]);
+assert.equal(s.totalTeamVol,200);
+console.log('PASS equal labels preserve floor/category identities and total');
+const board={...stage,id:'B1',teamId:'B',name:'Tấm'};
+const clean={...room,subItems:[stage,board]};
+const cleanStats=stats([clean]);
+assert.equal(cleanStats.A.totalTeamVol,50);assert.equal(cleanStats.B.totalTeamVol,50);
+assert.equal(cleanStats.A.teamSubItemDetails?.length,1);assert.equal(cleanStats.B.teamSubItemDetails?.length,1);
+const dirty={...room,subItems:[stage,stage,board]};
+const bad=stats([dirty,otherCategory]);
+assert.equal(bad.A.totalTeamVol,100);assert.equal(bad.B.totalTeamVol,0);
+assert.equal(bad.A.teamSubItemDetails?.length,1);assert.equal(bad.B.teamSubItemDetails?.length,1); // unaffected physical stage remains inspectable
+assert.equal(bad.A.integrityWarnings.length,1);assert.equal(bad.B.integrityWarnings.length,1);
+assert.equal(bad.A.completedRoomsCount,1);assert.equal(bad.B.completedRoomsCount,0);
+assert.throws(()=>exportTeamStatisticsToExcel({teams:[a,b],roomProgressList:[dirty],workVolumes:[work],defects:[],crewRecords:[],projectName:'Test'} as any),/Chưa thể xuất thống kê/);
+assert.equal(dirty.subItems.length,3);
+console.log('PASS duplicate quarantine, unaffected room retained, both team payment exports fail closed, no data mutation');
+const defects=[{id:'D1',assignedTo:'Hiếu'},{id:'D2',assignedTo:'Hiếu',teamId:'A'},{id:'D3',assignedTo:'Đội B'}] as any;
+const logs=[{id:'L1',teamName:'Hiếu'},{id:'L2',teamName:'Hiếu',teamId:'A'},{id:'L3',teamName:'Đội B'}].map(l=>({...l,date:'2026-12-24',workerCount:2})) as any;
+const listStats=stats([room],{defects,crewRecords:logs});
+assert.deepEqual(listStats.A.teamDefects.map(d=>d.id),['D2']);assert.deepEqual(listStats.B.teamDefects.map(d=>d.id),['D3']);
+assert.deepEqual(listStats.A.teamLogs.map(l=>l.id),['L2']);assert.deepEqual(listStats.B.teamLogs.map(l=>l.id),['L3']);
+assert.equal(listStats.A.completedRoomsCount,1);
+console.log('PASS canonical defect/log modal lists and completion even with shared legacy leader');
+import * as XLSX from 'xlsx';
+let downloaded:Blob|undefined;
+const originalCreate=URL.createObjectURL,originalRevoke=URL.revokeObjectURL;
+const originalDocument=Object.getOwnPropertyDescriptor(globalThis,'document');
+try {
+ URL.createObjectURL=((blob:Blob)=>{downloaded=blob;return 'blob:test-team-scope';}) as typeof URL.createObjectURL;
+ URL.revokeObjectURL=()=>{};
+ Object.defineProperty(globalThis,'document',{configurable:true,value:{createElement:()=>({click(){},remove(){}}),body:{appendChild(){}}}});
+ const args={teams:[a,b],roomProgressList:[room,otherCategory],workVolumes:[work,{...work,id:'P2'}],defects,crewRecords:logs,projectName:'QA',floorPlans:[],inventory:[],materialNorms:[]};
+ for(const selectedTeamName of ['Đội A',undefined]){
+  downloaded=undefined;
+  await exportTeamStatisticsToExcel({...args,selectedTeamName} as any);
+  assert.ok(downloaded);
+  const book=XLSX.read(await (downloaded as Blob).arrayBuffer(),{type:'array',cellStyles:true});
+  const floorSheet=book.Sheets[book.SheetNames[1]];
+  const rows=XLSX.utils.sheet_to_json<Record<string,unknown>>(floorSheet);
+  assert.deepEqual(rows.map(r=>[r.__floorId,r.__workCategoryId,r['Tầng'],r['Hạng Mục'],r['KL Phụ Trách']]),[['F','P','Tầng 1','Trần',100],['F2','P2','Tầng 1','Trần',100]]);
+  assert.ok(floorSheet['!cols']?.filter(c=>c.hidden).length!>=2);
+  const defectRows=XLSX.utils.sheet_to_json<Record<string,unknown>>(book.Sheets[book.SheetNames[3]]);
+  assert.ok(!defectRows.some(row=>row.__defectId==='D1'));
+  assert.equal(defectRows.filter(row=>row.__defectId==='D2').length,1);
+ }
+}finally{
+ URL.createObjectURL=originalCreate;URL.revokeObjectURL=originalRevoke;
+ if(originalDocument)Object.defineProperty(globalThis,'document',originalDocument);else Reflect.deleteProperty(globalThis,'document');
+}
+console.log('PASS real single/multi-team XLSX readback: distinct floor and category IDs, hidden identity columns, ambiguous Defect omitted');

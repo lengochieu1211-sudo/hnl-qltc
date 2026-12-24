@@ -822,7 +822,7 @@ assert.ok(!crew.includes('data-hnl-open-team-crew-history="true"') &&
   crew.includes('Xem nhật ký →'),
   'Team log history must open the selected record directly without a redundant first-record shortcut');
 assert.ok(crew.includes('existing.teamId && existing.teamId !== team.id') &&
-  crew.includes('isTeamMatch(existing.teamName, team, existing.teamId)') &&
+  crew.includes('resolveTeamId(existing.teamId,existing.teamName,canonicalTeamResolver) !== team.id') &&
   crew.includes('item.dataset.crewRecordId === crewLogDrilldown.recordId'),
   'Team log navigation must guard record identity and prevent wrong-team/source navigation');
 assert.ok(crew.includes('setSelectedDate(existing.date)') &&
@@ -837,7 +837,8 @@ assert.ok(crew.includes('data-hnl-crew-log-return="true"') &&
   crew.includes('setSelectedTeamForDetail(team)'),
   'Back must restore the previous date, subtab and same-team log detail');
 assert.ok(crew.includes('visibleDayRecords') &&
-  crew.includes('record.teamId === drilledTeam.id') &&
+  crew.includes('resolveTeamId(record.teamId,record.teamName,canonicalTeamResolver) === drilledTeam.id') &&
+  crew.includes('buildTeamResolver(teams)') &&
   crew.includes('canDelete && !crewLogDrilldown') &&
   crew.includes('useEffect(() => { setCrewLogDrilldown(null); }, [projectId]);'),
   'Drilldown must be project-scoped, team-filtered and hide bulk delete actions');

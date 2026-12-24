@@ -170,7 +170,7 @@ function currentTeamProgress(runtime: HnlAiToolRuntime, team: TeamInfo): AiToolR
   const activeDefects = runtime.snapshot.defects.filter((item) => item.deletedAt === undefined || item.deletedAt === null);
   const activeFloors = runtime.snapshot.floors.filter((item) => item.deletedAt === undefined || item.deletedAt === null);
   const stats = calculateTeamStatistics({
-    teams: [team],
+    teams: [...runtime.snapshot.teams],
     roomProgressList: [...activeRooms],
     defects: [...activeDefects],
     crewRecords: [],
@@ -216,7 +216,7 @@ function currentTeamProgress(runtime: HnlAiToolRuntime, team: TeamInfo): AiToolR
   });
 
   return {
-    status: 'ok',
+    status: stats?.integrityWarnings.length ? 'partial' : 'ok',
     data,
     facts,
     evidence: [
@@ -233,7 +233,7 @@ function currentTeamProgress(runtime: HnlAiToolRuntime, team: TeamInfo): AiToolR
       permissionRole: runtime.context.role,
       dataVersion: 'hnl-ai-tools-v1',
     },
-    warnings: [],
+    warnings: stats?.integrityWarnings || [],
     assumptions: [
       'Đây là snapshot tiến độ hiện tại, không phải khối lượng phát sinh theo từng ngày trong quá khứ.',
       'Không expose totalTeamVol legacy vì có thể trộn nhiều đơn vị; chỉ expose volumeByUnit.',

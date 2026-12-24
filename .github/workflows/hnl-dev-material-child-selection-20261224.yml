@@ -1,4 +1,4 @@
-name: "HNL QLTC DEV only | deep linkage and photo preview alignment (Hosting only)"
+name: "HNL QLTC DEV only | team statistics scoped identity hardening (Hosting only)"
 on:
   push:
     branches: [dev]
@@ -15,7 +15,7 @@ jobs:
   dev-child-catalog-release:
     runs-on: ubuntu-24.04
     timeout-minutes: 85
-    if: github.event.before == 'ded56d6d7c6a8e45cc628fd31e57d043cc840869'
+    if: github.event.before == 'a0d39d61af45603a6247ebafbc4eb550a60d069f'
     env:
       VITE_APP_ENV: DEV
       VITE_RUNTIME_BACKEND: firebase-only
@@ -45,27 +45,26 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          parent=ded56d6d7c6a8e45cc628fd31e57d043cc840869
-          live_base=ded56d6d7c6a8e45cc628fd31e57d043cc840869
+          parent=a0d39d61af45603a6247ebafbc4eb550a60d069f
+          live_base=a0d39d61af45603a6247ebafbc4eb550a60d069f
           test "$GITHUB_REPOSITORY" = lengochieu1211-sudo/hnl-qltc
           test "$GITHUB_EVENT_NAME" = push
           test "$GITHUB_REF" = refs/heads/dev
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(jq -r .before "$GITHUB_EVENT_PATH")" = "$parent"
           test "$(git rev-parse HEAD^1)" = "$parent"
-          test "$(git rev-parse HEAD^1^{tree})" = 78bac891dc1c32c42b26d30ab01599424e58f4c9
+          test "$(git rev-parse HEAD^1^{tree})" = c245d21ffe2a70e03b50d286d4a4258d754f0d06
           test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$GITHUB_SHA"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = 363543076feebbfd8376d44a107717200bdb384b
           git diff --name-only "$live_base" HEAD | LC_ALL=C sort > "$RUNNER_TEMP/actual-catalog-paths"
           cat <<'PATHS' | LC_ALL=C sort > "$RUNNER_TEMP/expected-catalog-paths"
           .github/scripts/hnl-dev-material-child-selection-state.mjs
           .github/workflows/hnl-dev-material-child-selection-20261224.yml
-          scripts/deep-linkage-followup-golden.ts
-          scripts/project-photo-library-browser.mjs
-          scripts/warehouse-ledger-reconcile-golden.ts
-          src/components/ProjectPhotoLibrary.tsx
-          src/utils/inventoryUtils.ts
-          src/utils/linkageIntegrity.ts
+          scripts/team-statistics-scope-identity-golden.ts
+          scripts/ui-return-and-palette-golden.mjs
+          src/ai/tools/toolRegistry.ts
+          src/components/CrewTabBase.tsx
+          src/utils/excelExport.ts
           src/utils/materialNeedEngine.ts
           src/utils/teamUtils.ts
           PATHS
@@ -122,6 +121,7 @@ jobs:
           node --import tsx scripts/material-parent-allocation-golden.ts
           node --import tsx scripts/material-child-selection-golden.ts
           node --import tsx scripts/deep-linkage-followup-golden.ts
+          node --import tsx scripts/team-statistics-scope-identity-golden.ts
           node scripts/linkage-calculation-source-golden.mjs
           node --import tsx scripts/json-project-scope-audit-golden.ts
           node scripts/project-manager-json-authority-golden.mjs

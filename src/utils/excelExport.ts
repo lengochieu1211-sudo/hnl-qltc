@@ -1225,6 +1225,9 @@ export function exportTeamStatisticsToExcel(params: {
     workVolumes: params.workVolumes || []
   });
 
+  const integrityWarnings=activeTeams.flatMap(team=>teamStatsMap[team.id]?.integrityWarnings||[]);
+  if(integrityWarnings.length) throw new Error("Chưa thể xuất thống kê: "+integrityWarnings.join("\n"));
+
   // If a single team is selected ("Xuất Excel Đội Này"), export detailed operational sheets
   if (params.selectedTeamName && activeTeams.length === 1) {
     const team = activeTeams[0];
@@ -1266,11 +1269,13 @@ export function exportTeamStatisticsToExcel(params: {
     // Sheet 2: 02-Khoi luong theo tang
     const floorRows: any[] = [];
     let fIdx = 1;
-    Object.entries(stat.floorGroupMap || {}).forEach(([fName, fg]) => {
+    Object.values(stat.floorGroupMap || {}).forEach((fg) => {
       Object.entries(fg.categoryDetails || {}).forEach(([catName, det]) => {
         floorRows.push({
           'STT': fIdx++,
-          'Tầng': fName,
+          '__floorId': fg.floorId || '',
+          '__workCategoryId': det.workCategoryId || '',
+          'Tầng': fg.floorName,
           'Hạng Mục': det.categoryName || catName,
           'ĐVT': det.unit || 'm²',
           'Số Phòng/Khu Vực': fg.rooms.length,
@@ -1322,7 +1327,7 @@ export function exportTeamStatisticsToExcel(params: {
     XLSX.utils.book_append_sheet(wb, ws3, '03-Chi tiết phòng');
 
     // Sheet 4: 04-Defect
-    const teamDefects = (params.defects || []).filter(d => !d.archivedAt && isTeamMatch(d.assignedTo, team, d.teamId));
+    const teamDefects = stat.teamDefects;
     const defectRows: any[] = teamDefects.map((d, idx) => ({
       'STT': idx + 1,
       '__defectId': d.id,
@@ -1347,7 +1352,7 @@ export function exportTeamStatisticsToExcel(params: {
     XLSX.utils.book_append_sheet(wb, ws4, '04-Defect');
 
     // Sheet 5: 05-Nhat ky quan so
-    const teamLogs = (params.crewRecords || []).filter(l => isTeamMatch(l.teamName, team, l.teamId));
+    const teamLogs = stat.teamLogs;
     const sortedLogs = [...teamLogs].sort((a, b) => a.date.localeCompare(b.date));
     const logRows: any[] = sortedLogs.map((l, idx) => ({
       'STT': idx + 1,
@@ -1465,13 +1470,15 @@ export function exportTeamStatisticsToExcel(params: {
   const floorRows: any[] = [];
   activeTeams.forEach((team) => {
     const stat = teamStatsMap[team.id];
-    Object.entries(stat?.floorGroupMap || {}).forEach(([floorName, floorGroup]) => {
+    Object.values(stat?.floorGroupMap || {}).forEach((floorGroup) => {
       Object.entries(floorGroup.categoryDetails || {}).forEach(([categoryName, detail]) => {
         floorRows.push({
           'STT': floorRows.length + 1,
           '__teamId': team.id,
           'Đội Thi Công': team.name,
-          'Tầng': floorName,
+          '__floorId': floorGroup.floorId || '',
+          '__workCategoryId': detail.workCategoryId || '',
+          'Tầng': floorGroup.floorName,
           'Hạng Mục': detail.categoryName || categoryName,
           'ĐVT': detail.unit || 'm²',
           'Số Phòng/Khu Vực': floorGroup.rooms.length,
@@ -1530,9 +1537,7 @@ export function exportTeamStatisticsToExcel(params: {
   const defectRows: any[] = [];
   activeTeams.forEach((team) => {
     const stat = teamStatsMap[team.id];
-    const teamDefects = (params.defects || []).filter((defect) =>
-      !defect.archivedAt && isTeamMatch(defect.assignedTo, team, defect.teamId)
-    );
+    const teamDefects = stat?.teamDefects || [];
     teamDefects.forEach((defect) => {
       defectRows.push({
         'STT': defectRows.length + 1,
@@ -1572,8 +1577,7 @@ export function exportTeamStatisticsToExcel(params: {
   const logRows: any[] = [];
   activeTeams.forEach((team) => {
     const stat = teamStatsMap[team.id];
-    const teamLogs = (params.crewRecords || [])
-      .filter((record) => isTeamMatch(record.teamName, team, record.teamId))
+    const teamLogs = [...(stat?.teamLogs || [])]
       .sort((a, b) => a.date.localeCompare(b.date));
     teamLogs.forEach((record) => {
       const shifts = getCrewShiftCounts(record);

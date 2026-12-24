@@ -42,7 +42,7 @@ import { CrewRecord, FloorPlan, TeamInfo, RoomProgressItem, DefectItem, CrewFloo
 import { formatDateDDMMYYYY, formatExcelDate, toLocalDateInputValue, addLocalCalendarDaysToDateInput } from '../utils/dateFormatter';
 import { confirmAsync } from '../utils/confirmAsync';
 import { formatDecimal, evaluateMathExpression, useFormatSettings, parseExcelNumber } from '../utils/numberUtils';
-import { isTeamMatch, getTeamCategoriesForRoom, calculateTeamStatistics, isTeamWorkCompletedInRoom, FloorGroupDetail, getSubItemGroupWeight } from '../utils/teamUtils';
+import { isTeamMatch, calculateTeamStatistics, teamCategoryKey, FloorGroupDetail } from '../utils/teamUtils';
 import { SortOrder, applySortOrder, compareDateValues, compareFloorValues, naturalCompare } from '../utils/sortUtils';
 import { PhotoAttachmentPicker } from './PhotoAttachmentPicker';
 import { MathNumberInput } from './MathNumberInput';
@@ -57,7 +57,7 @@ const LazyQuickEditGridModal = React.lazy(() => import('./QuickEditGridModal').t
 const LazyCatalogTemplatePickerModal = React.lazy(() => import('./CatalogTemplatePickerModal').then((m) => ({ default: m.CatalogTemplatePickerModal })));
 import { UserRole, canEditCrewData, canDeleteBusinessData, canDeleteCrewRecord, canManageTeams, canImportData } from '../utils/securityUtils';
 import { findWorsenedTeamNameConflict, normalizeTeamDirectoryName, resolveUniqueTeamByDirectoryName } from '../utils/teamDirectoryIntegrity';
-import { canonicalWorkCategoryId, isActiveRecord, normalizeLinkText, resolveWorkVolumeRef, workVolumeAppliesToFloor } from '../utils/linkageIntegrity';
+import { canonicalWorkCategoryId, isActiveRecord, buildTeamResolver, resolveTeamId, resolveStageTeamId, normalizeLinkText, resolveWorkVolumeRef, workVolumeAppliesToFloor } from '../utils/linkageIntegrity';
 import { buildCrewDailyIdentityResolver, getCrewShiftCounts } from '../utils/crewUtils';
 import { ContactMenu } from './ContactMenu';
 import { ShareEntityMenu } from './ShareEntityMenu';
@@ -702,8 +702,8 @@ export const CrewTab: React.FC<CrewTabProps> = ({
     if (!projectId || !selectedTeamForDetail || selectedTeamForDetail.id !== team.id) return;
     // Reject stale/deleted or foreign-team rows; never navigate by name only.
     const existing = crewRecords.find((item) => item.id === record.id);
-    if (!existing || (existing.teamId && existing.teamId !== team.id)
-      || !isTeamMatch(existing.teamName, team, existing.teamId)) return;
+    if (!existing || !isActiveRecord(existing) || (existing.teamId && existing.teamId !== team.id)
+      || resolveTeamId(existing.teamId,existing.teamName,canonicalTeamResolver) !== team.id) return;
     setCrewLogDrilldown({
       projectId, teamId: team.id, recordId: record.id,
       previousDate: selectedDate, previousSubTab: activeSubTab,
@@ -1270,12 +1270,12 @@ export const CrewTab: React.FC<CrewTabProps> = ({
   const drilledTeam = crewLogDrilldown?.projectId === projectId
     ? teams.find((item) => item.id === crewLogDrilldown.teamId)
     : undefined;
+  const canonicalTeamResolver = useMemo(() => buildTeamResolver(teams), [teams]);
   const visibleDayRecords = useMemo(() => !crewLogDrilldown
     ? filteredRecords
     : drilledTeam
-      ? filteredRecords.filter((record) => (!record.teamId || record.teamId === drilledTeam.id)
-        && isTeamMatch(record.teamName, drilledTeam, record.teamId))
-      : [], [filteredRecords, crewLogDrilldown, drilledTeam]);
+      ? filteredRecords.filter((record) => resolveTeamId(record.teamId,record.teamName,canonicalTeamResolver) === drilledTeam.id)
+      : [], [filteredRecords, crewLogDrilldown, drilledTeam, canonicalTeamResolver]);
 
   const sortedFilteredRecords = useMemo(() => {
     const list = [...visibleDayRecords];
@@ -1298,19 +1298,19 @@ export const CrewTab: React.FC<CrewTabProps> = ({
     const groupIds = new Set<string>();
 
     crewRecords.forEach((record) => {
-      if (!isTeamMatch(record.teamName, team, record.teamId)) return;
+      if (resolveTeamId(record.teamId,record.teamName,canonicalTeamResolver) !== team.id) return;
       getRecordStructureGroupIds(record).forEach((groupId) => groupIds.add(groupId));
     });
     roomProgressList.forEach((room) => {
       if (room.deletedAt !== undefined && room.deletedAt !== null) return;
-      const assigned = isTeamMatch(room.assignedTeam, team, room.teamId)
-        || (room.subItems || []).some((sub) => isTeamMatch(sub.assignedTeam, team, sub.teamId));
+      const assigned = resolveTeamId(room.teamId,room.assignedTeam,canonicalTeamResolver) === team.id
+        || (room.subItems || []).some((sub) => resolveStageTeamId(sub,room,canonicalTeamResolver) === team.id);
       if (!assigned || !room.floorId) return;
       const floor = floorById.get(room.floorId);
       if (floor) groupIds.add(resolveFloorStructureGroupId(floor, normalizedStructureConfig));
     });
     defects.forEach((defect) => {
-      if (defect.archivedAt || !isTeamMatch(defect.assignedTo, team, defect.teamId) || !defect.floorId) return;
+      if (defect.archivedAt || resolveTeamId(defect.teamId,defect.assignedTo,canonicalTeamResolver) !== team.id || !defect.floorId) return;
       const floor = floorById.get(defect.floorId);
       if (floor) groupIds.add(resolveFloorStructureGroupId(floor, normalizedStructureConfig));
     });
@@ -1744,6 +1744,9 @@ export const CrewTab: React.FC<CrewTabProps> = ({
 
   const handleExportTeamStats = async (teamName?: string) => {
     const matchingTeams=teamName ? teams.filter(t=>isTeamMatch(teamName,t)) : [];
+    if(teamName && matchingTeams.length!==1){alert('Tên đội chưa xác định được duy nhất.');return;}
+    const affected = (teamName ? matchingTeams : teams).flatMap(t=>allTeamStatsMap[t.id]?.integrityWarnings || []);
+    if(affected.length){alert('Chưa thể xuất thống kê: '+affected.join('\n'));return;}
     const draftKey=matchingTeams.length===1 ? paymentDraftKey(matchingTeams[0].id) : '';
     if(draftKey&&(!paymentDraftReady||paymentDraftSaving)){alert('Chưa đồng bộ xong thanh toán. Vui lòng thử lại sau.');return;}
     const draft=draftKey ? teamAdvanceDrafts?.get(draftKey) : undefined;
@@ -1763,7 +1766,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
       }
     }
     const currentProjName = projectName || 'Công Trình';
-    exportTeamStatisticsToExcel({
+    try { await exportTeamStatisticsToExcel({
       teams,
       roomProgressList: structureScopedRooms || [],
       defects: structureScopedDefects || [],
@@ -1780,7 +1783,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
       equipmentInventory: inventory,
       equipmentMaster: teamEquipmentMaster,
       materialNorms,
-    });
+    }); } catch(error) { alert(error instanceof Error ? error.message : String(error)); }
   };
 
   const handleExportCrewLogsEdit = async () => {
@@ -2920,9 +2923,9 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                   categoryBreakdown
                 } = stat;
 
-                const teamFloorNames = Array.from(new Set(assignedRooms.map(r => r.floorName || (floorPlans || []).find(f => f.id === r.floorId)?.floorName || 'Mặt bằng')));
+                const teamFloorNames = (Object.values(stat.floorGroupMap) as FloorGroupDetail[]).map(f=>f.floorName);
                 const teamStructureGroupNames = getTeamStructureGroupNames(team);
-                const teamWorkCategories = categoryBreakdown.map(cb => cb.categoryName);
+                const teamWorkCategories = categoryBreakdown;
 
                 return (
                   <div 
@@ -3002,7 +3005,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                           {categoryBreakdown && categoryBreakdown.length > 0 ? (
                             <div className="w-full min-w-0 text-[10px] text-indigo-950 bg-indigo-100/50 px-2 py-1 rounded font-extrabold flex flex-col gap-1 mt-1 text-left">
                               {categoryBreakdown.map(cb => (
-                                <div key={cb.categoryName} className="break-words">
+                                <div key={teamCategoryKey(cb)} className="break-words">
                                   {cb.categoryName}: {formatDecimal(cb.assignedVol)} {cb.unit}
                                 </div>
                               ))}
@@ -3070,6 +3073,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                       </div>
                     )}
 
+                    {stat.integrityWarnings.length > 0 && <div role="alert" className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md p-2">Có {stat.integrityWarnings.length} nhóm KL cần đối chiếu. Mở thống kê để kiểm tra.</div>}
                     {teamWorkCategories.length > 0 && (
                       <div className="text-[11px] bg-indigo-50/20 border border-indigo-100/50 rounded-lg p-2 my-2 space-y-1 text-slate-600">
                         <span className="font-semibold flex items-center gap-1 text-indigo-700 shrink-0">
@@ -3078,8 +3082,8 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                         </span>
                         <div className="flex flex-wrap gap-1 pt-0.5">
                           {teamWorkCategories.map(cat => (
-                            <span key={cat} className="bg-white border border-indigo-100/80 text-indigo-700 text-[10px] font-extrabold px-1.5 py-0.5 rounded-md">
-                              🏗️ {cat}
+                            <span key={teamCategoryKey(cat)} className="bg-white border border-indigo-100/80 text-indigo-700 text-[10px] font-extrabold px-1.5 py-0.5 rounded-md">
+                              🏗️ {cat.categoryName}
                             </span>
                           ))}
                         </div>
@@ -3832,12 +3836,12 @@ export const CrewTab: React.FC<CrewTabProps> = ({
           categoryBreakdown
         } = stat;
         
-        const teamDefects = (structureScopedDefects || []).filter(d => !d.archivedAt && isTeamMatch(d.assignedTo, team, d.teamId));
-        const teamLogs = (structureScopedCrewRecords || []).filter(l => isTeamMatch(l.teamName, team, l.teamId));
+        const teamDefects = stat.teamDefects;
+        const teamLogs = stat.teamLogs;
         
         const openDefectsList = teamDefects.filter(d => d.status === 'Mới phát hiện' || d.status === 'Đang sửa');
         const resolvedDefectsList = teamDefects.filter(d => d.status === 'Đã khắc phục' || d.status === 'Đã nghiệm thu');
-        const completedRooms = teamRooms.filter(r => isTeamWorkCompletedInRoom(r, team));
+        const completedRoomsCount = stat.completedRoomsCount;
 
         const floorStatList: FloorGroupDetail[] = (Object.values(floorGroupMap) as FloorGroupDetail[])
           .map(floorGroup => ({
@@ -3854,7 +3858,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
             return applySortOrder(comparison, teamFloorSortOrder);
           });
 
-        const teamWorkCategories = categoryBreakdown.map(cb => cb.categoryName);
+        const teamWorkCategories = categoryBreakdown;
 
         // Filter defects by tab state
         const unsortedDisplayedDefects = teamDefects.filter(d => {
@@ -3975,8 +3979,8 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                   {teamWorkCategories.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 mt-2.5 pt-2 border-t border-slate-800">
                       {teamWorkCategories.map(cat => (
-                        <span key={cat} className="bg-slate-800 border border-slate-700/80 text-indigo-200 text-[10px] font-extrabold px-2 py-0.5 rounded-md">
-                          🏗️ {cat}
+                        <span key={teamCategoryKey(cat)} className="bg-slate-800 border border-slate-700/80 text-indigo-200 text-[10px] font-extrabold px-2 py-0.5 rounded-md">
+                          🏗️ {cat.categoryName}
                         </span>
                       ))}
                     </div>
@@ -4004,7 +4008,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                     <span>{teamRooms.length} Căn / Phòng ({floorStatList.length} tầng)</span>
                   </div>
                   <div className="text-[10px] text-indigo-600 mt-0.5 font-medium">
-                    {completedRooms.length}/{teamRooms.length} Căn / Phòng nghiệm thu
+                    {completedRoomsCount}/{teamRooms.length} Căn / Phòng nghiệm thu
                   </div>
                 </button>
 
@@ -4186,7 +4190,8 @@ export const CrewTab: React.FC<CrewTabProps> = ({
 
               {/* Modal Body */}
               <div data-hnl-crew-team-modal-body="true" className="min-h-0 min-w-0 p-3 sm:p-4 overflow-y-auto flex-1 space-y-3">
-                {detailModalTab === 'payment' && canReadTeamPayment && loadTeamPaymentRates && (
+                {stat.integrityWarnings.length > 0 && <div role="alert" className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md p-2">{stat.integrityWarnings.map((warning,index)=><div key={index}>{warning}</div>)}</div>}
+                {detailModalTab === 'payment' && canReadTeamPayment && loadTeamPaymentRates && !stat.integrityWarnings.length && (
                   teams.filter(item=>isTeamMatch(team.name,item)).length === 1 ? (
                     <React.Suspense fallback={<p role="status" className="text-[13px] text-slate-600">Đang mở bảng Thanh toán…</p>}>
                       <LazyCrewTeamPaymentPreview key={JSON.stringify([projectId,team.id,currentUserUid])}
@@ -4248,7 +4253,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                         <div className="space-y-4">
                           {floorStatList.map((f) => {
                             return (
-                              <div key={f.floorName} className="bg-slate-50/70 border border-slate-200/60 rounded-xl p-3.5 space-y-3">
+                              <div key={f.floorKey} className="bg-slate-50/70 border border-slate-200/60 rounded-xl p-3.5 space-y-3">
                                 {/* Floor Header Group */}
                                 <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 pb-2.5 border-b border-slate-200/60">
                                   <div className="flex items-center gap-1.5 font-bold text-slate-800 text-xs sm:text-sm uppercase tracking-wider">
@@ -4289,6 +4294,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                                       doneInspectedVol: canonicalDetails.reduce((sum, detail) => sum + Number(detail.inspectedVolume || 0), 0),
                                       volumeLabel: Object.entries(byUnit).map(([unit, value]) => `${formatDecimal(value)} ${unit}`).join(' + '),
                                       categories: canonicalDetails.map((detail) => ({
+                                        key: teamCategoryKey({workCategoryId:detail.workCategoryId,categoryName:detail.workCategoryName,unit:detail.unit}),
                                         name: detail.workCategoryName,
                                         unit: detail.unit || 'm²',
                                         vol: detail.assignedVolume,
@@ -4345,9 +4351,9 @@ export const CrewTab: React.FC<CrewTabProps> = ({
 
                                           {/* Detailed Main Categories list in this apartment */}
                                           <div className="space-y-3 mt-2.5 pt-2.5 border-t border-slate-100">
-                                            {roomStats.categories.map((c, idx) => {
+                                            {roomStats.categories.map((c) => {
                                               return (
-                                                <div key={idx} className="pb-3 last:pb-0 border-b last:border-0 border-slate-100 space-y-1.5">
+                                                <div key={c.key} className="pb-3 last:pb-0 border-b last:border-0 border-slate-100 space-y-1.5">
                                                   {/* Category Title Header */}
                                                   <div data-hnl-team-category-row="true" className="flex flex-wrap justify-between items-start gap-x-2 gap-y-1 min-w-0 text-[11px] font-bold text-slate-800">
                                                     <span className="min-w-0 flex-[1_1_160px] font-semibold text-slate-700 flex items-start gap-1.5">
@@ -4871,7 +4877,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
 
       {isActive && quickEditEnabled && showQuickEdit && <React.Suspense fallback={null}>
       {quickEditMode==='rates'&&canReadTeamPayment&&renderTeamRateQuick&&quickTabs ? renderTeamRateQuick({tabs:quickTabs,activeTab:'rates',onTabChange:switchDirectoryQuickTab,onClose:()=>setShowQuickEdit(false)}) : quickEditMode==='payment'&&canReadTeamPayment ? (
-        quickPaymentTeam&&quickStat&&quickPaymentKey&&loadTeamPaymentRates ? <LazyCrewTeamPaymentPreview
+        quickPaymentTeam&&quickStat&&quickPaymentKey&&loadTeamPaymentRates&&!quickStat.integrityWarnings.length ? <LazyCrewTeamPaymentPreview
           key={JSON.stringify([quickPaymentKey,quickPeriod])}
           team={quickPaymentTeam} teams={teams} rooms={structureScopedRooms}
           main={quickStat.teamRoomDetails||[]} children={quickStat.teamSubItemDetails||[]}
@@ -4881,7 +4887,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
           onAdvanceDraftChange={(draft,expected)=>isActive&&canReadTeamPayment&&quickPaymentKey&&draft.period===quickPeriod&&onTeamAdvanceDraftChange?onTeamAdvanceDraftChange(quickPaymentKey,draft,expected):Promise.resolve(false)}
           quickEdit={{tabs:quickTabs,activeTab:'payment',onTabChange:switchDirectoryQuickTab,renderScopeControls:renderPaymentScope,onClose:()=>setShowQuickEdit(false)}}/>
         : <LazyQuickEditGridModal open title="Bảng chỉnh nhanh" tabs={quickTabs} activeTab="payment" onTabChange={switchDirectoryQuickTab}
-          renderScopeControls={renderPaymentScope} emptyText="Chọn đội để xem bảng Thanh toán."
+          renderScopeControls={renderPaymentScope} emptyText={quickStat?.integrityWarnings.length ? quickStat.integrityWarnings.join(" · ") : "Chọn đội để xem bảng Thanh toán."}
           rows={[]} columns={[{key:'label',label:'Hạng mục',type:'text',editable:false}]} canEdit={false} canAddRows={false} canDeleteRows={false}
           onClose={()=>setShowQuickEdit(false)} onSave={()=>false}/>
       ) : <LazyQuickEditGridModal
