@@ -47,7 +47,7 @@ import { createEntityId } from '../utils/idUtils';
 import { canonicalWorkCategoryId, validateWorkVolumeCatalog } from '../utils/linkageIntegrity';
 import { buildWorkVolumeSelectedTeamMatcher, computeWorkVolumeDetailBreakdown } from '../utils/workVolumeComputation';
 import type {ProjectProgressWeightContext} from '../utils/workVolumeComputation';
-import { progressDisplayPair,roomProgressDisplayPair,summarizeRoomProgressDisplay,summarizeWorkVolumeProgress } from '../utils/workVolumeProgressDisplay';
+import { progressDisplayPair,roomProgressDisplayPair,summarizeRoomProgressDisplay,summarizeWorkVolumeProgress,type ProgressUnitSummary } from '../utils/workVolumeProgressDisplay';
 import {
   getStructureGroupName,
   normalizeStructureGroupConfig,
@@ -154,7 +154,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
   canRedo,
 }) => {
   const { t } = useLanguage();
-  const weightedBreakdowns=useMemo(()=>{
+  const weightedBreakdowns=useMemo<Map<string,ReturnType<typeof computeWorkVolumeDetailBreakdown>>>(()=>{
     const out=new Map<string,ReturnType<typeof computeWorkVolumeDetailBreakdown>>();
     if(progressWeights?.configs.size)for(const row of workVolumes)
       if(progressWeights.configs.has(row.workCategoryId||row.id))out.set(row.id,computeWorkVolumeDetailBreakdown(row,workVolumes,roomProgressList,floorPlans,undefined,progressWeights));
@@ -164,7 +164,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
   const progressPair=(item:WorkVolume)=>progressDisplayPair(item.planned,progressEquivalent(item));
   const progressPercent=(item:WorkVolume)=>progressPair(item).percent;
   const hasWeighted=(item:WorkVolume)=>Boolean(weightedBreakdowns.get(item.id)?.weightedRows);
-  const hasAnyWeighted=Array.from(weightedBreakdowns.values()).some(info=>Boolean(info.weightedRows));
+  const hasAnyWeighted=Array.from(weightedBreakdowns.values() as Iterable<ReturnType<typeof computeWorkVolumeDetailBreakdown>>).some(info=>Boolean(info.weightedRows));
   const weightDetail=(item:WorkVolume)=>{
     const p=progressPair(item);
     if(!hasWeighted(item))return undefined;
@@ -574,10 +574,10 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
   const [dueDate, setDueDate] = useState<string>('');
 
   // Read-only progress summary and separately retained financial actuals.
-  const totals=useMemo(()=>summarizeWorkVolumeProgress(workVolumes,item=>({
+  const totals=useMemo<ReturnType<typeof summarizeWorkVolumeProgress>>(()=>summarizeWorkVolumeProgress(workVolumes,item=>({
     actual:progressEquivalent(item),weighted:hasWeighted(item),
   })),[workVolumes,weightedBreakdowns]);
-  const summaryUnitDetail=(values:typeof totals.byUnit[string])=>{
+  const summaryUnitDetail=(values:ProgressUnitSummary)=>{
     if(!values.hasWeighted&&!values.excess&&!values.unplanned)return undefined;
     return ['KL trong KH: '+formatDecimal(values.within)+' / '+formatDecimal(values.planned)+' '+values.displayUnit+' (KH)',
       'KL thực tế gốc: '+formatDecimal(values.physicalActual)+' '+values.displayUnit,
@@ -1263,7 +1263,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-1">
-          {Object.entries(totals.byUnit).length > 0 ? Object.entries(totals.byUnit).map(([unitName, values]) => (
+          {Object.entries(totals.byUnit).length > 0 ? Object.entries(totals.byUnit as Record<string,ProgressUnitSummary>).map(([unitName, values]) => (
             <div key={unitName} className="bg-slate-800/80 p-2.5 rounded-xl border border-slate-700/60">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-[10px] text-slate-400">{values.hasWeighted||values.excess||values.unplanned?'KL trong KH':'Khối lượng'} · {unitName}</p>
