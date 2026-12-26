@@ -44,7 +44,7 @@ import { getCurrentUserRole, canViewFinancials, canManageWorkVolumeStructure, Us
 import { normalizeUnit, unitKey } from '../utils/unitUtils';
 import { createEntityId } from '../utils/idUtils';
 import { canonicalWorkCategoryId, validateWorkVolumeCatalog } from '../utils/linkageIntegrity';
-import { buildWorkVolumeSelectedTeamMatcher, computeWorkVolumeDetailBreakdown } from '../utils/workVolumeComputation';
+import { buildWorkVolumeSelectedTeamMatcher, computeWorkVolumeDetailBreakdown, getWorkVolumeDisplayProgress } from '../utils/workVolumeComputation';
 import type {ProjectProgressWeightContext} from '../utils/workVolumeComputation';
 import {
   getStructureGroupName,
@@ -159,7 +159,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
     return out;
   },[progressWeights,workVolumes,roomProgressList,floorPlans]);
   const progressEquivalent=(item:WorkVolume)=>weightedBreakdowns.get(item.id)?.totalProgressEquivalentActual??item.actual;
-  const progressPercent=(item:WorkVolume)=>item.planned>0?Math.min(100,Math.round(progressEquivalent(item)/item.planned*100)):0;
+  const progressPercent=(item:WorkVolume)=>getWorkVolumeDisplayProgress(item.planned,progressEquivalent(item)).percent;
   const weightCaption=(item:WorkVolume)=>{
     const info=weightedBreakdowns.get(item.id);
     if(!info)return null;

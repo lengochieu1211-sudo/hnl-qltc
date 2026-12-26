@@ -45,11 +45,19 @@ export function observeProjectProgressWeights(projectId:string,uid:string,onValu
  const refresh=()=>{
   const generation=++epoch;offWeights?.();offCatalog?.();unavailable();
   if(!scoped())return;
-  offCatalog=observeProjectChildDisplay(projectId,uid,(rows,source)=>{if(!active||epoch!==generation)return;if(source==='server'){catalog=rows;emit();}else unavailable();},()=>{if(active&&epoch===generation){catalog=undefined;onUnavailable();}});
+  // Each listener can lose server confirmation independently. Invalidate
+  // only the affected input so its next confirmed snapshot can recover.
+  const invalidateCatalog=()=>{if(active&&epoch===generation){catalog=undefined;onUnavailable();}};
+  const invalidateWeights=()=>{if(active&&epoch===generation){configs=undefined;onUnavailable();}};
+  offCatalog=observeProjectChildDisplay(projectId,uid,(rows,source)=>{
+    if(!active||epoch!==generation)return;
+    if(source==='server'){catalog=rows;emit();}else invalidateCatalog();
+  },invalidateCatalog,invalidateCatalog);
   offWeights=onSnapshot(collection(db,'projects',projectId,PATH),{includeMetadataChanges:true},snap=>{
-   if(!active||epoch!==generation||!scoped()||snap.metadata.fromCache||snap.metadata.hasPendingWrites)return;
-   try{configs=new Map(snap.docs.map(row=>[row.id,decodeProgressWeightDocument(row.id,row.data())]));emit();}catch{configs=undefined;onUnavailable();}
-  },()=>{if(active&&epoch===generation){configs=undefined;onUnavailable();}});
+   if(!active||epoch!==generation||!scoped())return;
+   if(snap.metadata.fromCache||snap.metadata.hasPendingWrites){invalidateWeights();return;}
+   try{configs=new Map(snap.docs.map(row=>[row.id,decodeProgressWeightDocument(row.id,row.data())]));emit();}catch{invalidateWeights();}
+  },invalidateWeights);
  };
  refresh();
  const offAuth=onAuthUserChanged(()=>{if(active)refresh();});

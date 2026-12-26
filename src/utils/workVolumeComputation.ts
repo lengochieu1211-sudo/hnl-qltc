@@ -3,6 +3,15 @@ import { getSubItemGroupWeight } from './teamUtils';
 import {calculateWeightedRoomProgress,type ParentProgressWeightConfig,type RoomWeightedProgress} from './projectChildProgressWeights';
 import type {ProjectChildCatalogItem} from './projectChildCatalog';
 export type ProjectProgressWeightContext={catalog:readonly ProjectChildCatalogItem[];configs:ReadonlyMap<string,ParentProgressWeightConfig>};
+/** Display-only progress; never use this value to calculate money or physical quantities. */
+export function getWorkVolumeDisplayProgress(planned:number,actual:number) {
+  const safeActual=Number.isFinite(actual)?Math.max(0,actual):0;
+  const safePlanned=Number.isFinite(planned)?Math.max(0,planned):0;
+  const percent=safePlanned>0?Math.min(100,Math.round(safeActual/safePlanned*100)):0;
+  const status:WorkVolume['status']=safeActual>0?(safePlanned>0&&safeActual>=safePlanned?'Đã hoàn thành':'Đang thi công'):'Chưa thi công';
+  return {percent,status};
+}
+
 import { resolveEffectiveChildUnit } from './unitUtils';
 import {
   canonicalWorkCategoryId,
