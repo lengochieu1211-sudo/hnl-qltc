@@ -3,6 +3,7 @@ import { db, getCurrentRealFirebaseUser } from '../lib/firebase';
 import { WorkVolumeFormActionButton, workVolumeInlineActionClass } from './WorkVolumeFormActionButton';
 import { ProjectChildRateQuickGrid } from './ProjectChildRateQuickGrid';
 import { ProjectChildCatalogPanel } from './ProjectChildCatalogPanel';
+import { WorkVolumeProgressValue } from './WorkVolumeProgressValue';
 import { readChildDetailView, type ChildDetailView } from './ProjectChildProgressDetail';
 import { TableRowNumberHeader, TableRowNumberCell } from './TableRowNumber';
 import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
@@ -160,10 +161,13 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
   },[progressWeights,workVolumes,roomProgressList,floorPlans]);
   const progressEquivalent=(item:WorkVolume)=>weightedBreakdowns.get(item.id)?.totalProgressEquivalentActual??item.actual;
   const progressPercent=(item:WorkVolume)=>getWorkVolumeDisplayProgress(item.planned,progressEquivalent(item)).percent;
-  const weightCaption=(item:WorkVolume)=>{
+  const weightDetail=(item:WorkVolume)=>{
     const info=weightedBreakdowns.get(item.id);
-    if(!info)return null;
-    return <span className="block text-[10px] font-normal text-slate-500" title="KL quy đổi tiến độ; không đổi KL và giá trị thanh toán">{info.weightedRows?'KL quy đổi: '+formatDecimal(progressEquivalent(item))+' '+item.unit:null}{info.fallbackRows?' · '+info.fallbackRows+' căn cần đối chiếu':null}</span>;
+    return info?.weightedRows?'KL quy đổi: '+formatDecimal(progressEquivalent(item))+' / '+formatDecimal(item.planned)+' '+item.unit+' (KH)':undefined;
+  };
+  const weightWarning=(item:WorkVolume)=>{
+    const count=weightedBreakdowns.get(item.id)?.fallbackRows;
+    return count?<span className="block text-[10px] font-normal text-slate-500">{count} căn cần đối chiếu</span>:null;
   };
 
   const [volumeQuickTab,setVolumeQuickTab]=useState('volume');
@@ -604,6 +608,14 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
 
     return { plannedValue, actualValue, byUnit, percent, plannedItemCount, pricedItemCount };
   }, [workVolumes,weightedBreakdowns]);
+  const summaryWeightedLines=Object.values(totals.byUnit as Record<string,{planned:number;actual:number;progressActual:number;displayUnit:string}>)
+    .filter(values=>values.progressActual!==values.actual)
+    .map(values=>'KL quy đổi: '+formatDecimal(values.progressActual)+' / '+formatDecimal(values.planned)+' '+values.displayUnit+' (KH)');
+  const summaryWeightDetail=summaryWeightedLines.length?[
+    totals.plannedItemCount>0&&totals.pricedItemCount===totals.plannedItemCount&&totals.plannedValue>0
+      ?'Tổng tiến độ theo giá trị':'Tổng tiến độ trung bình theo nhóm ĐVT',
+    ...summaryWeightedLines,
+  ]:undefined;
 
   const livePlannedCalc = useMemo(() => {
     if (/[+\-*/xX×:÷]/.test(plannedStr)) {
@@ -1255,9 +1267,10 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
             <TrendingUp className="w-4 h-4 text-emerald-400" />
             {hasFinancialAccess ? 'Tổng hợp tiến độ khối lượng & giá trị' : 'Tổng hợp tiến độ khối lượng'}
           </span>
-          <span className="text-[11px] font-extrabold bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-500/40">
+          <WorkVolumeProgressValue className="text-[11px] font-extrabold bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-500/40"
+            detail={summaryWeightDetail}>
             {totals.percent}% Hoàn Thành
-          </span>
+          </WorkVolumeProgressValue>
         </div>
 
         {/* Progress Bar */}
@@ -1275,13 +1288,13 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
             <div key={unitName} className="bg-slate-800/80 p-2.5 rounded-xl border border-slate-700/60">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-[10px] text-slate-400">Khối lượng · {unitName}</p>
-                <span className="text-[10px] font-extrabold text-emerald-300">
+                <WorkVolumeProgressValue className="text-[10px] font-extrabold text-emerald-300"
+                  detail={values.progressActual!==values.actual?'KL quy đổi tiến độ: '+formatDecimal(values.progressActual)+' / '+formatDecimal(values.planned)+' '+values.displayUnit+' (KH)':undefined}>
                   {values.planned > 0 ? Math.min(100, Math.round((values.progressActual / values.planned) * 100)) : 0}%
-                </span>
+                </WorkVolumeProgressValue>
               </div>
               <p className="text-sm font-extrabold text-slate-100">
                 <span className="text-emerald-400">{formatDecimal(values.actual)}</span> / {formatDecimal(values.planned)} {values.displayUnit}
-                {values.progressActual!==values.actual&&<span className="block text-[10px] font-normal text-slate-300">KL quy đổi tiến độ: {formatDecimal(values.progressActual)} {values.displayUnit}</span>}
               </p>
             </div>
           )) : (
@@ -1459,7 +1472,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                   <td data-hnl-volume-planned className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">{formatDecimal(item.planned)}</td>
                   <td data-hnl-volume-actual className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">{formatDecimal(item.actual)}</td>
                   <td data-hnl-volume-remaining className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">{renderVolumeRemaining(item,false)}</td>
-                  <td data-hnl-volume-progress className="px-2 py-1.5 text-right font-bold tabular-nums text-blue-600">{itemPercent}%{weightCaption(item)}</td>
+                  <td data-hnl-volume-progress className="px-2 py-1.5 text-right font-bold tabular-nums text-blue-600"><WorkVolumeProgressValue detail={weightDetail(item)}>{itemPercent}%</WorkVolumeProgressValue>{weightWarning(item)}</td>
                   <td className="px-2 py-1.5 whitespace-nowrap">{renderVolumeStatus(item,isDone)}{renderVolumeDueDate(item,isDone)}</td>
                   {hasFinancialAccess && <><td className="px-2 py-1.5 text-right whitespace-nowrap">{formatVND(item.unitPrice)}</td><td className="px-2 py-1.5 text-right whitespace-nowrap">{formatVND((item.actual ?? 0) * (item.unitPrice ?? 0))}</td></>}
                   <td className="min-w-44 px-2 py-1.5">{renderVolumeActions(item)}</td>
@@ -1477,7 +1490,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0 flex-1"><h4 className="font-bold text-slate-900 [overflow-wrap:anywhere]">{item.title}</h4><div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-slate-600">{item.floor} · {item.category || 'Chung'} {renderVolumeStatus(item,isDone)}</div>{renderVolumeDueDate(item,isDone)}</div>
-                    <span data-hnl-volume-progress className="shrink-0 font-bold text-blue-600">{itemPercent}%{weightCaption(item)}</span>
+                    <span data-hnl-volume-progress className="shrink-0 font-bold text-blue-600"><WorkVolumeProgressValue detail={weightDetail(item)}>{itemPercent}%</WorkVolumeProgressValue>{weightWarning(item)}</span>
                   </div>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
                     <span>KH: <strong data-hnl-volume-planned className="text-slate-900">{formatDecimal(item.planned)}</strong> {item.unit}</span>
@@ -1560,9 +1573,9 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                       </div>
 
                       <div className="text-right shrink-0">
-                        <span className="text-xs font-extrabold text-blue-600">
+                        <WorkVolumeProgressValue className="text-xs font-extrabold text-blue-600" detail={weightDetail(item)}>
                           {itemPercent}%
-                        </span>{weightCaption(item)}
+                        </WorkVolumeProgressValue>{weightWarning(item)}
                       </div>
                     </div>
 
@@ -2000,7 +2013,13 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                 <p className="mt-1 text-[11px] text-slate-500">
                   Tổng danh mục: <strong>{formatDecimal(detailVolumeTarget.actual)}</strong> / {formatDecimal(detailVolumeTarget.planned)} {detailVolumeTarget.unit}
                   {' · '}Phân bổ qua Căn / Phòng: <strong>{formatDecimal(detailBreakdown.totalActual)}</strong> / {formatDecimal(detailBreakdown.totalAssigned)} {detailVolumeTarget.unit}
-                  {detailBreakdown.totalProgressEquivalentActual!==undefined&&<span className="block">KL quy đổi tiến độ: {formatDecimal(detailBreakdown.totalProgressEquivalentActual)} / {formatDecimal(detailBreakdown.totalProgressEquivalentAssigned??0)} {detailVolumeTarget.unit}{detailBreakdown.fallbackRows?' · '+detailBreakdown.fallbackRows+' căn cần đối chiếu, dùng cách tính hiện tại':''}</span>}
+                  {detailBreakdown.totalProgressEquivalentActual!==undefined&&<>{' · '}
+                    <WorkVolumeProgressValue className="font-bold text-blue-700"
+                      detail={'KL quy đổi tiến độ: '+formatDecimal(detailBreakdown.totalProgressEquivalentActual)+' / '+formatDecimal(detailBreakdown.totalProgressEquivalentAssigned??0)+' '+detailVolumeTarget.unit+' (KL giao)'}>
+                      {getWorkVolumeDisplayProgress(detailBreakdown.totalProgressEquivalentAssigned??0,detailBreakdown.totalProgressEquivalentActual).percent}%
+                    </WorkVolumeProgressValue>
+                    {detailBreakdown.fallbackRows?<span className="block">{detailBreakdown.fallbackRows} căn cần đối chiếu, dùng cách tính hiện tại</span>:null}
+                  </>}
                 </p>
                 {!hasStructureManageAccess&&<div data-hnl-child-catalog-context="parent-detail">{catalogEntry(detailVolumeTarget)}</div>}
               </div>
@@ -2132,9 +2151,10 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                             <td className="px-2 py-0 text-right font-semibold">{formatDecimal(row.assignedVolume)} {detailVolumeTarget.unit}</td>
                             <td className="px-2 py-0 text-right font-extrabold text-emerald-700">{formatDecimal(row.actualVolume)} {detailVolumeTarget.unit}</td>
                             <td className="px-2 py-0 text-right">
-                              <span className={`inline-flex min-w-[48px] justify-center rounded-full px-2 py-1 font-extrabold ${row.progressPercent >= 100 ? 'bg-emerald-100 text-emerald-800' : row.progressPercent > 0 ? 'bg-blue-100 text-blue-800' : 'bg-slate-100 text-slate-500'}`}>
+                              <WorkVolumeProgressValue className={`inline-flex min-w-[48px] justify-center rounded-full px-2 py-1 font-extrabold ${row.progressPercent >= 100 ? 'bg-emerald-100 text-emerald-800' : row.progressPercent > 0 ? 'bg-blue-100 text-blue-800' : 'bg-slate-100 text-slate-500'}`}
+                                detail={row.progressEquivalentActual!==undefined?'KL quy đổi: '+formatDecimal(row.progressEquivalentActual)+' / '+formatDecimal(row.progressEquivalentAssigned??0)+' '+detailVolumeTarget.unit+' (KL giao)':undefined}>
                                 {row.progressPercent}%
-                              </span>{row.progressEquivalentActual!==undefined?<span className="block text-[10px] font-normal text-slate-500">KL quy đổi: {formatDecimal(row.progressEquivalentActual)} / {formatDecimal(row.progressEquivalentAssigned??0)} {detailVolumeTarget.unit}</span>:row.weightReason?<span className="block text-[10px] text-amber-700">Cần đối chiếu</span>:null}
+                              </WorkVolumeProgressValue>{row.weightReason?<span className="block text-[10px] text-amber-700">Cần đối chiếu</span>:null}
                             </td>
                           </tr>
                         );
