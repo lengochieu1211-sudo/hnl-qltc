@@ -752,8 +752,8 @@ requireAll(app, [
   'refreshProjectPhotoMetadataFromCloud',
 ], 'App Firebase-only all-project backup source/media verification');
 requireAll(photoSync, ['refreshProjectPhotoMetadataFromCloud', 'getDocsFromServer(', 'mergeCloudPhotoMetadata'], 'photo metadata backup server verification');
-requireAll(firebase, ['fetchProjectFromCloud(projectId: string, options?: { serverOnly?: boolean })', 'options?.serverOnly', 'getDocsFromServer('], 'server-only project backup read support');
-if (!app.includes('fetchProjectFromCloud(projectId, { serverOnly: true })') || !projectManager.includes('fetchProjectFromCloud(projectId, { serverOnly: true })')) fail('non-active Firebase-only backup projects are not server-verified');
+requireAll(read('src/lib/firebaseBase.ts'), ['fetchProjectFromCloud(projectId: string, options?: { serverOnly?: boolean; forBackup?: boolean })', 'options?.serverOnly', 'getDocsFromServer(', 'querySnap.metadata.fromCache||querySnap.metadata.hasPendingWrites'], 'server-only project backup read support');
+if (!app.includes('fetchProjectFromCloud(projectId, { serverOnly: true, forBackup: true })') || !projectManager.includes('fetchProjectFromCloud(projectId, { serverOnly: true, forBackup: true })')) fail('non-active Firebase-only backup projects are not server-verified');
 // Preserve fail-closed photo completeness while permitting a progress callback.
 // A callback must not turn requireBinary=true into optional best-effort export.
 if (!/getProjectPhotosWithBinary\(\s*projectId:\s*string,\s*requireBinary\s*=\s*false(?:\s*,|\s*\))/.test(photoStorage)) fail('photo backup binary completeness guard: required projectId/requireBinary signature missing');

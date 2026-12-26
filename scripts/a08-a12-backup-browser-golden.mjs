@@ -114,6 +114,7 @@ try{
  await page.evaluate(id=>{localStorage.setItem('active_project_id',id);sessionStorage.setItem('active_project_id',id)},active.id);
  await page.reload();
  await page.waitForFunction(async ids=>{const {getProjectsList}=await import('/src/App.tsx');return JSON.stringify(getProjectsList().map(p=>p.id).sort())===JSON.stringify(ids)},ids,{timeout:60000});
+ await page.getByRole('button',{name:'Tiếp tục dự án',exact:true}).click({timeout:60000});
  await page.locator('[data-hnl-project-name-display]').filter({hasText:active.name}).waitFor({timeout:60000});
  await page.locator('[data-hnl-nav-surface="desktop"] [data-hnl-nav-tab="config"]').click({timeout:60000});
  await page.getByText('Trung tâm đồng bộ & sao lưu',{exact:true}).click({timeout:60000});
