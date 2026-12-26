@@ -219,7 +219,7 @@ assert.equal(getWorkVolumeDisplayProgress(100,99.99).status,'Đang thi công');
 assert.equal(confirmedProgressPercent(100,99.99999),99.99);
 assert.equal(confirmedProgressPercent(100,100),100);
 assert.equal(confirmedProgressPercent(100,120),100);
-const crewArgs={teams:[{id:'A',name:'A',leader:''},{id:'B',name:'B',leader:''}],roomProgressList:[room],workVolumes:[parent],defects:[],crewRecords:[]};
+const crewArgs={teams:[{id:'A',name:'A',leader:'',defaultCount:0},{id:'B',name:'B',leader:'',defaultCount:0}],roomProgressList:[room],workVolumes:[parent],defects:[],crewRecords:[]};
 const rawCrew=calculateTeamStatistics(crewArgs);
 const projectedCrew=calculateTeamStatistics({...crewArgs,constructionProgressWeights:{catalog,configs:new Map([['P',valid]])}});
 assert.equal(rawCrew.A.categoryBreakdown[0].assignedVol,50);
