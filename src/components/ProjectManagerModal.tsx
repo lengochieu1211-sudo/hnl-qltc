@@ -54,6 +54,7 @@ import {
   isStorageDump, 
   getProjectsFromStorageDump, 
   createProjectId,
+  projectKey,
   extractProjectsFromImportData,
   smartMergeProjectData,
   ProjectImportCandidate
@@ -824,6 +825,13 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
     const uniqueIds: string[] = Array.from(
       new Set<string>(targetIds.filter((id): id is string => typeof id === 'string' && id.length > 0))
     );
+    // The JSON import normalizer uses projectKey(), not App's local-storage getKey().
+    // Old projects may not begin with proj_; keep their real IDs in the manifest,
+    // but serialize their payload using the exact same key convention as the reader.
+    // Never permit two distinct IDs to collapse onto the same dump key.
+    if (new Set(uniqueIds.map(id => projectKey('construction_project_name', id))).size !== uniqueIds.length) {
+      throw new Error('Hai dự án có khóa sao lưu trùng nhau. Hãy xuất riêng từng dự án.');
+    }
     const selectedProjects = projects.filter((project) => uniqueIds.includes(project.id));
     data.construction_projects_list = JSON.stringify(selectedProjects.length > 0 ? selectedProjects : uniqueIds.map((id) => ({ id, name: id })));
     if (scope === 'active' || uniqueIds.length === 1) data.active_project_id = uniqueIds[0] || activeId || getActiveProjectId();
@@ -849,22 +857,30 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
         projectId, payload.floorPlans || [],
         (done, total, floorName) => onProgress?.('floorPlan', done, total, floorName || projectName),
       );
-      data[getKey('construction_project_name', projectId)] = projectName;
-      data[getKey('construction_contractor', projectId)] = payload.contractorName || '';
-      data[getKey('construction_inspector', projectId)] = payload.inspectorName || '';
-      data[getKey('construction_material_norms', projectId)] = JSON.stringify(payload.materialNorms || []);
-      data[getKey('construction_inventory', projectId)] = JSON.stringify(payload.inventory || []);
-      data[getKey('construction_work_volumes', projectId)] = JSON.stringify(payload.workVolumes || []);
-      data[getKey('construction_floor_plans', projectId)] = JSON.stringify(floorPlansForBackup);
-      data[getKey('construction_defects', projectId)] = JSON.stringify(payload.defects || []);
-      data[getKey('construction_room_progress', projectId)] = JSON.stringify(payload.roomProgressList || []);
-      data[getKey('construction_checklist', projectId)] = JSON.stringify(payload.checklist || []);
-      data[getKey('construction_crew_records', projectId)] = JSON.stringify(payload.crewRecords || []);
-      data[getKey('construction_teams', projectId)] = JSON.stringify(payload.teams || []);
+      data[projectKey('construction_project_name', projectId)] = projectName;
+      data[projectKey('construction_contractor', projectId)] = payload.contractorName || '';
+      data[projectKey('construction_inspector', projectId)] = payload.inspectorName || '';
+      data[projectKey('construction_material_norms', projectId)] = JSON.stringify(payload.materialNorms || []);
+      data[projectKey('construction_inventory', projectId)] = JSON.stringify(payload.inventory || []);
+      data[projectKey('construction_work_volumes', projectId)] = JSON.stringify(payload.workVolumes || []);
+      data[projectKey('construction_floor_plans', projectId)] = JSON.stringify(floorPlansForBackup);
+      data[projectKey('construction_defects', projectId)] = JSON.stringify(payload.defects || []);
+      data[projectKey('construction_room_progress', projectId)] = JSON.stringify(payload.roomProgressList || []);
+      data[projectKey('construction_checklist', projectId)] = JSON.stringify(payload.checklist || []);
+      data[projectKey('construction_crew_records', projectId)] = JSON.stringify(payload.crewRecords || []);
+      data[projectKey('construction_teams', projectId)] = JSON.stringify(payload.teams || []);
       if (payload.tombstones && typeof payload.tombstones === 'object' && !Array.isArray(payload.tombstones)) {
-        data[getKey('construction_tombstones', projectId)] = JSON.stringify(payload.tombstones);
+        data[projectKey('construction_tombstones', projectId)] = JSON.stringify(payload.tombstones);
       }
-      data[getKey('construction_updated_at', projectId)] = String(payload.updatedAt || projectInfo?.updatedAt || Date.now());
+      data[projectKey('construction_updated_at', projectId)] = String(payload.updatedAt || projectInfo?.updatedAt || Date.now());
+      // Fail closed if the projected dump would silently discard any collection.
+      const projected=normalizeImportedData(data, projectId, projectId);
+      for(const key of ['materialNorms','inventory','workVolumes','floorPlans','defects','roomProgressList','checklist','crewRecords','teams']){
+        const expected=key==='floorPlans'?floorPlansForBackup:(payload[key]||[]);
+        if(!Array.isArray(projected[key])||!Array.isArray(expected)||projected[key].length!==expected.length){
+          throw new Error(`Không xác minh được dữ liệu ${key} của dự án ${projectName}; từ chối xuất JSON thiếu dữ liệu.`);
+        }
+      }
       onProgress?.('project', projectIndex + 1, uniqueIds.length, projectName);
     }
     return data;

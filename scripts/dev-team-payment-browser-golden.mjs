@@ -784,7 +784,8 @@ try{
     const actualDownload=await Promise.race([downloadPromise,exportFailure]);
     const jsonPath=dir+'/team-rate-backup.json';await actualDownload.saveAs(jsonPath);
     const data=JSON.parse(fs.readFileSync(jsonPath,'utf8'));
-    pass('Actual canonical backup includes the three real fixture rooms',data.data.roomProgressList.map(r=>r.id).filter(id=>['QA-R101','QA-R102','QA-R103'].includes(id)).sort(),['QA-R101','QA-R102','QA-R103']);
+    pass('Actual canonical backup includes every real fixture room',data.data.roomProgressList.map(r=>r.id).sort(),testWebPayment?['QA-R101','QA-R102','QA-R103','QA-R201']:['QA-R101','QA-R102','QA-R103']);
+    pass('Legacy project ID and real records survive canonical backup', [data.project.id,data.data.inventory.map(r=>r.id).sort(),data.data.teams.map(r=>r.id).sort(),data.data.workVolumes.map(r=>r.id),data.data.floorPlans.map(r=>r.id),typeof data.data.tombstones], [pid,['QA-EQUIPMENT-ISSUE','QA-EQUIPMENT-RECEIPT'],testWebPayment?['TEAM-QA-PAY','TEAM-QA-SECOND']:['TEAM-QA-PAY'],['CAT-QA'],['F-QA'],'object']);
     const section=data.projectChildCatalogBackup;
     const record=section.projects.find(p=>p.projectId===pid);
     pass('Actual project JSON preserves catalog metadata and stable priced child',
