@@ -2198,6 +2198,7 @@ export async function fetchProjectSharedSettingsSnapshot(projectId: string, serv
   await ensureAuth();
   const ref = doc(db, 'projects', projectId, 'settings', 'shared');
   const snap = serverOnly ? await getDocFromServer(ref) : await getDoc(ref);
+  if(serverOnly&&(snap.metadata.fromCache||snap.metadata.hasPendingWrites))throw Error('Cài đặt dự án chưa được máy chủ xác nhận.');
   return snap.exists() ? (snap.data() as ProjectSharedSettings) : null;
 }
 
@@ -2585,13 +2586,16 @@ export async function setProjectArchivedState(projectId: string, archived: boole
   return archived ? now : 0;
 }
 
-export async function saveProjectToCloud(project: { id: string; name: string; syncCode?: string; payload?: any; contractorName?: string; inspectorName?: string; projectLocation?: string; [key: string]: any }, options?: { authoritativeBackupRestore?: boolean }): Promise<void> {
+export async function saveProjectToCloud(project: { id: string; name: string; syncCode?: string; payload?: any; contractorName?: string; inspectorName?: string; projectLocation?: string; [key: string]: any }, options?: { authoritativeBackupRestore?: boolean; createOnly?: boolean }): Promise<void> {
   try {
     // Full import/restore bypasses the diff writer: fail before project metadata writes.
     assertP21DemoFullProjectSaveBoundary(p21DemoWriterGates);
     await ensureAuth();
     const authoritativeBackupRestore = options?.authoritativeBackupRestore === true;
+    const createOnly = options?.createOnly === true;
+    if (createOnly && authoritativeBackupRestore) throw new Error('Không thể tạo mới và ghi đè dự án đồng thời.');
     const financialActor = getCurrentRealFirebaseUser();
+    if (createOnly && !financialActor) throw new Error('Tạo dự án từ bản sao lưu cần tài khoản Firebase đã xác thực.');
     let authoritativeRestoreActor: User | null = null;
     let canWriteFinancials = false;
     if (financialActor) {
@@ -2643,16 +2647,16 @@ export async function saveProjectToCloud(project: { id: string; name: string; sy
     // Save metadata with ownerUid and ownerEmail immutability
     try {
       const metadataRef = doc(db, 'projects', project.id);
-      const existingSnap = await getDoc(metadataRef).catch(() => null);
+      const currentUser = createOnly ? financialActor : getCurrentAppUser();
+      const existingSnap = createOnly ? null : await getDoc(metadataRef).catch(() => null);
       const existingData = existingSnap && existingSnap.exists() ? existingSnap.data() : null;
-      const currentUser = getCurrentAppUser();
       const finalOwnerUid = existingData?.ownerUid || (currentUser ? currentUser.uid : null);
       const finalOwnerEmail = existingData?.ownerEmail || normalizeEmail(currentUser?.email);
       if (existingData && !existingData.createdAt) {
         await ensureProjectMigrationsInCloud(project.id).catch(() => {});
       }
 
-      await setDoc(metadataRef, {
+      const metadata = {
         id: project.id,
         ...(!existingData ? { createdAt: serverTimestamp(), canonicalProjectId: project.id } : {}),
         name: project.name || 'Dự án',
@@ -2666,13 +2670,36 @@ export async function saveProjectToCloud(project: { id: string; name: string; sy
         ...(project.projectLocation !== undefined ? { projectLocation: project.projectLocation } : {}),
         ...(finalOwnerUid ? { ownerUid: finalOwnerUid } : {}),
         ...(finalOwnerEmail ? { ownerEmail: finalOwnerEmail } : {}),
-      }, { merge: true });
+      };
+      if (createOnly) {
+        // Reserve the exact ID atomically. If another writer creates it between the
+        // earlier server preflight and this write, Firestore retries the transaction;
+        // the retry sees the existing root and never overwrites it or its descendants.
+        await runTransaction(db, async tx => {
+          if (!financialActor || getCurrentRealFirebaseUser()?.uid !== financialActor.uid) {
+            throw new Error('Phiên đăng nhập đã đổi. Không tạo dự án.');
+          }
+          const root = await tx.get(metadataRef);
+          if (root.exists()) throw new Error('ID dự án đã tồn tại trên Cloud. Đóng hộp thoại, làm mới danh sách và chọn lại hành động phục hồi.');
+          if (getCurrentRealFirebaseUser()?.uid !== financialActor.uid) {
+            throw new Error('Phiên đăng nhập đã đổi. Không tạo dự án.');
+          }
+          tx.set(metadataRef, metadata);
+        });
+        canWriteFinancials = true;
+      } else {
+        await setDoc(metadataRef, metadata, { merge: true });
+      }
       if (currentUser && !currentUser.isAnonymous) {
         const roleInfo = await fetchProjectUserRoleFromCloud(project.id, currentUser).catch(() => null);
         const safeRole = roleInfo?.allowed ? roleInfo.role : (finalOwnerUid === currentUser.uid ? 'ADMIN' : 'VIEWER');
         await registerProjectForCurrentUser(project.id, project.name || project.id, safeRole);
       }
     } catch (metaErr) {
+      // Existing normal UPSERT may skip metadata under editor permissions. A
+      // create-only restore must never proceed to business writes after a failed
+      // ID reservation (including collision, unavailable server or denied read).
+      if (createOnly) throw metaErr;
       console.warn('[Cloud Sync] Project metadata update skipped or disallowed for current role:', metaErr);
     }
 
@@ -3468,12 +3495,13 @@ export async function fetchProjectCrewReportData(
 /**
  * Fetch a single project from Cloud by ID
  */
-export async function fetchProjectFromCloud(projectId: string, options?: { serverOnly?: boolean }): Promise<CloudProjectRecord | null> {
+export async function fetchProjectFromCloud(projectId: string, options?: { serverOnly?: boolean; forBackup?: boolean }): Promise<CloudProjectRecord | null> {
   try {
     await ensureAuth();
     const snap = options?.serverOnly
       ? await getDocFromServer(doc(db, 'projects', projectId))
       : await getDoc(doc(db, 'projects', projectId));
+    if(options?.forBackup && (!options.serverOnly || snap.metadata.fromCache || snap.metadata.hasPendingWrites))throw Error('Dữ liệu dự án chưa được máy chủ xác nhận.');
     if (!snap.exists()) return null;
 
     const meta = snap.data();
@@ -3486,6 +3514,7 @@ export async function fetchProjectFromCloud(projectId: string, options?: { serve
         inspectorName: meta.inspectorName || '',
         projectLocation: meta.projectLocation || '',
         updatedAt: meta.updatedAt || 0,
+        ...(options?.forBackup?{tombstones:{}}:{}),
       };
 
       const subNames = REALTIME_COLLECTIONS;
@@ -3506,9 +3535,15 @@ export async function fetchProjectFromCloud(projectId: string, options?: { serve
         const querySnap = options?.serverOnly
           ? await getDocsFromServer(collection(db, 'projects', projectId, cloudName))
           : await getDocs(collection(db, 'projects', projectId, cloudName));
+        if(options?.forBackup&&(querySnap.metadata.fromCache||querySnap.metadata.hasPendingWrites))throw Error('Dữ liệu '+cloudName+' chưa được máy chủ xác nhận.');
         const list: any[] = [];
         querySnap.forEach((docSnap) => {
           const data = docSnap.data();
+          if(options?.forBackup&&(data.deleted===true||data.deletedAt)){
+            const deletionTime=cloudTimestampToMillis(data.deletedAt||data.updatedAt);
+            if(deletionTime>0)payload.tombstones[stateKey+'_'+docSnap.id]=deletionTime;
+            return;
+          }
           if (!data.deleted) {
             const item = { id: docSnap.id, ...data } as any;
             if (stateKey === 'workVolumes') {

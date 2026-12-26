@@ -1,0 +1,102 @@
+name: HNL QLTC DEV backup version and exact ID safety QA
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - .github/workflows/hnl-dev-backup-version-audit-20261226.yml
+      - src/App.tsx
+      - src/components/ProjectManagerModal.tsx
+      - src/lib/firebaseBase.ts
+      - src/lib/projectBackupSections.ts
+      - src/lib/projectJsonRestorePlan.ts
+      - src/lib/teamPaymentDraftStore.ts
+      - src/utils/projectBackupSerialization.ts
+      - src/utils/dataNormalizer.ts
+      - src/utils/backupDb.ts
+      - scripts/a08-a12-backup-browser-golden.mjs
+      - scripts/project-version-backup-golden.ts
+  push:
+    branches: [dev]
+    paths:
+      - .github/workflows/hnl-dev-backup-version-audit-20261226.yml
+      - src/App.tsx
+      - src/components/ProjectManagerModal.tsx
+      - src/lib/firebaseBase.ts
+      - src/lib/projectBackupSections.ts
+      - src/lib/projectJsonRestorePlan.ts
+      - src/lib/teamPaymentDraftStore.ts
+      - src/utils/projectBackupSerialization.ts
+      - src/utils/dataNormalizer.ts
+      - src/utils/backupDb.ts
+      - scripts/a08-a12-backup-browser-golden.mjs
+      - scripts/project-version-backup-golden.ts
+permissions:
+  contents: read
+jobs:
+  regressions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck && npm run lint
+      - run: |
+          node --import tsx scripts/project-version-backup-golden.ts
+          node scripts/project-manager-json-authority-golden.mjs
+          node --import tsx scripts/backup-cloud-authority-golden.ts
+          node --import tsx scripts/json-project-scope-audit-golden.ts
+          node scripts/p219-restore-preflight-golden.mjs
+          node scripts/team-payment-sync-observer-golden.mjs
+          node --import tsx scripts/project-child-catalog-golden.mjs
+          node --import tsx scripts/warehouse-json-restore-golden.ts
+          npm run test:restore-json-media
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scenario: create-id
+            script: scripts/dev-warehouse-json-restore-browser-golden.mjs
+          - scenario: backup-version
+            script: scripts/a08-a12-backup-browser-golden.mjs
+    env:
+      DEV_AUTO_TEST_ENV: isolated-emulator
+      VITE_APP_ENV: DEV
+      VITE_USE_FIREBASE_EMULATORS: 'true'
+      VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+      VITE_FIREBASE_EMULATOR_HOST: 127.0.0.1
+      VITE_RUNTIME_BACKEND: firebase-only
+      HNL_QA_A09_ONLY: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - name: Actual isolated browser and Firestore emulator
+        run: npx --yes firebase-tools@14.12.0 emulators:exec --config firebase.rules-ci.json --project demo-hnl-qltc-dev --only auth,firestore "node ${{ matrix.script }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a08-a12-${{ matrix.scenario }}-evidence
+          path: runtime-evidence/
+          if-no-files-found: warn

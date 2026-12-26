@@ -14,9 +14,10 @@ assert.deepEqual((await call('P',async()=>({...server,tombstones:localTombstones
 assert.equal((await call('other',undefined)).inventory.length,2);
 await assert.rejects(call('P',undefined),/Không có bộ xác minh/);
 await assert.rejects(call('P',async()=>{throw Error('server unavailable');}),/server unavailable/);
-assert.match(manager,/data\[getKey\('construction_tombstones', projectId\)\] = JSON.stringify\(payload.tombstones\)/);
+assert.match(manager,/appendProjectBackupDump\(data, projectId, payload, floorPlansForBackup, sharedSettings/);
+assert.match(get('src/utils/projectBackupSerialization.ts'),/put\('construction_tombstones',JSON.stringify\(payload.tombstones\)\)/);
 const c=app.slice(app.indexOf('const buildFirebaseOnlyCanonicalBackupSnapshot'),app.indexOf('const buildSingleProjectBackupObject'));
-assert.match(c,/fetchProjectFromCloud\(projectId, \{ serverOnly: true \}\);\s*assertActiveSnapshotScope\(\);/);
+assert.match(c,/fetchProjectFromCloud\(projectId, \{ serverOnly: true, forBackup: true \}\);\s*assertActiveSnapshotScope\(\);/);
 assert.match(c,/reconcileBackupSnapshot\(cloudPayload, localSnapshot\)/);
 assert.equal((app.match(/buildCanonicalActiveBackupSnapshot=\{buildFirebaseOnlyCanonicalBackupSnapshot\}/g)||[]).length,2);
 const old='data:image/png;base64,T0xE', current='data:image/png;base64,TkVX';

@@ -63,6 +63,10 @@ export async function prepareJsonRestoreProject(selection:Selection,raw:any,acto
  if(root.metadata.fromCache||root.metadata.hasPendingWrites)throw Error('Dự án chưa được máy chủ xác nhận.');
  if(root.exists()){
   if(root.data().deleted===true)throw Error('Dự án đang trong thùng rác. Không tự khôi phục ID này.');
+  // The create action is not consent to merge with an existing Cloud project,
+  // even if the selected user has ADMIN rights. A confirmed primary phase is
+  // different: the same restore already created the root and only resumes auxiliaries.
+  if(action==='CREATE_PRESERVE_ID'&&!resume)throw Error('ID dự án đã tồn tại trên Cloud. Làm mới danh sách và chọn Hợp nhất hoặc Ghi đè nếu muốn phục hồi dự án này.');
   const role=await fetchProjectUserRoleFromCloud(projectId,actor);
   if(role.verification!=='verified'||!role.allowed||role.role!=='ADMIN')throw Error('Cần quyền ADMIN đã xác minh của đúng dự án.');
  }else if(action==='OVERWRITE_FILE'||action==='SMART_MERGE'||resume){

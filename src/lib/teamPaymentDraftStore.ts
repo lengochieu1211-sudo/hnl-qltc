@@ -50,34 +50,59 @@ function decode(data:Record<string,unknown>):SavedPaymentCell{
     (value!==null&&!isPersistedPaymentCellValue(value,kind as TeamPaymentCellType)))throw Error('Dữ liệu thanh toán không hợp lệ; không ghi đè.');
   return {teamId,period,key:cellKey,type:kind as TeamPaymentCellType,value:value===null?undefined:value as string|number,revision};
 }
-// Metadata-only snapshots are significant: a cache or pending-write snapshot
-// invalidates server readiness even when its document contents did not change.
+// All server entry points must apply identical document identity checks. A
+// schema-valid row at the wrong Firestore ID is not a trusted payment cell.
+type PaymentDocument={id:string;data:()=>Record<string,unknown>};
+async function verifiedPaymentDocuments(docs:readonly PaymentDocument[]):Promise<SavedPaymentCell[]>{
+  const rows=docs.map(d=>decode(d.data()));
+  if(new Set(rows.map(row=>JSON.stringify([row.teamId,row.period,row.key]))).size!==rows.length)
+    throw Error('Trùng ID ô thanh toán; cần đối chiếu.');
+  await Promise.all(rows.map(async(row,i)=>{
+    if(docs[i].id!==await cellId(row.teamId,row.period,row.key))throw Error('ID ô thanh toán không khớp.');
+  }));
+  return rows;
+}
+// Every snapshot invalidates any preceding async hash validation, including
+// metadata-only cache or pending-write snapshots. Fail closed until verified.
 export function watchProjectPaymentCells(projectId:string,uid:string,onData:(rows:SavedPaymentCell[])=>void,onError:(error:unknown)=>void,onUnconfirmed:()=>void):Unsubscribe{
   identity(projectId,uid);
-  return onSnapshot(collection(db,'projects',projectId,PAYMENT_CELLS_COLLECTION),{includeMetadataChanges:true},snapshot=>{
-    if(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites){onUnconfirmed();return;}
+  let active=true,generation=0,disposed=false;
+  const stop=onSnapshot(collection(db,'projects',projectId,PAYMENT_CELLS_COLLECTION),{includeMetadataChanges:true},async snapshot=>{
+    if(!active)return;
+    const currentGeneration=++generation;
+    const current=()=>active&&generation===currentGeneration;
     try{
+      onUnconfirmed();
+      if(!current()||snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites)return;
       identity(projectId,uid);
-      const rows=snapshot.docs.map(row=>decode(row.data()));
-      if(new Set(rows.map(row=>JSON.stringify([row.teamId,row.period,row.key]))).size!==rows.length)throw Error('Trùng ID ô thanh toán; cần đối chiếu.');
+      const rows=await verifiedPaymentDocuments(snapshot.docs);
+      if(!current())return;
+      identity(projectId,uid);
       onData(rows);
-    }catch(error){onError(error);}
-  },onError);
+    }catch(error){if(current())onError(error);}
+  },error=>{
+    if(!active)return;
+    active=false;generation++;
+    onError(error);
+  });
+  return ()=>{
+    if(disposed)return;
+    disposed=true;active=false;generation++;
+    stop();
+  };
 }
-/** An export must read the server, not rely on a previously confirmed listener. */
-export async function readVerifiedProjectPaymentCells(projectId:string,uid:string):Promise<SavedPaymentCell[]>{
+async function readServerPaymentCells(projectId:string,uid:string,unconfirmedMessage:string):Promise<SavedPaymentCell[]>{
   identity(projectId,uid);
   const snapshot=await getDocsFromServer(collection(db,'projects',projectId,PAYMENT_CELLS_COLLECTION));
   identity(projectId,uid);
-  if(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites)throw Error('Thanh toán chưa được máy chủ xác nhận.');
-  const rows=await Promise.all(snapshot.docs.map(async d=>{
-    const row=decode(d.data());
-    if(d.id!==await cellId(row.teamId,row.period,row.key))throw Error('ID ô thanh toán không khớp.');
-    return row;
-  }));
-  if(new Set(rows.map(row=>JSON.stringify([row.teamId,row.period,row.key]))).size!==rows.length)throw Error('Trùng ID ô thanh toán; cần đối chiếu.');
+  if(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites)throw Error(unconfirmedMessage);
+  const rows=await verifiedPaymentDocuments(snapshot.docs);
   identity(projectId,uid);
   return rows;
+}
+/** An export must read the server, not rely on a previously confirmed listener. */
+export async function readVerifiedProjectPaymentCells(projectId:string,uid:string):Promise<SavedPaymentCell[]>{
+  return readServerPaymentCells(projectId,uid,'Thanh toán chưa được máy chủ xác nhận.');
 }
 export async function persistPaymentCells(projectId:string,uid:string,teamId:string,edits:PaymentCellEdit[]){
   identity(projectId,uid);
@@ -108,15 +133,8 @@ export async function persistPaymentCells(projectId:string,uid:string,teamId:str
 /** Same-project JSON checkpoint. Null is an intentional cleared cell, not absence. */
 export type PaymentBackupCell=Omit<SavedPaymentCell,'value'>&{value:string|number|null};
 export async function readPaymentBackup(projectId:string,uid:string):Promise<PaymentBackupCell[]>{
-  identity(projectId,uid);
-  const snapshot=await getDocsFromServer(collection(db,'projects',projectId,PAYMENT_CELLS_COLLECTION));
-  identity(projectId,uid);
-  if(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites)throw Error('Thanh toán chưa đồng bộ. Hãy chờ lưu xong.');
-  return Promise.all(snapshot.docs.map(async d=>{
-    const row=decode(d.data());
-    if(d.id!==await cellId(row.teamId,row.period,row.key))throw Error('ID ô thanh toán không khớp.');
-    return {...row,value:row.value??null};
-  }));
+  const rows=await readServerPaymentCells(projectId,uid,'Thanh toán chưa đồng bộ. Hãy chờ lưu xong.');
+  return rows.map(row=>({...row,value:row.value??null}));
 }
 export function validatePaymentBackup(raw:unknown):PaymentBackupCell[]{
   if(!Array.isArray(raw))throw Error('Danh sách sao lưu thanh toán không hợp lệ.');

@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {normalizeImportedData, extractProjectsFromImportData, projectKey} from '../src/utils/dataNormalizer';
+import {appendProjectBackupDump,assertUniqueBackupIds,backupCollections,backupSharedSettings} from '../src/utils/projectBackupSerialization';
+const ids=['qa-legacy','proj_other'];
+const marker=(id:string)=>Object.fromEntries(Object.keys(backupCollections).map(key=>[key,[{id:key+'-'+id}]]));
+const payload=(id:string):Record<string,any>=>({...marker(id),projectName:id,projectLocation:'Tây Ninh',tombstones:{inventory_old:12345},updatedAt:1704100000000});
+const dump:Record<string,any>={construction_projects_list:JSON.stringify(ids.map(id=>({id,name:id})))};
+const settings={structure:{groups:[{id:'A',name:'Khối A'}]},updatedAt:1704100000000,pin:'never',members:['never']} as any;
+assertUniqueBackupIds(ids);
+for(const id of ids)appendProjectBackupDump(dump,id,payload(id),payload(id).floorPlans,settings,id,1);
+for(const id of ids){
+ const norm=normalizeImportedData(dump,id,id);
+ assert.equal(norm.projectLocation,'Tây Ninh');
+ assert.deepEqual(norm.sharedSettings,backupSharedSettings(settings));
+ assert.deepEqual(norm.tombstones,payload(id).tombstones);
+ assert.equal(norm.roomProgressList[0].id,'roomProgressList-'+id);
+ assert.equal(norm.inventory[0].id,'inventory-'+id);
+ assert.equal(norm.sharedSettings.pin,undefined);
+ assert.equal(norm.sharedSettings.members,undefined);
+}
+assert.deepEqual(extractProjectsFromImportData(dump).map(c=>[c.id,c.itemCounts.total]),[['qa-legacy',9],['proj_other',9]]);
+assert.throws(()=>assertUniqueBackupIds(['legacy','proj_legacy']),/trùng/);
+assert.throws(()=>appendProjectBackupDump(dump,ids[0],payload(ids[0]),[],null,'duplicate',1),/Trùng khóa/);
+const old:Record<string,any>={construction_projects_list:dump.construction_projects_list};
+for(const [key,value] of Object.entries(dump)){if(key.endsWith('_proj_qa-legacy'))old[key.replace('_proj_qa-legacy','_qa-legacy')]=value;else old[key]=value;}
+assert.equal(normalizeImportedData(old,'qa-legacy','qa-legacy').roomProgressList[0].id,'roomProgressList-qa-legacy');
+assert.equal(normalizeImportedData(old,'proj_other','proj_other').roomProgressList[0].id,'roomProgressList-proj_other');
+old[projectKey('construction_room_progress','qa-legacy')]=JSON.stringify([{id:'conflict'}]);
+assert.throws(()=>normalizeImportedData(old,'qa-legacy','qa-legacy'),/hai giá trị/);
+const absent={construction_projects_list:JSON.stringify([{id:'proj_unrelated',name:'Unrelated'}]),construction_room_progress_legacy:JSON.stringify([{id:'wrong'}])};
+assert.equal(normalizeImportedData(absent,'legacy','legacy').roomProgressList,undefined);
+const missing={...payload('a')};delete (missing as any).teams;
+assert.throws(()=>appendProjectBackupDump({},'a',missing,[],null,'a',1),/Thiếu dữ liệu teams/);
+const app=readFileSync('src/App.tsx','utf8'),modal=readFileSync('src/components/ProjectManagerModal.tsx','utf8');
+assert.match(app,/Object.assign\(allData,await collectProjectBackupSections/);
+assert.match(app,/uid\?await collectProjectBackupSections\(\[projectIdForBackup\],uid\)/);
+assert.match(modal,/await processImportedJsonData\(raw,'Điểm phục hồi/);
+assert.match(modal,/appendProjectBackupDump\(data, projectId, payload, floorPlansForBackup, sharedSettings/);
+assert.match(app,/await assertBackupAdmin\(projectIdForBackup,backupActor.uid\)/);
+console.log('PASS project version backup: metadata, exact IDs, nine collections, old raw keys, collisions, tombstones, permission/routing contracts');

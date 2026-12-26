@@ -224,6 +224,40 @@ try{
    for(let i=0;i<150&&(await cell(item(),'F').innerText()).trim()!=='29';i++)await wait(100);
    pass('Reconnect hydrates saved payment from server',(await cell(item(),'F').innerText()).trim(),'29');
    await page.screenshot({path:dir+'/payment-reconnected.png'});
+   // A valid-looking row at a different hashed Firestore document ID must
+   // block the actual payment UI, not be silently treated as a saved cell.
+   const beforeMalformed=await cloudCells();
+   const malformedId='cell-'+'0'.repeat(64);
+   const malformedKey=JSON.stringify(['item','A10-SYNTHETIC-CORRUPT','price']);
+   assert.notEqual(malformedId,'cell-'+createHash('sha256').update(JSON.stringify([team.id,'2026-12-14',malformedKey])).digest('hex'));
+   const malformedPath=docPath('team_payment_cells',malformedId);
+   let malformedDownloads=0;
+   const trackMalformedDownload=()=>{malformedDownloads++;};
+   page.on('download',trackMalformedDownload);
+   await seed(malformedPath,{teamId:team.id,period:'2026-12-14',cellKey:malformedKey,kind:'money',value:99000,revision:1});
+   try{
+     await grid().waitFor({state:'hidden',timeout:30000});
+     await page.getByText('Không đọc được thanh toán đã lưu. Tải lại phần mềm.',{exact:true}).waitFor({timeout:30000});
+     pass('Hash-mismatched server row blocks payment table',await grid().isVisible(),false);
+     const malformedDialogStart=dialogs.length;
+     await page.locator('[data-hnl-team-statistics-excel]').click();
+     for(let i=0;i<100&&!dialogs.slice(malformedDialogStart).some(d=>d.includes('Chưa đồng bộ xong thanh toán'));i++)await wait(100);
+     pass('Hash-mismatched row blocks actual Excel export',dialogs.slice(malformedDialogStart).some(d=>d.includes('Chưa đồng bộ xong thanh toán')),true);
+     pass('No export from malformed payment collection',malformedDownloads,0);
+     pass('Malformed row not silently rewritten',(await get(malformedPath))?.value,99000);
+     await page.screenshot({path:dir+'/payment-hash-mismatch-blocked.png'});
+   }finally{
+     page.off('download',trackMalformedDownload);
+     // Delete only the deliberately injected, emulator-only fixture.
+     const deleted=await fetch(root+'/'+malformedPath,{headers,method:'DELETE'});
+     assert(deleted.ok,await deleted.text());
+   }
+   await grid().waitFor({timeout:60000});
+   await period().fill('2026-12-15');
+   for(let i=0;i<150&&(await cell(item(),'F').innerText()).trim()!=='29';i++)await wait(100);
+   pass('Verified payment returns after malformed synthetic row removed',(await cell(item(),'F').innerText()).trim(),'29');
+   pass('Original payment cells untouched by malformed-row audit',await cloudCells(),beforeMalformed);
+   await page.screenshot({path:dir+'/payment-hash-mismatch-recovered.png'});
    const correctedDownload=page.waitForEvent('download',{timeout:60000});
    await page.locator('[data-hnl-team-statistics-excel]').click();
    await (await correctedDownload).saveAs(dir+'/corrected-calc.xlsx');

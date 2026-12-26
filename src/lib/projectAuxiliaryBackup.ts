@@ -60,7 +60,7 @@ export async function exportAuxiliaryBackup(projectId:string,uid:string):Promise
     getDocsFromServer(collection(db,'projects',projectId,'warehouse_order_drafts')),
     getDocsFromServer(collection(db,'projects',projectId,'equipment_catalog')),
   ]);
-  if(orders.metadata.hasPendingWrites||equipment.metadata.hasPendingWrites)throw Error('Dữ liệu kho chưa đồng bộ.');
+  if(orders.metadata.fromCache||equipment.metadata.fromCache||orders.metadata.hasPendingWrites||equipment.metadata.hasPendingWrites)throw Error('Dữ liệu kho chưa đồng bộ.');
   await assertAdmin(projectId,uid);
   return {projectId,payment,orders:checkedOrders(orders.docs.map(row=>{
     const rec=cloudOrderRecord(row.data(),row.id,projectId);if(!rec)throw Error('ID dòng đặt hàng không hợp lệ.');return rec;

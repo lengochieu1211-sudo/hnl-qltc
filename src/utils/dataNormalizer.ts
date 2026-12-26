@@ -194,6 +194,35 @@ export function normalizeImportedData(rawInput: any, activeProjectId?: string, s
 
   const isDump = structure.isStorageDump;
 
+  // Older manual-version writers used getKey() (_<legacy-id>) rather than
+  // projectKey() (_proj_<legacy-id>). Recognize those exact keys only when the
+  // explicit manifest uniquely identifies their owner. Never infer by suffix.
+  if (isDump && targetObj.construction_projects_list) {
+    let manifest: any;
+    try { manifest = typeof targetObj.construction_projects_list === 'string'
+      ? JSON.parse(targetObj.construction_projects_list) : targetObj.construction_projects_list; } catch { manifest = null; }
+    if (Array.isArray(manifest) && manifest.length) {
+      const ids=manifest.map(p=>p?.id);
+      if(ids.some(id=>typeof id!=='string'||!id||id.trim()!==id)||new Set(ids).size!==ids.length||
+        new Set(ids.map(id=>projectKey('construction_project_name',id))).size!==ids.length)
+        throw Error('Danh sách ID dự án trong bản sao không rõ ràng hoặc trùng khóa.');
+      if(effectiveProjectId&&ids.includes(effectiveProjectId)&&effectiveProjectId!=='default'&&!effectiveProjectId.startsWith('proj_')){
+        const bases=['construction_project_name','construction_contractor','construction_inspector','construction_project_location',
+          'construction_shared_settings','construction_material_norms','construction_inventory','construction_work_volumes','construction_floor_plans',
+          'construction_defects','construction_room_progress','construction_checklist','construction_crew_records','construction_teams',
+          'construction_tombstones','construction_updated_at','construction_photos','construction_photo_data'];
+        for(const base of bases){
+          const canonical=projectKey(base,effectiveProjectId);
+          const legacy=base+'_'+effectiveProjectId;
+          if(!(legacy in targetObj))continue;
+          if(canonical in targetObj && JSON.stringify(targetObj[canonical])!==JSON.stringify(targetObj[legacy]))
+            throw Error('Bản sao có hai giá trị khác nhau cho cùng khóa: '+canonical);
+          targetObj[canonical]=targetObj[legacy];
+        }
+      }
+    }
+  }
+
   const targetSuffix = effectiveProjectId && effectiveProjectId !== 'default'
     ? (effectiveProjectId.startsWith('proj_') ? `_${effectiveProjectId}` : `_proj_${effectiveProjectId}`)
     : '';
