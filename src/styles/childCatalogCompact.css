@@ -220,3 +220,21 @@
     align-items: center;
   }
 }
+
+/* One existing pencil edits a single stage. Keep its weight aligned with the
+   standard name/unit/price inputs on desktop and compact phone layouts. */
+[data-hnl-child-weight-form="true"] {
+  grid-template-columns: minmax(0,.7fr) minmax(0,.9fr) minmax(0,1.3fr);
+}
+[data-hnl-child-weight-form="true"] [data-hnl-child-edit-name="true"] { grid-column: 1 / -1; }
+@media (max-width:360px) {
+  [data-hnl-child-weight-form="true"] { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  [data-hnl-child-weight-form="true"] [data-hnl-child-edit-price="true"] { grid-column: 1 / -1; }
+}
+@media (min-width:1024px) {
+  [data-hnl-child-catalog-fields="true"][data-hnl-child-weight-form="true"] {
+    max-width: 48rem;
+    grid-template-columns: minmax(0,1.7fr) minmax(80px,.45fr) minmax(90px,.45fr) minmax(0,1.1fr);
+  }
+  [data-hnl-child-weight-form="true"] [data-hnl-child-edit-name="true"] { grid-column:auto; }
+}

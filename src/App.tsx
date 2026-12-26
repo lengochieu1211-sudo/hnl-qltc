@@ -198,7 +198,8 @@ import { migrateAndCleanLocalStorage } from './utils/migrateStorage';
 import { confirmAsync } from './utils/confirmAsync';
 import { normalizeImportedData } from './utils/dataNormalizer';
 import { reconcileBackupSnapshot } from './utils/backupSnapshot';
-import { computeDerivedWorkVolumes } from './utils/workVolumeComputation';
+import { computeDerivedWorkVolumes,type ProjectProgressWeightContext } from './utils/workVolumeComputation';
+import {observeProjectProgressWeights} from './lib/projectChildProgressWeightStore';
 import { mergeOperationalFloorRoomOrder } from './utils/operationalFloorCategories';
 import { applyHighlightCount, canSaveHighlightCount, type HighlightCountSaveRequest } from './utils/highlightCountPoints';
 import { compareWorkVolumeManualOrder, reorderVisibleWorkVolumes } from './utils/catalogDisplayOrder';
@@ -1641,6 +1642,19 @@ function AuthenticatedApp() {
     }
     return false;
   };
+
+  // Server-confirmed progress configuration never mutates physical/financial data.
+  const progressWeightUid=getCurrentRealFirebaseUser()?.uid||'';
+  const progressWeightScope=isProjectRoleResolved&&projectRoleAllowed&&activeProjectId&&progressWeightUid?JSON.stringify([activeProjectId,progressWeightUid]):'';
+  const [parentWeightSnapshot,setParentWeightSnapshot]=useState<{scope:string;data:ProjectProgressWeightContext}>();
+  const [parentWeightUnavailable,setParentWeightUnavailable]=useState(false);
+  const parentProgressWeights=progressWeightScope&&parentWeightSnapshot?.scope===progressWeightScope?parentWeightSnapshot.data:undefined;
+  useEffect(()=>{
+    setParentWeightSnapshot(undefined);setParentWeightUnavailable(false);
+    if(!progressWeightScope)return;
+    if(!isOnline||projectRoleSource!=='cloud'){setParentWeightUnavailable(true);return;}
+    return observeProjectProgressWeights(activeProjectId,progressWeightUid,data=>{setParentWeightSnapshot({scope:progressWeightScope,data});setParentWeightUnavailable(false);},()=>{setParentWeightSnapshot(undefined);setParentWeightUnavailable(true);});
+  },[progressWeightScope,activeProjectId,progressWeightUid,projectRoleSource,isOnline]);
 
   // Single source of truth for derived work-volume progress. The catalog keeps
   // authoritative IDs/floor scope/planned values; actual/status come from Room stages.
@@ -8971,6 +8985,7 @@ function AuthenticatedApp() {
               style={{ display: visibleTab === 'volume' ? 'contents' : 'none' }}
             >
             <WorkVolumeTab
+              progressWeights={parentProgressWeights} weightUnavailable={parentWeightUnavailable}
               isActive={visibleTab === 'volume'}
               quickEditEnabled={allowPcQuickEdit}
               workVolumes={computedWorkVolumes}
@@ -9486,6 +9501,7 @@ function AuthenticatedApp() {
         {isExportPdfOpen && (
           <React.Suspense fallback={<div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/55"><div className="rounded-2xl bg-white px-4 py-3 text-sm font-bold text-slate-700 shadow-xl"><RefreshCw className="mr-2 inline h-4 w-4 animate-spin" />Đang mở xuất PDF...</div></div>}>
             <ExportPdfModal
+              progressWeights={parentProgressWeights} weightUnavailable={parentWeightUnavailable}
               isOpen={true}
               onClose={() => setIsExportPdfOpen(false)}
               projectName={projectName}

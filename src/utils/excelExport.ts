@@ -16,7 +16,7 @@ import { saveWorkbookFile, saveBlobToDownloads } from './fileExport';
 import { appendTeamPaymentSheet, serializeTeamPaymentWorkbook } from './teamPaymentExcel';
 import { getCrewShiftCounts } from './crewUtils';
 import type { WorkVolumeTeamFilter } from './workVolumeTeamScope';
-import { computeWorkVolumeDetailBreakdown } from './workVolumeComputation';
+import { computeWorkVolumeDetailBreakdown,type ProjectProgressWeightContext } from './workVolumeComputation';
 import { normalizeMathExpression } from './numberUtils';
 import type { EquipmentCatalogRecord } from '../lib/equipmentCatalog';
 import { consistentCatalogMass } from './warehouseOrderCatalogMass';
@@ -145,6 +145,7 @@ function applyWorkVolumeSummaryFormulas(
   const plannedCol = findWorksheetHeaderColumn(ws, 'Khối lượng kế hoạch');
   const actualCol = findWorksheetHeaderColumn(ws, 'Khối lượng thực hiện (chỉ xem - không nhập lại)');
   const progressCol = findWorksheetHeaderColumn(ws, 'Tiến Độ (%)');
+  const weightActualCol=findWorksheetHeaderColumn(ws,'KL quy đổi tiến độ');
   const unitPriceCol = canFinancials ? findWorksheetHeaderColumn(ws, 'Đơn Giá (VNĐ)') : null;
   const amountCol = canFinancials ? findWorksheetHeaderColumn(ws, 'Thành Tiền (VNĐ)') : null;
   if (plannedCol === null || actualCol === null) return;
@@ -154,11 +155,12 @@ function applyWorkVolumeSummaryFormulas(
     const rowZeroBased = index + 1;
     const plannedCell = `${XLSX.utils.encode_col(plannedCol)}${sheetRow}`;
     const actualCell = `${XLSX.utils.encode_col(actualCol)}${sheetRow}`;
+    const progressNumerator=weightActualCol!==null&&typeof row['KL quy đổi tiến độ']==='number'?`${XLSX.utils.encode_col(weightActualCol)}${sheetRow}`:actualCell;
     setCachedNumericFormula(
       ws,
       rowZeroBased,
       progressCol,
-      `IF(${plannedCell}>0,${actualCell}/${plannedCell}*100,0)`,
+      `IF(${plannedCell}>0,${progressNumerator}/${plannedCell}*100,0)`,
       row['Tiến Độ (%)'],
     );
     if (unitPriceCol !== null && amountCol !== null) {
@@ -182,7 +184,9 @@ function applyWorkVolumeDetailFormulas(
   const assignedCol = findWorksheetHeaderColumn(ws, 'KL Phân Bổ');
   const actualCol = findWorksheetHeaderColumn(ws, 'KL Thực Hiện');
   const remainingCol = findWorksheetHeaderColumn(ws, 'KL Còn Lại');
+  const weightAssignedCol=findWorksheetHeaderColumn(ws,'KL phân bổ quy đổi tiến độ');
   const progressCol = findWorksheetHeaderColumn(ws, 'Tiến Độ (%)');
+  const weightActualCol=findWorksheetHeaderColumn(ws,'KL quy đổi tiến độ');
   const unitPriceCol = canFinancials ? findWorksheetHeaderColumn(ws, 'Đơn Giá (VNĐ)') : null;
   const amountCol = canFinancials ? findWorksheetHeaderColumn(ws, 'Thành Tiền Thực Hiện (VNĐ)') : null;
   if (assignedCol === null || actualCol === null) return;
@@ -199,11 +203,14 @@ function applyWorkVolumeDetailFormulas(
       `MAX(0,${assignedCell}-${actualCell})`,
       row['KL Còn Lại'],
     );
+    const weightPresent=weightActualCol!==null&&weightAssignedCol!==null&&typeof row['KL quy đổi tiến độ']==='number';
+    const pn=weightPresent?`${XLSX.utils.encode_col(weightActualCol!)}${sheetRow}`:actualCell;
+    const pd=weightPresent?`${XLSX.utils.encode_col(weightAssignedCol!)}${sheetRow}`:assignedCell;
     setCachedNumericFormula(
       ws,
       rowZeroBased,
       progressCol,
-      `IF(${assignedCell}>0,${actualCell}/${assignedCell}*100,0)`,
+      `IF(${pd}>0,${pn}/${pd}*100,0)`,
       row['Tiến Độ (%)'],
     );
     if (unitPriceCol !== null && amountCol !== null) {
@@ -293,6 +300,7 @@ function appendWorkVolumeDetailSheet(
     floorPlans: FloorPlan[];
     structureConfig?: ProjectStructureConfig;
     teamFilter?: WorkVolumeTeamFilter;
+    progressWeights?:ProjectProgressWeightContext;weightUnavailable?:boolean;
   },
   canFinancials: boolean,
 ) {
@@ -309,6 +317,7 @@ function appendWorkVolumeDetailSheet(
       params.roomProgressList,
       params.floorPlans || [],
       params.teamFilter,
+      params.progressWeights,
     );
     detail.rows.forEach((row) => {
       const floor = params.floorPlans.find((candidate) => candidate.id === row.floorId);
@@ -331,6 +340,8 @@ function appendWorkVolumeDetailSheet(
         'KL Còn Lại': remaining,
         'Tiến Độ (%)': row.progressPercent,
       };
+      if(row.progressEquivalentActual!==undefined){record['KL quy đổi tiến độ']=row.progressEquivalentActual;record['KL phân bổ quy đổi tiến độ']=row.progressEquivalentAssigned??0;}
+      if(row.weightReason||params.weightUnavailable)record['Ghi chú tỷ trọng']=row.weightReason?'Cần đối chiếu; dùng cách tính hiện tại':'Chưa xác nhận tỷ trọng; dùng cách tính hiện tại';
       if (canFinancials) {
         record['Đơn Giá (VNĐ)'] = item.unitPrice || 0;
         record['Thành Tiền Thực Hiện (VNĐ)'] = (row.actualVolume || 0) * (item.unitPrice || 0);
@@ -463,6 +474,7 @@ export function exportAllToExcel(params: {
   floorPlans: FloorPlan[];
   structureConfig?: ProjectStructureConfig;
   workVolumeTeamFilter?: WorkVolumeTeamFilter;
+  progressWeights?:ProjectProgressWeightContext;weightUnavailable?:boolean;
   includeWorkVolumeDetails?: boolean;
   crewRecords?: CrewRecord[];
   canViewFinancials?: boolean;
@@ -541,7 +553,10 @@ export function exportAllToExcel(params: {
         row['Thành Tiền (VNĐ)'] = (item.actual || 0) * (item.unitPrice || 0);
       }
 
-      row['Tiến Độ (%)'] = item.planned > 0 ? Math.round(((item.actual || 0) / item.planned) * 100) : 0;
+      const weighted=params.progressWeights?.configs.has(item.workCategoryId||item.id)?computeWorkVolumeDetailBreakdown(item,params.workVolumes,params.roomProgressList||[],params.floorPlans||[],params.workVolumeTeamFilter,params.progressWeights):undefined;
+      if(weighted?.totalProgressEquivalentActual!==undefined)row['KL quy đổi tiến độ']=weighted.totalProgressEquivalentActual;
+      if(weighted?.fallbackRows||params.weightUnavailable)row['Ghi chú tỷ trọng']=weighted?.fallbackRows?weighted.fallbackRows+' căn cần đối chiếu; dùng cách tính hiện tại':'Chưa xác nhận tỷ trọng; dùng cách tính hiện tại';
+      row['Tiến Độ (%)'] = item.planned > 0 ? Math.round(((weighted?.totalProgressEquivalentActual??item.actual??0) / item.planned) * 100) : 0;
       row['Trạng Thái'] = item.status || 'Chưa thi công';
       row['Hạn Hoàn Thành'] = item.dueDate ? formatDateDDMMYYYY(item.dueDate) : '';
 
@@ -559,6 +574,7 @@ export function exportAllToExcel(params: {
       floorPlans: params.floorPlans,
       structureConfig: params.structureConfig,
       teamFilter: params.workVolumeTeamFilter,
+      progressWeights:params.progressWeights,weightUnavailable:params.weightUnavailable,
     }, canFinancials);
   }
 
@@ -688,6 +704,7 @@ export function exportAllToExcelBase64(params: {
   floorPlans: FloorPlan[];
   structureConfig?: ProjectStructureConfig;
   workVolumeTeamFilter?: WorkVolumeTeamFilter;
+  progressWeights?:ProjectProgressWeightContext;weightUnavailable?:boolean;
   includeWorkVolumeDetails?: boolean;
   crewRecords?: CrewRecord[];
   canViewFinancials?: boolean;
@@ -760,7 +777,10 @@ export function exportAllToExcelBase64(params: {
         row['Đơn Giá (VNĐ)'] = item.unitPrice || 0;
         row['Thành Tiền (VNĐ)'] = (item.actual || 0) * (item.unitPrice || 0);
       }
-      row['Tiến Độ (%)'] = item.planned > 0 ? Math.round(((item.actual || 0) / item.planned) * 100) : 0;
+      const weighted=params.progressWeights?.configs.has(item.workCategoryId||item.id)?computeWorkVolumeDetailBreakdown(item,params.workVolumes,params.roomProgressList||[],params.floorPlans||[],params.workVolumeTeamFilter,params.progressWeights):undefined;
+      if(weighted?.totalProgressEquivalentActual!==undefined)row['KL quy đổi tiến độ']=weighted.totalProgressEquivalentActual;
+      if(weighted?.fallbackRows||params.weightUnavailable)row['Ghi chú tỷ trọng']=weighted?.fallbackRows?weighted.fallbackRows+' căn cần đối chiếu; dùng cách tính hiện tại':'Chưa xác nhận tỷ trọng; dùng cách tính hiện tại';
+      row['Tiến Độ (%)'] = item.planned > 0 ? Math.round(((weighted?.totalProgressEquivalentActual??item.actual??0) / item.planned) * 100) : 0;
       row['Trạng Thái'] = item.status || 'Chưa thi công';
       row['Hạn Hoàn Thành'] = item.dueDate ? formatDateDDMMYYYY(item.dueDate) : '';
       return row;
@@ -777,6 +797,7 @@ export function exportAllToExcelBase64(params: {
       floorPlans: params.floorPlans,
       structureConfig: params.structureConfig,
       teamFilter: params.workVolumeTeamFilter,
+      progressWeights:params.progressWeights,weightUnavailable:params.weightUnavailable,
     }, canFinancials);
   }
 

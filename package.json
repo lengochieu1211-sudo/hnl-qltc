@@ -51,7 +51,7 @@
     "test:backup-cloud-authority": "tsx scripts/backup-cloud-authority-golden.ts",
     "test:restore-defect-visibility": "tsx scripts/restore-defect-visibility-golden.ts",
     "test:restore-json-media": "tsx scripts/restore-json-media-golden.ts",
-    "test:linkage-calculation": "tsx scripts/linkage-calculation-golden.ts && node scripts/linkage-calculation-source-golden.mjs",
+    "test:linkage-calculation": "tsx scripts/linkage-calculation-golden.ts && tsx scripts/child-progress-weight-golden.ts && node scripts/linkage-calculation-source-golden.mjs",
     "test:prod-readiness": "node scripts/prod-readiness-golden.mjs",
     "test:excel-security": "tsx scripts/excel-import-security-golden.ts && npm run test:excel-formula",
     "test:structure-group": "tsx scripts/structure-group-golden.ts",
