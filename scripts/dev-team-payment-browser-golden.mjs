@@ -79,7 +79,11 @@ try{
  }
  const navigateVolume=async()=>{
    const target=page.locator('[data-hnl-nav-tab="volume"]:visible');
-   if(!(await target.count()))await page.locator('[data-hnl-nav-tab="more"]:visible').click({timeout:60000});
+   const more=page.locator('[data-hnl-nav-tab="more"]:visible');
+   // A fresh client initially has neither navigation control while the
+   // authenticated shell loads. Choose desktop/mobile only after it mounts.
+   await target.or(more).first().waitFor({state:'visible',timeout:60000});
+   if(!(await target.count()))await more.click({timeout:60000});
    await target.click({timeout:90000});
    await page.locator('[data-hnl-child-catalog-entry="CAT-QA"]:visible').waitFor({timeout:60000});
  };
