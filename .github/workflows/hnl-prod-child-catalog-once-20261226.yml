@@ -1,0 +1,323 @@
+# One-time exact-source release. User authorized scoped PROD HMC update only.
+# No change to existing general workflows, IAM, DEV, data, Storage or R2.
+name: HNL QLTC PROD - one-time scoped child catalog
+on:
+  push:
+    branches: [release/prod-child-catalog-once-20261226]
+    paths: [.github/workflows/hnl-prod-child-catalog-once-20261226.yml]
+permissions:
+  contents: read
+concurrency:
+  group: hnl-qltc-prod-scoped
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.repository == 'lengochieu1211-sudo/hnl-qltc' && github.ref == 'refs/heads/release/prod-child-catalog-once-20261226' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 90
+    env:
+      SOURCE_SHA: 11fda8adffed1fff946a0e886034e31e3d6d5b53
+      SOURCE_TREE: 452d3f46228b125cade5922d2621ead66eb63cdd
+      EXPECTED_MAIN: 363543076feebbfd8376d44a107717200bdb384b
+      EXPECTED_DEV: 26649df041beccc229bbe426866a65b74d86b6c1
+      OLD_RULE_SHA: f97cfb56d87a6397a8ec52775ce8e67e832b300e214b97f78a1a92a6b9119a33
+      NEW_RULE_SHA: 780bdde6f96a38baf65cfcb298423484aae339d1c652183d249376c546b8a19a
+      OLD_HTML_SHA: 74c0007a48b2196bdbaab930b7d3aea243d9acfaa7a3e6294ef36915ea639f2a
+      OLD_ENTRY: /assets/index-BWyNS2a5.js
+      OLD_ENTRY_SHA: bc13ebbf74684342a92be436fb195674be132694da2a512977dca08f54b8c688
+      VITE_BUILD_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+      VITE_GIT_COMMIT: 11fda8adffed1fff946a0e886034e31e3d6d5b53
+      VITE_APP_ENV: PROD
+      VITE_RUNTIME_BACKEND: firebase-only
+      VITE_BINARY_STORAGE_PROVIDER: r2
+      VITE_R2_GATEWAY_URL: https://hnl-qltc-r2-gateway.lengochieu1211.workers.dev
+      VITE_ENABLE_LEGACY_DRIVE_READ: 'true'
+      VITE_ENABLE_LEGACY_DRIVE_WRITE: 'false'
+      VITE_ENABLE_LEGACY_LOCAL_BUSINESS_CACHE_WRITE: 'false'
+      # Public Firebase Web config, already distributed in existing PROD web bundle.
+      # No private keys or service-account JSON are stored in repository.
+      VITE_FIREBASE_API_KEY: AIzaSyAShhTKSnmLMOEm4dST--1_X7fjJUE4znY
+      VITE_FIREBASE_AUTH_DOMAIN: hnlqltc.web.app
+      VITE_FIREBASE_PROJECT_ID: com-example-qlct-61329
+      VITE_FIREBASE_STORAGE_BUCKET: com-example-qlct-61329.firebasestorage.app
+      VITE_FIREBASE_MESSAGING_SENDER_ID: '119152410850'
+      VITE_FIREBASE_APP_ID: '1:119152410850:web:c2aee2135428af34ef5ebb'
+      VITE_FIRESTORE_DATABASE_ID: '(default)'
+      VITE_FIREBASE_FIRESTORE_DATABASE_ID: '(default)'
+      VITE_HNL_AI_ENABLED: 'true'
+      VITE_HNL_AI_GATEWAY_URL: https://hnl-qltc-ai-gateway.lengochieu1211.workers.dev
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exact branch and source pin; no other changes allowed
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/release/prod-child-catalog-once-20261226
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD^)" = "$SOURCE_SHA"
+          test "$(git diff --name-only "$SOURCE_SHA" HEAD)" = '.github/workflows/hnl-prod-child-catalog-once-20261226.yml'
+          test "$(git rev-parse "$SOURCE_SHA^{tree}")" = "$SOURCE_TREE"
+          test "$(git rev-parse "$SOURCE_SHA^")" = "$EXPECTED_MAIN"
+          test "$(git ls-remote origin refs/heads/candidate/prod-child-catalog-20261226 | cut -f1)" = "$SOURCE_SHA"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$EXPECTED_MAIN"
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$EXPECTED_DEV"
+          git diff --exit-code "$EXPECTED_MAIN" "$SOURCE_SHA" -- .firebaserc firebase.json firebase.prod.json storage.rules cloudflare/ package.json package-lock.json .github/workflows/
+          git checkout --detach "$SOURCE_SHA"
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          printf '%s  firestore.rules\n' "$NEW_RULE_SHA" | sha256sum --check --strict -
+          test "$(git show "$EXPECTED_MAIN:firestore.rules" | sha256sum | cut -d' ' -f1)" = "$OLD_RULE_SHA"
+          test "$VITE_FIREBASE_PROJECT_ID" = 'com-example-qlct-61329'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - name: Exact candidate type and scoped regression
+        run: |
+          set -euo pipefail
+          npm run typecheck
+          npm run lint
+          for f in scripts/project-child-{catalog,catalog-payment,current-inventory,display,offline-presentation,progress}-golden.mjs scripts/child-rate-expression-golden.mjs scripts/material-child-selection-golden.ts scripts/room-preset-ack-golden.mjs scripts/room-quantity-adjustment-golden.ts scripts/prod-room-formula-transfer-golden.ts scripts/payment-input-arithmetic-golden.mjs scripts/material-need-golden.ts scripts/team-material-crew-identity-golden.ts scripts/team-payment-excel-golden.ts; do node --import tsx "$f"; done
+      - name: Actual loopback browser and candidate Rules QA, never live data
+        shell: bash
+        env:
+          VITE_APP_ENV: DEV
+          VITE_FIREBASE_API_KEY: demo-key
+          VITE_FIREBASE_AUTH_DOMAIN: demo-hnl-qltc-dev.firebaseapp.com
+          VITE_FIREBASE_PROJECT_ID: demo-hnl-qltc-dev
+          VITE_FIREBASE_STORAGE_BUCKET: demo-hnl-qltc-dev.appspot.com
+          VITE_FIREBASE_MESSAGING_SENDER_ID: '123456789012'
+          VITE_FIREBASE_APP_ID: '1:123456789012:web:demo'
+          VITE_HNL_AI_ENABLED: 'false'
+          VITE_R2_GATEWAY_URL: http://127.0.0.1:9
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/child-test-deps"
+          for pkg in playwright@1.56.1 playwright-core@1.56.1 @firebase/rules-unit-testing@5.0.0; do
+            id="${pkg%@*}"; file="$(npm pack "$pkg" --silent --pack-destination "$RUNNER_TEMP/child-test-deps")"
+            mkdir -p "node_modules/$id"; tar -xzf "$RUNNER_TEMP/child-test-deps/$file" -C "node_modules/$id" --strip-components=1
+          done
+          export PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/child-browser"
+          node node_modules/playwright/cli.js install --with-deps chromium --only-shell
+          export CHROMIUM_EXECUTABLE="$(find "$PLAYWRIGHT_BROWSERS_PATH" -type f -name headless_shell -print -quit)"
+          test -x "$CHROMIUM_EXECUTABLE"
+          export FIRESTORE_EMULATOR_JAR="$RUNNER_TEMP/firestore-child.jar"
+          curl -fsSL --retry 2 --max-time 90 'https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.19.8.jar' -o "$FIRESTORE_EMULATOR_JAR"
+          bash scripts/fixtures/prod-child-promotion/run.sh
+          npm run test:rules
+      - name: Build exact production artifact
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          npm run build
+          test -s dist/index.html
+          test -s dist/sw-assets.json
+          git diff --exit-code -- package.json package-lock.json .firebaserc firebase.json firebase.prod.json firestore.rules
+      - name: Verify and capture exact prior live rollback, BEFORE publication
+        shell: bash
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_COM_EXAMPLE_QLCT_61329 }}
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          test -n "${FIREBASE_SERVICE_ACCOUNT:-}"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/child-prod-key.json"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          unset FIREBASE_SERVICE_ACCOUNT
+          trap 'rm -f "$GOOGLE_APPLICATION_CREDENTIALS"' EXIT
+          jq -e '.type=="service_account" and .project_id=="com-example-qlct-61329" and (.private_key|length>0)' "$GOOGLE_APPLICATION_CREDENTIALS" >/dev/null
+          TOKEN="$(gcloud auth application-default print-access-token --quiet)"
+          test "${#TOKEN}" -gt 30
+          echo "::add-mask::$TOKEN"
+          O="$RUNNER_TEMP/child-prod-backup"; mkdir -p "$O"
+          api(){ curl -fsS --retry 2 --max-time 30 -H "Authorization: Bearer $TOKEN" "$1"; }
+          R="https://firebaserules.googleapis.com/v1"
+          H="https://firebasehosting.googleapis.com/v1beta1"
+          api "$R/projects/com-example-qlct-61329/releases/cloud.firestore" > "$O/old-rules-release.json"
+          RULESET="$(jq -er .rulesetName "$O/old-rules-release.json")"
+          [[ "$RULESET" =~ ^projects/com-example-qlct-61329/rulesets/[A-Za-z0-9_-]+$ ]]
+          api "$R/$RULESET" > "$O/old-ruleset.json"
+          jq -e '.source.files|length==1' "$O/old-ruleset.json" >/dev/null
+          jq -rj '.source.files[0].content' "$O/old-ruleset.json" > "$O/old-firestore.rules"
+          printf '%s  %s\n' "$OLD_RULE_SHA" "$O/old-firestore.rules" | sha256sum --check --strict -
+          api "$H/sites/hnlqltc/channels/live" > "$O/old-hosting-live.json"
+          jq -er .release.version.name "$O/old-hosting-live.json" > "$O/old-hosting-version.txt"
+          HOST=https://hnlqltc.web.app
+          curl -fsSL --max-time 30 "$HOST/?before=$GITHUB_RUN_ID" > "$O/old.html"
+          curl -fsSL --max-time 30 "$HOST/sw-assets.json?before=$GITHUB_RUN_ID" > "$O/old-sw-assets.json"
+          curl -fsSL --max-time 30 "$HOST$OLD_ENTRY?before=$GITHUB_RUN_ID" > "$O/old-entry.js"
+          printf '%s  %s\n' "$OLD_HTML_SHA" "$O/old.html" | sha256sum --check --strict -
+          printf '%s  %s\n' "$OLD_ENTRY_SHA" "$O/old-entry.js" | sha256sum --check --strict -
+          grep -F "$OLD_ENTRY" "$O/old.html" >/dev/null
+          jq -e --arg entry "$OLD_ENTRY" '.assets|index($entry)' "$O/old-sw-assets.json" >/dev/null
+          sha256sum "$O/old-sw-assets.json" | cut -d' ' -f1 > "$O/old-manifest-sha.txt"
+          BACKUP="hnl-child-bak-$GITHUB_RUN_ID"
+          echo "$BACKUP" > "$O/rollback-channel.txt"
+          npx --yes firebase-tools@13.35.1 hosting:clone "hnlqltc:live" "hnlqltc:$BACKUP" --project com-example-qlct-61329 --non-interactive
+          api "$H/sites/hnlqltc/channels/$BACKUP" > "$O/rollback-hosting.json"
+          URL="$(jq -er .url "$O/rollback-hosting.json")"
+          [[ "$URL" =~ ^https://hnlqltc--[A-Za-z0-9-]+\.web\.app$ ]]
+          verify(){
+            local url="$1" sha="$2" target="$3" i
+            for i in $(seq 1 40); do
+              if curl -fsSL --max-time 15 "$url?verify=$GITHUB_RUN_ID-$i-$(date +%s%N)" -o "$target.tmp" && test "$(sha256sum "$target.tmp"|cut -d' ' -f1)" = "$sha"; then mv "$target.tmp" "$target"; return 0; fi
+              sleep 5
+            done
+            return 1
+          }
+          verify "$URL/" "$OLD_HTML_SHA" "$O/backup.html"
+          verify "$URL$OLD_ENTRY" "$OLD_ENTRY_SHA" "$O/backup-entry.js"
+          verify "$URL/sw-assets.json" "$(cat "$O/old-manifest-sha.txt")" "$O/backup-manifest.json"
+          echo "Verified old Ruleset $RULESET and Hosting rollback channel $BACKUP"
+          (cd "$O"; sha256sum * > SHA256SUMS.txt)
+      - name: Retain rollback evidence BEFORE rules publication
+        uses: actions/upload-artifact@v4
+        with:
+          name: hnl-child-prod-original-rollback-${{ github.run_id }}
+          path: ${{ runner.temp }}/child-prod-backup/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish exact rules FIRST, verify, then Hosting only
+        shell: bash
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_COM_EXAMPLE_QLCT_61329 }}
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          test -n "${FIREBASE_SERVICE_ACCOUNT:-}"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/child-prod-key.json"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          unset FIREBASE_SERVICE_ACCOUNT
+          jq -e '.type=="service_account" and .project_id=="com-example-qlct-61329" and (.private_key|length>0)' "$GOOGLE_APPLICATION_CREDENTIALS" >/dev/null
+          TOKEN="$(gcloud auth application-default print-access-token --quiet)"; test "${#TOKEN}" -gt 30; echo "::add-mask::$TOKEN"
+          O="$RUNNER_TEMP/child-prod-backup"; (cd "$O"; sha256sum --check --strict SHA256SUMS.txt)
+          OUT="$RUNNER_TEMP/child-prod-release"; mkdir -p "$OUT"
+          R="https://firebaserules.googleapis.com/v1"
+          H="https://firebasehosting.googleapis.com/v1beta1"
+          REL="$R/projects/com-example-qlct-61329/releases/cloud.firestore"
+          HOST=https://hnlqltc.web.app
+          BACKUP="$(cat "$O/rollback-channel.txt")"
+          OLD_RULESET="$(jq -er .rulesetName "$O/old-rules-release.json")"
+          RULES_STARTED=0; HOSTING_STARTED=0
+          api(){ curl -fsS --retry 2 --max-time 30 -H "Authorization: Bearer $TOKEN" "$1"; }
+          verify(){
+            local url="$1" sha="$2" target="$3" i
+            for i in $(seq 1 40); do
+              if curl -fsSL --max-time 15 "$url?verify=$GITHUB_RUN_ID-$i-$(date +%s%N)" -o "$target.tmp" && test "$(sha256sum "$target.tmp"|cut -d' ' -f1)" = "$sha"; then mv "$target.tmp" "$target"; return 0; fi
+              sleep 5
+            done
+            return 1
+          }
+          read_rules(){
+            local prefix="$1" ruleset
+            api "$REL" > "$prefix-release.json" || return 1
+            ruleset="$(jq -er .rulesetName "$prefix-release.json")" || return 1
+            [[ "$ruleset" =~ ^projects/com-example-qlct-61329/rulesets/[A-Za-z0-9_-]+$ ]] || return 1
+            api "$R/$ruleset" > "$prefix-ruleset.json" || return 1
+            jq -e '.source.files|length==1' "$prefix-ruleset.json" >/dev/null || return 1
+            jq -rj '.source.files[0].content' "$prefix-ruleset.json" > "$prefix.rules" || return 1
+          }
+          rules_match(){ read_rules "$1" && test "$(sha256sum "$1.rules"|cut -d' ' -f1)" = "$2"; }
+          refs_match(){
+            test "$(git ls-remote origin refs/heads/main|cut -f1)" = "$EXPECTED_MAIN" &&
+            test "$(git ls-remote origin refs/heads/dev|cut -f1)" = "$EXPECTED_DEV" &&
+            test "$(git ls-remote origin refs/heads/candidate/prod-child-catalog-20261226|cut -f1)" = "$SOURCE_SHA" &&
+            test "$(git rev-parse HEAD)" = "$SOURCE_SHA" &&
+            test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          }
+          cleanup(){
+            code=$?; trap - EXIT
+            if (( code != 0 )); then
+              safe=1
+              if (( HOSTING_STARTED )); then
+                # Never replace an unrelated release if another operator changed its source ref.
+                if ! refs_match; then
+                  safe=0; echo 'Source changed during publication; no blind Hosting/rules rollback'
+                elif npx --yes firebase-tools@13.35.1 hosting:clone "hnlqltc:$BACKUP" hnlqltc:live --project com-example-qlct-61329 --non-interactive &&
+                  verify "$HOST/" "$OLD_HTML_SHA" "$OUT/rollback.html" &&
+                  verify "$HOST$OLD_ENTRY" "$OLD_ENTRY_SHA" "$OUT/rollback-entry.js" &&
+                  verify "$HOST/sw-assets.json" "$(cat "$O/old-manifest-sha.txt")" "$OUT/rollback-sw-assets.json"; then
+                    echo 'Hosting rollback verified'
+                else safe=0; echo 'Hosting rollback failed; retain rules for operator recovery'; fi
+              fi
+              if (( RULES_STARTED && safe )); then
+                # Never overwrite an unrelated concurrent release.
+                if rules_match "$OUT/recheck-rollback" "$NEW_RULE_SHA"; then
+                  jq -n --arg name 'projects/com-example-qlct-61329/releases/cloud.firestore' --arg rs "$OLD_RULESET" '{release:{name:$name,rulesetName:$rs},updateMask:"rulesetName"}' > "$OUT/restore-request.json"
+                  if curl -fsS --max-time 30 -X PATCH -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data-binary @"$OUT/restore-request.json" "$REL" > "$OUT/restored-rules-release.json" && rules_match "$OUT/restored" "$OLD_RULE_SHA" && test "$(jq -er .rulesetName "$OUT/restored-release.json")" = "$OLD_RULESET"; then
+                    echo 'Original Firestore Rules release restored and verified'
+                  else echo 'Rules rollback requires operator intervention'; fi
+                elif rules_match "$OUT/recheck-original" "$OLD_RULE_SHA" && test "$(jq -er .rulesetName "$OUT/recheck-original-release.json")" = "$OLD_RULESET"; then
+                  echo 'Rules unchanged from original'
+                else echo 'Unexpected rules release; no blind rollback, operator review required'; fi
+              fi
+            fi
+            rm -f "$GOOGLE_APPLICATION_CREDENTIALS"
+            exit "$code"
+          }
+          trap cleanup EXIT
+          refs_match
+          rules_match "$OUT/pre-rules" "$OLD_RULE_SHA"
+          test "$(jq -er .rulesetName "$OUT/pre-rules-release.json")" = "$OLD_RULESET"
+          api "$H/sites/hnlqltc/channels/live" > "$OUT/pre-hosting.json"
+          test "$(jq -er .release.version.name "$OUT/pre-hosting.json")" = "$(cat "$O/old-hosting-version.txt")"
+          verify "$HOST/" "$OLD_HTML_SHA" "$OUT/pre.html"
+          verify "$HOST$OLD_ENTRY" "$OLD_ENTRY_SHA" "$OUT/pre-entry.js"
+          verify "$HOST/sw-assets.json" "$(cat "$O/old-manifest-sha.txt")" "$OUT/pre-manifest.json"
+          printf '%s  firestore.rules\n' "$NEW_RULE_SHA" | sha256sum --check --strict -
+          RULES_STARTED=1
+          npx --yes firebase-tools@13.35.1 deploy --only firestore:rules --config firebase.json --project com-example-qlct-61329 --non-interactive
+          confirmed=0
+          for i in $(seq 1 20); do if rules_match "$OUT/live-rules" "$NEW_RULE_SHA"; then confirmed=1; break; fi; sleep 3; done
+          test "$confirmed" = 1
+          echo "PROD scoped Firestore Rules verified SHA256=$NEW_RULE_SHA"
+          refs_match
+          PREVIEW="hnl-child-stage-$GITHUB_RUN_ID"
+          ENTRY="$(node -e 'const h=require("fs").readFileSync("dist/index.html","utf8");const a=(h.match(/<script\b[^>]*>/gi)||[]).filter(t=>/\btype="module"/i.test(t)).map(t=>t.match(/\bsrc="([^"]+)"/i)?.[1]).filter(Boolean);if(a.length!==1||!/^\/assets\/[A-Za-z0-9_.-]+\.js$/.test(a[0])) process.exit(1);process.stdout.write(a[0]);')"
+          NEW_HTML="$(sha256sum dist/index.html|cut -d' ' -f1)"
+          NEW_ENTRY="$(sha256sum "dist$ENTRY"|cut -d' ' -f1)"
+          NEW_MANIFEST="$(sha256sum dist/sw-assets.json|cut -d' ' -f1)"
+          jq -e --arg entry "$ENTRY" '.assets|index($entry)' dist/sw-assets.json >/dev/null
+          npx --yes firebase-tools@13.35.1 hosting:channel:deploy "$PREVIEW" --config firebase.prod.json --project com-example-qlct-61329 --expires 1d --non-interactive
+          api "$H/sites/hnlqltc/channels/$PREVIEW" > "$OUT/preview-channel.json"
+          URL="$(jq -er .url "$OUT/preview-channel.json")"
+          [[ "$URL" =~ ^https://hnlqltc--[A-Za-z0-9-]+\.web\.app$ ]]
+          verify "$URL/" "$NEW_HTML" "$OUT/preview.html"
+          verify "$URL$ENTRY" "$NEW_ENTRY" "$OUT/preview-entry.js"
+          verify "$URL/sw-assets.json" "$NEW_MANIFEST" "$OUT/preview-manifest.json"
+          # Recheck both projects and live before touching Hosting.
+          refs_match
+          rules_match "$OUT/rules-before-hosting" "$NEW_RULE_SHA"
+          api "$H/sites/hnlqltc/channels/live" > "$OUT/hosting-before-promotion.json"
+          test "$(jq -er .release.version.name "$OUT/hosting-before-promotion.json")" = "$(cat "$O/old-hosting-version.txt")"
+          verify "$HOST/" "$OLD_HTML_SHA" "$OUT/live-before.html"
+          HOSTING_STARTED=1
+          npx --yes firebase-tools@13.35.1 hosting:clone "hnlqltc:$PREVIEW" hnlqltc:live --project com-example-qlct-61329 --non-interactive
+          verify "$HOST/" "$NEW_HTML" "$OUT/live.html"
+          verify "$HOST$ENTRY" "$NEW_ENTRY" "$OUT/live-entry.js"
+          verify "$HOST/sw-assets.json" "$NEW_MANIFEST" "$OUT/live-manifest.json"
+          rules_match "$OUT/final-rules" "$NEW_RULE_SHA"
+          api "$H/sites/hnlqltc/channels/live" > "$OUT/final-hosting.json"
+          printf 'SOURCE=%s\nTREE=%s\nRULES_SHA=%s\nHTML_SHA=%s\nENTRY=%s\nENTRY_SHA=%s\nMANIFEST_SHA=%s\nBACKUP=%s\n' "$SOURCE_SHA" "$SOURCE_TREE" "$NEW_RULE_SHA" "$NEW_HTML" "$ENTRY" "$NEW_ENTRY" "$NEW_MANIFEST" "$BACKUP" > "$OUT/release-result.txt"
+          HOSTING_STARTED=0; RULES_STARTED=0
+          cat "$OUT/release-result.txt"
+          echo 'Exact PROD Rules and Hosting public verification PASS; real user project runtime not exercised.'
+      - name: Preserve final or failure evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hnl-child-prod-release-evidence-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/child-prod-release/
+            .catalog-ui-output/
+          if-no-files-found: warn
+          retention-days: 30
