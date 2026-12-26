@@ -680,7 +680,9 @@ try{
    const added=await fetch(root+'/'+docPath('rooms',secondRoom.id),{method:'PATCH',headers,
      body:JSON.stringify({fields:fields({...secondRoom,...overrideTeam,subItems:secondRoom.subItems.map(item=>({...item,...overrideTeam}))})})});
    assert(added.ok,'Second team fixture room failed');
-   await page.getByText(secondTeam.name,{exact:true}).first().waitFor({timeout:30000});
+   // A mounted but hidden Quick Edit table may contain the same name before
+   // the directory card. Wait for the visible stable team-ID action instead.
+   await page.locator('[data-hnl-team-statistics-team-id="'+secondTeam.id+'"]:visible button:visible').waitFor({timeout:60000});
    await page.locator('[data-hnl-crew-directory-data] [data-hnl-action-menu-trigger]').click();
    await page.getByRole('menuitem',{name:'Bảng chỉnh nhanh',exact:true}).click();
    await quickPayment.getByRole('button',{name:'Thanh toán',exact:true}).click();
