@@ -122,7 +122,13 @@ try{
   await page.getByRole('button',{name:/Xuất bản sao JSON/}).click({timeout:60000});
   const picker=page.locator('[data-hnl-viewport-overlay="json-export-scope"]');
   await picker.getByRole('button',{name:scope==='active'?/^Dự án hiện tại/:scope==='selected'?/^Chọn nhiều dự án/:/^Tất cả dự án/}).click();
-  if(scope==='selected')for(const f of specimens)await picker.locator('label').filter({hasText:f.name}).locator('input[type="checkbox"]').setChecked(selected.some(x=>x.id===f.id));
+  if(scope==='selected'){
+    // UI intentionally prevents unchecking the last selected project. Select
+    // the requested targets first, then deselect the others.
+    for(const f of selected)await picker.locator('label').filter({hasText:f.name}).locator('input[type="checkbox"]').setChecked(true);
+    for(const f of specimens.filter(f=>!selected.some(x=>x.id===f.id)))await picker.locator('label').filter({hasText:f.name}).locator('input[type="checkbox"]').setChecked(false);
+    for(const f of specimens)assert.equal(await picker.locator('label').filter({hasText:f.name}).locator('input[type="checkbox"]').isChecked(),selected.some(x=>x.id===f.id));
+  }
   const promise=page.waitForEvent('download',{timeout:120000});
   await picker.getByRole('button',{name:'Xuất JSON',exact:true}).click();
   const downloaded=await promise,p=dir+'/export-'+scope+'.json';await downloaded.saveAs(p);
