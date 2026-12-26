@@ -3,7 +3,7 @@ import { db, getCurrentRealFirebaseUser, onAuthUserChanged } from './firebase';
 import {validRateExpression,rateExpressionFields,sameRateValue,type RateExpression} from '../utils/childRateExpression';
 import { validateChildCatalogEdit, type ProjectChildCatalogItem, type ProjectChildCatalogRate } from '../utils/projectChildCatalog';
 import { normalizeUnit } from '../utils/unitUtils';
-import {isValidWeightConfig,type ParentProgressWeightConfig} from '../utils/projectChildProgressWeights';
+import {isValidWeightConfig,MAX_PROGRESS_STAGES,type ParentProgressWeightConfig} from '../utils/projectChildProgressWeights';
 import {getCachedVerifiedProjectRole,getRememberedVerifiedAuthIdentity} from '../utils/offlineAccess';
 import {getAsyncItem,removeAsyncItem,setAsyncItem} from '../utils/asyncStorage';
 import {childDisplaySnapshotKey,makeChildDisplaySnapshot,resolveOfflineChildDisplay,type ChildDisplayIdentity} from '../utils/projectChildDisplaySnapshot';
@@ -117,7 +117,7 @@ export async function writeProjectChildCatalogQuickBatch(projectId:string,uid:st
  if(new Set(identities).size!==identities.length||edits.some(e=>e.rate&&(!e.expected|| !validRateExpression(e.rate.amount,e.rate.expression,e.rate.expressionPreset))))throw Error('Mục hoặc đơn giá không hợp lệ.');
  const siblings=(await readProjectChildCatalogList(projectId,uid));
  const weightSiblings=weightEdit?siblings.filter(row=>row.parentId===weightEdit.next.parentId&&!row.archived):[];
- if(weightEdit&&(!isValidWeightConfig(weightEdit.next,weightEdit.next.parentId,weightSiblings)||weightSiblings.length>20||weightEdit.next.revision!==weightEdit.expectedRevision+1||edits.some(e=>(e.next??e.expected)?.parentId!==weightEdit.next.parentId||!e.expected)))throw Error('Tỷ trọng hoặc danh mục vừa thay đổi. Chưa lưu dữ liệu.');
+ if(weightEdit&&(!isValidWeightConfig(weightEdit.next,weightEdit.next.parentId,weightSiblings)||weightSiblings.length>MAX_PROGRESS_STAGES||weightEdit.next.revision!==weightEdit.expectedRevision+1||edits.some(e=>(e.next??e.expected)?.parentId!==weightEdit.next.parentId||!e.expected)))throw Error('Tỷ trọng hoặc danh mục vừa thay đổi. Chưa lưu dữ liệu.');
  // Reject alias swaps too, protecting historical names and existing claims.
  for(const {expected,next} of metadata){
   validateChildCatalogEdit(expected,next!,siblings);

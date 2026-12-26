@@ -210,10 +210,17 @@ try {
   });
   assert.equal((await getDocFromServer(catalogRate)).data().amount,999);
   assert.deepEqual((await getDocFromServer(progressRef)).data().basisPoints,[3000,7000]);
-  const twenty=doc(db,'projects',pid,'work_child_progress_weights','P-TWENTY');
-  const twentyPayload={...progressPayload,parentId:'P-TWENTY',childIds:Array.from({length:20},(_,i)=>'child-'+i),basisPoints:Array(20).fill(500)};
-  await expectAllowed('Progress weights validate all 20 allowed slots',()=>setDoc(twenty,twentyPayload));
-  await expectDenied('Progress weights reject 21 slots even if total is 10000',()=>setDoc(twenty,{...twentyPayload,revision:2,childIds:[...twentyPayload.childIds,'child-extra'],basisPoints:[...Array(20).fill(450),1000]}));
+  const ten=doc(db,'projects',pid,'work_child_progress_weights','P-TEN');
+  const tenPayload={...progressPayload,parentId:'P-TEN',childIds:Array.from({length:10},(_,i)=>'child-'+i),basisPoints:Array(10).fill(1000)};
+  await expectAllowed('Progress weights validate all 10 allowed slots',()=>setDoc(ten,tenPayload));
+  await expectAllowed('Progress weights 10-slot group and price save atomically',()=>{
+    const batch=writeBatch(db);
+    batch.update(catalogRate,{amount:1000,revision:5,updatedAt:serverTimestamp(),updatedByUid:ownerUid});
+    batch.update(ten,{revision:2,basisPoints:[900,1100,...Array(8).fill(1000)],updatedAt:serverTimestamp(),updatedByUid:ownerUid});
+    return batch.commit();
+  });
+
+  await expectDenied('Progress weights reject 11 slots even if total is 10000',()=>setDoc(ten,{...tenPayload,revision:3,childIds:[...tenPayload.childIds,'child-extra'],basisPoints:[...Array(10).fill(900),1000]}));
 
 
   const teamRateRef = doc(db, 'projects', pid, 'team_payment_rates', 'current-'+'a'.repeat(64));

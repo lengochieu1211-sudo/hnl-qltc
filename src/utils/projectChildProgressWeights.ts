@@ -3,6 +3,7 @@ import { resolveCatalogStage } from './projectChildCatalog.ts';
 import type { RoomSubItem } from '../types.ts';
 
 export const TOTAL_PROGRESS_BASIS_POINTS = 10000;
+export const MAX_PROGRESS_STAGES=10;
 export type ParentProgressWeightConfig = {
   parentId: string;
   revision: number;
@@ -27,7 +28,7 @@ export function validWeightShape(config:unknown,parentId:string):config is Paren
   const c=config as ParentProgressWeightConfig;
   if(!validId(parentId)||c.parentId!==parentId||!Number.isSafeInteger(c.revision)||c.revision<1||!c.basisPoints||typeof c.basisPoints!=='object'||Array.isArray(c.basisPoints))return false;
   const entries=Object.entries(c.basisPoints);
-  return entries.length>0&&entries.length<=20&&entries.every(([id,bp])=>validId(id)&&Number.isSafeInteger(bp)&&bp>0&&bp<=TOTAL_PROGRESS_BASIS_POINTS)&&entries.reduce((sum,[,bp])=>sum+bp,0)===TOTAL_PROGRESS_BASIS_POINTS;
+  return entries.length>0&&entries.length<=MAX_PROGRESS_STAGES&&entries.every(([id,bp])=>validId(id)&&Number.isSafeInteger(bp)&&bp>0&&bp<=TOTAL_PROGRESS_BASIS_POINTS)&&entries.reduce((sum,[,bp])=>sum+bp,0)===TOTAL_PROGRESS_BASIS_POINTS;
 }
 export function isValidWeightConfig(config:unknown,parentId:string,catalog:readonly ProjectChildCatalogItem[]):config is ParentProgressWeightConfig {
   if(!validWeightShape(config,parentId))return false;

@@ -2,9 +2,9 @@ import {collection,doc,getDocFromServer, runTransaction,serverTimestamp,onSnapsh
 import {db,getCurrentRealFirebaseUser,onAuthUserChanged} from './firebase';
 import {readProjectChildCatalog,getProjectChildDisplayUid,observeProjectChildDisplay} from './projectChildCatalogStore';
 import type {ProjectChildCatalogItem} from '../utils/projectChildCatalog';
-import {isValidWeightConfig,type ParentProgressWeightConfig} from '../utils/projectChildProgressWeights';
+import {isValidWeightConfig,MAX_PROGRESS_STAGES,type ParentProgressWeightConfig} from '../utils/projectChildProgressWeights';
 const PATH='work_child_progress_weights';
-export const MAX_PROGRESS_STAGES=20;
+export {MAX_PROGRESS_STAGES};
 function uidGuard(projectId:string,uid:string) {
   if(!projectId||projectId.includes('/')||!uid||getCurrentRealFirebaseUser()?.uid!==uid||typeof navigator!=='undefined'&&!navigator.onLine)throw Error('Cần kết nối mạng và phiên hợp lệ để lưu tỷ trọng.');
 }

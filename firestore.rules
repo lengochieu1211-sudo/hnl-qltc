@@ -1155,23 +1155,31 @@ service cloud.firestore {
       // bound permits rule-level exact integer sum validation; readers validate IDs
       // against the current server-confirmed catalog before application.
       match /work_child_progress_weights/{parentId} {
-        function weightAt(d,i) {
-          return d.basisPoints.size() > i ? d.basisPoints[i] : 0;
+        // Ten slots keep exact sum/type/identity checks safely below Firestore's
+        // per-operation 1000-expression budget, including multi-document save.
+        function weightAt(bps,i) {
+          return bps.size() > i ? bps[i] : 0;
         }
-        function validSlot(d,i) {
-          return d.childIds.size() <= i || (d.childIds[i] is string && d.childIds[i].size() > 0
-            && d.childIds[i].size() <= 160 && d.childIds[i].matches('[^/]+') && !(d.childIds[i] in ['.','..','__proto__','prototype','constructor']) && d.basisPoints[i] is int && d.basisPoints[i] > 0 && d.basisPoints[i] <= 10000);
+        function validEntry(id,bp) {
+          return id is string && id.size() > 0 && id.size() <= 160
+            && id.matches('[^/]+') && !(id in ['.','..','__proto__','prototype','constructor'])
+            && bp is int && bp > 0 && bp <= 10000;
+        }
+        function validSlot(ids,bps,i) {
+          return ids.size() <= i || validEntry(ids[i],bps[i]);
         }
         function validProgressWeights() {
           let d = request.resource.data;
+          let ids = d.childIds;
+          let bps = d.basisPoints;
           return d.keys().hasOnly(['parentId','revision','childIds','basisPoints','updatedAt','updatedByUid'])
             && d.parentId == parentId && parentId.size() > 0 && parentId.size() <= 160
-            && d.revision is int && d.childIds is list && d.basisPoints is list
-            && d.childIds.size() > 0 && d.childIds.size() <= 20
-            && d.childIds.size() == d.basisPoints.size() && d.childIds.toSet().size() == d.childIds.size()
+            && d.revision is int && ids is list && bps is list
+            && ids.size() > 0 && ids.size() <= 10
+            && ids.size() == bps.size() && ids.toSet().size() == ids.size()
             && d.updatedAt == request.time && d.updatedByUid == request.auth.uid
-            && validSlot(d,0) && validSlot(d,1) && validSlot(d,2) && validSlot(d,3) && validSlot(d,4) && validSlot(d,5) && validSlot(d,6) && validSlot(d,7) && validSlot(d,8) && validSlot(d,9) && validSlot(d,10) && validSlot(d,11) && validSlot(d,12) && validSlot(d,13) && validSlot(d,14) && validSlot(d,15) && validSlot(d,16) && validSlot(d,17) && validSlot(d,18) && validSlot(d,19)
-            && (weightAt(d,0) + weightAt(d,1) + weightAt(d,2) + weightAt(d,3) + weightAt(d,4) + weightAt(d,5) + weightAt(d,6) + weightAt(d,7) + weightAt(d,8) + weightAt(d,9) + weightAt(d,10) + weightAt(d,11) + weightAt(d,12) + weightAt(d,13) + weightAt(d,14) + weightAt(d,15) + weightAt(d,16) + weightAt(d,17) + weightAt(d,18) + weightAt(d,19)) == 10000;
+            && validSlot(ids,bps,0) && validSlot(ids,bps,1) && validSlot(ids,bps,2) && validSlot(ids,bps,3) && validSlot(ids,bps,4) && validSlot(ids,bps,5) && validSlot(ids,bps,6) && validSlot(ids,bps,7) && validSlot(ids,bps,8) && validSlot(ids,bps,9)
+            && (weightAt(bps,0) + weightAt(bps,1) + weightAt(bps,2) + weightAt(bps,3) + weightAt(bps,4) + weightAt(bps,5) + weightAt(bps,6) + weightAt(bps,7) + weightAt(bps,8) + weightAt(bps,9)) == 10000;
         }
         allow get, list: if isMember(projectId);
         allow create: if canAdminOperate(projectId) && validProgressWeights() && request.resource.data.revision == 1;

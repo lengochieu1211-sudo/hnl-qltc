@@ -81,3 +81,9 @@ assert.equal(ws[progressCell].f,`IF(${plannedCell}>0,${weightedCell}/${plannedCe
 assert.equal(ws[amountCell].f,`${physical}*${priceCell}`);
 assert.equal(ws[amountCell].v,50000);
 console.log('PASS weighted Excel readback preserves financial formula, separate progress cell; backup v1 optional weights validated.');
+
+const tenCatalog=Array.from({length:10},(_,i)=>({...first,id:'stage-'+i}));
+assert.ok(buildWeightConfig('P',Object.fromEntries(tenCatalog.map(c=>[c.id,'10'])),tenCatalog,0));
+const eleven=[...tenCatalog,{...first,id:'extra'}];
+assert.equal(buildWeightConfig('P',Object.fromEntries(eleven.map((c,i)=>[c.id,i===10?'10':'9'])),eleven,0),null);
+console.log('PASS 10-stage supported limit; 11 stages rejected (never truncated).');
