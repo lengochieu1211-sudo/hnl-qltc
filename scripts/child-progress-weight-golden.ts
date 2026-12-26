@@ -3,6 +3,7 @@ import {parseProgressPercentage,buildWeightConfig,isValidWeightConfig,calculateW
 import type {ProjectChildCatalogItem} from '../src/utils/projectChildCatalog.ts';
 import type {RoomSubItem,WorkVolume,RoomProgressItem} from '../src/types.ts';
 import {computeWorkVolumeDetailBreakdown,computeDerivedWorkVolumes,getWorkVolumeDisplayProgress} from '../src/utils/workVolumeComputation';
+import {progressDisplayPair,roomProgressDisplayPair,summarizeRoomProgressDisplay,summarizeWorkVolumeProgress} from '../src/utils/workVolumeProgressDisplay';
 const first:ProjectChildCatalogItem={id:'frame',parentId:'P',name:'Khung',originName:'Khung',unit:'m²',archived:false,revision:1};
 const second:ProjectChildCatalogItem={id:'board',parentId:'P',name:'Tấm',originName:'Tấm',unit:'m',archived:false,revision:1};
 const catalog=[first,second];
@@ -168,3 +169,24 @@ assert.ok(Math.abs(reportedA.totalProgressEquivalentActual!-1590.932)<1e-9);
 assert.equal(reportedB.totalProgressEquivalentActual,0);
 assert.equal(reportedA.rows[0].progressPercent,100);assert.equal(reportedB.rows[0].progressPercent,0);
 console.log('PASS extended audit: zero/over-plan display; invalid and missing config fallback; same-unit ratio vs mixed-unit legacy; disjoint teams add to assigned quantity, no double count.');
+
+// Progress presentation totals cap each plan while retaining the actual monetary source.
+const a120={...parent,id:'a120',planned:100,actual:120,unit:'m²',unitPrice:1000};
+const b0={...a120,id:'b0',actual:0};
+const unplanned={...a120,id:'unplanned',planned:0,actual:50};
+const rawProjection=(item:WorkVolume)=>({actual:item.actual,weighted:false});
+const totalsCap=summarizeWorkVolumeProgress([a120,b0,unplanned],rawProjection);
+const u=Object.values(totalsCap.byUnit)[0];
+assert.deepEqual([u.planned,u.within,u.remaining,u.excess,u.unplanned,u.equivalentActual,u.percent], [200,100,100,20,50,170,50]);
+assert.equal(totalsCap.percent,50);assert.equal(totalsCap.actualValue,170000);
+assert.equal(summarizeWorkVolumeProgress([a120,b0,unplanned],i=>({actual:i.id==='a120'?70:i.actual,weighted:i.id==='a120'})).actualValue,170000);
+assert.equal(summarizeWorkVolumeProgress([a120,{...b0,unit:'m',unitPrice:0},{...unplanned,unit:'kg'}],rawProjection).percent,50);
+assert.equal(progressDisplayPair(0,50).unplanned,50);
+const pairA=roomProgressDisplayPair(reportedA.rows[0]),pairB=roomProgressDisplayPair(reportedB.rows[0]);
+assert.equal(pairA.percent,100);assert.equal(pairB.percent,0);
+const scoped=summarizeRoomProgressDisplay([...reportedA.rows,...reportedB.rows]);
+assert.ok(Math.abs(scoped.assigned-2272.76)<1e-9);assert.ok(Math.abs(scoped.actual-1590.932)<1e-9);assert.equal(scoped.percent,70);
+const filtered=summarizeRoomProgressDisplay([{...reported.rows[0],progressEquivalentAssigned:100,progressEquivalentActual:70},{...reported.rows[0],progressEquivalentAssigned:300,progressEquivalentActual:0}]);
+assert.equal(filtered.percent,18);assert.equal(filtered.within,70);assert.equal(filtered.remaining,330);
+assert.equal(summarizeRoomProgressDisplay(aggregate.rows).fallbackRows,1);
+console.log('PASS read-only progress display: capped contribution per parent; unplanned separate; no mixed-unit sum; monetary values unchanged; room/team weighted denominator and filtered weighted total.');
