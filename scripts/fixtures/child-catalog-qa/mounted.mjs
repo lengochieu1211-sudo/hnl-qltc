@@ -27,7 +27,24 @@ try{
    assert.equal(await oldAmount.inputValue(),'9500');
    await oldAmount.fill('4800*2');
    await panel.getByRole('button',{name:'Lưu',exact:true}).click();
-   await rawLegacy.getByText(/9[., ]?600/).waitFor();
+   const currentLegacy=panel.locator('[data-hnl-current-child=catalog]').filter({hasText:'Giá cũ mẫu'});
+   await currentLegacy.getByText(/9[., ]?600/).waitFor();
+   const registeredKey=await currentLegacy.locator('[data-hnl-child-progress-open]').getAttribute('data-hnl-child-progress-open');
+   assert.ok(registeredKey?.startsWith('id:'));
+   const registeredId=registeredKey.slice(3);
+   const persisted=await page.evaluate(async()=>{
+     const {readProjectChildCatalog,readProjectChildCatalogRates}=await import('/src/lib/projectChildCatalogStore.ts');
+     const {readProjectTeamRates}=await import('/src/lib/projectTeamRateStore.ts');
+     const items=await readProjectChildCatalog('p-catalog','owner','PARENT');
+     const item=items.find(x=>x.originName==='Giá cũ mẫu');
+     return {id:item?.id,price:(await readProjectChildCatalogRates('p-catalog','owner','PARENT')).find(r=>r.childId===item?.id),legacy:(await readProjectTeamRates('p-catalog','owner')).find(r=>r.id==='current-'+'d'.repeat(64))};
+   });
+   assert.equal(persisted.id,registeredId);
+   assert.equal(persisted.price.amount,9600);
+   assert.equal(persisted.price.expression,'4800*2');
+   assert.equal(persisted.legacy.amount,9500);
+   assert.equal(persisted.legacy.revision,1);
+   await currentLegacy.getByText(/Căn chưa nối:\s*9[., ]?500/).waitFor();
    await rawLegacy.getByRole('button',{name:'Sửa Giá cũ mẫu'}).click();
    assert.equal(await panel.getByLabel('Tên',{exact:true}).inputValue(),'Giá cũ mẫu');
    assert.ok(await panel.getByLabel('ĐVT',{exact:true}).isEnabled());
@@ -35,7 +52,7 @@ try{
    assert.equal(await oldAmount.inputValue(),'4800*2','Legacy rate formula survives save/reopen');
    await panel.getByRole('button',{name:'Hủy',exact:true}).click();
    assert.equal(await panel.getByRole('row').filter({hasText:'Giá cũ mẫu'}).count(),1);
-   console.log('PASS current room child and exact existing legacy price visible before any catalog entry; Lưu updates same source, Hủy does not register.');
+   console.log('PASS legacy room child auto-registers on Save; current price/formula 9600, historical 9500 protected; Hủy creates no duplicate.');
    await panel.getByRole('button',{name:'Thêm hạng mục con'}).click();
    await panel.getByLabel('Tên',{exact:true}).fill('Khung mẫu');
    await panel.getByLabel('ĐVT',{exact:true}).fill('m²');
@@ -52,12 +69,13 @@ try{
    const sheet=page.locator('[data-hnl-settings-sheet="project-team-rates"]');
    await sheet.getByText('Giá cũ mẫu',{exact:true}).waitFor();
    assert.equal(await sheet.getByText('Ngoài nhóm mẫu',{exact:true}).count(),0);
-   assert.match(await sheet.innerText(),/9[., ]?600/);
+   await sheet.getByText(/9[., ]?500/).waitFor();
+   assert.match(await sheet.innerText(),/9[., ]?500/);
    await page.screenshot({path:'.catalog-ui-output/LEGACY-DESKTOP.png'});
    console.log('PASS relocated Khối lượng legacy rate admin view, exact parent only');
    const quickUrl='http://127.0.0.1:4815/.catalog-ui-test/?role=ADMIN';
-   const openGrid=async()=>{
-    await page.goto(quickUrl);
+   const openGrid=async(url=quickUrl)=>{
+    await page.goto(url);
     await page.getByRole('button',{name:'Quản lý dữ liệu',exact:true}).first().click();
     await page.getByText('Bảng chỉnh nhanh',{exact:true}).first().click();
     await page.locator('[data-hnl-pc-v32-window="quick-grid"]').getByRole('button',{name:'Hạng mục con',exact:true}).click();
@@ -73,10 +91,12 @@ try{
    const legacyPriceRow=findRow(rateGrid,'Giá cũ mẫu');
    const legacyPrice=legacyPriceRow.locator('[data-column-key=price] input');
    await legacyPrice.waitFor();assert.equal(await legacyPrice.inputValue(),'9,600');
+   assert.equal(await legacyPriceRow.locator('[data-column-key=name]').getAttribute('data-row-key'),registeredId);
    await setCell(legacyPriceRow,'price','9700');await saveGrid(rateGrid);
    await page.waitForFunction(()=>[...document.querySelectorAll('[data-column-key=price] input')].some(x=>/^9[., ]?700$/.test(x.value)));
    await setCell(findRow(rateGrid,'Giá cũ mẫu'),'price','9600');await saveGrid(rateGrid);
-   console.log('PASS legacy room rate editable and saved to the original price identity.');
+   assert.equal(await findRow(rateGrid,'Giá cũ mẫu').locator('[data-column-key=name]').getAttribute('data-row-key'),registeredId);
+   console.log('PASS catalog rate editable by same registered ID; historical legacy price remains protected.');
    const quickRegistered=findRow(rateGrid,'Khung mẫu mới');
    const beforeId=await quickRegistered.locator('[data-column-key=name]').getAttribute('data-row-key');
    await setCell(quickRegistered,'name','Khung mẫu chỉnh nhanh');
@@ -220,6 +240,8 @@ try{
    const registered=catalogPanel.locator('[data-hnl-current-child=catalog]').filter({hasText:'Giá mới mẫu'});
    await registered.getByText(/Chưa liên kết hết/).waitFor();
    assert.match(await registered.innerText(),/9[., ]?600/);
+   assert.equal(await registered.locator('[data-hnl-child-progress-open]').getAttribute('data-hnl-child-progress-open'),registeredKey);
+   await registered.getByText(/Căn chưa nối:\s*9[., ]?500/).waitFor();
    assert.equal(await oldChild.count(),0);
    console.log('PASS explicit registration shows one row and preserves legacy room price and unlinked state.');
    // Clear the catalog price on a renamed row backed by a legacy price:
@@ -233,17 +255,28 @@ try{
    await registered.getByRole('button',{name:'Sửa Giá mới mẫu'}).click();
    await catalogPanel.getByLabel('Đơn giá hiện hành (đ)').fill('0');
    await catalogPanel.getByRole('button',{name:'Lưu',exact:true}).click();
-   await page.waitForFunction(()=>[...document.querySelectorAll('[data-hnl-current-child=catalog]')].some(row=>row.textContent.includes('Giá mới mẫu')&&/^0 đ(?:\s|$)/u.test(row.querySelectorAll('[role=cell]')[2].innerText.trim())));
+   await page.waitForFunction(()=>[...document.querySelectorAll('[data-hnl-current-child=catalog]')].some(row=>row.textContent.includes('Giá mới mẫu')&&/^0 đ(?:\s|$)/u.test(row.querySelectorAll('[role=cell]')[3].innerText.trim())));
    console.log('PASS explicit stopped catalog price does not revive legacy rate; 0 is distinct.');
+   // Keep price-only legacy Quick Edit coverage independent from the pencil,
+   // which now always registers the eligible row by user-approved design.
+   const untouchedGrid=await openGrid(quickUrl+'&register-legacy=1');
+   const untouched=findRow(untouchedGrid,'Hạng mục giữ tên');await untouched.waitFor();
+   const oldLegacyKey=await untouched.locator('[data-column-key=name]').getAttribute('data-row-key');
+   assert.ok(oldLegacyKey?.startsWith('legacy:'));
+   await setCell(untouched,'price','9700');await saveGrid(untouchedGrid);
+   await setCell(findRow(untouchedGrid,'Hạng mục giữ tên'),'price','9600');await saveGrid(untouchedGrid);
+   assert.equal(await findRow(untouchedGrid,'Hạng mục giữ tên').locator('[data-column-key=name]').getAttribute('data-row-key'),oldLegacyKey);
    await page.goto(quickUrl+'&register-legacy=1');
    await enterCatalog(page);
    const samePanel=page.getByRole('dialog',{name:'Danh mục hạng mục con',exact:true});
    const same=samePanel.getByRole('row').filter({hasText:'Hạng mục giữ tên'});
    await same.getByRole('button',{name:'Sửa Hạng mục giữ tên'}).click();
-   await samePanel.getByLabel('Lưu vào danh mục để chọn ở các căn khác').check();
+   await samePanel.getByText('Lưu vào danh mục để dùng cho các căn khác.',{exact:true}).waitFor();
+   assert.equal(await samePanel.getByLabel('Lưu vào danh mục để chọn ở các căn khác').count(),0);
    await samePanel.getByLabel('Đơn giá hiện hành (đ)').fill('6000*2');
    await samePanel.getByRole('button',{name:'Lưu',exact:true}).click();
    await samePanel.locator('[data-hnl-current-child=catalog]').filter({hasText:'Hạng mục giữ tên'}).getByText(/12[., ]?000/).waitFor();
+   await samePanel.locator('[data-hnl-current-child=catalog]').filter({hasText:'Hạng mục giữ tên'}).getByText(/Căn chưa nối:\s*9[., ]?600/).waitFor();
    console.log('PASS register a legacy item under its identical original name via the existing pencil.');
 
 

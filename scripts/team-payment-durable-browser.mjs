@@ -210,8 +210,15 @@ try{
    page.off('download',trackOfflineDownload);
    await page.screenshot({path:dir+'/payment-offline-blocked.png'});
    await context.setOffline(false);
-   if(!await paymentTab().isVisible())await reopen();
-   else if(await paymentTab().getAttribute('aria-pressed')!=='true')await paymentTab().click();
+   // Role may be temporarily unresolved while reconnecting, but the existing
+   // team-statistics dialog still owns pointer events. Wait for its payment tab.
+   const closeStats=page.locator('[data-hnl-team-statistics-close]');
+   if(await closeStats.isVisible()){
+     await paymentTab().waitFor({state:'visible',timeout:60000});
+     if(await paymentTab().getAttribute('aria-pressed')!=='true')await paymentTab().click({timeout:60000});
+   }else{
+     await reopen();
+   }
    await grid().waitFor({timeout:60000});
    await period().fill('2026-12-15');
    for(let i=0;i<150&&(await cell(item(),'F').innerText()).trim()!=='29';i++)await wait(100);

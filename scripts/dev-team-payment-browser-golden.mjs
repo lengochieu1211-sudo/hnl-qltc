@@ -257,7 +257,7 @@ try{
   await modalClose.waitFor({state:'hidden'});
   await navigateVolume();
   let rateSheet=await openCatalog();
-  const currentRow=()=>rateSheet.locator('[data-hnl-current-child="catalog"]').filter({has:rateSheet.getByRole('button',{name:'Sửa Lắp khung',exact:true})});
+  const currentRow=()=>rateSheet.locator('[data-hnl-current-child="catalog"]').filter({has:page.getByRole('button',{name:'Sửa Lắp khung',exact:true})});
   const priceInput=()=>rateSheet.locator('[data-hnl-child-edit-price] input');
   const waitPrice=async(display)=>currentRow().locator('[role=cell]').nth(3).filter({hasText:display+' đ'}).waitFor({timeout:60000});
   const editRate=async()=>{
@@ -711,7 +711,7 @@ try{
   await page.reload();
   await navigateVolume();
   renamedSheet=await openCatalog();
-  const renamed=renamedSheet.locator('[data-hnl-current-child="catalog"]').filter({has:renamedSheet.getByRole('button',{name:'Sửa Lắp khung trần mới',exact:true})});
+  const renamed=renamedSheet.locator('[data-hnl-current-child="catalog"]').filter({has:page.getByRole('button',{name:'Sửa Lắp khung trần mới',exact:true})});
   await renamed.locator('[role=cell]').nth(3).filter({hasText:'125.000 đ'}).waitFor({timeout:60000});
   pass('Fresh client sees one renamed catalog row and same price',await renamed.count(),1);
   await page.screenshot({path:dir+'/project-rate-renamed.png'});
@@ -774,6 +774,7 @@ try{
     assert(restored?.amount===125000,'Catalog rate restore never reached server');
     pass('Catalog JSON restores same absent child price, original ID and revision one',
       [restored.amount,restored.parentId,restored.revision],[125000,'CAT-QA',1]);
+    await page.getByRole('heading',{name:/Đồng bộ & nhập dự án/}).waitFor({state:'hidden',timeout:90000});
     await page.screenshot({path:dir+'/rate-backup-compare-restored.png'});
   }
 
