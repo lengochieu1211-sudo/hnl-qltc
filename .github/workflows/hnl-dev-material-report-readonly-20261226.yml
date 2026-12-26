@@ -1,0 +1,75 @@
+name: DEV material report targeted read-only audit
+on:
+  push:
+    branches: [qa/dev-material-report-readonly-20261226]
+    paths: ['.github/workflows/hnl-dev-material-report-readonly-20261226.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'lengochieu1211-sudo/hnl-qltc' && github.ref == 'refs/heads/qa/dev-material-report-readonly-20261226'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Read only exact DEV voucher and aggregate linked project inventory
+        env:
+          FIREBASE_DEV_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_HNL_QLTC_DEV }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --import tsx --input-type=module <<'NODE'
+          import { google } from 'googleapis';
+          import assert from 'node:assert/strict';
+          import {computeMaterialNeeds} from './src/utils/materialNeedEngine.ts';
+          import {isProjectConsumptionOut} from './src/utils/inventoryUtils.ts';
+          const project='hnl-qltc-dev';
+          const voucher='XK-60385308-5a63-4b36-bd2b-0e4a9fe4b4b9';
+          const sa=JSON.parse(process.env.FIREBASE_DEV_SA||'{}');
+          assert.equal(sa.type,'service_account');assert.equal(sa.project_id,project);
+          const auth=new google.auth.JWT({email:sa.client_email,key:sa.private_key,scopes:['https://www.googleapis.com/auth/datastore']});
+          const access=await auth.getAccessToken();assert.ok(access.token);
+          const base='https://firestore.googleapis.com/v1/projects/'+project+'/databases/(default)/documents';
+          const headers={authorization:'Bearer '+access.token,'content-type':'application/json'};
+          async function read(url,body){const response=await fetch(url,{method:body?'POST':'GET',headers,...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(30000)});if(response.status===404)return null;if(!response.ok)throw Error('DEV read failed '+response.status+' '+new URL(url).pathname);return response.json();}
+          function decode(v){if(!v)return undefined;for(const k of ['stringValue','booleanValue','doubleValue','timestampValue','referenceValue','nullValue'])if(k in v)return k==='nullValue'?null:v[k];if('integerValue'in v)return Number(v.integerValue);if(v.arrayValue)return (v.arrayValue.values||[]).map(decode);if(v.mapValue)return obj(v.mapValue.fields||{});return undefined;}
+          const obj=fields=>Object.fromEntries(Object.entries(fields||{}).map(([k,v])=>[k,decode(v)]));
+          const row=d=>({...obj(d.fields),id:d.name.split('/').at(-1)});
+          const safe=x=>encodeURIComponent(x);
+          async function list(path,fields){let pageToken='',out=[];do{const q=new URLSearchParams({pageSize:'200',...(pageToken?{pageToken}:{})});for(const f of fields)q.append('mask.fieldPaths',f);const page=await read(base+'/'+path+'?'+q);if(!page)break;out.push(...(page.documents||[]));pageToken=page.nextPageToken||'';assert.ok(out.length<=15000,'Bounded read exceeded');}while(pageToken);return out;}
+          let docs=[];
+          try{const q=await read(base+':runQuery',{structuredQuery:{select:{fields:[{fieldPath:'id'}]},from:[{collectionId:'inventory',allDescendants:true}],where:{fieldFilter:{field:{fieldPath:'id'},op:'EQUAL',value:{stringValue:voucher}}},limit:3}});docs=(q||[]).filter(x=>x.document&&x.document.name.endsWith('/inventory/'+voucher)).map(x=>x.document);}catch{}
+          if(!docs.length){const roots=await list('projects',['id']);assert.ok(roots.length<=150,'Too many projects for targeted probe');for(const root of roots){const id=root.name.split('/').at(-1);const d=await read(base+'/projects/'+safe(id)+'/inventory/'+safe(voucher));if(d)docs.push(d);}}
+          if(docs.length!==1){console.log('TARGET_VOUCHER_MATCH_COUNT '+docs.length);process.exit(0);}
+          const segments=docs[0].name.split('/documents/')[1].split('/');
+          assert.equal(segments.length,4);assert.equal(segments[0],'projects');assert.equal(segments[2],'inventory');assert.equal(segments[3],voucher);
+          const pid=segments[1],prefix='projects/'+safe(pid);
+          const root=await read(base+'/'+prefix+'?mask.fieldPaths=name');
+          const [rawInventory,rawRooms,rawVolumes,rawNorms,rawTeams]=await Promise.all([
+            list(prefix+'/inventory',['id','type','itemKind','quantity','materialId','materialName','category','unit','issuePurpose','sourceType','warehouseTransferId','sourceRoomId','sourceFloorId','sourceWorkCategoryId','sourceNormId','sourceTeamId','deleted','deletedAt','trashDiscardedAt']),
+            list(prefix+'/rooms',['id','roomName','floorId','floorName','workCategoryId','workCategory','workVolume','volumeUnit','categoryVolumes','categoryVolumeUnits','teamId','assignedTeam','subItems','inspectionStatus','frameStatus','boardStatus','deleted','deletedAt','trashDiscardedAt']),
+            list(prefix+'/work_volumes',['id','workCategoryId','title','unit','floorId','floorName','planned','deleted','deletedAt','trashDiscardedAt']),
+            list(prefix+'/material_norms',[]),
+            list(prefix+'/teams',['id','name','leader','deleted','deletedAt','trashDiscardedAt'])
+          ]);
+          const inventory=rawInventory.map(row),rooms=rawRooms.map(row),workVolumes=rawVolumes.map(row),teams=rawTeams.map(row);
+          // Norm fields vary across legacy releases. Exact norm documents belong to this
+          // one selected project, and only the calculation summary leaves the runner.
+          const materialNorms=rawNorms.map(row);
+          const active=x=>x.deleted!==true&&x.deletedAt==null&&x.trashDiscardedAt==null;
+          const liveInventory=inventory.filter(active),liveRooms=rooms.filter(active),liveVolumes=workVolumes.filter(active),liveNorms=materialNorms.filter(active),liveTeams=teams.filter(active);
+          const need=computeMaterialNeeds({rooms:liveRooms,materialNorms:liveNorms,inventory:liveInventory,workVolumes:liveVolumes,teams:liveTeams,scope:{}});
+          const target=liveInventory.find(x=>x.id===voucher);
+          const byPurpose={};for(const tx of liveInventory.filter(x=>x.type==='out')){const k=tx.issuePurpose||'(unset)';byPurpose[k]=(byPurpose[k]||0)+1;}
+          const warningCounts={};for(const w of need.warnings)warningCounts[w.code]=(warningCounts[w.code]||0)+1;
+          const wrong=need.warnings.filter(w=>w.voucherId===voucher).map(w=>({code:w.code,message:w.message}));
+          const named=need.lines.filter(x=>['Sắt hộp 25x50x6000x1mm','Khung trần nổi T1220','Tấm thạch cao tiêu chuẩn 603x603x9mm','Ty ren M8 (dài 3m)'].includes(x.materialName));
+          console.log('DEV_AUDIT_SUMMARY '+JSON.stringify({projectId:pid,projectName:obj(root?.fields).name||'',inventoryRows:liveInventory.length,projectConsumptionOutRows:liveInventory.filter(isProjectConsumptionOut).length,outByPurpose:byPurpose,lines:need.lines.length,nonzeroIssuedLines:need.lines.filter(x=>x.alreadyIssued>0).length,unallocatedLines:need.lines.filter(x=>x.unallocatedIssued>0).length,warningCounts,distinctAmbiguousRooms:new Set(need.warnings.filter(w=>w.code==='AMBIGUOUS_TEAM').map(w=>w.roomId)).size,target:target?{materialName:target.materialName,quantity:target.quantity,unit:target.unit,issuePurpose:target.issuePurpose,sourceRoomId:target.sourceRoomId,sourceWorkCategoryId:target.sourceWorkCategoryId,sourceNormId:target.sourceNormId,roomName:liveRooms.find(r=>r.id===target.sourceRoomId)?.roomName,roomCategory:liveRooms.find(r=>r.id===target.sourceRoomId)?.workCategory,categoryName:liveVolumes.find(r=>r.id===target.sourceWorkCategoryId||r.workCategoryId===target.sourceWorkCategoryId)?.title,warning:wrong}:null,sample:named.map(x=>({materialName:x.materialName,unit:x.unit,need:x.estimatedQty,issued:x.alreadyIssued,unallocated:x.unallocatedIssued,stock:x.stockQty,remaining:x.remainingQty,deficit:x.deficitQty}))}));
+          NODE
