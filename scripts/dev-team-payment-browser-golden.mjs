@@ -308,7 +308,7 @@ try{
   const second=await readRates();
   pass('Same catalog ID, one current record, incremented revision',
     [second.length,second[0].name,decode(second[0].fields.revision)],[1,first[0].name,2]);
-  const setProjectPrice=async(value,display)=>{
+  const setProjectPrice=async(value,display,previousRaw)=>{
    pass('No duplicate Quick Edit launcher inside catalog dialog',await rateSheet.getByRole('button',{name:'Bảng chỉnh nhanh',exact:true}).count(),0);
    await closeCatalog(rateSheet);
    await page.getByRole('button',{name:'Quản lý dữ liệu',exact:true}).first().click();
@@ -321,8 +321,16 @@ try{
    const quickRow=quickGrid.locator('tbody tr').filter({has:page.locator('input[value="Lắp khung"]')});
    const cell=quickRow.locator('[data-column-key="price"]');
    await cell.dblclick();
-   await cell.locator('input').fill(value);
-   await cell.locator('input').press('Tab');
+   const input=cell.locator('input');
+   await input.focus();
+   await page.waitForFunction(({id,raw})=>{
+    const i=Array.from(document.querySelectorAll('[data-hnl-pc-v32-window="quick-grid"] [data-column-key="price"] input')).find(x=>x.closest('[data-row-key]')?.dataset.rowKey===id);
+    return i&&document.activeElement===i&&i.value===raw&&!i.readOnly;
+   },{id:catalogId,raw:previousRaw});
+   await input.press('Control+a');
+   await input.fill(value);
+   pass('Quick rate raw input exactly matches entered expression',await input.inputValue(),value);
+   await input.press('Tab');
    await quickGrid.getByRole('button',{name:/^Lưu thay đổi/}).click();
    await quickGrid.getByRole('button',{name:/Lưu thay đổi.*0/}).waitFor({timeout:60000});
    await page.waitForFunction(expected=>Array.from(document.querySelectorAll('[data-hnl-pc-v32-window="quick-grid"] [data-column-key="price"] input')).some(el=>el.value.replace(/\D/g,'')===expected),display.replace(/\D/g,''));
@@ -331,7 +339,7 @@ try{
    rateSheet=await openCatalog();
    await waitPrice(display);
   };
-  await setProjectPrice('=125.000+100','125.100');
+  await setProjectPrice('=125.000+100','125.100','125000');
   const quickRates=await readRates();
   pass('Quick edit writes formula to the same catalog record',
     [quickRates.length,quickRates[0].name,decode(quickRates[0].fields.amount),decode(quickRates[0].fields.expression)],
@@ -340,7 +348,7 @@ try{
   await priceInput().focus();
   pass('Catalog pencil reopens formula written through Quick Edit',await priceInput().inputValue(),'=125.000+100');
   await rateSheet.getByRole('button',{name:'Hủy',exact:true}).click();
-  await setProjectPrice('125000','125.000');
+  await setProjectPrice('125000','125.000','=125.000+100');
   for(const width of [1440,393,320]){
    await page.setViewportSize({width,height:width>=1000?900:852});
    await editRate();
