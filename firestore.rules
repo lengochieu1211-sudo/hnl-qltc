@@ -1155,18 +1155,38 @@ service cloud.firestore {
       // bound permits rule-level exact integer sum validation; readers validate IDs
       // against the current server-confirmed catalog before application.
       match /work_child_progress_weights/{parentId} {
-        // Ten slots keep exact sum/type/identity checks safely below Firestore's
-        // per-operation 1000-expression budget, including multi-document save.
-        function weightAt(bps,i) {
-          return bps.size() > i ? bps[i] : 0;
+        // Bind values once: repeated dynamic list indexing/helper expansion
+        // can exceed the 1000-expression budget in Firestore's rules evaluator.
+        function validWeightSlots(bps,n) {
+          let b0 = n > 0 ? bps[0] : 0;
+          let b1 = n > 1 ? bps[1] : 0;
+          let b2 = n > 2 ? bps[2] : 0;
+          let b3 = n > 3 ? bps[3] : 0;
+          let b4 = n > 4 ? bps[4] : 0;
+          let b5 = n > 5 ? bps[5] : 0;
+          let b6 = n > 6 ? bps[6] : 0;
+          let b7 = n > 7 ? bps[7] : 0;
+          let b8 = n > 8 ? bps[8] : 0;
+          let b9 = n > 9 ? bps[9] : 0;
+          return (n <= 0 || (b0 is int && b0 > 0 && b0 <= 10000)) && (n <= 1 || (b1 is int && b1 > 0 && b1 <= 10000)) && (n <= 2 || (b2 is int && b2 > 0 && b2 <= 10000)) && (n <= 3 || (b3 is int && b3 > 0 && b3 <= 10000)) && (n <= 4 || (b4 is int && b4 > 0 && b4 <= 10000)) && (n <= 5 || (b5 is int && b5 > 0 && b5 <= 10000)) && (n <= 6 || (b6 is int && b6 > 0 && b6 <= 10000)) && (n <= 7 || (b7 is int && b7 > 0 && b7 <= 10000)) && (n <= 8 || (b8 is int && b8 > 0 && b8 <= 10000)) && (n <= 9 || (b9 is int && b9 > 0 && b9 <= 10000))
+            && (b0 + b1 + b2 + b3 + b4 + b5 + b6 + b7 + b8 + b9) == 10000;
         }
-        function validEntry(id,bp) {
-          return id is string && id.size() > 0 && id.size() <= 160
-            && id.matches('[^/]+') && !(id in ['.','..','__proto__','prototype','constructor'])
-            && bp is int && bp > 0 && bp <= 10000;
+        function validId(id) {
+          return id is string && id.size() > 0 && id.size() <= 160 && id.matches('[^/]+')
+            && !(id in ['.','..','__proto__','prototype','constructor']);
         }
-        function validSlot(ids,bps,i) {
-          return ids.size() <= i || validEntry(ids[i],bps[i]);
+        function validIdSlots(ids,n) {
+          let i0 = n > 0 ? ids[0] : '';
+          let i1 = n > 1 ? ids[1] : '';
+          let i2 = n > 2 ? ids[2] : '';
+          let i3 = n > 3 ? ids[3] : '';
+          let i4 = n > 4 ? ids[4] : '';
+          let i5 = n > 5 ? ids[5] : '';
+          let i6 = n > 6 ? ids[6] : '';
+          let i7 = n > 7 ? ids[7] : '';
+          let i8 = n > 8 ? ids[8] : '';
+          let i9 = n > 9 ? ids[9] : '';
+          return (n <= 0 || validId(i0)) && (n <= 1 || validId(i1)) && (n <= 2 || validId(i2)) && (n <= 3 || validId(i3)) && (n <= 4 || validId(i4)) && (n <= 5 || validId(i5)) && (n <= 6 || validId(i6)) && (n <= 7 || validId(i7)) && (n <= 8 || validId(i8)) && (n <= 9 || validId(i9));
         }
         function validProgressWeights() {
           let d = request.resource.data;
@@ -1178,8 +1198,7 @@ service cloud.firestore {
             && ids.size() > 0 && ids.size() <= 10
             && ids.size() == bps.size() && ids.toSet().size() == ids.size()
             && d.updatedAt == request.time && d.updatedByUid == request.auth.uid
-            && validSlot(ids,bps,0) && validSlot(ids,bps,1) && validSlot(ids,bps,2) && validSlot(ids,bps,3) && validSlot(ids,bps,4) && validSlot(ids,bps,5) && validSlot(ids,bps,6) && validSlot(ids,bps,7) && validSlot(ids,bps,8) && validSlot(ids,bps,9)
-            && (weightAt(bps,0) + weightAt(bps,1) + weightAt(bps,2) + weightAt(bps,3) + weightAt(bps,4) + weightAt(bps,5) + weightAt(bps,6) + weightAt(bps,7) + weightAt(bps,8) + weightAt(bps,9)) == 10000;
+            && validIdSlots(ids,ids.size()) && validWeightSlots(bps,ids.size());
         }
         allow get, list: if isMember(projectId);
         allow create: if canAdminOperate(projectId) && validProgressWeights() && request.resource.data.revision == 1;
