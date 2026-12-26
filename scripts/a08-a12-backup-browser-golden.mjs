@@ -144,8 +144,15 @@ try{
  checkDump(await exportScope('all'),specimens);
  const beforeVersions=await page.evaluate(async()=>{const {getAllBackupVersions}=await import('/src/utils/backupDb.ts');return (await getAllBackupVersions()).map(v=>v.id)});
  await page.getByRole('button',{name:'Tạo điểm phục hồi',exact:true}).click({timeout:60000});
- await page.waitForFunction(async before=>{const {getAllBackupVersions}=await import('/src/utils/backupDb.ts');return (await getAllBackupVersions()).some(v=>v.type==='manual'&&!before.includes(v.id))},beforeVersions,{timeout:120000});
- const version=await page.evaluate(async before=>{const {getAllBackupVersions}=await import('/src/utils/backupDb.ts');return (await getAllBackupVersions()).find(v=>v.type==='manual'&&!before.includes(v.id))},beforeVersions);
+ // Wait for the actual finished UI row before reading IndexedDB, and await the
+ // asynchronous database lookup explicitly (waitForFunction may treat a Promise as truthy).
+ await page.getByText('Thủ Công (Bút bấm)',{exact:true}).waitFor({timeout:120000});
+ let version;
+ for(let i=0;i<120;i++){
+   version=await page.evaluate(async before=>{const {getAllBackupVersions}=await import('/src/utils/backupDb.ts');return (await getAllBackupVersions()).find(v=>v.type==='manual'&&!before.includes(v.id))},beforeVersions);
+   if(version)break;
+   await wait(500);
+ }
  assert(version);pass('Local version owner and scope',[version.ownerUid,version.backupType],[who.uid,'full-system']);checkDump(version.data,specimens);
  fs.writeFileSync(dir+'/local-version.json',JSON.stringify(version,null,2));
  await page.getByText('Thủ Công (Bút bấm)',{exact:true}).waitFor({timeout:60000});
