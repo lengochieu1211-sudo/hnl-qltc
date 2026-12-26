@@ -180,6 +180,28 @@ try{
  await changed.waitFor({timeout:60000});const reviewText=await changed.innerText();
  pass('Review protects changed existing price',[reviewText.includes(active.rate.toLocaleString('vi-VN')+' đ'),reviewText.includes(changedPrice.toLocaleString('vi-VN')+' đ'),reviewText.includes('Giữ nguyên')],[true,true,true]);
  pass('Comparison preflight does not write values',await snapshot(),before);
+ const weightReview=page.locator('[data-hnl-child-rate-restore-review="'+active.id+'"] [data-hnl-weight-restore-parent="'+activeChild.parent+'"]');
+ await weightReview.waitFor({timeout:60000});
+ const weightText=await weightReview.innerText();
+ pass('A13 actual weight review shows both 100% values and protection',[weightText.includes('Giữ nguyên'),(weightText.match(/100%/g)||[]).length],[true,2]);
+ const aux=page.locator('[data-hnl-child-rate-restore-review="'+active.id+'"] [data-hnl-aux-restore-review]');
+ await aux.waitFor({timeout:60000});
+ pass('A14 actual auxiliary comparison preserves existing equipment and order',(await aux.innerText()).includes('giữ nguyên 1'),true);
+ const collision=await page.evaluate(async({data,pid,uid,label})=>{
+  const {auth,FIREBASE_EMULATOR_ENABLED,getCurrentRealFirebaseUser}=await import('/src/lib/firebaseBase.ts');
+  if(!FIREBASE_EMULATOR_ENABLED||auth.app.options.projectId!=='demo-hnl-qltc-dev'||auth.currentUser?.uid!==uid)throw Error('NOT_EMULATOR');
+  const {extractProjectsFromImportData}=await import('/src/utils/dataNormalizer.ts');
+  const {prepareJsonRestoreProject}=await import('/src/lib/projectJsonRestorePlan.ts');
+  const {equipmentCatalogId}=await import('/src/lib/equipmentCatalog.ts');
+  const backup=structuredClone(data),target=backup.projectAuxiliaryBackup.projects.find(p=>p.projectId===pid);
+  const name='QA new equipment alias conflict';
+  target.equipment.push({...target.equipment[0],id:equipmentCatalogId(name),name,displayName:label});
+  const candidate=extractProjectsFromImportData(backup).find(p=>p.id===pid);
+  try{await prepareJsonRestoreProject({candidate,action:'SMART_MERGE'},backup,getCurrentRealFirebaseUser());return 'unexpected success';}catch(e){return String(e.message||e);}
+ },{data:version.data,pid:active.id,uid:who.uid,label:activeChild.deviceName});
+ pass('A14 conflicting equipment in backup rejected during no-write preflight',collision.includes('trùng tên/nhãn hiện hành'),true);
+ pass('A14 collision preflight leaves live prices unchanged',await snapshot(),before);
+
  await page.setViewportSize({width:320,height:720});await changed.scrollIntoViewIfNeeded();
  pass('320px review no page overflow',await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);await page.screenshot({path:dir+'/version-restore-review-320.png'});
  await page.setViewportSize({width:1440,height:900});

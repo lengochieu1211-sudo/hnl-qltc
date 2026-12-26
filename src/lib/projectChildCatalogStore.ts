@@ -291,12 +291,15 @@ export async function restoreMissingChildCatalog(saved:import('../utils/projectC
     await writeProjectChildCatalogRate(projectId,uid,byId.get(r.childId)!,r.amount,0,rateExpressionFields(r));prices++;
   }
   // Restore only missing valid weights, never overwrite a live configuration.
-  const liveWeights=new Set((live.progressWeights??[]).map(row=>row.parentId));
+  const {planMissingProgressWeightRestore}=await import('../utils/jsonRestorePreflight');
+  const weightPlan=planMissingProgressWeightRestore(saved,live,parents,plan.additions);
   const {saveProjectChildProgressWeights}=await import('./projectChildProgressWeightStore');
   let weightRestored=0,weightSkipped=0;
   const restoredWeights:ParentProgressWeightConfig[]=[];
-  for(const cfg of saved.progressWeights||[]){
-    if(liveWeights.has(cfg.parentId)||!parents.has(cfg.parentId)||!isValidWeightConfig(cfg,cfg.parentId,items)){weightSkipped++;continue;}
+  for(const row of weightPlan){
+    if(!row.config)continue; // current-only config is not part of this backup
+    if(row.status!=='add'){weightSkipped++;continue;}
+    const cfg=row.config;
     await saveProjectChildProgressWeights(projectId,uid,{...cfg,revision:1},0,items);weightRestored++;restoredWeights.push(cfg);
   }
   const verified=await readChildCatalogBackup(projectId,uid);
