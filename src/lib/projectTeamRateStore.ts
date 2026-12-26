@@ -20,6 +20,7 @@ export async function readProjectTeamRates(projectId: string, uid: string): Prom
   do{
     const snapshot=await getDocsFromServer(query(ref,orderBy(documentId()),...(cursor?[startAfter(cursor)]:[]),limit(300)));
     assertIdentity(projectId,uid);
+    if(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites)throw Error('Đơn giá cũ chưa được máy chủ xác nhận.');
     for(const row of snapshot.docs){
       const data=row.data(),current=data.kind==='current';
       const stamp=current?data.updatedAt:data.createdAt;

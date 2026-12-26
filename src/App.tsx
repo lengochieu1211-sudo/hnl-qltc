@@ -1,3 +1,5 @@
+import { appendProjectBackupDump, assertUniqueBackupIds, backupSharedSettings } from './utils/projectBackupSerialization';
+import { collectProjectBackupSections, assertBackupAdmin } from './lib/projectBackupSections';
 import { desktopRefreshProblem } from './utils/desktopRefreshGate';
 import { paymentDraftHistory, paymentReplayBlockReason, replayPaymentCell } from './utils/teamPaymentAdvance';
 import { useTeamPaymentDraftSync } from './lib/useTeamPaymentDraftSync';
@@ -1909,7 +1911,7 @@ function AuthenticatedApp() {
       throw new Error('Bản sao lưu Firebase-only cần trực tuyến để xác minh dữ liệu Firestore trên máy chủ; từ chối tạo tệp có nguy cơ thiếu dữ liệu.');
     }
 
-    const cloudRecord = await fetchProjectFromCloud(projectId, { serverOnly: true });
+    const cloudRecord = await fetchProjectFromCloud(projectId, { serverOnly: true, forBackup: true });
     assertActiveSnapshotScope();
     if (!cloudRecord) {
       throw new Error('Không đọc được bản chụp Firestore trên máy chủ của dự án hiện tại; từ chối tạo bản sao lưu không đầy đủ.');
@@ -1923,6 +1925,12 @@ function AuthenticatedApp() {
   };
 
   const buildSingleProjectBackupObject = async (includePhotoBinary = true) => {
+    const projectIdForBackup=activeProjectId;
+    const uid=FIREBASE_ONLY_RUNTIME?getCurrentRealFirebaseUser()?.uid:undefined;
+    if(FIREBASE_ONLY_RUNTIME){
+      if(!uid)throw Error('Cần đăng nhập ADMIN để sao lưu.');
+      await assertBackupAdmin(projectIdForBackup,uid);
+    }
     const backupSource = await buildFirebaseOnlyCanonicalBackupSnapshot();
     let photos: any[] = [];
     let photoData: Record<string, string> = {};
@@ -1955,9 +1963,17 @@ function AuthenticatedApp() {
 
     // Backup must fail closed if Cloud settings cannot be read; silently omitting
     // Khu/Khối/workflow/trash settings would create a deceptively incomplete DR file.
-    const sharedSettings = await fetchProjectSharedSettingsSnapshot(activeProjectId, true);
+    const sharedSettings = backupSharedSettings(await fetchProjectSharedSettingsSnapshot(activeProjectId, true));
+    const sections=uid?await collectProjectBackupSections([projectIdForBackup],uid):{};
+    if(uid){
+      await assertBackupAdmin(projectIdForBackup,uid);
+      if(activeProjectIdRef.current!==projectIdForBackup || switchingProjectRef.current)throw Error('Dự án đã đổi trong lúc sao lưu.');
+    }
 
     return {
+      ...sections,
+      backupCoverage: uid?'full-project-v1':'primary-only',
+
       schemaVersion: 4,
       backupType: 'single-project',
       project: {
@@ -2009,53 +2025,41 @@ function AuthenticatedApp() {
     const projectIds = projectList.length > 0 ? projectList.map((project) => project.id) : [activeProjectId || 'default'];
 
     if (FIREBASE_ONLY_RUNTIME) {
-      // FIREBASE_ONLY_ALL_BACKUP_CLOUD_SOURCE: never build a DR backup from the
-      // deprecated localforage business mirror. Active project uses live reconciled
-      // React state; other projects are read from Firestore.
+      // FIREBASE_ONLY_ALL_BACKUP_CLOUD_SOURCE: all projects use the same scoped
+      // dump as Export JSON; no local mirror or lossy/raw legacy keys.
+      assertUniqueBackupIds(projectIds);
+      const actor=getCurrentRealFirebaseUser();
+      if(!actor)throw Error('Cần đăng nhập ADMIN để sao lưu.');
+      const activeScope=activeProjectIdRef.current;
+      for(const id of projectIds)await assertBackupAdmin(id,actor.uid);
       const allData: Record<string, any> = {
-        construction_projects_list: JSON.stringify(projectList),
-        active_project_id: activeProjectId || projectIds[0] || 'default',
+        construction_projects_list: JSON.stringify(projectIds.map(id=>projectList.find(p=>p.id===id)||{id,name:id})),
+        active_project_id: activeScope || projectIds[0] || 'default',
+        backupCoverage:'full-project-v1',
       };
 
       for (const projectId of projectIds) {
         const projectInfo = projectList.find((project) => project.id === projectId);
         let payload: any;
-        if (projectId === activeProjectIdRef.current) {
+        if (projectId === activeScope) {
           payload = await buildFirebaseOnlyCanonicalBackupSnapshot();
         } else {
-          const cloudRecord = await fetchProjectFromCloud(projectId, { serverOnly: true });
+          const cloudRecord = await fetchProjectFromCloud(projectId, { serverOnly: true, forBackup: true });
           payload = cloudRecord ? getCloudPayload(cloudRecord) : null;
         }
-        if (!payload) {
-          throw new Error(`Không đọc được Firestore của dự án ${projectInfo?.name || projectId}; từ chối tạo bản sao lưu toàn bộ không đầy đủ.`);
-        }
-
+        if (!payload) throw Error(`Không đọc được Firestore của dự án ${projectId}; từ chối tạo bản sao lưu không đầy đủ.`);
         const backupFloorPlans = await hydrateFloorPlansForBackup(projectId, Array.isArray(payload.floorPlans) ? payload.floorPlans : []);
-        allData[getKey('construction_project_name', projectId)] = payload.projectName || projectInfo?.name || projectId;
-        allData[getKey('construction_contractor', projectId)] = payload.contractorName || '';
-        allData[getKey('construction_inspector', projectId)] = payload.inspectorName || '';
-        allData[getKey('construction_project_location', projectId)] = payload.projectLocation || '';
         const projectSharedSettings = await fetchProjectSharedSettingsSnapshot(projectId, true);
-        if (projectSharedSettings) {
-          allData[getKey('construction_shared_settings', projectId)] = JSON.stringify(projectSharedSettings);
-        }
-        allData[getKey('construction_material_norms', projectId)] = JSON.stringify(payload.materialNorms || []);
-        allData[getKey('construction_inventory', projectId)] = JSON.stringify(payload.inventory || []);
-        allData[getKey('construction_work_volumes', projectId)] = JSON.stringify(payload.workVolumes || []);
-        allData[getKey('construction_floor_plans', projectId)] = JSON.stringify(backupFloorPlans);
-        allData[getKey('construction_defects', projectId)] = JSON.stringify(payload.defects || []);
-        allData[getKey('construction_room_progress', projectId)] = JSON.stringify(payload.roomProgressList || []);
-        allData[getKey('construction_checklist', projectId)] = JSON.stringify(payload.checklist || []);
-        allData[getKey('construction_crew_records', projectId)] = JSON.stringify(payload.crewRecords || []);
-        allData[getKey('construction_teams', projectId)] = JSON.stringify(payload.teams || []);
-        allData[getKey('construction_updated_at', projectId)] = String(payload.updatedAt || projectInfo?.updatedAt || Date.now());
+        appendProjectBackupDump(allData,projectId,payload,backupFloorPlans,projectSharedSettings,projectInfo?.name||projectId,projectInfo?.updatedAt||Date.now());
       }
-
+      Object.assign(allData,await collectProjectBackupSections(projectIds,actor.uid));
       const { projectPhotos, projectPhotoData } = await collectProjectPhotoBackup(projectIds);
       if (Object.keys(projectPhotos).length > 0) {
         allData.projectPhotos = projectPhotos;
         allData.projectPhotoData = projectPhotoData;
       }
+      for(const id of projectIds)await assertBackupAdmin(id,actor.uid);
+      if(activeProjectIdRef.current!==activeScope||switchingProjectRef.current)throw Error('Dự án đang mở đã đổi trong lúc sao lưu.');
       return allData;
     }
 
@@ -4745,7 +4749,7 @@ function AuthenticatedApp() {
       };
       if (!FIREBASE_ONLY_RUNTIME) await applyRestoreMetadata();
       const importedSharedSettings = data.sharedSettings && typeof data.sharedSettings === 'object' && !Array.isArray(data.sharedSettings)
-        ? data.sharedSettings
+        ? backupSharedSettings(data.sharedSettings)
         : null;
       const nextState = {
         materialNorms: Array.isArray(data.materialNorms) ? data.materialNorms : (isCurrentActive ? present.materialNorms : []),
@@ -4790,7 +4794,10 @@ function AuthenticatedApp() {
           projectLocation: data.projectLocation || '',
           syncCode: pid.slice(0, 8).toUpperCase(),
           payload: nextState,
-        }, { authoritativeBackupRestore: options?.authoritativeBackupRestore === true });
+        }, {
+          authoritativeBackupRestore: options?.authoritativeBackupRestore === true,
+          createOnly: options?.sharedSettingsRestoreMode === 'create',
+        });
 
         {
           // Do not publish imported local data until the server confirms the save.
@@ -5834,7 +5841,7 @@ function AuthenticatedApp() {
     return () => clearTimeout(timer);
   }, [localFileHandle, present, projectName, contractorName, inspectorName, projectLocation, lastUpdatedAt, activeProjectId]);
 
-  const saveAutoSaveVersion = async (allData: any) => {
+  const saveAutoSaveVersion = async (allData: any, ownerUid?: string) => {
     try {
       const now = Date.now();
       const dateObj = new Date(now);
@@ -5856,11 +5863,14 @@ function AuthenticatedApp() {
       const weekKey = `${year}-W${weekNum}`;
       const monthKey = `${year}-${month}`;
 
+      if(ownerUid && getCurrentRealFirebaseUser()?.uid!==ownerUid)throw Error('Phiên đăng nhập đã đổi.');
+      const projectId=ownerUid?allData.project?.id:undefined;
+      const scopedVersions=ownerUid?autosaveVersions.filter(v=>v.ownerUid===ownerUid&&v.projectId===projectId):autosaveVersions;
       // Check if we already have backups for these keys in our history
-      const hasHour = autosaveVersions.some(v => v.hourKey === hourKey);
-      const hasDay = autosaveVersions.some(v => v.dayKey === dayKey);
-      const hasWeek = autosaveVersions.some(v => v.weekKey === weekKey);
-      const hasMonth = autosaveVersions.some(v => v.monthKey === monthKey);
+      const hasHour = scopedVersions.some(v => v.hourKey === hourKey);
+      const hasDay = scopedVersions.some(v => v.dayKey === dayKey);
+      const hasWeek = scopedVersions.some(v => v.weekKey === weekKey);
+      const hasMonth = scopedVersions.some(v => v.monthKey === monthKey);
 
       let typeLabel = 'Thủ Công';
       let tag: 'hourly' | 'daily' | 'weekly' | 'monthly' | 'manual' = 'manual';
@@ -5878,7 +5888,7 @@ function AuthenticatedApp() {
         tag = 'hourly';
         typeLabel = 'Theo Giờ';
       } else {
-        const lastVer = autosaveVersions[0];
+        const lastVer = scopedVersions[0];
         if (lastVer && (now - lastVer.timestamp < 10 * 60 * 1000)) {
           // Less than 10 mins ago, let's skip to save space
           return;
@@ -5910,6 +5920,7 @@ function AuthenticatedApp() {
         timestamp: now,
         type: tag,
         typeLabel,
+        ...(ownerUid?{ownerUid,projectId,backupType:'single-project' as const}:{}),
         hourKey,
         dayKey,
         weekKey,
@@ -5919,18 +5930,20 @@ function AuthenticatedApp() {
         data: allData
       };
 
-      const updated = await saveBackupVersion(newVersion, maxVersions);
-      setAutosaveVersions(updated);
+      await saveBackupVersion(newVersion, maxVersions);
+      setAutosaveVersions(await getAllBackupVersions());
     } catch (err) {
       console.error('Error saving autosave version history:', err);
+      if(ownerUid)throw err;
     }
   };
 
   const handleCreateManualBackup = async () => {
     if (!isProjectRoleResolved || !canManageBackups(currentUserRole)) { alert('Chỉ ADMIN được tạo điểm backup thủ công.'); return; }
-    const allData = await buildAllProjectsBackupObject();
-
     try {
+      const actor=FIREBASE_ONLY_RUNTIME?getCurrentRealFirebaseUser():null;
+      const allData = await buildAllProjectsBackupObject();
+      if(FIREBASE_ONLY_RUNTIME && (!actor||getCurrentRealFirebaseUser()?.uid!==actor.uid))throw Error('Phiên đăng nhập đã đổi.');
       const now = Date.now();
       
       let statsText = '';
@@ -5951,17 +5964,18 @@ function AuthenticatedApp() {
       const maxVersions = parseInt(maxStr, 10) || 15;
 
       const newVersion: BackupVersion = {
-        id: `ver_${now}_manual`,
+        id: `ver_${now}_manual_${Math.random().toString(36).slice(2,8)}`,
         timestamp: now,
         type: 'manual',
         typeLabel: 'Thủ Công (Bút bấm)',
+        ...(actor?{ownerUid:actor.uid,backupType:'full-system' as const}:{}),
         stats: statsText,
         projectName: projectName || 'Dự án hiện tại',
         data: allData
       };
 
-      const updated = await saveBackupVersion(newVersion, maxVersions);
-      setAutosaveVersions(updated);
+      await saveBackupVersion(newVersion, maxVersions);
+      setAutosaveVersions(await getAllBackupVersions());
 
       if (!FIREBASE_ONLY_RUNTIME) {
         try {
@@ -5975,12 +5989,15 @@ function AuthenticatedApp() {
       alert('Đã tạo điểm phục hồi dự án thành công!');
     } catch (e) {
       console.error(e);
+      alert(e instanceof Error?e.message:'Không tạo được điểm phục hồi.');
     }
   };
 
   const handleDeleteAutoSaveVersion = async (id: string) => {
     if (!isProjectRoleResolved || !canManageBackups(currentUserRole)) return;
     try {
+      const current=autosaveVersions.find(v=>v.id===id);
+      if(current?.ownerUid&&current.ownerUid!==getCurrentRealFirebaseUser()?.uid)return;
       const updated = await deleteBackupVersion(id);
       setAutosaveVersions(updated);
     } catch (e) {
@@ -5995,24 +6012,14 @@ function AuthenticatedApp() {
       return;
     }
     
+    if(FIREBASE_ONLY_RUNTIME){
+      alert('Hãy mở điểm phục hồi trong Quản lý dự án để đối chiếu theo đúng ID và dữ liệu máy chủ.');
+      return;
+    }
     if (await confirmAsync('⚠️ Chú ý: Việc phục hồi phiên bản này sẽ ghi dữ liệu sao lưu trở lại dự án hiện tại. Bạn có muốn tiếp tục?')) {
       syncLockRef.current = true;
       try {
-        if (FIREBASE_ONLY_RUNTIME) {
-          if (typeof navigator !== 'undefined' && !navigator.onLine) {
-            throw new Error('Khôi phục backup Firebase-only cần online để kiểm tra revision và ghi Firestore/Storage an toàn.');
-          }
-          const projectId = activeProjectIdRef.current || activeProjectId;
-          const normalized = normalizeImportedData(versionData, projectId, projectId);
-          await handleRestoreData(normalized, projectId);
-          await restorePhotoBackupBundle(versionData);
-          const photoResult = await syncProjectPhotosToCloud(projectId);
-          if (Number(photoResult.failed || 0) > 0) {
-            throw new Error(`Còn ${photoResult.failed} ảnh backup chưa tải lên Firebase Storage.`);
-          }
-        } else {
-          await restoreAllProjectsBackupObject(versionData);
-        }
+        await restoreAllProjectsBackupObject(versionData);
         alert('🎉 Phục hồi phiên bản sao lưu thành công!');
         window.location.reload();
       } catch (err) {
@@ -6096,6 +6103,10 @@ function AuthenticatedApp() {
     if (!isHydrated || isLoadingProject || isRestoring || isInitializing) return;
     if (syncLockRef.current || switchingProjectRef.current) return;
     if (!lastUpdatedAt || !hasUserEditedSinceHydrateRef.current) return;
+    if(FIREBASE_ONLY_RUNTIME && (!isProjectRoleResolved||!projectRoleAllowed||projectRoleSource!=='cloud'||!canManageBackups(currentUserRole)||!isOnline))return;
+    const backupActor=FIREBASE_ONLY_RUNTIME?getCurrentRealFirebaseUser():null;
+    if(FIREBASE_ONLY_RUNTIME&&!backupActor)return;
+
 
     const rawInterval = localStorage.getItem('construction_backup_interval_ms') || '3600000';
     const intervalMs = Number(rawInterval);
@@ -6118,7 +6129,12 @@ function AuthenticatedApp() {
         // Local version history is scoped to the CURRENT project only.
         // Never serialize every project for a routine background snapshot.
         const currentProjectData = await buildCurrentProjectVersionBackupObject();
-        await saveAutoSaveVersion(currentProjectData);
+        if(backupActor){
+          await assertBackupAdmin(projectIdForBackup,backupActor.uid);
+          if(activeProjectIdRef.current!==projectIdForBackup||switchingProjectRef.current)return;
+        }
+        await saveAutoSaveVersion(currentProjectData,backupActor?.uid);
+
         lastLocalVersionBackupAtRef.current = Date.now();
 
         // Drive backup is legacy-only. Firebase-only runtime never writes runtime/backup
@@ -6138,7 +6154,7 @@ function AuthenticatedApp() {
     }, 12000);
 
     return () => window.clearTimeout(timer);
-  }, [lastUpdatedAt, isHydrated, isLoadingProject, isRestoring, isInitializing, activeProjectId]);
+  }, [lastUpdatedAt, isHydrated, isLoadingProject, isRestoring, isInitializing, activeProjectId, isProjectRoleResolved, projectRoleAllowed, projectRoleSource, currentUserRole, isOnline, cloudUserKey]);
 
   // Link local JSON file for auto sync
   const handleLinkLocalFile = async () => {
@@ -8767,7 +8783,7 @@ function AuthenticatedApp() {
             onLinkLocalAllFile={handleLinkLocalAllFile}
             onUnlinkLocalAllFile={handleUnlinkLocalAllFile}
             onRequestLocalAllFilePermission={handleRequestLocalAllFilePermission}
-            autosaveVersions={autosaveVersions}
+            autosaveVersions={autosaveVersions.filter(v=>!v.ownerUid || v.ownerUid===getCurrentRealFirebaseUser()?.uid)}
             onRestoreAutoSaveVersion={handleRestoreAutoSaveVersion}
             onCreateManualBackup={handleCreateManualBackup}
             onDeleteAutoSaveVersion={handleDeleteAutoSaveVersion}
@@ -9411,7 +9427,7 @@ function AuthenticatedApp() {
                   onLinkLocalAllFile={handleLinkLocalAllFile}
                   onUnlinkLocalAllFile={handleUnlinkLocalAllFile}
                   onRequestLocalAllFilePermission={handleRequestLocalAllFilePermission}
-                  autosaveVersions={autosaveVersions}
+                  autosaveVersions={autosaveVersions.filter(v=>!v.ownerUid || v.ownerUid===getCurrentRealFirebaseUser()?.uid)}
                   onRestoreAutoSaveVersion={handleRestoreAutoSaveVersion}
                   onCreateManualBackup={handleCreateManualBackup}
                   onDeleteAutoSaveVersion={handleDeleteAutoSaveVersion}

@@ -12,6 +12,7 @@ export interface BackupVersion {
   stats: string;
   projectName: string;
   projectId?: string;
+  ownerUid?: string;
   backupType?: 'single-project' | 'full-system';
   data: Record<string, string>;
 }
@@ -122,7 +123,7 @@ export async function saveBackupVersion(newVersion: BackupVersion, maxVersions: 
 
   // Filter versions by scope if project-scoped
   const pid = newVersion.projectId;
-  const projectVersions = pid ? all.filter(v => v.projectId === pid) : all;
+  const projectVersions = all.filter(v => v.ownerUid === newVersion.ownerUid && v.projectId === pid && v.backupType === newVersion.backupType);
   projectVersions.unshift(newVersion);
   
   const toKeepForProject = projectVersions.slice(0, maxVersions);

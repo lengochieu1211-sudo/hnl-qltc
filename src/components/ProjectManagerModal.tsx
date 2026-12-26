@@ -1,9 +1,11 @@
-import {AUX_BACKUP_KEY,exportAuxiliaryBackup,readAuxiliaryBackup,restoreAuxiliaryBackup,readAuxiliaryPresence} from '../lib/projectAuxiliaryBackup';
+import { appendProjectBackupDump, assertUniqueBackupIds } from '../utils/projectBackupSerialization';
+import { collectProjectBackupSections, assertBackupAdmin } from '../lib/projectBackupSections';
+import {AUX_BACKUP_KEY,readAuxiliaryBackup,restoreAuxiliaryBackup,readAuxiliaryPresence} from '../lib/projectAuxiliaryBackup';
 import { prepareJsonRestoreProject, linkedChildCatalogRefs, type JsonRestoreReview, type JsonRestoreJournalEntry } from '../lib/projectJsonRestorePlan';
 import { ChildRateRestoreReview } from './ChildRateRestoreReview';
 import { readChildCatalogBackup, restoreMissingChildCatalog } from '../lib/projectChildCatalogStore';
 import { CHILD_CATALOG_BACKUP_KEY, readChildCatalogBackupProject } from '../utils/projectChildCatalog';
-import { makeTeamRateBackupProject, TEAM_RATE_BACKUP_KEY } from '../utils/projectTeamRateBackup';
+import { TEAM_RATE_BACKUP_KEY } from '../utils/projectTeamRateBackup';
 import { readProjectTeamRates } from '../lib/projectTeamRateStore';
 import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import type {WarehouseOrderSync} from '../hooks/useWarehouseOrderSync';
@@ -54,7 +56,6 @@ import {
   isStorageDump, 
   getProjectsFromStorageDump, 
   createProjectId,
-  projectKey,
   extractProjectsFromImportData,
   smartMergeProjectData,
   ProjectImportCandidate
@@ -104,7 +105,7 @@ interface ProjectManagerModalProps {
   ) => void | Promise<void>;
   autosaveVersions?: any[];
   onRestoreAutoSaveVersion?: (version: any) => void;
-  onCreateManualBackup?: () => void;
+  onCreateManualBackup?: () => void | Promise<void>;
   onDeleteAutoSaveVersion?: (id: string) => void;
   onSwitchProject?: (id: string) => Promise<void>;
   onFlushCurrentProject?: () => Promise<void>;
@@ -156,6 +157,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
   const orderSyncError=Boolean(warehouseOrderSync?.cloudError||warehouseOrderSync?.saveError);
   const orderWaiting=Boolean(warehouseOrderSync?.pendingCount);
   const canBackup = canManageBackups(effectiveRole);
+  const [creatingVersion,setCreatingVersion]=useState(false);
   const [showRateRestore, setShowRateRestore] = useState(false);
   const hasDriveBackend = !FIREBASE_ONLY_RUNTIME && Boolean(onDriveSyncUpAll && onDriveSyncDownAll);
 
@@ -829,9 +831,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
     // Old projects may not begin with proj_; keep their real IDs in the manifest,
     // but serialize their payload using the exact same key convention as the reader.
     // Never permit two distinct IDs to collapse onto the same dump key.
-    if (new Set(uniqueIds.map(id => projectKey('construction_project_name', id))).size !== uniqueIds.length) {
-      throw new Error('Hai dự án có khóa sao lưu trùng nhau. Hãy xuất riêng từng dự án.');
-    }
+    assertUniqueBackupIds(uniqueIds);
     const selectedProjects = projects.filter((project) => uniqueIds.includes(project.id));
     data.construction_projects_list = JSON.stringify(selectedProjects.length > 0 ? selectedProjects : uniqueIds.map((id) => ({ id, name: id })));
     if (scope === 'active' || uniqueIds.length === 1) data.active_project_id = uniqueIds[0] || activeId || getActiveProjectId();
@@ -845,7 +845,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
         }
         payload = await buildCanonicalActiveBackupSnapshot(projectId);
       } else {
-        const cloudRecord = await fetchProjectFromCloud(projectId, { serverOnly: true });
+        const cloudRecord = await fetchProjectFromCloud(projectId, { serverOnly: true, forBackup: true });
         payload = cloudRecord ? getCloudPayload(cloudRecord) : null;
       }
       if (!payload) {
@@ -857,30 +857,8 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
         projectId, payload.floorPlans || [],
         (done, total, floorName) => onProgress?.('floorPlan', done, total, floorName || projectName),
       );
-      data[projectKey('construction_project_name', projectId)] = projectName;
-      data[projectKey('construction_contractor', projectId)] = payload.contractorName || '';
-      data[projectKey('construction_inspector', projectId)] = payload.inspectorName || '';
-      data[projectKey('construction_material_norms', projectId)] = JSON.stringify(payload.materialNorms || []);
-      data[projectKey('construction_inventory', projectId)] = JSON.stringify(payload.inventory || []);
-      data[projectKey('construction_work_volumes', projectId)] = JSON.stringify(payload.workVolumes || []);
-      data[projectKey('construction_floor_plans', projectId)] = JSON.stringify(floorPlansForBackup);
-      data[projectKey('construction_defects', projectId)] = JSON.stringify(payload.defects || []);
-      data[projectKey('construction_room_progress', projectId)] = JSON.stringify(payload.roomProgressList || []);
-      data[projectKey('construction_checklist', projectId)] = JSON.stringify(payload.checklist || []);
-      data[projectKey('construction_crew_records', projectId)] = JSON.stringify(payload.crewRecords || []);
-      data[projectKey('construction_teams', projectId)] = JSON.stringify(payload.teams || []);
-      if (payload.tombstones && typeof payload.tombstones === 'object' && !Array.isArray(payload.tombstones)) {
-        data[projectKey('construction_tombstones', projectId)] = JSON.stringify(payload.tombstones);
-      }
-      data[projectKey('construction_updated_at', projectId)] = String(payload.updatedAt || projectInfo?.updatedAt || Date.now());
-      // Fail closed if the projected dump would silently discard any collection.
-      const projected=normalizeImportedData(data, projectId, projectId);
-      for(const key of ['materialNorms','inventory','workVolumes','floorPlans','defects','roomProgressList','checklist','crewRecords','teams']){
-        const expected=key==='floorPlans'?floorPlansForBackup:(payload[key]||[]);
-        if(!Array.isArray(projected[key])||!Array.isArray(expected)||projected[key].length!==expected.length){
-          throw new Error(`Không xác minh được dữ liệu ${key} của dự án ${projectName}; từ chối xuất JSON thiếu dữ liệu.`);
-        }
-      }
+      const sharedSettings = await fetchProjectSharedSettingsSnapshot(projectId, true);
+      appendProjectBackupDump(data, projectId, payload, floorPlansForBackup, sharedSettings, projectName, projectInfo?.updatedAt || Date.now());
       onProgress?.('project', projectIndex + 1, uniqueIds.length, projectName);
     }
     return data;
@@ -1538,17 +1516,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
       if(!actor) throw new Error('Cần đăng nhập ADMIN để sao lưu đơn giá.');
       const rateProjectIds=[...new Set<string>(saveScope==='active'?[activeId]:saveScope==='selected'?selectedProjectIds:projects.map(p=>p.id))];
       if(!rateProjectIds.length || rateProjectIds.some(id=>!id)) throw new Error('Chưa chọn dự án sao lưu.');
-      const rateProjects=[];
-      const childCatalogProjects=[];
-      const auxiliaryProjects=[];
-      for(const id of rateProjectIds){
-        const role=await fetchProjectUserRoleFromCloud(id,actor);
-        if(!role.allowed || role.role!=='ADMIN') throw new Error('Chỉ ADMIN của từng dự án được sao lưu đơn giá. Hãy chọn lại phạm vi.');
-        const [legacy,catalog,aux]=await Promise.all([readProjectTeamRates(id,actor.uid),readChildCatalogBackup(id,actor.uid),exportAuxiliaryBackup(id,actor.uid)]);
-        auxiliaryProjects.push(aux);
-        rateProjects.push(makeTeamRateBackupProject(id,legacy));
-        childCatalogProjects.push(catalog);
-      }
+      const sections=await collectProjectBackupSections(rateProjectIds,actor.uid);
       // Allow the progress overlay to paint before large synchronous JSON work.
       await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
       const data = await getStorageDataForScope(saveScope, (kind, done, total, name) => {
@@ -1665,10 +1633,9 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
         }
       }
       
-      if(getCurrentRealFirebaseUser()?.uid!==actor.uid) throw new Error('Phiên đăng nhập đã thay đổi.');
-      finalDataToExport[TEAM_RATE_BACKUP_KEY]={schemaVersion:1,projects:rateProjects};
-      finalDataToExport[CHILD_CATALOG_BACKUP_KEY]={schemaVersion:1,projects:childCatalogProjects};
-      finalDataToExport[AUX_BACKUP_KEY]={schemaVersion:1,projects:auxiliaryProjects};
+      for(const id of rateProjectIds) await assertBackupAdmin(id,actor.uid);
+      Object.assign(finalDataToExport,sections);
+      finalDataToExport.backupCoverage='full-project-v1';
       // Analyze export stats before encryption, without changing the backup payload.
       reportExport('packing', 'Đang đóng gói dữ liệu JSON', 'Đang thống kê danh mục và kiểm tra nội dung bản sao…');
       await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
@@ -1859,6 +1826,35 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
       console.error('Error analyzing backup file:', err);
       alert('Có lỗi khi phân tích dữ liệu tệp sao lưu: ' + (err instanceof Error ? err.message : String(err)));
     }
+  };
+
+  const processVersionBackup = async (version: any) => {
+    if (!canBackup) return;
+    const actor=getCurrentRealFirebaseUser();
+    if(!actor || (version.ownerUid && version.ownerUid!==actor.uid)) {
+      alert('Không đúng tài khoản đã tạo bản sao lưu.');return;
+    }
+    // Version history uses the same ID-bound confirmation, price comparison and
+    // preflight/journal as Import JSON. Never normalize a version into the current project.
+    const raw=version.data;
+    if(!raw || (!raw.project?.id && !raw.construction_projects_list)){
+      alert('Bản sao cũ chưa xác định được ID dự án. Không tự phục hồi vào dự án đang mở.');return;
+    }
+    try {
+      const candidates=extractProjectsFromImportData(raw);
+      if(!candidates.length)throw Error('Không tìm thấy ID dự án.');
+      // New owner-bound backups may recover a missing project, never an existing
+      // project without server ADMIN. Ownerless old versions require exact current access.
+      if(!version.ownerUid)for(const candidate of candidates)await assertBackupAdmin(candidate.id,actor.uid);
+      if(raw.backupCoverage==='full-project-v1'){
+        for(const candidate of candidates){
+          if(!readChildCatalogBackupProject(raw,candidate.id)||!readAuxiliaryBackup(raw,candidate.id)||
+            !raw[TEAM_RATE_BACKUP_KEY]?.projects?.some((record:any)=>record.projectId===candidate.id))
+            throw Error('Điểm phục hồi thiếu dữ liệu bổ sung của '+candidate.name+'.');
+        }
+      }
+      await processImportedJsonData(raw,'Điểm phục hồi · '+formatDateTime(version.timestamp));
+    }catch(error){alert(error instanceof Error?error.message:String(error));}
   };
 
   const executeMultiProjectSync = async () => {
@@ -3811,6 +3807,11 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                   </div>
 
                   <p className="text-[9.5px] text-slate-500 leading-relaxed">Lưu cục bộ trên điện thoại/máy tính này. Không phải dữ liệu Firebase realtime và không tự xuất hiện trên thiết bị khác.</p>
+                  {FIREBASE_ONLY_RUNTIME&&onCreateManualBackup&&<button type="button" disabled={creatingVersion}
+                    onClick={async()=>{if(creatingVersion)return;setCreatingVersion(true);try{await onFlushCurrentProject?.();await onCreateManualBackup();}catch(error){alert(error instanceof Error?error.message:String(error));}finally{setCreatingVersion(false);}}}
+                    className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-lg font-bold text-[11px] transition-colors">
+                    <Plus className="w-3.5 h-3.5"/>{creatingVersion?'Đang tạo điểm phục hồi…':'Tạo điểm phục hồi'}
+                  </button>}
 
                   <QuickSortBar
                     itemCount={autosaveVersions.length}
@@ -3860,12 +3861,13 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                               </div>
                               <p className="font-bold text-slate-700 truncate text-[10px] mt-0.5">{ver.projectName}</p>
                               <p className="text-slate-400 text-[9px] truncate">{ver.stats}</p>
+                              {FIREBASE_ONLY_RUNTIME&&<p className="text-slate-500 text-[9px]">{ver.data?.backupCoverage==='full-project-v1'?'Đầy đủ · theo ID dự án':'Bản cũ · có thể thiếu dữ liệu bổ sung'}</p>}
                             </div>
 
                             <div className="flex items-center gap-1 shrink-0">
                               <button
                                 type="button"
-                                onClick={() => onRestoreAutoSaveVersion && onRestoreAutoSaveVersion(ver.data)}
+                                onClick={() => FIREBASE_ONLY_RUNTIME ? void processVersionBackup(ver) : onRestoreAutoSaveVersion?.(ver.data)}
                                 className="px-1.5 py-0.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold rounded transition-colors cursor-pointer text-[9.5px]"
                               >
                                 Khôi phục bản này
@@ -4803,6 +4805,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
 
             {/* Projects List */}
             <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-4">
+              {!multiProjectSyncState.rawData?.[AUX_BACKUP_KEY]&&<p className="rounded-lg bg-amber-50 px-3 py-2 text-[13px] text-amber-900">Bản sao chưa có dữ liệu thanh toán, đặt hàng và thiết bị. Dữ liệu hiện hành được giữ nguyên.</p>}
               {multiProjectSyncState.rawData?.[CHILD_CATALOG_BACKUP_KEY]&&<p className="rounded-lg bg-slate-50 px-3 py-2 text-[13px] text-slate-700">
                 Danh mục hạng mục con và đơn giá: chỉ bổ sung mục thiếu đúng ID dự án; giữ nguyên mọi mục/giá hiện hành, kể cả 0 hoặc ngừng áp giá. Mục đã lưu trữ không tự kích hoạt lại.
               </p>}

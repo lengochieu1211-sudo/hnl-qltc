@@ -78,7 +78,7 @@ assert.match(
 );
 assert.match(
   canonicalSource,
-  /fetchProjectFromCloud\(projectId,\s*\{\s*serverOnly:\s*true\s*\}\);\s*assertActiveSnapshotScope\(\);/,
+  /fetchProjectFromCloud\(projectId,\s*\{\s*serverOnly:\s*true,\s*forBackup:\s*true\s*\}\);\s*assertActiveSnapshotScope\(\);/,
   'Single-project backup must fetch the active project from the Firestore server and verify scope after awaiting.',
 );
 assert.match(
