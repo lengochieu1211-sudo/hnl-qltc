@@ -3,7 +3,7 @@ import { resolveCatalogStage } from './projectChildCatalog.ts';
 import type { RoomSubItem } from '../types.ts';
 
 export const TOTAL_PROGRESS_BASIS_POINTS = 10000;
-export const MAX_PROGRESS_STAGES=10;
+export const MAX_PROGRESS_STAGES=8;
 export type ParentProgressWeightConfig = {
   parentId: string;
   revision: number;
