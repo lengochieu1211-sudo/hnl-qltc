@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const app=readFileSync('src/App.tsx','utf8'), crew=readFileSync('src/components/CrewTabBase.tsx','utf8'),wrapper=readFileSync('src/components/CrewTab.tsx','utf8');
+const render=app.match(/<CrewTab\s[\s\S]*?teamAdvanceDrafts=\{teamAdvanceDrafts\}/)?.[0];
+assert.ok(render,'real App must mount CrewTab');
+assert.match(render,/loadTeamPaymentRates=\{loadTeamPaymentRates\}/,'real parent must pass scoped loader, not just fixture');
+assert.match(crew,/const canReadTeamPayment = roleResolved && userRole === 'ADMIN' && Boolean\(loadTeamPaymentRates\)/);
+assert.match(wrapper,/<CrewTabBase\s*\{\.\.\.props\}/);
+assert.match(app,/const loadTeamPaymentRates = teamRateScope \? async \(\) =>/);
+assert.match(app,/const teamRateScope = isProjectRoleResolved && projectRoleAllowed && currentUserRole === 'ADMIN'\s*&& projectRoleSource === 'cloud'/);
+console.log('PASS real App→CrewTab wrapper→CrewTabBase prop wiring; scoped ADMIN gate intact');

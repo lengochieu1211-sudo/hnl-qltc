@@ -1,3 +1,4 @@
+import type {ProjectChildCatalogItem} from './projectChildCatalog';
 import type { InventoryItem, MaterialNorm, RoomProgressItem, TeamInfo, WorkVolume } from '../types';
 import type { TeamStatistics } from './teamUtils';
 import { canonicalNormCategoryIds, validateMaterialNormCatalog, resolveUniqueMaterialIdentity, validateInventoryOutProvenance, isProjectConsumptionOut } from './linkageIntegrity';
@@ -28,6 +29,7 @@ const round2 = (value: number) => Math.round((Number(value) || 0) * 100) / 100;
 const active = <T extends { deletedAt?: number | null }>(item: T) => item.deletedAt === undefined || item.deletedAt === null;
 
 export function computeTeamMaterialReconciliation(params: {
+  childCatalogItems?:readonly ProjectChildCatalogItem[];
   team: TeamInfo;
   stats: TeamStatistics;
   /** Authoritative room and team scope; never infer material allocation from progress stats. */
@@ -74,7 +76,7 @@ export function computeTeamMaterialReconciliation(params: {
   const teams = params.teams ?? [team];
   // Actual stock issuance is reconciled separately from the estimate. Avoid
   // contaminating allocation/complete-main decisions with unrelated OUT warnings.
-  const request = {team, rooms, materialNorms, inventory: [], workVolumes, teams, scope:{teamId:team.id}};
+  const request = {team, rooms, childCatalogItems:params.childCatalogItems, materialNorms, inventory: [], workVolumes, teams, scope:{teamId:team.id}};
   const assigned = computeMaterialNeeds({...request,inventory});
   const constructed = computeMaterialNeeds({...request, completedOnly:true});
   function ensure(norm: MaterialNorm): TeamMaterialReconciliationLine {

@@ -2,6 +2,8 @@ import {materialCategoryMatches,materialCategoryValue,materialCategoryLabel,norm
 import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import { collectMaterialNormUpserts } from '../utils/materialNormImportDelta';
 import { ExpressionDisplayInput } from './ExpressionDisplayInput';
+import { getCurrentProjectChildInventory,prepareCurrentProjectChildSources } from '../utils/projectChildCatalogInventory';
+import type { RoomProgressItem } from '../types';
 import React, { useState, useEffect } from 'react';
 import { ViewportModalPortal } from './ViewportModalPortal';
 import { ContextBackButton } from './ContextBackButton';
@@ -68,6 +70,7 @@ interface MaterialNormModalProps {
   onImportNorms?: (norms: MaterialNorm[]) => void;
   inventory: InventoryItem[];
   workVolumes?: WorkVolume[];
+  roomProgressList?: RoomProgressItem[];
   onImportWorkVolumes?: (volumes: WorkVolume[]) => void;
   onImportInventory?: (inventory: InventoryItem[]) => void | Promise<void>;
 }
@@ -105,6 +108,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
   onImportNorms,
   inventory,
   workVolumes,
+  roomProgressList = [],
   onImportWorkVolumes,
   onImportInventory,
 }) => {
@@ -638,6 +642,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
   },[isOpen,hasManageAccess,currentProjectId,catalogUid,catalogScope]);
   const catalogRows=childDisplay?.scope===catalogScope?childDisplay.rows:[];
   const canEditChildren=hasManageAccess&&childDisplay?.scope===catalogScope&&childDisplay.source==='server';
+  const inventorySources=React.useMemo(()=>prepareCurrentProjectChildSources(roomProgressList,activeWorkVolumes,[]),[roomProgressList,activeWorkVolumes]);
   const parentIdsFor=(name:string):string[]=>Array.from(new Set<string>(materialCategoryMatches(name,activeWorkVolumes).map(w=>String(w.workCategoryId||w.id||'')).filter(Boolean)));
   const toggleParent=(name:string,checked:boolean)=>{
     if(!canEditChildren&&parentIdsFor(name).some(id=>Object.prototype.hasOwnProperty.call(childSelection,id))){
@@ -1486,7 +1491,9 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
                   const choice=materialChildSelection(childSelection,parentId);
                   const expanded=expandedChildParents.has(wCat);
                   const stale=choice.mode==='invalid'||(choice.mode==='subset'&&choice.ids.some(id=>!available.includes(id)));
-                  const hasDisclosure=children.length>0||stale;
+                  const inventoryRows=parentId?getCurrentProjectChildInventory(parentId,catalogRows,roomProgressList,activeWorkVolumes,[],inventorySources).rows:[];
+                  const reviewRows=inventoryRows.filter(row=>!row.catalog||row.issue);
+                  const hasDisclosure=children.length>0||reviewRows.length>0||stale;
                   return (
                     <div key={wCat} data-hnl-material-child-parent={parentId||undefined} className="rounded-lg">
                       <div className="flex items-start gap-1 p-1.5 hover:bg-white rounded-lg">
@@ -1508,6 +1515,12 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
                             <span className="min-w-0 break-words">{child.name}</span>
                           </label>;
                         })}
+                        {isChecked&&choice.mode==='main'&&<p className="px-1.5 py-1 text-[10px] text-slate-600">Chỉ hạng mục chính · phân bổ theo đội của căn, không theo công đoạn.</p>}
+                        {reviewRows.map(row=><div key={row.key} data-hnl-material-child-review={row.key} className="flex items-start gap-2.5 p-1.5 text-xs font-normal text-slate-600">
+                          <input type="checkbox" disabled checked={false} className="mt-0.5 shrink-0 rounded border-slate-300 w-4 h-4" aria-label={row.name+' – chưa liên kết'}/>
+                          <span className="min-w-0 break-words">{row.name} <span className="text-[10px] text-amber-700">· {row.issue?'Cần đối chiếu':'Chưa liên kết danh mục'}</span></span>
+                        </div>)}
+                        {reviewRows.length>0&&<p className="px-1.5 py-1 text-[10px] text-slate-600">Đăng ký hoặc đối chiếu trong Khối lượng để chọn theo ID; không thay đổi khối lượng định mức.</p>}
                         {isChecked&&stale&&<div className="text-[10px] text-amber-700 px-1.5 py-1">Có lựa chọn hạng mục con chưa xác định. {canEditChildren&&<button type="button" className="underline font-bold" onClick={()=>{setChildSelection(prev=>{const next={...prev};delete next[parentId];return next;});setMaterialDraftDirty(true);}}>Tích hết</button>}</div>}
                       </div>}
                     </div>

@@ -1,3 +1,4 @@
+import type {ProjectChildCatalogItem} from './projectChildCatalog';
 import type { EquipmentCatalogRecord } from '../lib/equipmentCatalog';
 import { getCrewTaskDescription } from './crewTaskDescription';
 import * as XLSX from 'xlsx';
@@ -1144,6 +1145,7 @@ export function appendTeamSubItemExcelSheet(wb: XLSX.WorkBook, details: TeamSubI
 }
 
 export function exportTeamStatisticsToExcel(params: {
+  childCatalogItems?:readonly ProjectChildCatalogItem[];
   teams: TeamInfo[];
   roomProgressList: RoomProgressItem[];
   defects: DefectItem[];
@@ -1335,6 +1337,7 @@ export function exportTeamStatisticsToExcel(params: {
       teams: params.teams,
       inventory: params.inventory || [],
       materialNorms: params.materialNorms || [],
+      childCatalogItems:params.childCatalogItems,
       workVolumes: params.workVolumes || [],
     });
     const materialRows: any[] = materialLines.length > 0
@@ -1579,6 +1582,7 @@ export function exportTeamStatisticsToExcel(params: {
       teams: params.teams,
       inventory: params.inventory || [],
       materialNorms: params.materialNorms || [],
+      childCatalogItems:params.childCatalogItems,
       workVolumes: params.workVolumes || [],
     });
     if (lines.length === 0) {

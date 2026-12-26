@@ -18,7 +18,21 @@ subscribeConfirm(req=>{if(req)queueMicrotask(()=>req.resolve(true));});
 const noop=()=>{throw Error('Unexpected work-volume write');};
 const main={id:'PARENT',workCategoryId:'PARENT',title:'Mẫu nhóm khung',floor:'Tầng 1',category:'Vách',unit:'m²',planned:10,actual:0,unitPrice:0,status:'Chưa thi công'};
 const picked=new URL(location.href).searchParams.get('room');
-if(new URL(location.href).searchParams.has('material-tree')){
+if(new URL(location.href).searchParams.has('crew-hotfix')){
+ const {CrewTab}=await import('../src/components/CrewTab');
+ const team:any={id:'A',name:'Đội QA tích hợp',leader:'QA',defaultCount:2};
+ const room:any={id:'RC',roomName:'P.101',floorId:'F1',floorName:'Tầng 1',workCategory:main.title,workCategoryId:'PARENT',workVolume:10,volumeUnit:'m²',teamId:'A',categoryVolumes:{[main.title]:10},updatedAt:1,subItems:[{id:'S',name:'Khung',category:main.title,workCategoryId:'PARENT',workVolume:10,volumeUnit:'m²',teamId:'A',status:'Đang làm',inspectionStatus:'Chưa nghiệm thu'}]};
+ const materialReview=new URL(location.href).searchParams.has('crew-material');
+ const selectedProject=materialReview?'p-material-tree':'p-catalog';
+ const selectedWork=materialReview?{...main,id:'MAT-PARENT',workCategoryId:'MAT-PARENT',title:'Trần mẫu',planned:100}:main;
+ const selectedRoom=materialReview?{...room,workCategory:'Trần mẫu',workCategoryId:'MAT-PARENT',workVolume:100,categoryVolumes:{'Trần mẫu':100},subItems:[{...room.subItems[0],id:'sub-preset-FIXTURE',name:'Thi công khung',category:'Trần mẫu',workCategoryId:'MAT-PARENT',workVolume:100,status:'Đã hoàn thành'}]}:room;
+ const selectedNorms=materialReview?[{id:'PROJECTION-NORM',materialId:'MAT-QA',materialName:'Tấm kiểm toán',category:'Tấm',unit:'Tấm',quotaQuantity:35,workCategoryId:'MAT-PARENT',workCategoryIds:['MAT-PARENT'],unitNormPerM2:.35,normBasisUnit:'m²',workCategoryChildCatalogIdsById:{'MAT-PARENT':['MAT-FRAME','MAT-BOARD']}}]:[];
+ const loadTeamPaymentRates=async()=>new Map();
+ createRoot(document.getElementById('root')!).render(<CrewTab isActive userRole={viewer?'VIEWER':'ADMIN'} roleResolved projectId={selectedProject} currentUserUid="owner" projectName="Fixture" crewRecords={[]} floorPlans={[]} structureConfig={{enabled:false,label:'Khu',groups:[],defaultGroupId:''}} roomProgressList={[selectedRoom]} workVolumes={[selectedWork] as any} teams={[team]} inventory={[]} materialNorms={selectedNorms as any} defects={[]} onAddCrewRecord={noop} onUpdateCrewRecord={noop} onDeleteCrewRecord={noop} onCopyCrewRecordsFromDate={noop} loadTeamPaymentRates={loadTeamPaymentRates} paymentDraftReady paymentDraftSaving={false}/>);
+} else if(new URL(location.href).searchParams.has('room-unit-hotfix')){
+ const room:any={id:'legacy-room',roomName:'Căn QA ĐVT',floorId:'F1',floorName:'Tầng 1',workCategory:main.title,workCategoryId:'PARENT',workVolume:10,volumeUnit:'m²',categoryVolumes:{[main.title]:10},x:10,y:10,width:20,height:20,updatedAt:1,subItems:[{id:'legacy-stage',name:'Giá cũ mẫu',category:main.title,workCategoryId:'PARENT',workVolume:10,volumeUnit:'m²',status:'Đang làm',inspectionStatus:'Chưa nghiệm thu'}]};
+ createRoot(document.getElementById('root')!).render(<RoomHighlightModal isOpen onClose={noop} floorId="F1" floorName="Tầng 1" roomItem={room} initialRect={{x:10,y:10,width:20,height:20}} catalogProjectId="p-catalog" workVolumes={[main] as any} childSuggestionRooms={[room]} onSaveRoom={async data=>{document.body.dataset.saved=JSON.stringify(data)}}/>);
+} else if(new URL(location.href).searchParams.has('material-tree')){
  const {MaterialNormModal}=await import('../src/components/MaterialNormModal');
  const projectId='p-material-tree',normRef=doc(db,'projects',projectId,'material_norms','MAT-NORM');
  const saved=(await getDocFromServer(normRef)).data() as any;
@@ -26,7 +40,7 @@ if(new URL(location.href).searchParams.has('material-tree')){
  function MaterialView(){
   const [norm,setNorm]=React.useState(saved);
   const [error,setError]=React.useState('');
-  return <><div data-hnl-test-material-save-result={error||JSON.stringify(norm.workCategoryChildCatalogIdsById??{})} /><MaterialNormModal isOpen initialTarget={{name:saved.materialName,unit:saved.unit}} userRole="ADMIN" roleResolved currentProjectId={projectId} materialNorms={[norm]} inventory={[]} workVolumes={[work]}
+  return <><div data-hnl-test-material-save-result={error||JSON.stringify(norm.workCategoryChildCatalogIdsById??{})} /><MaterialNormModal isOpen initialTarget={{name:saved.materialName,unit:saved.unit}} userRole="ADMIN" roleResolved currentProjectId={projectId} materialNorms={[norm]} inventory={[]} workVolumes={[work]} roomProgressList={[{id:'LEGACY',roomName:'P.102',floorId:'F1',floorName:'Tầng 1',workCategory:'Trần mẫu',workCategoryId:'MAT-PARENT',workVolume:100,volumeUnit:'m²',subItems:[{id:'L',name:'Công đoạn cũ chưa đăng ký',category:'Trần mẫu',workCategoryId:'MAT-PARENT',workVolume:100,volumeUnit:'m²',status:'Đang làm'}]} as any]}
    onClose={noop} onAddNorm={noop} onUpdateNorm={(id,updated)=>{const value={...norm,...updated,id,revision:norm.revision+1,updatedAt:Date.now()};const clean=Object.fromEntries(Object.entries(value).filter(([key,v])=>v!==undefined));void setDoc(normRef,clean,{mergeFields:Object.keys(clean).map(k=>new FieldPath(k))}).then(async()=>setNorm((await getDocFromServer(normRef)).data())).catch(e=>setError(String(e)));}} onDeleteNorm={async()=>false}/></>;
  }
  createRoot(document.getElementById('root')!).render(<MaterialView/>);

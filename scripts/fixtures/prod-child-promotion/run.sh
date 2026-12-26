@@ -7,7 +7,7 @@ cd "$(git rev-parse --show-toplevel)"
 printf '9b43a6daa590678de9b7df6d68260395  %s\n' "$FIRESTORE_EMULATOR_JAR" | md5sum --check --strict -
 mkdir -p .catalog-ui-test .catalog-ui-output
 f=scripts/fixtures/prod-child-promotion
-cp "$f"/{index.html,vite.config.mjs,seed.mjs,material-tree.mjs,catalog-room.mjs,quick-payment.mjs,review.mjs} .catalog-ui-test/
+cp "$f"/{index.html,vite.config.mjs,seed.mjs,material-tree.mjs,catalog-room.mjs,quick-payment.mjs,review.mjs,urgent-hotfix.mjs} .catalog-ui-test/
 cp "$f/view.tsx.fixture" .catalog-ui-test/view.tsx
 cp "$f/auth.ts.fixture" .catalog-ui-test/auth.ts
 java -jar "$FIRESTORE_EMULATOR_JAR" --host 127.0.0.1 --port 4814 --project_id demo-hnl-child-rules >.catalog-ui-output/emulator.log 2>&1 &
@@ -24,3 +24,5 @@ node .catalog-ui-test/material-tree.mjs
 node .catalog-ui-test/catalog-room.mjs
 node .catalog-ui-test/quick-payment.mjs
 node .catalog-ui-test/review.mjs
+
+node .catalog-ui-test/urgent-hotfix.mjs

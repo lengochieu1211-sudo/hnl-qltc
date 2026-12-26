@@ -1,3 +1,4 @@
+import {useVerifiedProjectChildRows} from '../hooks/useVerifiedProjectChildRows';
 import { teamRateVietnamDate } from '../utils/projectTeamRates';
 import { isAdvancePeriod, type TeamAdvanceDraft } from '../utils/teamPaymentAdvance';
 import { getCrewTaskDescription } from '../utils/crewTaskDescription';
@@ -1408,6 +1409,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
     });
   }, [teams, structureScopedRooms, structureScopedDefects, structureScopedCrewRecords, floorPlans, workVolumes]);
 
+  const materialChildCatalog=useVerifiedProjectChildRows(projectId,isActive&&roleResolved);
   const selectedTeamMaterialReconciliation = useMemo(() => {
     if (!selectedTeamForDetail) return [];
     const stat = allTeamStatsMap[selectedTeamForDetail.id];
@@ -1416,12 +1418,13 @@ export const CrewTab: React.FC<CrewTabProps> = ({
       team: selectedTeamForDetail,
       stats: stat,
       rooms: structureScopedRooms || [],
+      childCatalogItems:materialChildCatalog,
       teams,
       inventory: structureScopedInventory,
       materialNorms,
       workVolumes,
     });
-  }, [selectedTeamForDetail, allTeamStatsMap,structureScopedRooms, teams, structureScopedInventory, materialNorms, workVolumes]);
+  }, [selectedTeamForDetail, allTeamStatsMap,structureScopedRooms, teams, structureScopedInventory, materialNorms, workVolumes, materialChildCatalog]);
 
   const teamEquipmentMaster = useProjectEquipmentLabels(projectId, isActive && roleResolved);
   const teamDisplayNames = useMemo(() => createWarehouseDisplayNames([], teamEquipmentMaster), [teamEquipmentMaster]);
@@ -1790,6 +1793,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
       equipmentInventory: inventory,
       equipmentMaster: teamEquipmentMaster,
       materialNorms,
+      childCatalogItems:materialChildCatalog,
     });
   };
 

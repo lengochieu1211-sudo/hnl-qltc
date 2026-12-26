@@ -1,3 +1,4 @@
+import {useVerifiedProjectChildRows} from '../hooks/useVerifiedProjectChildRows';
 import { displaySearchTokens, matchesDisplaySearch, matchesDisplaySearchWithinField } from '../utils/displaySearch';
 import { isActiveWarehouseLedgerItem } from '../utils/warehouseLedgerMath';
 import { collectMaterialNormUpserts } from '../utils/materialNormImportDelta';
@@ -479,6 +480,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
     return [];
   }, [materialNeedFloorIds, materialNeedGroupFloorIdSet]);
 
+  const materialChildCatalog=useVerifiedProjectChildRows(currentProjectId,roleResolved);
   const materialNeedResult = useMemo(() => {
     // An explicitly selected Khu/Khối with zero linked floors is an empty scope,
     // never "all floors". This prevents a stale/deleted group from failing open.
@@ -487,6 +489,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
     }
     return computeMaterialNeeds({
       rooms: roomProgressList,
+      childCatalogItems:materialChildCatalog,
       materialNorms,
       inventory,
       workVolumes: workVolumes || [],
@@ -498,7 +501,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         workCategoryIds: materialNeedWorkCategoryIds.length > 0 ? materialNeedWorkCategoryIds : undefined,
       },
     });
-  }, [roomProgressList, materialNorms, inventory, workVolumes, teams, materialNeedGroupFloorIdSet, effectiveMaterialNeedFloorIds, materialNeedRoomIds, materialNeedTeamIds, materialNeedWorkCategoryIds]);
+  }, [roomProgressList, materialChildCatalog, materialNorms, inventory, workVolumes, teams, materialNeedGroupFloorIdSet, effectiveMaterialNeedFloorIds, materialNeedRoomIds, materialNeedTeamIds, materialNeedWorkCategoryIds]);
 
   const materialNeedLines = useMemo(() => {
     const query = displaySearchTokens(materialNeedSearchTerm);

@@ -1,9 +1,22 @@
 import type {RoomSubItem} from '../types';
+import {createProjectChildIdentityResolver} from './projectChildDisplay';
 import {linkStageToCatalog,type ProjectChildCatalogItem} from './projectChildCatalog';
 import {normalizeUnit,unitKey} from './unitUtils';
 import {isInheritedChildUnit,type CurrentProjectChildRow} from './projectChildCatalogInventory';
 const nameKey=(s:string)=>s.trim().normalize('NFC').toLocaleLowerCase('vi-VN').replace(/\s+/g,' ');
 export const isNewRoomPreset=(stage:RoomSubItem,stored:readonly RoomSubItem[])=>/^sub-(?:preset|init)-/.test(stage.id)&&!stored.some(x=>x.id===stage.id)&&!stage.childCatalogId;
+/** Recover only a stored default preset with an explicitly approved, unique
+ * historical alias. No mutation of its raw unit/name/quantity or payment key. */
+export function resolveStoredPresetCatalogLink(stage:RoomSubItem,parentId:string,rows:readonly ProjectChildCatalogItem[],parentUnit?:string){
+ if(stage.childCatalogId||!/^sub-(?:preset|init)-/.test(stage.id)||stage.workCategoryId!==parentId)return undefined;
+ const physical=isInheritedChildUnit(stage.volumeUnit)?normalizeUnit(parentUnit||''):normalizeUnit(stage.volumeUnit);
+ if(!physical)return undefined;
+ const resolved=createProjectChildIdentityResolver(rows)({...stage,volumeUnit:physical},parentId);
+ if(!resolved.catalogId)return undefined;
+ const item=rows.find(row=>row.id===resolved.catalogId&&row.parentId===parentId&&!row.archived&&row.legacyDisplayApproved===true);
+ if(!item)return undefined;
+ return linkStageToCatalog(stage,parentId,item,true,parentUnit);
+}
 export function roomPresetChoices(rows:readonly CurrentProjectChildRow[], defaults:readonly string[],unit:string){
  if(rows.some(x=>x.issue))throw Error('Danh mục con có mục cần đối chiếu. Kiểm tra trong Khối lượng trước khi thêm vào phòng.');
  if(rows.length)return rows.map(row=>({name:row.catalog?.originName||row.name,unit:row.unit,childCatalogId:row.catalog?.id}));

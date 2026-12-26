@@ -26,7 +26,7 @@ export function QuantityAdjustmentDialog({plan,rooms,childDisplayCatalog,busy,er
    <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm max-h-[calc(100dvh-2rem)] overflow-y-auto p-4 sm:p-5 text-xs text-slate-700 space-y-3">
     <div className="flex items-center gap-2"><span className="w-9 h-9 shrink-0 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center"><AlertCircle className="w-5 h-5"/></span><div><h3 className="text-base font-bold text-slate-900">Xác nhận điều chỉnh Highlight</h3><p className="text-[11px] text-slate-500">{plan.changedRooms.size} Căn / Phòng · {plan.acceptedGeometryIds.length} đã nghiệm thu</p></div></div>
     {plan.changes.length?<QuantityChangeRows rows={plan.changes} rooms={rooms} childDisplayCatalog={childDisplayCatalog}/>:<p className="rounded-lg bg-slate-50 p-2">Hình Highlight thay đổi, khối lượng giữ nguyên.</p>}
-    <div className="rounded-lg bg-amber-50 border border-amber-200 px-2 py-1.5 text-amber-800">Giữ trạng thái nghiệm thu; KL nhập tay không đổi. Lưu lịch sử điều chỉnh sau khi xác nhận.</div>
+    <div className="rounded-lg bg-amber-50 border border-amber-200 px-2 py-1.5 text-amber-800">Giữ trạng thái nghiệm thu; KL nhập tay không đổi. Lưu lịch sử điều chỉnh sau khi xác nhận. Điều chỉnh đã nghiệm thu không dùng Ctrl+Z; muốn đảo lại, xác nhận điều chỉnh mới. Lịch sử hoàn tác trước đó sẽ kết thúc.</div>
     {error&&<p role="alert" className="text-rose-700 break-words">{error}</p>}
     <div className="flex gap-2">
      <button ref={cancelRef} type="button" disabled={busy} onClick={onCancel} className="flex-1 px-3 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl disabled:opacity-50">Hủy</button>

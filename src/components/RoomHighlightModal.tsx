@@ -2,9 +2,10 @@ import '../styles/childCatalogCompact.css';
 import { doc, getDocFromServer } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { getProjectChildDisplayUid, observeProjectChildDisplay, readProjectChildCatalog, writeProjectChildCatalogQuickBatch } from '../lib/projectChildCatalogStore';
+import { createProjectChildIdentityResolver } from '../utils/projectChildDisplay';
 import { getCurrentProjectChildInventory } from '../utils/projectChildCatalogInventory';
-import { catalogCurrentUnit, linkStageToCatalog, type ProjectChildCatalogItem } from '../utils/projectChildCatalog';
-import { isNewRoomPreset, roomPresetChoices, planRoomPresetCatalogRegistration, persistCatalogAfterRoomAcknowledgement } from '../utils/roomPresetCatalog';
+import { linkStageToCatalog, type ProjectChildCatalogItem } from '../utils/projectChildCatalog';
+import { isNewRoomPreset, roomPresetChoices, planRoomPresetCatalogRegistration, persistCatalogAfterRoomAcknowledgement, resolveStoredPresetCatalogLink } from '../utils/roomPresetCatalog';
 import { resolveEffectiveChildUnit } from '../utils/unitUtils';
 import { orderRoomCategories, orderRoomChildren, roomCategoryOrderKeys } from '../utils/roomCategoryOrder';
 import { roomFormulaCategoryKey } from '../utils/roomQuantityAutoUpdate';
@@ -808,8 +809,15 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     setSubQuantityDrafts(prev=>({...prev,[item.id]:next}));
     if(calculated.valid)handleUpdateSubItem(item.id,{workVolume:calculated.value});
   };
+  const childUnitCatalogLocked=(item:RoomSubItem)=>Boolean(catalogProjectId||item.childCatalogId);
+  const displayedChildUnit=(cat:string,item:RoomSubItem)=>{
+    const main=getCategoryDisplayUnit(cat);
+    const physical=resolveEffectiveChildUnit(item.volumeUnit,main.warning?undefined:main.unit);
+    const identity=createProjectChildIdentityResolver(catalogRows)({...item,volumeUnit:physical},exactParent(cat,item.workCategoryId));
+    return identity.unit||physical||'Chưa xác định';
+  };
   const changeChildUnit=(cat:string,item:RoomSubItem,next:string)=>{
-    if(isSubQuantityLocked(item))return;
+    if(isSubQuantityLocked(item)||childUnitCatalogLocked(item))return;
     const main=getCategoryDisplayUnit(cat);
     if(!next && main.warning){alert('ĐVT chính chưa rõ. Chọn ĐVT con cụ thể.');return;}
     const previous=normalizeUnit(item.volumeUnit||main.unit);
@@ -908,6 +916,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
       updatedAt: roomItem?.updatedAt || Date.now(),
     };
     return computeMaterialNeeds({
+      childCatalogItems:scopedCatalog?.source==='server'?catalogRows:undefined,
       rooms: [draftRoom],
       materialNorms,
       inventory,
@@ -915,7 +924,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
       teams,
       scope: { roomId: draftRoom.id },
     });
-  }, [roomItem, floorId, floorName, roomName, workCategory, categoryVolumes, subItems, workVolume, volumeUnit, assignedTeam, materialNorms, inventory, workVolumes,teams]);
+  }, [roomItem, floorId, floorName, roomName, workCategory, categoryVolumes, subItems, workVolume, volumeUnit, assignedTeam, materialNorms, inventory, workVolumes,teams,scopedCatalog]);
 
   const roomMaterialEstimates = React.useMemo(() => roomMaterialNeedResult.lines.map((line) => {
     const issued = currentRoomAutoIssuedMap[line.materialKey] || { total: line.rawAlreadyIssued, stableRecordQty: 0 };
@@ -1032,8 +1041,8 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
       }
       const norm=materialNorms.find(n=>n.id===normIds[0]);
       if(!norm){preflightErrors.push(`${item.materialName}: thiếu định mức nguồn.`);continue;}
-      const owner=resolveMaterialAutoIssueOwner(draftRoom,norm,categoryIds[0],workVolumes,teams);
-      const savedOwner=resolveMaterialAutoIssueOwner(roomItem,norm,categoryIds[0],workVolumes,teams);
+      const owner=resolveMaterialAutoIssueOwner(draftRoom,norm,categoryIds[0],workVolumes,teams,scopedCatalog?.source==='server'?catalogRows:undefined);
+      const savedOwner=resolveMaterialAutoIssueOwner(roomItem,norm,categoryIds[0],workVolumes,teams,scopedCatalog?.source==='server'?catalogRows:undefined);
       if(owner!==savedOwner){preflightErrors.push(`${item.materialName}: đội nhận đổi trong bản nháp. Lưu căn trước khi xuất.`);continue;}
       const hasAssignedTeam=Boolean(draftRoom.teamId||draftRoom.assignedTeam||(draftRoom.subItems||[]).some(s=>s.teamId||s.assignedTeam));
       if(!owner&&(hasAssignedTeam||Object.keys(norm.workCategoryChildCatalogIdsById||{}).length)){
@@ -1129,6 +1138,14 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     setSubItems(prev => prev.map(item => {
       if(item.id!==id)return item;
       if((Object.prototype.hasOwnProperty.call(effectivePatch,'workVolume')||Object.prototype.hasOwnProperty.call(effectivePatch,'volumeUnit'))&&isSubQuantityLocked(item))return item;
+      if(childUnitCatalogLocked(item)&&Object.prototype.hasOwnProperty.call(effectivePatch,'volumeUnit')&&effectivePatch.volumeUnit!==item.volumeUnit){
+        const existing=roomItem?.subItems?.some(stage=>stage.id===item.id);
+        // Only a new stage may receive the source unit from a known selection.
+        if(existing)return item;
+        const parent=exactParent(effectivePatch.category||item.category||workCategory,effectivePatch.workCategoryId||item.workCategoryId);
+        const choice=currentCatalogChoices(effectivePatch.category||item.category||workCategory,item).find(row=>!row.issue&&(effectivePatch.childCatalogId?row.catalog?.id===effectivePatch.childCatalogId:row.name===effectivePatch.name)&&areSameUnit(row.unit,effectivePatch.volumeUnit));
+        if(!canSelectCatalog||!parent||!choice)return item;
+      }
       return applyProgressPatch(item,effectivePatch);
     }));
   };
@@ -1330,6 +1347,10 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     const effectiveWorkCategory = workCategory.trim() || activeDefaultCategory;
     const finalWorkCategoryId = exactParent(effectiveWorkCategory) || (roomItem?.workCategory===effectiveWorkCategory?roomItem.workCategoryId:undefined);
 
+    if(catalogProjectId&&subItems.some(stage=>{
+      const before=roomItem?.subItems?.find(old=>old.id===stage.id);
+      return before&&before.volumeUnit!==stage.volumeUnit;
+    })){alert('ĐVT hạng mục con chỉ sửa trong Khối lượng. Chưa lưu; mở lại căn để giữ ĐVT và công thức cũ.');return;}
     const finalSubItems = subItems.map(s => {
       const sCat = s.category || effectiveWorkCategory || '';
       const subWorkCategoryId = exactParent(sCat,s.workCategoryId) || s.workCategoryId || undefined;
@@ -1444,6 +1465,20 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
       const additions:ProjectChildCatalogItem[]=[];
       const replacements=new Map<string,RoomSubItem>();
       if(catalogProjectId){
+        // A later deliberate room Save can reconcile the first persisted preset
+        // after its registration was acknowledged. Never replay the room save.
+        if(canSelectCatalog&&roomItem?.subItems?.length){
+          const stored=finalSubItems.filter(stage=>roomItem.subItems!.some(old=>old.id===stage.id)&&!isSubQuantityLocked(stage)&&!stage.childCatalogId&&/^sub-(?:preset|init)-/.test(stage.id)&&stage.workCategoryId);
+          for(const parent of new Set<string>(stored.map(stage=>String(stage.workCategoryId)))){
+            const fresh=await readProjectChildCatalog(catalogProjectId,catalogUid,parent);
+            if(scopeRef.current!==catalogScope)throw Error('Phiên hoặc dự án đã thay đổi.');
+            for(const stage of stored.filter(stage=>stage.workCategoryId===parent)){
+              const linked=resolveStoredPresetCatalogLink(stage,parent,fresh,getCategoryDisplayUnit(stage.category||effectiveWorkCategory).unit);
+              if(linked)replacements.set(stage.id,linked);
+            }
+          }
+          if(replacements.size)roomData.subItems=finalSubItems.map(stage=>replacements.get(stage.id)||stage);
+        }
         const candidates=finalSubItems.filter(stage=>isNewRoomPreset(stage,roomItem?.subItems??[])&&Boolean(stage.workCategoryId));
         if(candidates.length){
           if(!canSelectCatalog)throw Error('Cần kết nối trước khi lưu mẫu hạng mục con mới.');
@@ -2105,13 +2140,13 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
 
                             {/* Basic quantity candidate: numeric snapshot for unlocked ADMIN only; unit stays read-only. */}
                             <div data-hnl-sub-quantity-group="true" className="bg-emerald-50/40 p-2 rounded-xl border border-emerald-100 text-[10.5px]">
-                              <div data-hnl-subitem-readonly-quantity={item.id} data-hnl-room-catalog-quantity={Boolean(item.childCatalogId||catalogProjectId&&isNewRoomPreset(item,roomItem?.subItems??[]))} className="flex flex-wrap items-center gap-1.5">
+                              <div data-hnl-subitem-readonly-quantity={item.id} data-hnl-room-catalog-quantity={childUnitCatalogLocked(item)} className="flex flex-wrap items-center gap-1.5">
                                 <span className="shrink-0 whitespace-nowrap font-bold text-slate-600" aria-label="Khối lượng con"><span className="hnl-child-kl-label-full">Khối lượng con:</span><span className="hnl-child-kl-label-short">KL con:</span></span>
                                 {isSubQuantityLocked(item) ? <output aria-label={'Khối lượng con '+item.name} className="min-w-0 rounded-lg border border-emerald-200 bg-white px-2 py-1.5 font-bold tabular-nums text-emerald-950">{typeof item.workVolume==='number' && Number.isFinite(item.workVolume) ? formatDecimal(item.workVolume) : 'Chưa có'}</output> : (() => {
                                   const raw = subQuantityDrafts[item.id] ?? storedFormula(catName,item)?.expression;
                                   const result = raw === undefined ? undefined : calculateSubQuantityDraft(catName,item,raw);
                                   const error = result?.valid === false ? result.reason : result?.valid === true && result.value !== item.workVolume ? 'Nguồn KL đã đổi; nhập lại công thức để xác nhận.' : '';
-                                  return <RoomQuantityCalculator label={'hạng mục con '+item.name} allowParent unit={(item.childCatalogId||catalogProjectId&&isNewRoomPreset(item,roomItem?.subItems??[]))?(catalogRows.find(row=>row.id===item.childCatalogId&&row.parentId===exactParent(catName,item.workCategoryId))?catalogCurrentUnit(catalogRows.find(row=>row.id===item.childCatalogId&&row.parentId===exactParent(catName,item.workCategoryId))!):resolveEffectiveChildUnit(item.volumeUnit,getCategoryDisplayUnit(catName).unit)):undefined}
+                                  return <RoomQuantityCalculator label={'hạng mục con '+item.name} allowParent unit={childUnitCatalogLocked(item)?displayedChildUnit(catName,item):undefined}
                                     raw={raw ?? (item.workVolume===undefined?'':String(item.workVolume))}
                                     result={result?.valid===true?result.value:item.workVolume??null}
                                     auto={subQuantityDrafts[item.id]!==undefined?hasLinkedQuantityVariables(raw||''):!!storedFormula(catName,item)?.auto} error={error}
@@ -2120,8 +2155,8 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
                                     onRecalculate={()=>{if(raw&&hasLinkedQuantityVariables(raw))editChildQuantity(catName,item,raw);}}/>;
                                 })()}
                               </div>
-                              {(!(item.childCatalogId||catalogProjectId&&isNewRoomPreset(item,roomItem?.subItems??[]))||isSubQuantityLocked(item))&&<div data-hnl-sub-unit-spacing="true" data-hnl-sub-unit-locked={isSubQuantityLocked(item)?'true':'false'} className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10.5px]">
-                                {(isSubQuantityLocked(item)||item.childCatalogId)?<><span className="shrink-0 whitespace-nowrap font-bold text-slate-600">Đơn vị con:</span><output aria-label={'Đơn vị con '+item.name} className="min-w-0 rounded-lg border border-emerald-200 bg-white px-2 py-1.5 font-bold text-emerald-950">{(item.childCatalogId?catalogRows.filter(row=>row.parentId===exactParent(catName,item.workCategoryId)&&row.id===item.childCatalogId).map(catalogCurrentUnit)[0]:undefined)||item.volumeUnit?.trim() || (getCategoryDisplayUnit(catName).warning ? 'Chưa xác định' : 'Theo chính ('+getCategoryDisplayUnit(catName).unit+')')}</output></>:<>
+                              {(!childUnitCatalogLocked(item)||isSubQuantityLocked(item))&&<div data-hnl-sub-unit-spacing="true" data-hnl-sub-unit-locked={isSubQuantityLocked(item)?'true':'false'} className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                                {(isSubQuantityLocked(item)||childUnitCatalogLocked(item))?<><span className="shrink-0 whitespace-nowrap font-bold text-slate-600">Đơn vị con:</span><output aria-label={'Đơn vị con '+item.name} className="min-w-0 rounded-lg border border-emerald-200 bg-white px-2 py-1.5 font-bold text-emerald-950">{displayedChildUnit(catName,item)}</output></>:<>
                                   <label className="font-bold text-slate-600"><span className="whitespace-nowrap">Đơn vị con:</span>
                                   <select aria-label={'Đơn vị hạng mục con '+item.name} data-hnl-sub-count-unit="true"
                                     className="min-w-0 max-w-full rounded-lg border border-slate-200 px-2 py-1.5 bg-white text-slate-800"

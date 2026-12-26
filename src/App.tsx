@@ -7074,7 +7074,10 @@ function AuthenticatedApp() {
           floorPlans:data.floorPlans.map(f=>acknowledged.floor?.id===f.id&&Number(acknowledged.floor.revision||0)>=Number(f.revision||0)?{...f,highlightMetricCalibration:acknowledged.floor.highlightMetricCalibration,revision:acknowledged.floor.revision,updatedAt:acknowledged.floor.updatedAt}:f)};
       };
       setPresent(apply);if(lastSyncedPresentRef.current)lastSyncedPresentRef.current=apply(lastSyncedPresentRef.current);
-      setDataCloudStatus({phase:'synced',lastSyncAt:Date.now(),message:'Firestore đã xác nhận điều chỉnh và lưu nhật ký.'});
+      // Audited corrections are not ordinary history entries. Do not let the
+      // next Ctrl+Z unexpectedly undo an unrelated pre-correction operation.
+      setPast([]);setFuture([]);
+      setDataCloudStatus({phase:'synced',lastSyncAt:Date.now(),message:'Đã lưu nhật ký điều chỉnh. Muốn đảo lại, xác nhận một điều chỉnh mới; lịch sử hoàn tác trước đó đã kết thúc.'});
     }catch(error){setDataCloudStatus({phase:'conflict',message:error instanceof Error?error.message:String(error)});throw error;}
     finally{metricCalibrationCloudBusyRef.current=false;metricCalibrationCloudEpochRef.current+=1;setCloudDataRetryTick(t=>t+1);}
   };
@@ -8818,6 +8821,7 @@ function AuthenticatedApp() {
               userRole={currentUserRole}
               roleResolved={isProjectRoleResolved}
               currentUserUid={getCurrentRealFirebaseUser()?.uid || ''}
+              loadTeamPaymentRates={loadTeamPaymentRates}
               teamRateRefreshKey={teamRateRefreshKey}
               teamAdvanceDrafts={teamAdvanceDrafts}
               onPaymentHistoryScope={setPaymentHistoryScope}
@@ -9241,6 +9245,7 @@ function AuthenticatedApp() {
               onImportNorms={handleImportNorms}
               inventory={inventory}
               workVolumes={computedWorkVolumes}
+              roomProgressList={roomProgressList}
               onImportInventory={handleImportInventory}
               onImportWorkVolumes={handleImportWorkVolumes}
             />

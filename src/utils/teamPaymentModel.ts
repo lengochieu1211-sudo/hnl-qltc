@@ -1,3 +1,4 @@
+import {resolveStoredPresetCatalogLink} from './roomPresetCatalog';
 import { childCatalogPaymentRateKey, type ProjectChildCatalogItem } from './projectChildCatalog.ts';
 import { createProjectChildIdentityResolver } from './projectChildDisplay.ts';
 import type { RoomProgressItem, TeamInfo, TeamRoomDetail } from '../types';
@@ -96,8 +97,13 @@ export function buildTeamPaymentGroups(input:Inputs):PaymentGroup[] {
     const draftParentUnit=isInheritedChildUnit(d.legacyPaymentParentUnit)?clean(d.legacyPaymentParentUnit):clean(d.parentUnit);
     const inherited=isInheritedChildUnit(draftUnit);
     const physicalUnit=inherited?resolveEffectiveChildUnit('',d.parentUnit):clean(d.unit);
-    const catalogKey=d.workCategoryId&&stage?.childCatalogId&&physicalUnit
-      ? childCatalogPaymentRateKey(d.workCategoryId,stage.childCatalogId,physicalUnit) : undefined;
+    // First preset can remain legacy-safe until the user next saves that room.
+    // An explicitly approved unique alias may supply its current rate without
+    // rewriting the room or changing historical draft keys.
+    const presetLink=stage&&d.workCategoryId?resolveStoredPresetCatalogLink(stage,d.workCategoryId,input.catalogItems??[],d.parentUnit):undefined;
+    const catalogId=stage?.childCatalogId||presetLink?.childCatalogId;
+    const catalogKey=d.workCategoryId&&catalogId&&physicalUnit
+      ? childCatalogPaymentRateKey(d.workCategoryId,catalogId,physicalUnit) : undefined;
     const displayStage=stage&&inherited&&(isInheritedChildUnit(stage.volumeUnit)||!stage.volumeUnit)?{...stage,volumeUnit:physicalUnit}:stage;
     const presentation=displayStage&&d.workCategoryId?resolveDisplay(displayStage,d.workCategoryId):undefined;
     add(d,clean(d.parentUnit),d.name,physicalUnit,'child',rowKey,eligible?safeQty(d.quantity):0,isUnstarted,catalogKey,presentation?.catalogId?presentation.name:undefined,presentation?.catalogId?presentation.unit:undefined,draftUnit,draftParentUnit);

@@ -167,6 +167,7 @@ export const FloorMetricCalibration: React.FC<Props> = ({
           {review?.plan&&<details open className="rounded-lg border p-1.5 bg-white text-slate-800" data-hnl-calibration-formula-preview="true">
             <summary className="font-bold cursor-pointer">Xem trước KL thay đổi ({review.plan.changes.length})</summary>
             <div className="max-h-44 overflow-y-auto space-y-2">
+              <p className="text-[11px] text-amber-800">Đo tỷ lệ được lưu có nhật ký. Không dùng Ctrl+Z; muốn đảo lại, xác nhận điều chỉnh mới. Lịch sử hoàn tác trước đó sẽ kết thúc.</p>
               {review.plan.changes.length?<QuantityChangeRows rows={review.plan.changes} rooms={rooms} childDisplayCatalog={childDisplayCatalog}/>:<p>Không có KL cần đổi.</p>}
               {[...new Set(review.plan.acceptedCandidates.map(row=>row.roomId))].map(id=><label className="flex items-center gap-2 font-medium" key={id}><input type="checkbox" checked={acceptedIds.includes(id)} disabled={review.plan!.blockedAcceptedRoomIds.includes(id)} onChange={e=>setAcceptedIds(old=>e.target.checked?[...old,id]:old.filter(x=>x!==id))}/>{rooms.find(r=>r.id===id)?.roomName||id} · Đã nghiệm thu</label>)}
               {review.plan.acceptedCandidates.length>0&&<QuantityChangeRows rows={review.plan.acceptedCandidates} rooms={rooms} childDisplayCatalog={childDisplayCatalog}/>}
