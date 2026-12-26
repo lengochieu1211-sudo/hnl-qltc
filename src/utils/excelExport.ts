@@ -16,7 +16,7 @@ import { saveWorkbookFile, saveBlobToDownloads } from './fileExport';
 import { appendTeamPaymentSheet, serializeTeamPaymentWorkbook } from './teamPaymentExcel';
 import { getCrewShiftCounts } from './crewUtils';
 import type { WorkVolumeTeamFilter } from './workVolumeTeamScope';
-import { computeWorkVolumeDetailBreakdown,type ProjectProgressWeightContext } from './workVolumeComputation';
+import { getWorkVolumeDisplayProgress, computeWorkVolumeDetailBreakdown,type ProjectProgressWeightContext } from './workVolumeComputation';
 import { normalizeMathExpression } from './numberUtils';
 import type { EquipmentCatalogRecord } from '../lib/equipmentCatalog';
 import { consistentCatalogMass } from './warehouseOrderCatalogMass';
@@ -155,12 +155,13 @@ function applyWorkVolumeSummaryFormulas(
     const rowZeroBased = index + 1;
     const plannedCell = `${XLSX.utils.encode_col(plannedCol)}${sheetRow}`;
     const actualCell = `${XLSX.utils.encode_col(actualCol)}${sheetRow}`;
-    const progressNumerator=weightActualCol!==null&&typeof row['KL quy đổi tiến độ']==='number'?`${XLSX.utils.encode_col(weightActualCol)}${sheetRow}`:actualCell;
+    const weighted=weightActualCol!==null&&typeof row['KL quy đổi tiến độ']==='number';
+    const progressNumerator=weighted?`${XLSX.utils.encode_col(weightActualCol!)}${sheetRow}`:actualCell;
     setCachedNumericFormula(
       ws,
       rowZeroBased,
       progressCol,
-      `IF(${plannedCell}>0,${progressNumerator}/${plannedCell}*100,0)`,
+      weighted?`IF(${plannedCell}>0,MIN(100,ROUND(${progressNumerator}/${plannedCell}*100,0)),0)`:`IF(${plannedCell}>0,${progressNumerator}/${plannedCell}*100,0)`,
       row['Tiến Độ (%)'],
     );
     if (unitPriceCol !== null && amountCol !== null) {
@@ -210,7 +211,7 @@ function applyWorkVolumeDetailFormulas(
       ws,
       rowZeroBased,
       progressCol,
-      `IF(${pd}>0,${pn}/${pd}*100,0)`,
+      weightPresent?`IF(${pd}>0,MIN(100,ROUND(${pn}/${pd}*100,0)),0)`:`IF(${pd}>0,${pn}/${pd}*100,0)`,
       row['Tiến Độ (%)'],
     );
     if (unitPriceCol !== null && amountCol !== null) {
@@ -556,8 +557,9 @@ export function exportAllToExcel(params: {
       const weighted=params.progressWeights?.configs.has(item.workCategoryId||item.id)?computeWorkVolumeDetailBreakdown(item,params.workVolumes,params.roomProgressList||[],params.floorPlans||[],params.workVolumeTeamFilter,params.progressWeights):undefined;
       if(weighted?.totalProgressEquivalentActual!==undefined)row['KL quy đổi tiến độ']=weighted.totalProgressEquivalentActual;
       if(weighted?.fallbackRows||params.weightUnavailable)row['Ghi chú tỷ trọng']=weighted?.fallbackRows?weighted.fallbackRows+' căn cần đối chiếu; dùng cách tính hiện tại':'Chưa xác nhận tỷ trọng; dùng cách tính hiện tại';
-      row['Tiến Độ (%)'] = item.planned > 0 ? Math.round(((weighted?.totalProgressEquivalentActual??item.actual??0) / item.planned) * 100) : 0;
-      row['Trạng Thái'] = item.status || 'Chưa thi công';
+      const display=weighted?.totalProgressEquivalentActual!==undefined?getWorkVolumeDisplayProgress(item.planned,weighted.totalProgressEquivalentActual):undefined;
+      row['Tiến Độ (%)'] = display?.percent??(item.planned > 0 ? Math.round(((item.actual??0) / item.planned) * 100) : 0);
+      row['Trạng Thái'] = display?.status??item.status??'Chưa thi công';
       row['Hạn Hoàn Thành'] = item.dueDate ? formatDateDDMMYYYY(item.dueDate) : '';
 
       return row;
@@ -780,8 +782,9 @@ export function exportAllToExcelBase64(params: {
       const weighted=params.progressWeights?.configs.has(item.workCategoryId||item.id)?computeWorkVolumeDetailBreakdown(item,params.workVolumes,params.roomProgressList||[],params.floorPlans||[],params.workVolumeTeamFilter,params.progressWeights):undefined;
       if(weighted?.totalProgressEquivalentActual!==undefined)row['KL quy đổi tiến độ']=weighted.totalProgressEquivalentActual;
       if(weighted?.fallbackRows||params.weightUnavailable)row['Ghi chú tỷ trọng']=weighted?.fallbackRows?weighted.fallbackRows+' căn cần đối chiếu; dùng cách tính hiện tại':'Chưa xác nhận tỷ trọng; dùng cách tính hiện tại';
-      row['Tiến Độ (%)'] = item.planned > 0 ? Math.round(((weighted?.totalProgressEquivalentActual??item.actual??0) / item.planned) * 100) : 0;
-      row['Trạng Thái'] = item.status || 'Chưa thi công';
+      const display=weighted?.totalProgressEquivalentActual!==undefined?getWorkVolumeDisplayProgress(item.planned,weighted.totalProgressEquivalentActual):undefined;
+      row['Tiến Độ (%)'] = display?.percent??(item.planned > 0 ? Math.round(((item.actual??0) / item.planned) * 100) : 0);
+      row['Trạng Thái'] = display?.status??item.status??'Chưa thi công';
       row['Hạn Hoàn Thành'] = item.dueDate ? formatDateDDMMYYYY(item.dueDate) : '';
       return row;
     });

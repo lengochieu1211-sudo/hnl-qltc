@@ -198,7 +198,7 @@ export function getProjectChildDisplayUid(projectId:string|undefined):string{
  if(offline()&&!getCachedVerifiedProjectRole(projectId,identity)?.allowed)return '';
  return identity.uid;
 }
-export function observeProjectChildDisplay(projectId:string,uid:string,onValue:(items:ProjectChildCatalogItem[],source:'server'|'offline')=>void,onError:()=>void){
+export function observeProjectChildDisplay(projectId:string,uid:string,onValue:(items:ProjectChildCatalogItem[],source:'server'|'offline')=>void,onError:()=>void,onUnconfirmed?:()=>void){
  const identity=childDisplayIdentity();
  if(!projectId||projectId.includes('/')||!uid||identity?.uid!==uid)throw Error('Phiên hoặc dự án đã thay đổi.');
  const key=childDisplaySnapshotKey(projectId,identity);
@@ -226,7 +226,8 @@ export function observeProjectChildDisplay(projectId:string,uid:string,onValue:(
   if(getCurrentRealFirebaseUser()?.uid!==uid){onError();return;}
   onError(); // Reconnect: wait for this account's server-confirmed snapshot.
   unsubscribe=onSnapshot(collection(db,'projects',projectId,CAT),{includeMetadataChanges:true},snap=>{
-    if(!scoped()||epoch!==g||offline()||snap.metadata.fromCache||snap.metadata.hasPendingWrites)return;
+    if(!scoped()||epoch!==g||offline())return;
+    if(snap.metadata.fromCache||snap.metadata.hasPendingWrites){onUnconfirmed?.();return;}
     const rows=snap.docs.map(row=>catalogMetadata(row.id,row.data()));
     const record=makeChildDisplaySnapshot(projectId,identity,rows);
     void setAsyncItem(key,record).catch(()=>{}); // Best-effort device cache, not business authority.

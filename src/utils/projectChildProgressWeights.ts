@@ -43,7 +43,7 @@ export function buildWeightConfig(parentId:string,draft:Record<string,string>,ca
   const config:ParentProgressWeightConfig={parentId,revision:expectedRevision+1,basisPoints:Object.fromEntries(entries) as Record<string,number>};
   return isValidWeightConfig(config,parentId,catalog)?config:null;
 }
-/** No inference by name, no conversion, no change to financial or physical quantity. A partial room group cannot silently normalize. */
+/** A legacy alias is allowed for the read-only progress projection only after explicit catalog approval. No physical linkage, conversion or financial mutation. */
 export function calculateWeightedRoomProgress(config:ParentProgressWeightConfig|undefined,parentId:string,catalog:readonly ProjectChildCatalogItem[],stages:readonly RoomSubItem[],parentUnit:string,teamFilter?:(stage:RoomSubItem)=>boolean):RoomWeightedProgress{
   if(!config)return{mode:'legacy',reason:'not-configured'};
   if(!isValidWeightConfig(config,parentId,catalog))return{mode:'legacy',reason:'catalog-changed'};
@@ -51,8 +51,10 @@ export function calculateWeightedRoomProgress(config:ParentProgressWeightConfig|
   let completedBasisPoints=0,assignedBasisPoints=0;
   for(const stage of stages){
     const linked=resolveCatalogStage(stage,parentId,catalog,parentUnit);
-    if(linked.state!=='linked')return{mode:'legacy',reason:'unlinked-stage'};
-    const id=linked.item.id;
+    const item=linked.state==='linked'?linked.item:
+      linked.state==='suggestion-only'&&!stage.childCatalogId&&linked.item.legacyDisplayApproved===true?linked.item:undefined;
+    if(!item)return{mode:'legacy',reason:'unlinked-stage'};
+    const id=item.id;
     if(seen.has(id))return{mode:'legacy',reason:'duplicate-stage'};
     seen.add(id);
     if(teamFilter&&!teamFilter(stage))continue;

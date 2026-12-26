@@ -23,6 +23,14 @@ assert.deepEqual(calculateWeightedRoomProgress(valid,'P',catalog,[a,b],'m²',s=>
 assert.equal(calculateWeightedRoomProgress(valid,'P',catalog,[a,b],'m²',s=>s.teamId==='B').mode,'weighted');
 assert.equal(calculateWeightedRoomProgress(valid,'P',catalog,[a],'m²').mode,'legacy');
 assert.deepEqual(calculateWeightedRoomProgress(valid,'P',catalog,[a,{...b,childCatalogId:undefined}],'m²'),{mode:'legacy',reason:'unlinked-stage'});
+const approvedCatalog=[{...first,legacyDisplayApproved:true},{...second,legacyDisplayApproved:true}];
+const oldA={...a,childCatalogId:undefined}, oldB={...b,childCatalogId:undefined};
+const legacySnapshot=JSON.stringify([oldA,oldB]);
+assert.deepEqual(calculateWeightedRoomProgress(valid,'P',approvedCatalog,[oldA,oldB],'m²'),{mode:'weighted',assignedBasisPoints:10000,completedBasisPoints:4000,percent:40});
+assert.equal(JSON.stringify([oldA,oldB]),legacySnapshot);
+for(const bad of [{...oldA,name:'khác'},{...oldA,volumeUnit:'m'},{...oldA,childCatalogId:'STALE'}])assert.deepEqual(calculateWeightedRoomProgress(valid,'P',approvedCatalog,[bad,oldB],'m²'),{mode:'legacy',reason:'unlinked-stage'});
+assert.deepEqual(calculateWeightedRoomProgress(valid,'P',[{...first,legacyDisplayApproved:true},{...second,originName:'Khung',unit:'m²',legacyDisplayApproved:true}],[oldA,oldB],'m²'),{mode:'legacy',reason:'unlinked-stage'});
+assert.deepEqual(calculateWeightedRoomProgress(valid,'P',approvedCatalog,[oldA,a,oldB],'m²'),{mode:'legacy',reason:'duplicate-stage'});
 assert.deepEqual(calculateWeightedRoomProgress(valid,'P',catalog,[a,a,b],'m²'),{mode:'legacy',reason:'duplicate-stage'});
 assert.deepEqual(calculateWeightedRoomProgress(undefined,'P',catalog,[a,b],'m²'),{mode:'legacy',reason:'not-configured'});
 assert.deepEqual(calculateWeightedRoomProgress(valid,'P',catalog,[a,{...b,status:'Đã hoàn thành'}],'m²'),{mode:'weighted',assignedBasisPoints:10000,completedBasisPoints:10000,percent:100});
@@ -49,6 +57,11 @@ assert.equal(broken.totalProgressEquivalentActual,50);
 assert.equal(broken.rows[0].weightReason,'unlinked-stage');
 assert.equal(broken.fallbackRows,1);
 assert.equal(broken.weightedRows,0);
+const approvedLegacy=computeWorkVolumeDetailBreakdown(parent,[parent],[{...room,subItems:[{...room.subItems![0],childCatalogId:undefined},{...room.subItems![1],childCatalogId:undefined}]}],[],undefined,{catalog:approvedCatalog,configs:new Map([['P',valid]])});
+assert.equal(approvedLegacy.totalActual,legacy.totalActual);
+assert.equal(approvedLegacy.totalProgressEquivalentActual,40);
+assert.equal(approvedLegacy.weightedRows,1);
+console.log('PASS approved exact legacy alias read-only progress; stale/ambiguous/unapproved aliases denied, physical unchanged.');
 console.log('PASS actual integration: parent 40% vs legacy 50%, old financial quantity retained, team 40/40 not 100 physical, unlinked fallback flagged.');
 import * as XLSX from 'xlsx';
 import {exportAllToExcelBase64} from '../src/utils/excelExport';
@@ -77,7 +90,7 @@ const amountCell=hdr('Thành Tiền (VNĐ)')+'2';
 assert.equal(ws[physical].v,50);
 assert.equal(ws[weightedCell].v,40);
 assert.equal(ws[progressCell].v,40);
-assert.equal(ws[progressCell].f,`IF(${plannedCell}>0,${weightedCell}/${plannedCell}*100,0)`);
+assert.equal(ws[progressCell].f,`IF(${plannedCell}>0,MIN(100,ROUND(${weightedCell}/${plannedCell}*100,0)),0)`);
 assert.equal(ws[amountCell].f,`${physical}*${priceCell}`);
 assert.equal(ws[amountCell].v,50000);
 console.log('PASS weighted Excel readback preserves financial formula, separate progress cell; backup v1 optional weights validated.');
@@ -87,3 +100,12 @@ assert.ok(buildWeightConfig('P',Object.fromEntries(eightCatalog.map(c=>[c.id,'12
 const nine=[...eightCatalog,{...first,id:'extra'}];
 assert.equal(buildWeightConfig('P',Object.fromEntries(nine.map((c,i)=>[c.id,i===8?'12':'11'])),nine,0),null);
 console.log('PASS 8-stage supported limit; 9 stages rejected (never truncated).');
+for(const [planned,expectedPercent,expectedStatus] of [[45,89,'Đang thi công'],[30,100,'Đã hoàn thành']] as const){
+ const source={...parent,planned};const derived=computeDerivedWorkVolumes([source],[room])[0];
+ const weightedWorkbook=exportAllToExcelBase64({projectName:'Weight status golden',inventory:[],materialNorms:[],workVolumes:[derived],roomProgressList:[room],defects:[],checklist:[],floorPlans:[],canViewFinancials:true,progressWeights:{catalog,configs:new Map([['P',valid]])},selectedModules:{inventory:false,workVolumes:true,floorPlan:false,checklist:false,crew:false}});
+ const sheet=XLSX.read(weightedWorkbook,{type:'base64'}).Sheets['Khối Lượng Thi Công'];
+ const exported=XLSX.utils.sheet_to_json<Record<string,unknown>>(sheet)[0];
+ assert.equal(exported['Tiến Độ (%)'],expectedPercent);assert.equal(exported['Trạng Thái'],expectedStatus);
+ assert.equal(exported['Thành Tiền (VNĐ)'],50000);
+}
+console.log('PASS weighted Excel status/percent consistent with UI, overrun cap without changing financial amount.');
