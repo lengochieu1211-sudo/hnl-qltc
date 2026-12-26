@@ -111,3 +111,16 @@ export function summarizeWorkVolumeProgress(
       : 0;
   return { plannedValue, actualValue, byUnit: Object.fromEntries(units), percent, plannedItemCount, pricedItemCount, mode };
 }
+
+
+/** Only offer extra information if it changes the value visible at the user's
+ * display precision. Never alter, round or persist the source quantity. */
+export function progressOriginalQuantityDetail(
+  original: number,
+  equivalent: number,
+  unit: string,
+  format: (value: number)=>string,
+): string | undefined {
+  const shownOriginal=format(original);
+  return shownOriginal===format(equivalent)?undefined:'KL gốc: '+shownOriginal+(unit?' '+unit:'');
+}

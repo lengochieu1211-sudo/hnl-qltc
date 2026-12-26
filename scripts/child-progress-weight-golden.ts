@@ -3,7 +3,7 @@ import {parseProgressPercentage,buildWeightConfig,isValidWeightConfig,calculateW
 import type {ProjectChildCatalogItem} from '../src/utils/projectChildCatalog.ts';
 import type {RoomSubItem,WorkVolume,RoomProgressItem} from '../src/types.ts';
 import {computeWorkVolumeDetailBreakdown,computeDerivedWorkVolumes,getWorkVolumeDisplayProgress} from '../src/utils/workVolumeComputation';
-import {progressDisplayPair,roomProgressDisplayPair,summarizeRoomProgressDisplay,summarizeWorkVolumeProgress} from '../src/utils/workVolumeProgressDisplay';
+import {progressDisplayPair,roomProgressDisplayPair,summarizeRoomProgressDisplay,summarizeWorkVolumeProgress,progressOriginalQuantityDetail} from '../src/utils/workVolumeProgressDisplay';
 const first:ProjectChildCatalogItem={id:'frame',parentId:'P',name:'Khung',originName:'Khung',unit:'m²',archived:false,revision:1};
 const second:ProjectChildCatalogItem={id:'board',parentId:'P',name:'Tấm',originName:'Tấm',unit:'m',archived:false,revision:1};
 const catalog=[first,second];
@@ -190,3 +190,14 @@ const filtered=summarizeRoomProgressDisplay([{...reported.rows[0],progressEquiva
 assert.equal(filtered.percent,18);assert.equal(filtered.within,70);assert.equal(filtered.remaining,330);
 assert.equal(summarizeRoomProgressDisplay(aggregate.rows).fallbackRows,1);
 console.log('PASS read-only progress display: capped contribution per parent; unplanned separate; no mixed-unit sum; monetary values unchanged; room/team weighted denominator and filtered weighted total.');
+
+
+// Tooltip is optional presentation: only show a genuinely different original at current display precision.
+const vi=(n:number)=>n.toLocaleString('vi-VN',{maximumFractionDigits:2});
+const en=(n:number)=>n.toLocaleString('en-US',{maximumFractionDigits:2});
+assert.equal(progressOriginalQuantityDetail(1136.38,1590.932,'m²',vi),'KL gốc: 1.136,38 m²');
+assert.equal(progressOriginalQuantityDetail(1136.38,1590.932,'m²',en),'KL gốc: 1,136.38 m²');
+assert.equal(progressOriginalQuantityDetail(100.001,100.004,'m²',vi),undefined);
+assert.equal(progressOriginalQuantityDetail(0,0,'m²',en),undefined);
+assert.equal(progressOriginalQuantityDetail(100.004,100.006,'m²',en),'KL gốc: 100 m²');
+console.log('PASS concise original tooltip in Vi/En number formatting, equal displayed values do not create trigger.');
