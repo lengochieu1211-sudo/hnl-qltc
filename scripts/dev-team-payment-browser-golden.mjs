@@ -315,7 +315,8 @@ try{
    await page.getByRole('menuitem',{name:'Bảng chỉnh nhanh',exact:true}).click();
    const quickGrid=page.locator('[data-hnl-pc-v32-window="quick-grid"]');
    await quickGrid.getByRole('button',{name:'Hạng mục con',exact:true}).click();
-   await page.locator('[data-hnl-child-rate-quick-grid]').waitFor();
+   await page.locator('[data-hnl-child-rate-quick-grid]').waitFor({state:'attached'});
+   await quickGrid.locator('[data-column-key="price"] input').first().waitFor({state:'visible',timeout:60000});
    pass('Central child rate grid is project-wide without team or period selectors',await quickGrid.locator('[data-hnl-payment-quick-scope]').count(),0);
    const quickRow=quickGrid.locator('tbody tr').filter({has:page.locator('input[value="Lắp khung"]')});
    const cell=quickRow.locator('[data-column-key="price"]');
@@ -324,7 +325,7 @@ try{
    await cell.locator('input').press('Tab');
    await quickGrid.getByRole('button',{name:/^Lưu thay đổi/}).click();
    await quickGrid.getByRole('button',{name:/Lưu thay đổi.*0/}).waitFor({timeout:60000});
-   await page.waitForFunction(expected=>Array.from(document.querySelectorAll('[data-hnl-child-rate-quick-grid] [data-column-key="price"] input')).some(el=>el.value.replace(/\D/g,'')===expected),display.replace(/\D/g,''));
+   await page.waitForFunction(expected=>Array.from(document.querySelectorAll('[data-hnl-pc-v32-window="quick-grid"] [data-column-key="price"] input')).some(el=>el.value.replace(/\D/g,'')===expected),display.replace(/\D/g,''));
    await quickGrid.getByRole('button',{name:'Đóng',exact:true}).click();
    await quickGrid.waitFor({state:'hidden'});
    rateSheet=await openCatalog();
@@ -415,6 +416,10 @@ try{
   pass('Payment serial numbers are centered even when descriptions wrap', await grid.locator('tbody [data-hnl-payment-preview-col="A"]').evaluateAll(cells=>cells.some(el=>el.textContent.trim())&&cells.every(el=>{const css=getComputedStyle(el);return css.textAlign==='center'&&css.verticalAlign==='middle';})),true);
   const advanceCell=grid.locator('[data-hnl-payment-preview-kind="summaryInput"] [data-hnl-payment-preview-col="G"]');
   const advanceButton=advanceCell.locator('[data-hnl-payment-cell]');
+  const awaitAdvance=async expected=>{await page.waitForFunction(value=>{
+   const b=document.querySelector('[data-hnl-payment-preview-kind="summaryInput"] [data-hnl-payment-preview-col="G"] button');
+   return b&&!b.disabled&&b.textContent.trim()===value;
+  },expected,{timeout:60000});};
   const paymentCell=grid.locator('[data-hnl-payment-preview-kind="summaryFinal"] [data-hnl-payment-preview-col="G"]');
   const editor=preview.locator('[data-hnl-payment-edit-input]');
   const dialog=page.locator('[data-hnl-team-statistics-dialog]');
@@ -438,16 +443,21 @@ try{
   pass('Desktop payment editor does not expand the column or table after typing',[await cellWidth(),await tableWidth()].every((width,i)=>Math.abs(width-beforeEdit[i])<=1),true);
   await editor.fill('=125.000*2');
   await editor.press('Enter');
+  await awaitAdvance('250.000');
   pass('Confirmed advance changes preview and payment due',[await advanceCell.innerText(),await paymentCell.innerText()],['250.000','2.000.000']);
   pass('System undo is enabled after saving payment draft',await anyUndoEnabled(),true);
   await advanceButton.focus();
   await page.keyboard.press('Control+z');
+  await awaitAdvance('0');
   pass('Ctrl+Z routes to payment draft with no mirrored button',await advanceCell.innerText(),'0');
   await page.keyboard.press('Control+y');
+  await awaitAdvance('250.000');
   pass('Ctrl+Y restores payment draft with no mirrored button',await advanceCell.innerText(),'250.000');
   await period.fill('2026-12-16');
+  await awaitAdvance('0');
   pass('Another payment period defaults to zero and has its own undo',[await advanceCell.innerText(),await anyUndoEnabled()],['0',false]);
   await period.fill('2026-12-15');
+  await awaitAdvance('250.000');
   pass('Original period retains own confirmed advance',await advanceCell.innerText(),'250.000');
   await tab.locator('..').getByRole('button',{name:/Lịch sử nhật ký/}).click();
   pass('Leaving payment keeps team dialog free of history buttons',await dialog.getByTitle(undoTitle,{exact:true}).count(),0);
@@ -455,6 +465,7 @@ try{
   pass('Returning to payment keeps its draft and history',await anyUndoEnabled(),true);
   await item.getByText('125.000',{exact:true}).waitFor({timeout:30000});
   await page.evaluate(()=>{localStorage.setItem('app_number_format_preset','comma_dot');window.dispatchEvent(new Event('app_settings_changed'));});
+  await awaitAdvance('250,000');
   pass('Payment displays grouped currency using the selected preset',[await advanceCell.innerText(),await paymentCell.innerText()],['250,000','2,000,000']);
   await advanceButton.dblclick();
   await editor.fill('250.500');
@@ -471,9 +482,11 @@ try{
   await advanceButton.dblclick();
   await editor.fill('=520,000/2');
   await editor.evaluate(el=>el.blur());
+  await awaitAdvance('260,000');
   pass('Blur commits a valid payment input without extra buttons',await advanceCell.innerText(),'260,000');
   await advanceButton.focus();
   await page.keyboard.press('Control+z');
+  await awaitAdvance('250,000');
   await page.evaluate(()=>{localStorage.setItem('app_number_format_preset','dot_comma');window.dispatchEvent(new Event('app_settings_changed'));});
   await page.screenshot({path:dir+'/team-payment-preview-desktop.png'});
   await page.setViewportSize({width:393,height:852});
@@ -504,6 +517,7 @@ try{
   await editor.fill('=125.000*2');
   await editor.press('Enter');
   await editor.waitFor({state:'hidden'});
+  await awaitAdvance('250.000');
   await page.setViewportSize({width:393,height:852});
   await tabRail.waitFor({state:'visible'});
   await page.screenshot({path:dir+'/team-payment-preview-phone.png'});
@@ -556,6 +570,8 @@ try{
     await button(col).dblclick();
     await page.locator('[data-hnl-payment-edit-input]').fill(value);
     await page.locator('[data-hnl-payment-edit-input]').press('Enter');
+    await page.locator('[data-hnl-payment-edit-input]').waitFor({state:'hidden'});
+    await button(col).click({trial:true});
    };
    const rowExtra=find('PHÁT SINH KHÁC')+1;
    await put('F'+active,'130.000');
@@ -583,7 +599,7 @@ try{
     [await quickPayment.getByRole('button',{name:/Thêm dòng/}).count(),await quickPayment.getByRole('button',{name:/Xóa dòng/}).count()],[0,0]);
    pass('Dirty payment grid locks team and period',[await quickScope.getByLabel('Đội',{exact:true}).isDisabled(),await quickScope.getByLabel('Kỳ thanh toán').isDisabled()],[true,true]);
    await quickPayment.getByRole('button',{name:/Lưu bản nháp/}).click();
-   await quickScope.getByLabel('Đội',{exact:true}).waitFor({state:'visible'});
+   await quickScope.getByLabel('Đội',{exact:true}).click({trial:true});
    await quickPayment.getByRole('button',{name:'Đóng',exact:true}).click();
    await quickPayment.waitFor({state:'hidden'});
    await action.first().click();
@@ -593,6 +609,7 @@ try{
     (await button('H'+(active+1)).innerText()).trim(),(await button('D'+(active+1)).innerText()).trim()],['80%','1,5']);
    await button('H'+(active+1)).focus();
    await page.keyboard.press('Control+z');
+   await button('H'+(active+1)).filter({hasText:'90%'}).click({trial:true});
    pass('Quick payment batch undoes together',[(await button('H'+(active+1)).innerText()).trim(),(await button('D'+(active+1)).innerText()).trim()],['90%','']);
    await page.keyboard.press('Control+y');
    await put('B'+rowExtra,'=TÊN THỬ');
@@ -641,7 +658,7 @@ try{
      await amountCell.locator('input').press('Tab');
      if(save)await quickPayment.getByRole('button',{name:/^Lưu bản nháp/}).click();
      else {await quickPayment.getByRole('button',{name:'Bỏ thay đổi',exact:true}).click();}
-     await page.waitForFunction(()=>!document.querySelector('[data-hnl-payment-quick-scope] select')?.disabled);
+     await page.waitForFunction(()=>{const picker=document.querySelector('[data-hnl-payment-quick-scope] select');return picker&&!picker.disabled;});
    };
    const currentAmount=()=>amountCell.locator('input').inputValue();
    await teamPicker.selectOption(secondTeam.id);
@@ -664,6 +681,7 @@ try{
    await page.locator('[data-hnl-team-statistics-team-id="'+secondTeam.id+'"] button').click();
    await page.locator('[data-hnl-crew-payment-tab]').click();
    await grid.waitFor({state:'visible'});
+   await grid.locator('[data-hnl-payment-preview-kind="summaryInput"] [data-hnl-payment-preview-col="G"] button').filter({hasText:'56.000'}).click({trial:true});
    pass('Team B preview shows the final chosen period advance',(await grid.locator('[data-hnl-payment-preview-kind="summaryInput"] [data-hnl-payment-preview-col="G"]').innerText()).trim(),'56.000');
    const download=page.waitForEvent('download',{timeout:60000});
    await page.locator('[data-hnl-team-statistics-excel]').click();
