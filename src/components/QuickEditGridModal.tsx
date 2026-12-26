@@ -30,6 +30,7 @@ export interface QuickGridColumn {
   inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode'];
   /** Allow a numeric cell to keep a safe arithmetic expression while validating/calculating its numeric result. */
   allowExpression?: boolean;
+  allowBlankExpression?: boolean;
   /** Domain-specific evaluator, shared with DEV. Raw formula remains the stored cell value. */
   resolveExpression?: (value: QuickGridCellValue, row: QuickGridRow) => number | null;
   validate?: (value: QuickGridCellValue, row: QuickGridRow) => string | null;
@@ -610,7 +611,7 @@ export const QuickEditGridModal: React.FC<QuickEditGridModalProps> = ({
         setClipboardNotice('Vùng có ô chỉ đọc hoặc giá trị lựa chọn không hợp lệ. Chưa thay đổi dữ liệu.');
         return;
       }
-      if (column.required && selectValue.trim() === '') {
+      if ((column.required || (column.resolveExpression && column.allowBlankExpression===false)) && selectValue.trim() === '') {
         setClipboardNotice('Vùng có ô bắt buộc không được để trống. Chưa thay đổi dữ liệu.');
         return;
       }

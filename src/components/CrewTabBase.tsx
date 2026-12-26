@@ -143,7 +143,7 @@ interface CrewTabProps {
   onCopyCrewRecordsFromDate: (sourceDate: string, targetDate: string) => void;
   onOpenTeamRateSheet?: () => void;
   renderTeamRateQuick?: (controls:{tabs:Array<{key:string;label:string}>;activeTab:string;onTabChange:(key:string)=>void;onClose:()=>void})=>React.ReactNode;
-  loadTeamPaymentRates?: () => Promise<ReadonlyMap<string, number>>;
+  loadTeamPaymentRates?: () => Promise<import('../utils/teamPaymentForm').TeamPaymentRateSnapshot>;
   teamRateRefreshKey?: number;
   teamAdvanceDrafts?: ReadonlyMap<string,TeamAdvanceDraft>;
   onPaymentHistoryScope?: (scope:{key:string;editing:boolean}|null)=>void;
@@ -1415,11 +1415,13 @@ export const CrewTab: React.FC<CrewTabProps> = ({
     return computeTeamMaterialReconciliation({
       team: selectedTeamForDetail,
       stats: stat,
+      rooms: structureScopedRooms || [],
+      teams,
       inventory: structureScopedInventory,
       materialNorms,
       workVolumes,
     });
-  }, [selectedTeamForDetail, allTeamStatsMap, structureScopedInventory, materialNorms, workVolumes]);
+  }, [selectedTeamForDetail, allTeamStatsMap,structureScopedRooms, teams, structureScopedInventory, materialNorms, workVolumes]);
 
   const teamEquipmentMaster = useProjectEquipmentLabels(projectId, isActive && roleResolved);
   const teamDisplayNames = useMemo(() => createWarehouseDisplayNames([], teamEquipmentMaster), [teamEquipmentMaster]);
@@ -1758,7 +1760,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
     const paymentAdvance=draft ? {period:draft.period,amount:draft.amounts[draft.period]} : undefined;
     const { exportTeamStatisticsToExcel } = await import('../utils/excelExport');
     const paymentExportDate = teamName ? teamRateVietnamDate() : undefined;
-    let paymentUnitRates: ReadonlyMap<string,number> | undefined;
+    let paymentUnitRates: import('../utils/teamPaymentForm').TeamPaymentRateSnapshot | undefined;
     if (teamName && paymentExportDate && roleResolved && userRole === 'ADMIN' && loadTeamPaymentRates
         && teams.filter(t=>isTeamMatch(teamName,t)).length === 1) {
       try {

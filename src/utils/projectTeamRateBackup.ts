@@ -1,4 +1,5 @@
-import { isTeamRateStageRef, isTeamUnitRate, MAX_TEAM_RATE_REFS, resolveTeamRateItems, teamRateKey,
+import {validRateExpression,rateExpressionFields,sameRateValue} from './childRateExpression.ts';
+import { isTeamRateStageRef, MAX_TEAM_RATE_REFS, resolveTeamRateItems, teamRateKey,
   type EligibleTeamRateItem, type TeamRateVersion } from './projectTeamRates.ts';
 import { unitKey } from './unitUtils.ts';
 
@@ -14,9 +15,9 @@ function validate(row: unknown): TeamRateVersion {
   const r = row as TeamRateVersion;
   if (!r || !safeId(r.id) || typeof r.categoryId !== 'string' || typeof r.childName !== 'string' ||
     typeof r.unit !== 'string' || !teamRateKey(r.categoryId,r.childName,r.unit) ||
-    (r.amount !== null && !isTeamUnitRate(r.amount)) || !Number.isFinite(r.createdAtMs) || r.createdAtMs < 0 ||
+    !validRateExpression(r.amount,r.expression,r.expressionPreset) || !Number.isFinite(r.createdAtMs) || r.createdAtMs < 0 ||
     (r.kind !== undefined && r.kind !== 'current')) throw new Error('Tệp JSON có đơn giá không hợp lệ.');
-  const base = { id:r.id, categoryId:r.categoryId, childName:r.childName, unit:r.unit, amount:r.amount, createdAtMs:r.createdAtMs };
+  const base = { id:r.id, categoryId:r.categoryId, childName:r.childName, unit:r.unit, amount:r.amount,...rateExpressionFields(r), createdAtMs:r.createdAtMs };
   if (r.kind !== 'current') return base;
   if (!/^current-[a-f0-9]{64}$/.test(r.id) || typeof r.originChildName !== 'string' ||
     !teamRateKey(r.categoryId,r.originChildName,r.unit) || !Array.isArray(r.stageRefs) ||
@@ -69,7 +70,7 @@ export function planTeamRateRestore(backup: readonly TeamRateVersion[], live: re
       (names(r).some(k=>k===item.key || names(record).includes(k)) || r.stageRefs?.some(ref=>record.stageRefs?.includes(ref)))));
     const existing=resolved?.rate ?? (related.length===1?related[0]:undefined);
     if (resolved?.conflict || related.length>1 || (resolved?.rate && related.some(r=>r.id!==resolved.rate!.id))) return {record,item,existing,status:'unsafe'};
-    if (existing) return {record,item,existing,status:existing.amount===record.amount?'same':'keep'};
+    if (existing) return {record,item,existing,status:sameRateValue(existing,record)?'same':'keep'};
     return {record,item,status:'missing'};
   });
 }

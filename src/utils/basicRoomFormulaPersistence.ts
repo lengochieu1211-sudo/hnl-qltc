@@ -1,5 +1,5 @@
 import type { RoomProgressItem, RoomQuantityFormulaSetting, RoomSubItem, WorkVolume } from '../types';
-import { areSameUnit, normalizeUnit } from './unitUtils.ts';
+import { areSameUnit, normalizeUnit, resolveEffectiveChildUnit } from './unitUtils.ts';
 import { hasLinkedQuantityVariables } from './roomQuantityFormula.ts';
 const norm=(s:string)=>s.trim().toLocaleLowerCase('vi-VN');
 export function basicFormulaIdentity(cat:string,catalog:WorkVolume[],floorId:string,stage?:RoomSubItem){
@@ -7,7 +7,7 @@ export function basicFormulaIdentity(cat:string,catalog:WorkVolume[],floorId:str
  const scoped=all.filter(v=>v.floorId===floorId||v.floorIds?.includes(floorId));const rows=scoped.length?scoped:all;
  const ids=[...new Set(rows.map(v=>v.workCategoryId||v.id).filter(Boolean))],units=[...new Set(rows.map(v=>normalizeUnit(v.unit||'')).filter(Boolean))];
  if(ids.length!==1||units.length!==1||(stage?.workCategoryId&&stage.workCategoryId!==ids[0]))return null;
- const categoryKey='id:'+ids[0],unit=normalizeUnit(stage?.volumeUnit||units[0]);
+ const categoryKey='id:'+ids[0],unit=resolveEffectiveChildUnit(stage?.volumeUnit,units[0]);
  return {id:stage?'sub:'+stage.id:'main:'+categoryKey,categoryKey,unit};
 }
 export function readBasicFormula(room:RoomProgressItem|null|undefined,identity:ReturnType<typeof basicFormulaIdentity>,value:number|undefined){

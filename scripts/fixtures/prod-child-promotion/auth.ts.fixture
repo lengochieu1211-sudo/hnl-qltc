@@ -1,0 +1,8 @@
+import {initializeApp} from 'firebase/app';
+import {connectFirestoreEmulator,getFirestore} from 'firebase/firestore';
+const app=initializeApp({projectId:'demo-hnl-child-rules',apiKey:'fake-emulator-api-key'},'catalog-browser-fixture');
+const uid=new URL(location.href).searchParams.get('role')==='VIEWER'?'viewer':'owner';
+export const db=getFirestore(app);
+connectFirestoreEmulator(db,'127.0.0.1',4814,{mockUserToken:{user_id:uid,sub:uid,email:uid+'@hnl.test',email_verified:true,firebase:{sign_in_provider:'google',identities:{}}}});
+export const getCurrentRealFirebaseUser=()=>({uid,email:uid+'@hnl.test'});
+export const onAuthUserChanged=(listener:(user:ReturnType<typeof getCurrentRealFirebaseUser>)=>void)=>{listener(getCurrentRealFirebaseUser());return ()=>{};};

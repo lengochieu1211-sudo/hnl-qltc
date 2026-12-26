@@ -1,3 +1,21 @@
+function linkedChildCatalogRefs(data:any):Array<{id:string;parentId?:string}> {
+  const refs:Array<{id:string;parentId?:string}>=[];
+  for(const room of Array.isArray(data?.roomProgressList)?data.roomProgressList:[])
+    for(const stage of Array.isArray(room.subItems)?room.subItems:[])
+      if(typeof stage.childCatalogId==='string'&&stage.childCatalogId)refs.push({id:stage.childCatalogId,parentId:stage.workCategoryId||undefined});
+  for(const norm of Array.isArray(data?.materialNorms)?data.materialNorms:[]){
+    const map=norm.workCategoryChildCatalogIdsById;
+    if(map==null)continue;
+    if(typeof map!=='object'||Array.isArray(map))throw Error('JSON có bản đồ định mức hạng mục con không hợp lệ.');
+    for(const [parentId,ids] of Object.entries(map)){
+      if(!Array.isArray(ids)||ids.some(id=>typeof id!=='string'||!id))throw Error('JSON có liên kết định mức hạng mục con không hợp lệ.');
+      for(const id of ids)refs.push({id,parentId});
+    }
+  }
+  return refs;
+}
+import { readChildCatalogBackup, restoreMissingChildCatalog } from '../lib/projectChildCatalogStore';
+import { CHILD_CATALOG_BACKUP_KEY, readChildCatalogBackupProject, planMissingChildCatalogRestore } from '../utils/projectChildCatalog';
 import { makeTeamRateBackupProject, TEAM_RATE_BACKUP_KEY } from '../utils/projectTeamRateBackup';
 import { readProjectTeamRates } from '../lib/projectTeamRateStore';
 import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
@@ -1501,11 +1519,11 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
       if(!actor) throw new Error('Cần đăng nhập ADMIN để sao lưu đơn giá.');
       const rateProjectIds=[...new Set<string>(saveScope==='active'?[activeId]:saveScope==='selected'?selectedProjectIds:projects.map(p=>p.id))];
       if(!rateProjectIds.length || rateProjectIds.some(id=>!id)) throw new Error('Chưa chọn dự án sao lưu.');
-      const rateProjects=[];
+      const rateProjects=[];const childCatalogProjects=[];
       for(const id of rateProjectIds){
         const role=await fetchProjectUserRoleFromCloud(id,actor);
         if(!role.allowed || role.role!=='ADMIN') throw new Error('Chỉ ADMIN của từng dự án được sao lưu đơn giá. Hãy chọn lại phạm vi.');
-        rateProjects.push(makeTeamRateBackupProject(id,await readProjectTeamRates(id,actor.uid)));
+        const [legacy,catalog]=await Promise.all([readProjectTeamRates(id,actor.uid),readChildCatalogBackup(id,actor.uid)]);rateProjects.push(makeTeamRateBackupProject(id,legacy));childCatalogProjects.push(catalog);
       }
       // Allow the progress overlay to paint before large synchronous JSON work.
       await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
@@ -1625,6 +1643,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
       
       if(getCurrentRealFirebaseUser()?.uid!==actor.uid) throw new Error('Phiên đăng nhập đã thay đổi.');
       finalDataToExport[TEAM_RATE_BACKUP_KEY]={schemaVersion:1,projects:rateProjects};
+      finalDataToExport[CHILD_CATALOG_BACKUP_KEY]={schemaVersion:1,projects:childCatalogProjects};
       // Analyze export stats before encryption, without changing the backup payload.
       reportExport('packing', 'Đang đóng gói dữ liệu JSON', 'Đang thống kê danh mục và kiểm tra nội dung bản sao…');
       await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
@@ -1751,6 +1770,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
     if (!canBackup) { alert('Chỉ ADMIN (Quản trị) được khôi phục/nhập bản sao dữ liệu dự án.'); return; }
     try {
       const candidates = extractProjectsFromImportData(parsedData);
+      for(const cand of candidates)readChildCatalogBackupProject(parsedData,cand.id);
       if (!candidates || candidates.length === 0) {
         alert('Tệp sao lưu không chứa dữ liệu công trình hợp lệ hoặc cấu trúc không được nhận diện.');
         return;
@@ -1838,6 +1858,9 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
         let updatedCount = 0;
         let skippedCount = 0;
         let firstImportedId: string | null = null;
+        let childCatalogCreated=0,childPricesCreated=0,childProtected=0,childArchivedSkipped=0;
+        const actor=getCurrentRealFirebaseUser();
+        if(!actor)throw Error('Cần đăng nhập để khôi phục dữ liệu.');
 
         for (const item of multiProjectSyncState.items) {
           const { candidate, action } = item;
@@ -1847,6 +1870,34 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
           }
 
           const candData = candidate.normalizedData || {};
+          const savedChildCatalog=readChildCatalogBackupProject(multiProjectSyncState.rawData,candidate.id);
+          const linkedRefs=linkedChildCatalogRefs(candData);
+          const linkedIds=new Set(linkedRefs.map(ref=>ref.id));
+          const verifyLinks=(children:Array<{id:string;parentId:string}>)=>{
+            const known=new Map(children.map(child=>[child.id,child.parentId]));
+            if(linkedRefs.some(ref=>!known.has(ref.id)||(ref.parentId&&known.get(ref.id)!==ref.parentId)))
+              throw Error('JSON thiếu danh mục hạng mục con hoặc sai liên kết hạng mục chính. Chọn bản sao đầy đủ đúng dự án.');
+          };
+          if(action==='IMPORT_AS_NEW_COPY'&&(linkedIds.size||savedChildCatalog?.items.length||savedChildCatalog?.rates.length))
+            throw Error('Dự án có ID danh mục/đơn giá hạng mục con. Hãy phục hồi đúng ID dự án; chưa hỗ trợ sao chép sang ID khác.');
+          // For a known existing project, check conflicts BEFORE restoring business rows.
+          if(item.existsLocally&&(savedChildCatalog||linkedIds.size)){
+            const role=await fetchProjectUserRoleFromCloud(candidate.id,actor);
+            if(!role.allowed||role.role!=='ADMIN')throw Error('Cần quyền ADMIN của đúng dự án để khôi phục danh mục.');
+            const live=await readChildCatalogBackup(candidate.id,actor.uid);
+            const parents=new Set<string>((Array.isArray(candData.workVolumes)?candData.workVolumes:[]).filter((row:any)=>row.deletedAt==null).map((row:any)=>String(row.workCategoryId||row.id)));
+            // Existing catalog metadata is sufficient for preflight when a partial backup omits master rows;
+            // the restore store rechecks actual active parent rows after server-confirmed import.
+            if(action!=='OVERWRITE_FILE')for(const child of live.items)parents.add(child.parentId);
+            if(savedChildCatalog)planMissingChildCatalogRestore(savedChildCatalog,live,parents);
+            verifyLinks([...live.items,...(savedChildCatalog?.items??[])]);
+          }else if(savedChildCatalog||linkedIds.size){
+            verifyLinks(savedChildCatalog?.items??[]);
+            if(savedChildCatalog){
+              const parents=new Set<string>((Array.isArray(candData.workVolumes)?candData.workVolumes:[]).filter((row:any)=>row.deletedAt==null).map((row:any)=>String(row.workCategoryId||row.id)));
+              planMissingChildCatalogRestore(savedChildCatalog,{projectId:candidate.id,items:[],rates:[]},parents);
+            }
+          }
           let targetId = candidate.id;
           let payload: any = candData;
           let displayName = candData.projectName || candidate.name || 'Dự án nhập';
@@ -1883,6 +1934,11 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                     ? 'create'
                     : undefined,
           });
+          if(savedChildCatalog){
+            setMultiSyncProgress({label:'Đối chiếu & phục hồi danh mục hạng mục con còn thiếu…'});
+            const result=await restoreMissingChildCatalog(savedChildCatalog,targetId,actor.uid);
+            childCatalogCreated+=result.created;childPricesCreated+=result.prices;childProtected+=result.protected;childArchivedSkipped+=result.skipped;
+          }
           if (action === 'OVERWRITE_FILE') {
             setMultiSyncProgress({
               label: `Đã xác minh Cloud · ${candidate.itemCounts.defects} Defect · ${displayName}`
@@ -1976,7 +2032,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
         setProjects(firebaseList);
         setMultiProjectSyncState(null);
         logAuditAction('BACKUP_IMPORT_FIREBASE_ONLY', `Import Firestore/Storage: mới ${createdCount}, cập nhật ${updatedCount}, bỏ qua ${skippedCount}`);
-        alert(`🎉 Khôi phục dữ liệu Firebase hoàn tất!\n• Mới: ${createdCount}\n• Cập nhật/gộp: ${updatedCount}\n• Bỏ qua: ${skippedCount}`);
+        alert(`🎉 Khôi phục dữ liệu Firebase hoàn tất!\n• Mới: ${createdCount}\n• Cập nhật/gộp: ${updatedCount}\n• Bỏ qua: ${skippedCount}\n• Danh mục con bổ sung: ${childCatalogCreated} · Đơn giá bổ sung: ${childPricesCreated} · Giữ nguyên: ${childProtected} · Lưu trữ bỏ qua: ${childArchivedSkipped}`);
         if (firstImportedId && onSwitchProject && firstImportedId !== activeId) {
           await onSwitchProject(firstImportedId);
           setActiveId(firstImportedId);
@@ -2817,6 +2873,12 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
         // cloned accidentally, and no business array is written to localforage.
         if (duplicateFromCurrent) {
           if (!templateSourceData) throw new Error('Thiếu dữ liệu dự án nguồn để sao chép mẫu.');
+          if(linkedChildCatalogRefs(templateSourceData).length)throw Error('Mẫu có liên kết danh mục hạng mục con. Chưa hỗ trợ ánh xạ sang dự án mới; không tạo bản sao thiếu dữ liệu.');
+          const sourceActor=getCurrentRealFirebaseUser();
+          if(!sourceActor||!selectedTemplateProjectId)throw Error('Cần xác minh dự án trước khi sao chép.');
+          const catalog=await readChildCatalogBackup(selectedTemplateProjectId,sourceActor.uid);
+          if(catalog.items.length||catalog.rates.length)throw Error('Mẫu có danh mục hạng mục con/đơn giá. Chưa hỗ trợ ánh xạ sang dự án mới.');
+
           const resetLifecycle = (item: any) => ({
             ...item,
             revision: 1,
@@ -3239,6 +3301,19 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
         );
       }
 
+      // A cross-project move has no child ID remapping. Refuse instead of
+      // creating references to another project's catalog.
+      const requireNoChildCatalogSources=async()=>{
+        for(const source of sources){
+          const fresh=await fetchProjectFromCloud(source.id);
+          if(!fresh)throw Error('Không xác minh được dữ liệu dự án nguồn.');
+          const data=getCloudPayload(fresh)||{};
+          const catalog=await readChildCatalogBackup(source.id,currentUser.uid);
+          if(linkedChildCatalogRefs(data).length||catalog.items.length||catalog.rates.length)
+            throw Error('Dự án nguồn có danh mục/đơn giá hạng mục con. Chưa hỗ trợ ánh xạ sang ID khác; không hợp nhất.');
+        }
+      };
+      await requireNoChildCatalogSources();
       const comparisonLines = records.map(({ project, record }) => {
         const payload = getCloudPayload(record as any) || {};
         const created = formatProjectCreatedAt(project);
@@ -3257,6 +3332,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
         `• Sau khi hợp nhất, các tài khoản có quyền trên ID chính sẽ chỉ thấy ID chính trong danh sách.`
       );
       if (!accepted) return;
+      await requireNoChildCatalogSources();
 
       const targetRecord = records.find((item) => item.project.id === target.id)!.record!;
       let mergedPayload: any = getCloudPayload(targetRecord) || {};

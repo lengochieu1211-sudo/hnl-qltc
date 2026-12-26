@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import {buildTeamPaymentGroups} from '../src/utils/teamPaymentModel.ts';
+import {buildTeamPaymentForm} from '../src/utils/teamPaymentForm.ts';
+import {childCatalogPaymentRateKey} from '../src/utils/projectChildCatalog.ts';
+const team={id:'t',name:'Đội mẫu'};
+const room={id:'r',subItems:[{id:'s',name:'Lắp khung',workCategoryId:'p'}]};
+const row={teamId:'t',roomId:'r',subItemId:'s',workCategoryId:'p',workCategoryName:'Chính',floorName:'T1',roomName:'C1',name:'Lắp khung',unit:'m²',parentUnit:'m²',status:'Đang làm',quantity:2};
+const base={team,teams:[team],rooms:[room],main:[],children:[row],basis:'started',exportDate:'2026-12-22',projectName:'Mẫu'};
+const linked={...base,rooms:[{...room,subItems:[{...room.subItems[0],childCatalogId:'child'}]}]};
+const key=childCatalogPaymentRateKey('p','child','m2');
+const legacy=buildTeamPaymentGroups(base)[0].items[0], now=buildTeamPaymentGroups(linked)[0].items[0];
+assert.equal(now.catalogRateKey,key);
+assert.equal(legacy.draftKey,now.draftKey);
+assert.equal(legacy.details[0].draftKey,now.details[0].draftKey);
+const old={...linked,unitRates:new Map([[key,12000]])};
+const priceKey=JSON.stringify(['item',legacy.draftKey,'price']);
+const [priceRow]=buildTeamPaymentForm(old).rows.filter(r=>r[1]==='Lắp khung');
+assert.equal(priceRow[5],12000);
+const [overridden]=buildTeamPaymentForm({...old,cellValues:{[priceKey]:8000}}).rows.filter(r=>r[1]==='Lắp khung');
+assert.equal(overridden[5],8000);
+const mixed={...linked,rooms:[...linked.rooms,{id:'r2',subItems:[{id:'s2',name:'Lắp khung'}]}],children:[row,{...row,roomId:'r2',subItemId:'s2'}]};
+assert.equal(buildTeamPaymentGroups(mixed)[0].items[0].catalogRateConflict,true);
+assert.equal(buildTeamPaymentForm({...mixed,unitRates:new Map([[key,12000]])}).rows.find(r=>r[1]==='Lắp khung')[5],'');
+assert.equal(buildTeamPaymentForm({...mixed,unitRates:new Map([[key,12000],[legacy.rateKey,9500]])}).rows.find(r=>r[1]==='Lắp khung')[5],9500);
+
+console.log('PASS payment real form shares catalog default, preserves legacy keys and yellow overrides; mixed references stay blank');
+
+// Current catalog labels are presentation-only; the payment keys remain exact.
+const renamed={id:'child',parentId:'p',name:'Khung mới',originName:'Lắp khung',unit:'m²',archived:false,revision:2};
+const linkedWithUnit={...linked,rooms:[{...room,subItems:[{...room.subItems[0],childCatalogId:'child',volumeUnit:'m²'}]}]};
+const snapshot=Object.assign(new Map([[key,12000],[legacy.rateKey,9500]]),{catalogItems:[renamed]});
+const report=buildTeamPaymentForm({...linkedWithUnit,unitRates:snapshot});
+const line=report.rows.findIndex(r=>r[1]==='Khung mới');
+assert.equal(report.rows[line][5],12000);
+assert.equal(report.editable.get('F'+(line+1)).key,priceKey);
+const stopped=Object.assign(new Map([[key,null],[legacy.rateKey,9500]]),{catalogItems:[renamed]});
+assert.equal(buildTeamPaymentForm({...linkedWithUnit,unitRates:stopped}).rows.find(r=>r[1]==='Khung mới')[5],'');
+assert.equal(buildTeamPaymentForm({...linkedWithUnit,unitRates:stopped,cellValues:{[priceKey]:8000}}).rows.find(r=>r[1]==='Khung mới')[5],8000);
+const mixedWithUnit={...mixed,rooms:[...linkedWithUnit.rooms,mixed.rooms[1]]};
+assert.equal(buildTeamPaymentForm({...mixedWithUnit,unitRates:stopped}).rows.find(r=>r[1]==='Lắp khung')[5],'');
+const zero=Object.assign(new Map([[key,0],[legacy.rateKey,9500]]),{catalogItems:[renamed]});
+assert.equal(buildTeamPaymentForm({...linkedWithUnit,unitRates:zero}).rows.find(r=>r[1]==='Khung mới')[5],0);
+const missing=Object.assign(new Map([[legacy.rateKey,9500]]),{catalogItems:[renamed]});
+assert.equal(buildTeamPaymentForm({...linkedWithUnit,unitRates:missing}).rows.find(r=>r[1]==='Khung mới')[5],9500);
+const approved={...renamed,legacyDisplayApproved:true};
+const legacyWithUnit={...base,rooms:[{...room,subItems:[{...room.subItems[0],volumeUnit:'m²'}]}]};
+const approvedSnapshot=Object.assign(new Map([[key,12000],[legacy.rateKey,9500]]),{catalogItems:[approved]});
+assert.equal(buildTeamPaymentForm({...legacyWithUnit,unitRates:approvedSnapshot}).rows.find(r=>r[1]==='Khung mới')[5],9500,'Alias-only metadata never opts into catalog price');
+console.log('PASS current payment labels, immutable draft keys, explicit stop, zero, missing fallback, approved alias display only');
+
+const correctedSnapshot=Object.assign(new Map([[key,12000]]),{catalogItems:[{...renamed,displayUnit:'m'}]});
+const correctedReport=buildTeamPaymentForm({...linkedWithUnit,unitRates:correctedSnapshot,cellValues:{[priceKey]:8000}});
+const correctedLine=correctedReport.rows.findIndex(r=>r[1]==='Khung mới');
+assert.equal(correctedReport.rows[correctedLine][2],'m²');assert.equal(correctedReport.rows[correctedLine][5],8000);assert.equal(correctedReport.editable.get('F'+(correctedLine+1)).key,priceKey);
+console.log('PASS corrected current unit does not change prior payment unit or stable keys');
+// A corrected display unit is visible alongside the unchanged financial unit in every draft.
+assert.equal(correctedReport.currentCatalogUnits.get(correctedLine+1),'m');
+assert.equal(correctedReport.rows[correctedLine][2],'m²');
+const oldPeriod=buildTeamPaymentForm({...linkedWithUnit,advance:{period:'2026-11-30',amount:0},unitRates:correctedSnapshot,cellValues:{[priceKey]:8000}});
+const oldLine=oldPeriod.rows.findIndex(r=>r[1]==='Khung mới');
+assert.equal(oldPeriod.rows[oldLine][2],'m²');
+assert.equal(oldPeriod.currentCatalogUnits.get(oldLine+1),'m');
+assert.equal(oldPeriod.editable.get('F'+(oldLine+1)).key,priceKey);
+assert.equal(oldPeriod.rows[oldLine][5],8000);
+console.log('PASS payment shows corrected current unit separately; saved financial unit, price and key stay stable');

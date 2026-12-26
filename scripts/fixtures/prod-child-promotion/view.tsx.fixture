@@ -1,0 +1,95 @@
+import {doc,setDoc,getDocFromServer,FieldPath} from 'firebase/firestore';
+import {db,getCurrentRealFirebaseUser} from './auth';
+import {cacheVerifiedProjectRole,rememberVerifiedAuthIdentity} from '../src/utils/offlineAccess';
+import {subscribeConfirm} from '../src/utils/confirmAsync';
+import {ProjectTeamRateSheet} from '../src/components/ProjectTeamRateSheet';
+import {RoomHighlightModal} from '../src/components/RoomHighlightModal';
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {WorkVolumeTab} from '../src/components/WorkVolumeTab';
+import {Settings2} from 'lucide-react';
+import '../src/index.css';
+import '../src/styles/desktopWorkspace.css';
+import '../src/styles/desktopWorkspaceDeep.css';
+import '../src/styles/desktopWorkspaceCompact.css';
+if(innerWidth>=1024){document.documentElement.dataset.hnlPcWorkspace='modern';document.documentElement.dataset.hnlPcWorkspacePro='gemini';document.getElementById('root')!.setAttribute('data-hnl-desktop-design','modern');}
+const viewer=new URL(location.href).searchParams.get('role')==='VIEWER';
+subscribeConfirm(req=>{if(req)queueMicrotask(()=>req.resolve(true));});
+const noop=()=>{throw Error('Unexpected work-volume write');};
+const main={id:'PARENT',workCategoryId:'PARENT',title:'Mẫu nhóm khung',floor:'Tầng 1',category:'Vách',unit:'m²',planned:10,actual:0,unitPrice:0,status:'Chưa thi công'};
+const picked=new URL(location.href).searchParams.get('room');
+if(new URL(location.href).searchParams.has('material-tree')){
+ const {MaterialNormModal}=await import('../src/components/MaterialNormModal');
+ const projectId='p-material-tree',normRef=doc(db,'projects',projectId,'material_norms','MAT-NORM');
+ const saved=(await getDocFromServer(normRef)).data() as any;
+ const work:any={id:'MAT-PARENT',workCategoryId:'MAT-PARENT',title:'Trần mẫu',unit:'m²',planned:100};
+ function MaterialView(){
+  const [norm,setNorm]=React.useState(saved);
+  const [error,setError]=React.useState('');
+  return <><div data-hnl-test-material-save-result={error||JSON.stringify(norm.workCategoryChildCatalogIdsById??{})} /><MaterialNormModal isOpen initialTarget={{name:saved.materialName,unit:saved.unit}} userRole="ADMIN" roleResolved currentProjectId={projectId} materialNorms={[norm]} inventory={[]} workVolumes={[work]}
+   onClose={noop} onAddNorm={noop} onUpdateNorm={(id,updated)=>{const value={...norm,...updated,id,revision:norm.revision+1,updatedAt:Date.now()};const clean=Object.fromEntries(Object.entries(value).filter(([key,v])=>v!==undefined));void setDoc(normRef,clean,{mergeFields:Object.keys(clean).map(k=>new FieldPath(k))}).then(async()=>setNorm((await getDocFromServer(normRef)).data())).catch(e=>setError(String(e)));}} onDeleteNorm={async()=>false}/></>;
+ }
+ createRoot(document.getElementById('root')!).render(<MaterialView/>);
+} else if(new URL(location.href).searchParams.has('review')) {
+ const {commitRoomQuantityAdjustment}=await import('../src/lib/firebaseBase');
+ const {createFloorMetricCalibration}=await import('../src/utils/floorMetricCalibration');
+ const {planRoomQuantityAdjustment,geometryEditFromRoom}=await import('../src/utils/roomQuantityAdjustment');
+ const {QuantityAdjustmentDialog}=await import('../src/components/QuantityAdjustmentDialog');
+ const projectId='p-review',parent='REVIEW-PARENT';
+ const floor:any={id:'F1',floorName:'T1',imageUrl:'https://example.invalid/test.png',revision:1,updatedAt:1};
+ floor.highlightMetricCalibration=createFloorMetricCalibration(floor,{width:1000,height:500},{x:0,y:0},{x:10,y:0},1,10);
+ const work:any={id:parent,workCategoryId:parent,title:'Trần',floorId:'F1',unit:'m²'};
+ const room:any={id:'R',floorId:'F1',roomName:'Căn NT',workCategory:'Trần',workCategoryId:parent,volumeUnit:'m²',workVolume:8,categoryVolumes:{Trần:8},categoryVolumeUnits:{Trần:'m²'},x:10,y:10,width:40,height:40,revision:1,updatedAt:1,inspectionStatus:'Đạt nghiệm thu',subItems:[{id:'S',name:'Khung',category:'Trần',workCategoryId:parent,volumeUnit:'Theo chính',workVolume:16,status:'Đã hoàn thành',inspectionStatus:'Đạt nghiệm thu',childCatalogId:'ID-C'},{id:'M',name:'Nhập tay',category:'Trần',workCategoryId:parent,volumeUnit:'m²',workVolume:7,status:'Đã hoàn thành',inspectionStatus:'Đạt nghiệm thu'}],quantityFormulaSettings:{['main:id:'+parent]:{expression:'S',auto:true,value:8,unit:'m²',categoryKey:'id:'+parent},'sub:S':{expression:'KL*2',auto:true,value:16,unit:'m²',categoryKey:'id:'+parent}}};
+ // Synthetic emulator only, no external auth/API.
+ await setDoc(doc(db,'projects',projectId,'floor_plans','F1'),floor);
+ await setDoc(doc(db,'projects',projectId,'work_volumes',parent),work);
+ await setDoc(doc(db,'projects',projectId,'rooms','R'),room);
+ const input={kind:'geometry' as const,floorId:'F1',edits:[geometryEditFromRoom({...room,width:60})],acceptedRoomIds:['R']};
+ const plan=planRoomQuantityAdjustment(input,floor,[room],[work]);
+ function Review(){
+  const [open,setOpen]=React.useState(true),[busy,setBusy]=React.useState(false),[error,setError]=React.useState('');
+  return <><button data-test-reset onClick={()=>setOpen(true)}>Mở xác nhận</button><button data-test-read onClick={async()=>{document.body.dataset.saved=JSON.stringify((await getDocFromServer(doc(db,'projects',projectId,'rooms','R'))).data())}}>Đọc lại</button>
+   {open&&<QuantityAdjustmentDialog plan={plan} rooms={[room]} busy={busy} error={error} onCancel={()=>setOpen(false)} onConfirm={async()=>{setBusy(true);try{await commitRoomQuantityAdjustment(projectId,{...input,token:plan.token,projectId});document.body.dataset.result='PASS';setOpen(false)}catch(e){setError(String(e));document.body.dataset.result='FAIL '+String(e)}finally{setBusy(false)}}}/>}
+  </>;
+ }
+ createRoot(document.getElementById('root')!).render(<Review/>);
+} else if(new URL(location.href).searchParams.has('payment')) {
+ const {CrewTeamPaymentPreview}=await import('../src/components/CrewTeamPaymentPreview');
+ const {childCatalogPaymentRateKey}=await import('../src/utils/projectChildCatalog');
+ const {buildTeamPaymentGroups}=await import('../src/utils/teamPaymentModel');
+ const team:any={id:'t',name:'Đội mẫu'};
+ const room:any={id:'r',subItems:[{id:'s',name:'Lắp khung',workCategoryId:'p',volumeUnit:'m²',childCatalogId:'child'}]};
+ const row:any={teamId:'t',roomId:'r',subItemId:'s',workCategoryId:'p',workCategoryName:'Chính',floorName:'T1',roomName:'C1',name:'Lắp khung',unit:'m²',parentUnit:'m²',status:'Đang làm',quantity:2};
+ const props:any={team,teams:[team],rooms:[room],main:[],children:[row],basis:'started',projectName:'Mẫu'};
+ const id=buildTeamPaymentGroups(props)[0].items[0].draftKey;
+ const period='2026-12-22',priceKey=JSON.stringify(['item',id,'price']);
+ function Payment(){
+  const [corrected,setCorrected]=React.useState(false);
+  const [draft,setDraft]=React.useState({period,amounts:{},cells:{[period]:{[priceKey]:8000}}} as any);
+  const loadRates=React.useCallback(async()=>Object.assign(new Map([[childCatalogPaymentRateKey('p','child','m²'),12000]]),{catalogItems:[{id:'child',parentId:'p',name:corrected?'Lắp khung mới':'Lắp khung',originName:'Lắp khung',unit:'m²',...(corrected?{displayUnit:'m'}:{}),archived:false,revision:corrected?2:1}]}),[corrected]);
+  return <><button data-test-correct onClick={()=>setCorrected(true)}>Sửa danh mục hiện hành</button><CrewTeamPaymentPreview {...props} loadRates={loadRates} refreshKey={corrected?2:1} advanceDraft={draft} draftReady draftSaving={false} draftError="" onAdvanceDraftChange={async next=>{setDraft(next);return true}}/></>;
+ }
+ createRoot(document.getElementById('root')!).render(<Payment/>);
+} else if(new URL(location.href).searchParams.has('room-seed')) {
+ const {readProjectChildCatalog}=await import('../src/lib/projectChildCatalogStore');
+ const projectId='p-room-seed',parent='NEW-PARENT';
+ const work:any={...main,id:parent,workCategoryId:parent,title:'Trần thạch cao',floorId:'F1'};
+ function RoomTest(){
+  const [open,setOpen]=React.useState(true);
+  const fail=new URL(location.href).searchParams.has('fail');
+  return <><button data-test-open onClick={()=>{delete document.body.dataset.saved;setOpen(true)}}>Mở căn mới</button>
+   <button data-test-read onClick={async()=>{document.body.dataset.catalog=JSON.stringify(await readProjectChildCatalog(projectId,'owner',parent))}}>Đọc danh mục</button>
+   <RoomHighlightModal isOpen={open} onClose={()=>setOpen(false)} floorId="F1" floorName="Tầng 1" roomItem={null} initialRect={{x:10,y:10,width:20,height:20}} catalogProjectId={projectId} workVolumes={[work]} onSaveRoom={async room=>{
+    if(fail)throw Error('Fixture save rejected');
+    const id=room.id||'fixture-room-'+crypto.randomUUID();
+    const data=JSON.parse(JSON.stringify({...room,id,updatedAt:Date.now(),revision:1}));
+    await setDoc(doc(db,'projects',projectId,'rooms',id),data);
+    document.body.dataset.saved=JSON.stringify(data);
+   }} />
+  </>;
+ }
+ createRoot(document.getElementById('root')!).render(<RoomTest/>);
+} else {
+ const room:any={id:'legacy-room',roomName:'P.101',floorId:'F1',floorName:'Tầng 1',workCategory:main.title,workCategoryId:'PARENT',workVolume:10,volumeUnit:'m²',categoryVolumes:{[main.title]:10},x:10,y:10,width:20,height:20,updatedAt:1,subItems:[{id:'legacy-stage',name:'Giá cũ mẫu',category:main.title,workCategoryId:'PARENT',workVolume:10,volumeUnit:'m²',status:'Đang làm',inspectionStatus:'Chưa nghiệm thu'}]};
+ createRoot(document.getElementById('root')!).render(<WorkVolumeTab isActive workVolumes={[main] as any} floorPlans={[]} roomProgressList={[room]} structureConfig={{enabled:false,label:'Khu',groups:[],defaultGroupId:''}} currentProjectId="p-catalog" userRole={viewer?'VIEWER':'ADMIN'} catalogAdminEnabled={!viewer} onAddWorkVolume={noop} onUpdateActualVolume={noop} onDeleteWorkVolume={noop}/>);
+}

@@ -1,6 +1,6 @@
 export type TransactionType = 'in' | 'out';
 export type InventoryItemKind = 'material' | 'equipment';
-export type InventoryIssuePurpose = 'project-work' | 'external-project' | 'other';
+export type InventoryIssuePurpose = 'project-work' | 'external-project' | 'project-transfer' | 'other';
 export type NumericInputExpressions = Record<string, string>;
 
 /** Canonical Firestore lifecycle fields for Firebase-only records.
@@ -35,6 +35,8 @@ export interface InventoryItem {
   sourceType?: 'room-auto' | 'manual' | string;
   /** OUT purpose. Legacy rows may omit it; scoped legacy OUT is treated as project work. */
   issuePurpose?: InventoryIssuePurpose;
+  /** Read legacy transfer OUT provenance only; does not enable new transfer workflow. */
+  warehouseTransferId?: string;
   /** Optional project hierarchy scope. All fields are independently optional. */
   sourceStructureGroupId?: string;
   sourceRoomId?: string;
@@ -245,6 +247,8 @@ export interface GoogleAuthStatus {
 }
 
 export interface MaterialNorm {
+  /** Optional scope: parent category ID -> selected catalog child IDs. */
+  workCategoryChildCatalogIdsById?: Record<string,string[]>;
   id: string;
   materialId?: string;
   category: string; // Chủng loại vật tư (Tấm thạch cao, Khung xương, Phụ kiện, Sơn bả...)
@@ -283,6 +287,8 @@ export interface Point2D {
 }
 
 export interface RoomSubItem {
+  /** Explicit project child catalog ID. Local stage ID stays independent. */
+  childCatalogId?: string;
   id: string;
   name: string; // Tên công đoạn / hạng mục con (VD: Thi công khung, Thi công tấm mặt 1, Thi công tấm mặt 2...)
   category?: string; // Hạng mục thi công tổng (VD: Trần Thạch Cao Khung Chìm Tấm Tiêu Chuẩn)

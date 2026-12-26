@@ -1,3 +1,4 @@
+import {materialCategoryMatches,materialCategoryValue,materialCategoryLabel,normalizeMaterialCategoryValue} from '../utils/materialCategoryOption';
 import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import { collectMaterialNormUpserts } from '../utils/materialNormImportDelta';
 import { ExpressionDisplayInput } from './ExpressionDisplayInput';
@@ -22,7 +23,8 @@ import {
   FileSpreadsheet,
   Sparkles,
   ArrowUpDown,
-  Calculator
+  Calculator,
+  ChevronDown
 } from 'lucide-react';
 import { MaterialNorm, InventoryItem, WorkVolume } from '../types';
 import { confirmAsync } from '../utils/confirmAsync';
@@ -32,7 +34,7 @@ import { getResolvedNormWorkCategories } from '../utils/projectReconciliation';
 import { normalizeUnit, unitKey, areSameUnit } from '../utils/unitUtils';
 import { createEntityId } from '../utils/idUtils';
 import { calculateStockSummary, getMaterialIdentityKey, resolveNormMaterialId } from '../utils/inventoryUtils';
-import { assertSafeExcelImportFile, parseExcelNumberRecord, parseExcelStringArray, parseExcelStringRecord, readExcelFormulaByHeaders, sameStringSet } from '../utils/excelImportUtils';
+import { assertSafeExcelImportFile, parseExcelChildAllocation, validateExcelChildAllocation, parseExcelNumberRecord, parseExcelStringArray, parseExcelStringRecord, readExcelFormulaByHeaders, sameStringSet } from '../utils/excelImportUtils';
 import { UserRole, canManageMaterialNorms, canImportData } from '../utils/securityUtils';
 
 import { QuickSortBar } from './QuickSortBar';
@@ -43,6 +45,9 @@ import { MoveOrderControls } from './MoveOrderControls';
 import { EquipmentCatalogPanel } from './EquipmentCatalogPanel';
 import { CatalogTemplatePickerModal } from './CatalogTemplatePickerModal';
 import { AddSourceMenu } from './AddSourceMenu';
+import { getProjectChildDisplayUid, observeProjectChildDisplay, readProjectChildCatalogList } from '../lib/projectChildCatalogStore';
+import type { ProjectChildCatalogItem } from '../utils/projectChildCatalog';
+import { materialChildSelection, toggleMaterialChildSelection, pruneMaterialChildSelection, type MaterialChildSelectionMap } from '../utils/materialChildSelection';
 
 interface MaterialNormModalProps {
   isOpen: boolean;
@@ -145,7 +150,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
     if (activeWorkVolumes.length > 0) {
       activeWorkVolumes.forEach((v) => {
         if (v.title && v.title.trim()) {
-          list.add(v.title.trim());
+          list.add(materialCategoryValue(v));
         }
       });
     }
@@ -379,6 +384,11 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
           const sheet = workbook.Sheets[normSheetName];
           const jsonData = XLSX.utils.sheet_to_json<any>(sheet);
           
+          const importedChildMaps=jsonData.map(row=>parseExcelChildAllocation(row['__workCategoryChildCatalogIdsById'] ?? row['workCategoryChildCatalogIdsById']));
+          const requiresChildCatalog=importedChildMaps.some(map=>map&&Object.values(map).some(ids=>ids.length>0));
+          const childUid=requiresChildCatalog?getProjectChildDisplayUid(currentProjectId):'';
+          if(requiresChildCatalog&&(!childUid||!currentProjectId))throw Error('Cần đăng nhập và đồng bộ danh mục hạng mục con trước khi nhập.');
+          const importedChildCatalog=requiresChildCatalog?await readProjectChildCatalogList(currentProjectId!,childUid):[];
           jsonData.forEach((row, rIdx) => {
             const materialNameRaw = row['Tên Vật Tư'] || row['materialName'] || row['Vật tư'] || row['Vat tu'];
             if (!materialNameRaw) return;
@@ -393,8 +403,9 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
             const workCategoryRaw = row['Tên Hạng Mục Thi Công'] || row['Hạng Mục Thi Công'] || row['Hạng mục thi công'] || row['Tên Hạng Mục'] || row['workCategory'];
             const workCategoryStr = workCategoryRaw ? String(workCategoryRaw).trim() : undefined;
             const unitStr = String(row['Đơn Vị Tính'] || row['unit'] || 'Tấm').trim();
-            const quotaQuantityNum = parseExcelNumber(row['Hao phí định mức'] || row['quotaQuantity'] || 0);
-            const unitNormPerM2Num = parseExcelNumber(row['Định Mức / m2'] || row['Định Mức Hao Phí / m2'] || row['Định Mức Tiêu Hao (1m2)'] || row['unitNormPerM2'] || 0);
+            const quotaQuantityNum = parseExcelNumber(row['Hao phí định mức'] ?? row['Số Lượng Định Mức'] ?? row['quotaQuantity'] ?? 0);
+            const unitNormRaw = row['Định Mức / m2'] ?? row['Định Mức Hao Phí / m2'] ?? row['Định Mức Tiêu Hao (1m2)'] ?? row['unitNormPerM2'];
+            const unitNormPerM2Num = unitNormRaw===undefined||unitNormRaw===null||unitNormRaw===''?undefined:parseExcelNumber(unitNormRaw);
             const notesStr = String(row['Ghi Chú'] || row['notes'] || '').trim();
 
             const rawWorkCategoryId = row['__workCategoryId'] || row['workCategoryId'];
@@ -428,6 +439,9 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
             const finalWorkCategoryId = rawWorkCategoryId
               ? String(rawWorkCategoryId).trim()
               : (finalWorkCategoryIds?.[0] || existingNorm?.workCategoryId);
+            const importedChildMap=importedChildMaps[rIdx];
+            validateExcelChildAllocation(importedChildMap,[...(finalWorkCategoryIds||[]),...(finalWorkCategoryId?[finalWorkCategoryId]:[])],workVolumes||[],importedChildCatalog);
+
 
             const nextInputExpressions = { ...(importedInputExpressions || existingNorm?.inputExpressions || {}) };
             delete nextInputExpressions.unitNormPerM2;
@@ -443,10 +457,11 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
               workCategories: importedWorkCategories || existingNorm?.workCategories,
               workCategoryIds: finalWorkCategoryIds,
               workCategoryNormsById: importedWorkCategoryNormsById || existingNorm?.workCategoryNormsById,
+              ...(importedChildMap!==undefined?{workCategoryChildCatalogIdsById:importedChildMap}:{}),
               materialName: materialNameStr,
               unit: normalizedImportedUnit,
               quotaQuantity: quotaQuantityNum,
-              unitNormPerM2: generalNormFormulaValue !== null ? generalNormFormulaValue : (unitNormPerM2Num || undefined),
+              unitNormPerM2: generalNormFormulaValue !== null ? generalNormFormulaValue : unitNormPerM2Num,
               inputExpressions: Object.keys(nextInputExpressions).length ? nextInputExpressions : undefined,
               normBasisUnit: normalizeUnit(row['ĐVT Khối Lượng Nguồn'] || row['Đơn Vị Khối Lượng Nguồn'] || row['normBasisUnit'] || '') || existingNorm?.normBasisUnit,
               notes: notesStr || undefined
@@ -608,12 +623,47 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
   };
 
   const [workCategories, setWorkCategories] = useState<string[]>([]);
+  const [childSelection,setChildSelection]=useState<MaterialChildSelectionMap>({});
+  const [expandedChildParents,setExpandedChildParents]=useState<Set<string>>(()=>new Set());
+  const catalogUid=getProjectChildDisplayUid(currentProjectId);
+  const catalogScope=currentProjectId&&catalogUid?currentProjectId+'|'+catalogUid:'';
+  const [childDisplay,setChildDisplay]=useState<{scope:string;rows:ProjectChildCatalogItem[];source:'server'|'offline'}>();
+  React.useEffect(()=>{
+    setChildDisplay(undefined);
+    if(!isOpen||!hasManageAccess||!currentProjectId||!catalogUid)return;
+    let active=true;let unsubscribe:(()=>void)|undefined;
+    try{unsubscribe=observeProjectChildDisplay(currentProjectId,catalogUid,(rows,source)=>{if(active)setChildDisplay({scope:catalogScope,rows,source});},()=>{if(active)setChildDisplay(undefined);});}
+    catch{setChildDisplay(undefined);}
+    return ()=>{active=false;unsubscribe?.();};
+  },[isOpen,hasManageAccess,currentProjectId,catalogUid,catalogScope]);
+  const catalogRows=childDisplay?.scope===catalogScope?childDisplay.rows:[];
+  const canEditChildren=hasManageAccess&&childDisplay?.scope===catalogScope&&childDisplay.source==='server';
+  const parentIdsFor=(name:string):string[]=>Array.from(new Set<string>(materialCategoryMatches(name,activeWorkVolumes).map(w=>String(w.workCategoryId||w.id||'')).filter(Boolean)));
+  const toggleParent=(name:string,checked:boolean)=>{
+    if(!canEditChildren&&parentIdsFor(name).some(id=>Object.prototype.hasOwnProperty.call(childSelection,id))){
+      alert('Danh mục hạng mục con chưa đồng bộ. Không thể thay đổi lựa chọn đã lưu.');return;
+    }
+    setWorkCategories(prev=>checked?Array.from(new Set([...prev,name])):prev.filter(x=>x!==name));
+    // Re-selecting a parent always starts with all available children.
+    setChildSelection(prev=>{const next={...prev};parentIdsFor(name).forEach(id=>delete next[id]);return next;});
+    setMaterialDraftDirty(true);
+  };
+  const toggleChild=(name:string,parentId:string,id:string,available:readonly string[],checked:boolean)=>{
+    if(!canEditChildren)return;
+    if(!workCategories.includes(name)){
+      if(!checked)return;
+      setWorkCategories(prev=>Array.from(new Set([...prev,name])));
+      setChildSelection(prev=>{const next={...prev};if(available.length===1)delete next[parentId];else next[parentId]=[id];return next;});
+    }else setChildSelection(prev=>toggleMaterialChildSelection(prev,parentId,id,available,checked));
+    setMaterialDraftDirty(true);
+  };
+
 
   const selectedWorkCategoryUnits = React.useMemo(() => {
     const result: Record<string, string> = {};
     workCategories.forEach((cat) => {
       const units = Array.from(new Set(activeWorkVolumes
-        .filter((v) => v.title === cat && (v.planned || 0) > 0)
+        .filter((v) => materialCategoryValue(v) === cat && (v.planned || 0) > 0)
         .map((v) => normalizeUnit(v.unit) || v.unit)
         .filter(Boolean)));
       result[cat] = units.length === 1 ? String(units[0]) : (units.length > 1 ? 'Nhiều ĐVT' : 'm²');
@@ -628,7 +678,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
 
   const selectedWorkCategoriesVolumeByUnit = React.useMemo(() => {
     const byUnit: Record<string, { unit: string; value: number }> = {};
-    activeWorkVolumes.filter((v) => workCategories.includes(v.title)).forEach((v) => {
+    activeWorkVolumes.filter((v) => workCategories.includes(materialCategoryValue(v))).forEach((v) => {
       const unit = normalizeUnit(v.unit) || v.unit || 'Đơn vị';
       const key = unitKey(unit) || 'đơn vị';
       if (!byUnit[key]) byUnit[key] = { unit, value: 0 };
@@ -649,7 +699,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
     
     workCategories.forEach(cat => {
       const catVolume = activeWorkVolumes
-        .filter(v => v.title === cat)
+        .filter(v => materialCategoryValue(v) === cat)
         .reduce((sum, v) => sum + (v.planned || 0), 0);
       
       if (catVolume > 0) {
@@ -657,7 +707,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
         if (workCategoryNorms && workCategoryNorms[cat] !== undefined) {
           factor = workCategoryNorms[cat];
           hasNorms = true;
-        } else if (!hasMixedBasisUnits && unitNormPerM2 && Number(unitNormPerM2) > 0) {
+        } else if (!hasMixedBasisUnits && unitNormPerM2 !== '' && Number(unitNormPerM2) >= 0) {
           factor = Number(unitNormPerM2);
           hasNorms = true;
         }
@@ -665,7 +715,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
       }
     });
     
-    if (hasNorms && totalQuota > 0) {
+    if (hasNorms) {
       return Math.round(totalQuota * 100) / 100;
     }
     return null;
@@ -675,6 +725,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
     setCategory(COMMON_CATEGORIES[0]);
     setCustomCategory('');
     setWorkCategories([workCategoriesList[0] || WORK_CATEGORIES_LIST[0]]);
+    setChildSelection({});setExpandedChildParents(new Set());
     setMaterialName('');
     setUnit(COMMON_UNITS[0]);
     setCustomUnit('');
@@ -691,6 +742,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
 
   const handleOpenEdit = async (norm: MaterialNorm) => {
     setEditingId(norm.id);
+    setChildSelection(norm.workCategoryChildCatalogIdsById||{});setExpandedChildParents(new Set());
     if (materialCategoryOptions.includes(norm.category)) {
       setCategory(norm.category);
       setCustomCategory('');
@@ -699,25 +751,28 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
       setCustomCategory(norm.category);
     }
 
-    if (norm.workCategoryIds && norm.workCategoryIds.length > 0 && activeWorkVolumes.length > 0) {
+    const explicitIds=Array.from(new Set([...(norm.workCategoryIds||[]),...(norm.workCategoryId?[norm.workCategoryId]:[])]));
+    if (explicitIds.length > 0 && activeWorkVolumes.length > 0) {
       const resolvedFromIds: string[] = [];
-      norm.workCategoryIds.forEach(id => {
+      explicitIds.forEach(id => {
         const foundVol = activeWorkVolumes.find(v => v.id === id || v.workCategoryId === id);
         if (foundVol && foundVol.title) {
-          resolvedFromIds.push(foundVol.title);
+          resolvedFromIds.push(materialCategoryValue(foundVol));
+        } else {
+          resolvedFromIds.push(id);
         }
       });
       if (resolvedFromIds.length > 0) {
         setWorkCategories(Array.from(new Set(resolvedFromIds)));
       } else if (norm.workCategories && norm.workCategories.length > 0) {
-        setWorkCategories(norm.workCategories);
+        setWorkCategories(norm.workCategories.map(name=>normalizeMaterialCategoryValue(name,activeWorkVolumes)));
       } else {
         setWorkCategories([workCategoriesList[0] || WORK_CATEGORIES_LIST[0]]);
       }
     } else if (norm.workCategories && norm.workCategories.length > 0) {
-      setWorkCategories(norm.workCategories);
+      setWorkCategories(norm.workCategories.map(name=>normalizeMaterialCategoryValue(name,activeWorkVolumes)));
     } else if (norm.workCategory) {
-      setWorkCategories([norm.workCategory]);
+      setWorkCategories([normalizeMaterialCategoryValue(norm.workCategory,activeWorkVolumes)]);
     } else {
       setWorkCategories([workCategoriesList[0] || WORK_CATEGORIES_LIST[0]]);
     }
@@ -733,26 +788,29 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
 
     setQuotaQuantity(norm.quotaQuantity);
     setQuotaQuantityStr(norm.quotaQuantity.toString());
-    setUnitNormPerM2(norm.unitNormPerM2 || '');
+    setUnitNormPerM2(norm.unitNormPerM2 ?? '');
     setUnitNormPerM2Str(norm.inputExpressions?.unitNormPerM2 || (norm.unitNormPerM2 !== undefined ? norm.unitNormPerM2.toString() : ''));
-    setWorkCategoryNorms(norm.workCategoryNorms || {});
+    const initialNorms: Record<string, number> = {};
     const initialNormsStr: Record<string, string> = {};
     if (norm.workCategoryNorms) {
       Object.entries(norm.workCategoryNorms).forEach(([cat, val]) => {
-        const matched = activeWorkVolumes.find((work) => work.title === cat || work.id === cat || work.workCategoryId === cat);
+        const matched = materialCategoryMatches(cat,activeWorkVolumes)[0];
         const canonicalId = matched?.workCategoryId || matched?.id;
-        initialNormsStr[cat] = (canonicalId && norm.inputExpressions?.[`workCategoryNorm:${canonicalId}`]) || val.toString();
+        const label=normalizeMaterialCategoryValue(cat,activeWorkVolumes);
+        initialNorms[label]=val;
+        initialNormsStr[label] = (canonicalId && norm.inputExpressions?.[`workCategoryNorm:${canonicalId}`]) || val.toString();
       });
     }
-    if (norm.workCategories) {
-      norm.workCategories.forEach((cat) => {
-        if (initialNormsStr[cat] !== undefined) return;
-        const matched = activeWorkVolumes.find((work) => work.title === cat || work.id === cat || work.workCategoryId === cat);
-        const canonicalId = matched?.workCategoryId || matched?.id;
-        const value = canonicalId ? norm.workCategoryNormsById?.[canonicalId] : undefined;
-        if (value !== undefined) initialNormsStr[cat] = (canonicalId && norm.inputExpressions?.[`workCategoryNorm:${canonicalId}`]) || String(value);
-      });
-    }
+    // Canonical ID values take priority over legacy display-name aliases.
+    activeWorkVolumes.forEach((work) => {
+      const canonicalId = work.workCategoryId || work.id;
+      const value = norm.workCategoryNormsById?.[canonicalId] ?? norm.workCategoryNormsById?.[work.id];
+      if (value === undefined) return;
+      const label=materialCategoryValue(work);
+      initialNorms[label] = value;
+      initialNormsStr[label] = norm.inputExpressions?.[`workCategoryNorm:${canonicalId}`] || String(value);
+    });
+    setWorkCategoryNorms(initialNorms);
     setWorkCategoryNormsStr(initialNormsStr);
     setNotes(norm.notes || '');
     setMode('edit');
@@ -910,9 +968,17 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
     }
 
 
-    const generalNormValue = unitNormPerM2 === '' ? 0 : Number(unitNormPerM2);
+    // Submit from current input text, not a previous React numeric state.
+    const submittedCategoryNorms: Record<string, number> = {};
+    workCategories.forEach((cat) => {
+      const raw = String(workCategoryNormsStr[cat] || '').trim();
+      const parsed = raw ? parseInteractiveNumericInput(raw) : null;
+      if (parsed !== null) submittedCategoryNorms[cat] = parsed;
+    });
+    const submittedGeneralNorm = unitNormPerM2Str.trim() ? parseInteractiveNumericInput(unitNormPerM2Str) : null;
+    const generalNormValue = submittedGeneralNorm ?? 0;
     if (hasMixedBasisUnits && generalNormValue > 0) {
-      const categoriesWithoutOverride = workCategories.filter((cat) => !(workCategoryNorms[cat] > 0));
+      const categoriesWithoutOverride = workCategories.filter((cat) => submittedCategoryNorms[cat] === undefined || submittedCategoryNorms[cat] < 0);
       if (categoriesWithoutOverride.length > 0) {
         alert(
           'Các hạng mục đang dùng nhiều đơn vị khối lượng nguồn khác nhau.\n\n' +
@@ -923,21 +989,41 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
       }
     }
 
+    if(activeWorkVolumes.length && workCategories.some(cat=>materialCategoryMatches(cat,activeWorkVolumes).length===0)){
+      alert('Hạng mục thi công không còn tồn tại hoặc trùng tên. Vui lòng chọn đúng dòng theo tầng; chưa lưu dữ liệu.');return;
+    }
     // Resolve IDs for work categories
     const selectedWorkCategoryIds: string[] = [];
     const normCategoryNormsById: Record<string, number> = {};
 
     workCategories.forEach(catName => {
-      const matches = activeWorkVolumes.filter(v => v.title === catName || v.id === catName || v.workCategoryId === catName);
+      const matches = materialCategoryMatches(catName,activeWorkVolumes);
       matches.forEach((matched) => {
         const canonicalCategoryId = matched.workCategoryId || matched.id;
         if (!canonicalCategoryId) return;
         if (!selectedWorkCategoryIds.includes(canonicalCategoryId)) selectedWorkCategoryIds.push(canonicalCategoryId);
-        if (workCategoryNorms[catName] !== undefined) normCategoryNormsById[canonicalCategoryId] = workCategoryNorms[catName];
+        if (submittedCategoryNorms[catName] !== undefined) normCategoryNormsById[canonicalCategoryId] = submittedCategoryNorms[catName];
       });
     });
 
     const editingNormForQuota = mode === 'edit' && editingId ? materialNorms.find((item) => item.id === editingId) : undefined;
+    let savedChildSelection:MaterialChildSelectionMap;
+    try {savedChildSelection=pruneMaterialChildSelection(childSelection,selectedWorkCategoryIds);}
+    catch {alert('Dữ liệu phân bổ hạng mục con không hợp lệ. Chưa lưu thay đổi.');return;}
+    const previousChildSelection=editingNormForQuota?.workCategoryChildCatalogIdsById||{};
+    const orphanKeys=Object.keys(previousChildSelection).filter(id=>!activeWorkVolumes.some(w=>(w.workCategoryId||w.id)===id));
+    if(orphanKeys.length&&!(await confirmAsync('Định mức còn ID phân bổ hạng mục con không tồn tại trong danh mục. Xác nhận bỏ các liên kết cũ này? Nếu chưa đối chiếu, hãy Hủy.')))return;
+    if(!canEditChildren&&Object.keys(previousChildSelection).some(id=>JSON.stringify(previousChildSelection[id])!==JSON.stringify(savedChildSelection[id]))){
+      alert('Danh mục hạng mục con chưa đồng bộ. Chưa lưu thay đổi phân bổ.');return;
+    }
+    for(const [parentId,ids] of Object.entries(savedChildSelection)){
+      if(JSON.stringify(ids)===JSON.stringify(previousChildSelection[parentId]))continue;
+      const selection=materialChildSelection(savedChildSelection,parentId);
+      if(selection.mode==='invalid'||!canEditChildren||ids.some(id=>!catalogRows.some(child=>child.id===id&&child.parentId===parentId&&!child.archived))){
+        alert('Danh mục hạng mục con chưa đồng bộ hoặc mục chọn không còn hợp lệ. Vui lòng mở lại định mức và kiểm tra lựa chọn.');
+        return;
+      }
+    }
     const derivedQuotaQuantity = computedAutoQuota !== null
       ? computedAutoQuota
       : Math.max(0, Number(editingNormForQuota?.quotaQuantity || 0));
@@ -951,23 +1037,26 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
     workCategories.forEach((catName) => {
       const raw = String(workCategoryNormsStr[catName] || '').trim();
       if (!hasMathExpression(raw) || parseInteractiveNumericInput(raw) === null) return;
-      const matched = activeWorkVolumes.find((work) => work.title === catName || work.id === catName || work.workCategoryId === catName);
+      const matched = materialCategoryMatches(catName,activeWorkVolumes)[0];
       const canonicalId = matched?.workCategoryId || matched?.id;
       if (canonicalId) inputExpressions[`workCategoryNorm:${canonicalId}`] = raw;
     });
 
+    const actualNames=workCategories.map(label=>materialCategoryMatches(label,activeWorkVolumes)[0]?.title||label);
+    const legacyNorms=Object.fromEntries(workCategories.filter(label=>submittedCategoryNorms[label]!==undefined&&(!activeWorkVolumes.length||materialCategoryMatches(materialCategoryMatches(label,activeWorkVolumes)[0]?.title||label,activeWorkVolumes).length>0)).map(label=>[materialCategoryMatches(label,activeWorkVolumes)[0]?.title||label,submittedCategoryNorms[label]]));
     const normData: Omit<MaterialNorm, 'id'> = {
       category: finalCategory,
       workCategoryId: selectedWorkCategoryIds[0] || '',
       workCategoryIds: selectedWorkCategoryIds,
-      workCategory: workCategories[0] || '',
-      workCategories: workCategories,
-      workCategoryNorms: workCategoryNorms,
+      workCategory: actualNames[0] || '',
+      workCategories: actualNames,
+      workCategoryNorms: legacyNorms,
       workCategoryNormsById: normCategoryNormsById,
+      workCategoryChildCatalogIdsById: savedChildSelection,
       materialName: materialName.trim(),
       unit: finalUnit,
       quotaQuantity: derivedQuotaQuantity,
-      unitNormPerM2: unitNormPerM2 ? Number(unitNormPerM2) : undefined,
+      unitNormPerM2: submittedGeneralNorm ?? undefined,
       inputExpressions: Object.keys(inputExpressions).length ? inputExpressions : undefined,
       normBasisUnit: !hasMixedBasisUnits && selectedBasisUnits.length === 1
         ? (Object.values(selectedWorkCategoryUnits).find((u): u is string => typeof u === 'string' && Boolean(u) && u !== 'Nhiều ĐVT') || undefined)
@@ -985,6 +1074,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
         setUnitNormPerM2Str('');
         setWorkCategoryNorms({});
         setWorkCategoryNormsStr({});
+        setChildSelection({});setExpandedChildParents(new Set());
         setNotes('');
         setEditingId(null);
         setMode('add');
@@ -1386,26 +1476,44 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
               </label>
               
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2 max-h-48 overflow-y-auto">
-                {workCategoriesList.map((wCat) => {
-                  const isChecked = workCategories.includes(wCat);
+                {Array.from(new Set([...workCategoriesList,...workCategories])).map((wCat) => {
+                  const isChecked=workCategories.includes(wCat);
+                  const parentIds=parentIdsFor(wCat);
+                  const parentLabel=materialCategoryLabel(wCat,activeWorkVolumes);
+                  const parentId=parentIds.length===1?parentIds[0]:'';
+                  const children=parentId?catalogRows.filter(row=>row.parentId===parentId&&!row.archived).slice().sort((a,b)=>a.name.localeCompare(b.name,'vi',{numeric:true})): [];
+                  const available=children.map(row=>row.id);
+                  const choice=materialChildSelection(childSelection,parentId);
+                  const expanded=expandedChildParents.has(wCat);
+                  const stale=choice.mode==='invalid'||(choice.mode==='subset'&&choice.ids.some(id=>!available.includes(id)));
+                  const hasDisclosure=children.length>0||stale;
                   return (
-                    <label key={wCat} className="flex items-start gap-2.5 p-1.5 hover:bg-white rounded-lg transition-colors cursor-pointer text-xs font-semibold text-slate-700">
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setWorkCategories(prev => [...prev, wCat]);
-                          } else {
-                            setWorkCategories(prev => prev.filter(item => item !== wCat));
-                          }
-                        }}
-                        className="mt-0.5 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300 w-4 h-4"
-                      />
-                      <span>{wCat}</span>
-                    </label>
+                    <div key={wCat} data-hnl-material-child-parent={parentId||undefined} className="rounded-lg">
+                      <div className="flex items-start gap-1 p-1.5 hover:bg-white rounded-lg">
+                        {hasDisclosure?<button type="button" aria-label={`${expanded?'Thu gọn':'Mở'} hạng mục con ${parentLabel}`} aria-expanded={expanded} onClick={()=>setExpandedChildParents(prev=>{const next=new Set(prev);if(next.has(wCat))next.delete(wCat);else next.add(wCat);return next;})} className="mt-0.5 shrink-0 p-0.5 rounded text-slate-500">
+                          <ChevronDown data-open={expanded} className="hnl-disclosure-chevron h-4 w-4" aria-hidden="true" />
+                        </button>:<span className="w-5 shrink-0" aria-hidden="true"/>}
+                        <label className="flex min-w-0 flex-1 items-start gap-2.5 cursor-pointer text-xs font-semibold text-slate-700">
+                          <input type="checkbox" checked={isChecked} onChange={e=>toggleParent(wCat,e.target.checked)} className="mt-0.5 shrink-0 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300 w-4 h-4"/>
+                          <span className="min-w-0 break-words">{parentLabel}</span>
+                        </label>
+                      </div>
+                      {isChecked&&parentIds.length===0&&activeWorkVolumes.length>0&&<p className="ml-7 text-[10px] text-amber-700">Liên kết cũ chưa xác định. Bỏ chọn và chọn lại đúng hạng mục.</p>}
+                      {isChecked&&parentIds.length>1&&<p className="ml-7 text-[10px] text-amber-700">Tên hạng mục chính trùng, chưa thể chọn mục con theo ID.</p>}
+                      {expanded&&hasDisclosure&&<div data-hnl-material-child-list={parentId} className="ml-7 pl-2 border-l border-slate-200 space-y-0.5">
+                        {children.map(child=>{
+                          const checked=isChecked&&(choice.mode==='all'||choice.mode==='subset'&&choice.ids.includes(child.id));
+                          return <label key={child.id} className="flex items-start gap-2.5 p-1.5 hover:bg-white rounded-lg text-xs font-normal text-slate-700 cursor-pointer">
+                            <input type="checkbox" data-hnl-material-child-id={child.id} checked={checked} disabled={!canEditChildren} onChange={e=>toggleChild(wCat,parentId,child.id,available,e.target.checked)} className="mt-0.5 shrink-0 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300 w-4 h-4"/>
+                            <span className="min-w-0 break-words">{child.name}</span>
+                          </label>;
+                        })}
+                        {isChecked&&stale&&<div className="text-[10px] text-amber-700 px-1.5 py-1">Có lựa chọn hạng mục con chưa xác định. {canEditChildren&&<button type="button" className="underline font-bold" onClick={()=>{setChildSelection(prev=>{const next={...prev};delete next[parentId];return next;});setMaterialDraftDirty(true);}}>Tích hết</button>}</div>}
+                      </div>}
+                    </div>
                   );
                 })}
+                {!canEditChildren&&catalogScope&&<p className="text-[10px] text-slate-500 px-1.5">Khi danh mục con đồng bộ xong mới cho thay đổi lựa chọn.</p>}
               </div>
               {workCategories.length === 0 && (
                 <p className="text-[10px] text-rose-500 font-bold mt-1">⚠️ Vui lòng chọn ít nhất 1 hạng mục thi công liên kết.</p>
@@ -1523,7 +1631,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
                   {workCategories.map(cat => {
                     return (
                       <div key={cat} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 bg-white border border-slate-100 rounded-lg p-2">
-                        <span className="text-[11px] font-bold text-slate-700 whitespace-normal break-words sm:max-w-[180px]">{cat}<span className="ml-1 text-[9px] text-slate-400">/{selectedWorkCategoryUnits[cat] || "m²"}</span></span>
+                        <span className="text-[11px] font-bold text-slate-700 whitespace-normal break-words sm:max-w-[180px]">{materialCategoryLabel(cat,activeWorkVolumes)}<span className="ml-1 text-[9px] text-slate-400">/{selectedWorkCategoryUnits[cat] || "m²"}</span></span>
                         <div className="flex items-center gap-1 shrink-0 justify-end">
                           <input
                             type="text"
@@ -1697,6 +1805,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
               const id = createEntityId('norm-template');
               merged.push({
                 ...source,
+                workCategoryChildCatalogIdsById: {},
                 id,
                 materialId: resolveNormMaterialId({ id, materialName: source.materialName, unit: normalizedUnit }),
                 unit: normalizedUnit,

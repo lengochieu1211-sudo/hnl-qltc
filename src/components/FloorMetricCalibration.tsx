@@ -1,3 +1,6 @@
+import {planRoomQuantityAdjustment,type QuantityAdjustmentInput} from '../utils/roomQuantityAdjustment';
+import {QuantityChangeRows} from './QuantityAdjustmentDialog';
+import type {ProjectChildCatalogItem} from '../utils/projectChildCatalog';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { FloorPlan, FloorMetricCalibration as FloorMetricCalibrationData, Point2D, RoomProgressItem, WorkVolume } from '../types';
@@ -17,6 +20,8 @@ interface Props {
   rooms: RoomProgressItem[];
   workVolumes: WorkVolume[];
   canSave: boolean;
+  onReviewSave?: (request:QuantityAdjustmentInput&{token:string})=>Promise<void>;
+  childDisplayCatalog?:readonly ProjectChildCatalogItem[];
   onSave: (floorId: string, calibration: FloorMetricCalibrationData, expectedToken: string) => Promise<void>;
   onActiveChange?: (active: boolean) => void;
   /** Acknowledge a one-shot toolbar request before another tool can remount us. */
@@ -34,7 +39,7 @@ const floorPoint = (point: Point2D) => ({ x: Math.min(100,Math.max(0,point.x)), 
  * Saving this candidate only updates calibration metadata; existing quantities are untouched.
  */
 export const FloorMetricCalibration: React.FC<Props> = ({
-  floor, imageContainer, rotation, zoomScale, isFullscreen=false, launch, rooms, workVolumes, canSave, onSave, onActiveChange, onLaunchHandled,
+  floor, imageContainer, rotation, zoomScale, isFullscreen=false, launch, rooms, workVolumes, canSave, onSave,onReviewSave,childDisplayCatalog, onActiveChange, onLaunchHandled,
   objectSnapEnabled, objectSnapMidpoints, cadGridSnap, cadOrtho, cadPolar,
 }) => {
   const [active, setActive] = useState(false);
@@ -59,8 +64,14 @@ export const FloorMetricCalibration: React.FC<Props> = ({
   const draft = imageReady && draftSource === sourceRevision && points.length === 2
     ? createFloorMetricCalibration(floor, dimensions, points[0], points[1], actualDistance)
     : null;
-  const preview=React.useMemo(()=>draft?previewFloorCalibrationQuantities(floor,draft,rooms,workVolumes):null,[draft,floor,rooms,workVolumes]);
-  const close = () => { setActive(false); onActiveChange?.(false); setPoints([]); setDraftSource(null); setNotice(''); };
+  const [acceptedIds,setAcceptedIds]=useState<string[]>([]);
+  const review=React.useMemo(()=>{
+    if(!draft||!onReviewSave)return null;
+    try{return {plan:planRoomQuantityAdjustment({kind:'calibration',floorId:floor.id,calibration:draft,acceptedRoomIds:acceptedIds},floor,rooms,workVolumes)};}
+    catch(error){return {error:error instanceof Error?error.message:String(error)};}
+  },[draft,floor,rooms,workVolumes,onReviewSave,acceptedIds]);
+  const preview=React.useMemo(()=>draft&&!onReviewSave?previewFloorCalibrationQuantities(floor,draft,rooms,workVolumes):null,[draft,floor,rooms,workVolumes,onReviewSave]);
+  const close = () => { setAcceptedIds([]);setActive(false); onActiveChange?.(false); setPoints([]); setDraftSource(null); setNotice(''); };
   useEffect(() => { close(); }, [floor.id]);
   useEffect(() => {
     if (active && (!imageReady || draftSource !== sourceRevision || !canSave)) {
@@ -80,7 +91,7 @@ export const FloorMetricCalibration: React.FC<Props> = ({
     if (!canSave || !imageContainer || !imageReady) {
       setNotice('Chưa có ảnh mặt bằng sẵn sàng để hiệu chuẩn.'); return;
     }
-    setDraftSource(sourceRevision); setPoints([]); setNotice('Chọn 2 điểm chuẩn trên mặt bằng.');
+    setDraftSource(sourceRevision); setAcceptedIds([]);setPoints([]); setNotice('Chọn 2 điểm chuẩn trên mặt bằng.');
     setActive(true); onActiveChange?.(true);
   };
   useEffect(() => {
@@ -103,16 +114,18 @@ export const FloorMetricCalibration: React.FC<Props> = ({
     const guided = candidate?.point || applyCadDrawingGuide(raw, points[0] || null, viewport, {
       gridSnap: cadGridSnap, ortho: cadOrtho, polar: cadPolar,
     });
-    setPoints((prev) => prev.length >= 2 ? [floorPoint(guided)] : [...prev, floorPoint(guided)]);
+    setAcceptedIds([]);setPoints((prev) => prev.length >= 2 ? [floorPoint(guided)] : [...prev, floorPoint(guided)]);
     setNotice('');
   };
   const save = async () => {
     if (savingRef.current) return;
     if (!canSave || !draft || !active || !imageReady || draftSource !== sourceRevision) { setNotice('Đoạn chuẩn hoặc số mét không hợp lệ.'); return; }
-    if (!window.confirm(`Lưu hiệu chuẩn ${actualDistance} m cho tầng “${floor.floorName}”? Không tự sửa khối lượng hoặc nghiệm thu đã lưu.`)) return;
+    if(onReviewSave&&!review?.plan){setNotice(review?.error||'Chưa tính được phạm vi điều chỉnh.');return;}
+    if (!window.confirm(onReviewSave?`Lưu hiệu chuẩn ${actualDistance} m cho tầng “${floor.floorName}” và ${review?.plan?.changes.length||0} khối lượng liên kết đã xem trước? Chỉ điều chỉnh phòng nghiệm thu đã tích; giữ nguyên KL nhập tay.`:`Lưu hiệu chuẩn ${actualDistance} m cho tầng “${floor.floorName}”? Không tự sửa khối lượng hoặc nghiệm thu đã lưu.`)) return;
     savingRef.current = true; setSaving(true);
     try {
-      await onSave(floor.id,draft,floorCalibrationDraftToken(floor));
+      if(onReviewSave&&review?.plan)await onReviewSave({...review.plan.input,token:review.plan.token});
+      else await onSave(floor.id,draft,floorCalibrationDraftToken(floor));
       close();
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Chưa lưu tỷ lệ.'); }
     finally { savingRef.current = false; setSaving(false); }
@@ -146,10 +159,21 @@ export const FloorMetricCalibration: React.FC<Props> = ({
           {points.length < 2 ? <div className="text-[10px] leading-snug" role="note">Chạm 2 điểm chuẩn trên bản vẽ; nhập chiều dài ở bước tiếp theo.</div> : <>
           <label className="block">Chiều dài thực tế (m)
             <input aria-label="Chiều dài hiệu chuẩn mét" type="text" inputMode="decimal" value={distanceInput}
-              onChange={(e)=>setDistanceInput(e.target.value)} className="mt-1 w-full rounded-lg bg-white p-2 text-slate-900" />
+              onChange={(e)=>{setAcceptedIds([]);setDistanceInput(e.target.value)}} className="mt-1 w-full rounded-lg bg-white p-2 text-slate-900" />
           </label>
           {draft && <div className={isFullscreen ? 'text-emerald-200' : 'text-emerald-700'}>Tỷ lệ dự kiến: {draft.metresPerPixel.toLocaleString('vi-VN',{maximumFractionDigits:6})} m/px</div>}
-          <div className="border rounded p-1.5" role="note">Chỉ lưu tỷ lệ. KL liên kết được tính lại khi mở và lưu từng phòng; không tự ghi đè hồ sơ đã chốt.</div>
+          {onReviewSave?<div className="border rounded p-1.5" role="note">Tự tính lại KL liên kết. Phòng đã nghiệm thu chỉ điều chỉnh khi tích chọn và xác nhận; KL nhập tay giữ nguyên.</div>:<div className="border rounded p-1.5" role="note">Chỉ lưu tỷ lệ. KL liên kết được tính lại khi mở và lưu từng phòng; không tự ghi đè hồ sơ đã chốt.</div>}
+          {review?.error&&<p className="text-rose-500">{review.error}</p>}
+          {review?.plan&&<details open className="rounded-lg border p-1.5 bg-white text-slate-800" data-hnl-calibration-formula-preview="true">
+            <summary className="font-bold cursor-pointer">Xem trước KL thay đổi ({review.plan.changes.length})</summary>
+            <div className="max-h-44 overflow-y-auto space-y-2">
+              {review.plan.changes.length?<QuantityChangeRows rows={review.plan.changes} rooms={rooms} childDisplayCatalog={childDisplayCatalog}/>:<p>Không có KL cần đổi.</p>}
+              {[...new Set(review.plan.acceptedCandidates.map(row=>row.roomId))].map(id=><label className="flex items-center gap-2 font-medium" key={id}><input type="checkbox" checked={acceptedIds.includes(id)} disabled={review.plan!.blockedAcceptedRoomIds.includes(id)} onChange={e=>setAcceptedIds(old=>e.target.checked?[...old,id]:old.filter(x=>x!==id))}/>{rooms.find(r=>r.id===id)?.roomName||id} · Đã nghiệm thu</label>)}
+              {review.plan.acceptedCandidates.length>0&&<QuantityChangeRows rows={review.plan.acceptedCandidates} rooms={rooms} childDisplayCatalog={childDisplayCatalog}/>}
+              {review.plan.unresolved.length>0&&<div className="text-amber-700">Không đổi công thức chưa xác định: {review.plan.unresolved.join('; ')}</div>}
+            </div>
+          </details>}
+
           {draft&&preview&&<details data-hnl-calibration-formula-preview="true" className="rounded-lg border p-1.5">
             <summary className="font-bold cursor-pointer">Xem trước KL thay đổi ({preview.changes.length})</summary>
             <div className="max-h-36 overflow-y-auto mt-1 space-y-1">
@@ -160,8 +184,8 @@ export const FloorMetricCalibration: React.FC<Props> = ({
           </details>}
           {notice && <div className={isFullscreen ? 'text-amber-200' : 'text-amber-700'}>{notice}</div>}
           <div className="flex gap-2">
-            <button type="button" disabled={!draft || !canSave || saving} onClick={save} className="bg-emerald-700 text-white disabled:opacity-50 rounded-lg px-2 py-1.5 font-bold">Xác nhận lưu tỷ lệ</button>
-            <button type="button" onClick={()=>setPoints([])} className={`rounded-lg px-2 py-1.5 ${isFullscreen ? 'bg-slate-700 text-slate-100' : 'bg-slate-100 text-slate-700'}`}>Chọn lại</button>
+            <button type="button" disabled={!draft || !canSave || saving || (!!onReviewSave&&!review?.plan)} onClick={save} className="bg-emerald-700 text-white disabled:opacity-50 rounded-lg px-2 py-1.5 font-bold">Xác nhận lưu tỷ lệ</button>
+            <button type="button" onClick={()=>{setAcceptedIds([]);setPoints([])}} className={`rounded-lg px-2 py-1.5 ${isFullscreen ? 'bg-slate-700 text-slate-100' : 'bg-slate-100 text-slate-700'}`}>Chọn lại</button>
           </div>
           </>}
         </div>}

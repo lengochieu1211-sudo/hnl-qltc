@@ -2,7 +2,7 @@ import type { FloorMetricCalibration, FloorPlan, RoomProgressItem, RoomQuantityF
 import { getValidFloorMetricCalibration, floorMetricSourceKey } from './floorMetricCalibration.ts';
 import { measureBasicRoomQuantity, evaluateBasicMeasuredFormula } from './basicRoomMetric.ts';
 import { hasLinkedQuantityVariables } from './roomQuantityFormula.ts';
-import { normalizeUnit, areSameUnit } from './unitUtils.ts';
+import { normalizeUnit, areSameUnit, resolveEffectiveChildUnit } from './unitUtils.ts';
 
 const norm = (s:string) => s.trim().toLocaleLowerCase('vi-VN');
 const own = (o:object,k:string) => Object.prototype.hasOwnProperty.call(o,k);
@@ -16,13 +16,16 @@ export function roomFormulaCategoryKey(cat:string,catalog:WorkVolume[],floorId:s
   return ids.length===1?'id:'+ids[0]:'legacy:'+fallback;
 }
 
+export function roomAcceptanceFreezesAll(room:RoomProgressItem){
+ return room.inspectionStatus==='Đạt nghiệm thu'||((room.frameInspectionStatus==='Đạt nghiệm thu'||room.boardInspectionStatus==='Đạt nghiệm thu')&&!room.subItems?.some(s=>s.inspectionStatus==='Đạt nghiệm thu'));
+}
 /**
  * Calculate opt-in settings in a read-only preview. Never writes to cloud.
  * No side effects, no network, no migration. A manually changed value, ambiguous
  * identity/unit, invalid calibration, locked room, or finalized stage stays intact.
  */
-export function recalculateLinkedRoomQuantities(room:RoomProgressItem,floor:FloorPlan|undefined,catalog:WorkVolume[]):RoomProgressItem {
-  if(!room.quantityFormulaSettings || room.deletedAt || room.positionLocked || room.inspectionStatus==='Đạt nghiệm thu' ||
+export function recalculateLinkedRoomQuantities(room:RoomProgressItem,floor:FloorPlan|undefined,catalog:WorkVolume[], options:{reviewAccepted?:boolean;evaluated?:Set<string>}={}):RoomProgressItem {
+  if(!room.quantityFormulaSettings || room.deletedAt || room.positionLocked || (roomAcceptanceFreezesAll(room)&&!options.reviewAccepted) ||
     !floor || floor.deletedAt || room.floorId!==floor.id) return room;
   const settings=room.quantityFormulaSettings;
   const volumes=room.categoryVolumes||{};
@@ -61,7 +64,7 @@ export function recalculateLinkedRoomQuantities(room:RoomProgressItem,floor:Floo
     const result=evaluateBasicMeasuredFormula(expression,unit,source=>{
       const c=floor.highlightMetricCalibration;
       if(!c||floor.imageOfflineStale)return {valid:false,reason:'Tỷ lệ chưa hợp lệ.'};
-      return measureBasicRoomQuantity(floor,room,{width:c.sourceWidthPx,height:c.sourceHeightPx},source);
+      return measureBasicRoomQuantity(floor,options.reviewAccepted&&room.inspectionStatus==='Đạt nghiệm thu'?{...room,inspectionStatus:'Chưa nghiệm thu'}:room,{width:c.sourceWidthPx,height:c.sourceHeightPx},source);
     },parent);
     return result.valid?result.value:null;
   };
@@ -75,6 +78,7 @@ export function recalculateLinkedRoomQuantities(room:RoomProgressItem,floor:Floo
     if(!setting||setting.categoryKey!==resolved.categoryKey||setting.auto!==true)continue;
     const value=evaluate(setting,volumes[resolved.key],resolved.unit);
     if(value===null){failedMain.add(resolved.categoryKey);continue;}
+    options.evaluated?.add(id);
     if(value===volumes[resolved.key])continue;
     nextVolumes={...nextVolumes,[resolved.key]:value};
     nextSettings={...nextSettings,[id]:{...setting,value}};
@@ -82,7 +86,7 @@ export function recalculateLinkedRoomQuantities(room:RoomProgressItem,floor:Floo
   }
   let subChanged=false;
   const nextSubItems=room.subItems?.map((stage:RoomSubItem)=>{
-    if(stage.inspectionStatus==='Đạt nghiệm thu')return stage;
+    if(stage.inspectionStatus==='Đạt nghiệm thu'&&!options.reviewAccepted)return stage;
     const id='sub:'+stage.id,setting=settings[id];
     if(!setting||setting.auto!==true)return stage;
     const resolved=resolve(stage.category||room.workCategory||'');
@@ -94,9 +98,11 @@ export function recalculateLinkedRoomQuantities(room:RoomProgressItem,floor:Floo
       'id:'+(v.workCategoryId||v.id)===resolved.categoryKey)) return stage;
     if((room.subItems||[]).filter(s=>s.id===stage.id).length!==1)return stage;
     if(failedMain.has(resolved.categoryKey)&&/\bKL\b/i.test(setting.expression))return stage;
-    const unit=normalizeUnit(stage.volumeUnit||resolved.unit);
+    const unit=resolveEffectiveChildUnit(stage.volumeUnit,resolved.unit);
     const value=evaluate(setting,stage.workVolume,unit,nextVolumes[resolved.key],resolved.unit);
-    if(value===null||value===stage.workVolume)return stage;
+    if(value===null)return stage;
+    options.evaluated?.add(id);
+    if(value===stage.workVolume)return stage;
     subChanged=true;
     nextSettings={...nextSettings,[id]:{...setting,value}};
     return {...stage,workVolume:value};

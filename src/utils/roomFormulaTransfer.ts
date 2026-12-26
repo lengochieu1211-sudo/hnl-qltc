@@ -123,6 +123,7 @@ export function planRoomFormulaCategorySwap(args: {
     throw Error('ID hạng mục chính cũ chưa khớp.');
   }
   const affected = stages.filter(stage => norm(stage.category || primary) === norm(source));
+  if(from.categoryKey!==to.categoryKey&&affected.some(stage=>stage.childCatalogId))throw Error('Hạng mục con đã liên kết danh mục. Không chuyển ID con sang hạng mục chính khác.');
   const settings=prepareRoomCategoryRebind({sourceKey:from.categoryKey,targetKey:to.categoryKey,catalog,floorId,stages,affected,opened,settings:originalSettings,sourceVolume:volumes[source],sourceUnit:from.unit});
   const aliases = (name: string, key: string) => new Set([norm(name), norm(key.slice(3)), ...catalog.filter(v => 'id:' + (v.workCategoryId || v.id) === key).flatMap(v => [norm(v.id),norm(v.title || '')])]);
   const oldAliases = aliases(source, from.categoryKey), newAliases = aliases(target, to.categoryKey);

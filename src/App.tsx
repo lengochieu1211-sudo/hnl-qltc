@@ -1,4 +1,6 @@
-import { paymentDraftHistory, replayPaymentCell } from './utils/teamPaymentAdvance';
+import {planRoomQuantityAdjustment,assertQuantityAdjustmentApproved,type QuantityAdjustmentRequest} from './utils/roomQuantityAdjustment';
+import {pruneMaterialChildSelection} from './utils/materialChildSelection';
+import { paymentDraftHistory, paymentReplayBlockReason, replayPaymentCell } from './utils/teamPaymentAdvance';
 import { useTeamPaymentDraftSync } from './lib/useTeamPaymentDraftSync';
 import { assertMaterialCatalogDeletionAllowed, localMaterialOrderRows, sameMaterialDeletionTarget } from './lib/materialCatalogDeletion';
 import { materialDeletionError, materialDeletionWarnings } from './utils/materialCatalogDeletion';
@@ -150,7 +152,7 @@ function restoreLocalOmittedImages(cloudItem: any, localItem: any): any {
   }
   return merged;
 }
-import { subscribeToProjectRealtime, saveProjectDiffsToCloud, commitEmptyRoomCategoryDetach, commitNewCrewTeamAndLog, commitFloorMetricCalibration, queueProjectDiffsToFirestoreOffline, saveProjectToCloud, getCloudPayload, getCurrentRealFirebaseUser, onAuthUserChanged, fetchProjectUserRoleFromCloud, subscribeProjectUserRoleRealtime, subscribeCurrentUserPinResetRealtime, signOutGoogle, fetchCurrentUserProjectsFromCloud, subscribeCurrentUserProjectsRealtime, subscribeProjectSharedSettings, fetchProjectSharedSettingsSnapshot, saveProjectSharedSettings, saveProjectAuditLog, loadProjectFromFirestoreCache, fetchProjectFromCloud, updateProjectPresence } from './lib/firebase';
+import { subscribeToProjectRealtime, saveProjectDiffsToCloud, commitEmptyRoomCategoryDetach, commitRoomQuantityAdjustment, commitNewCrewTeamAndLog, commitFloorMetricCalibration, queueProjectDiffsToFirestoreOffline, saveProjectToCloud, getCloudPayload, getCurrentRealFirebaseUser, onAuthUserChanged, fetchProjectUserRoleFromCloud, subscribeProjectUserRoleRealtime, subscribeCurrentUserPinResetRealtime, signOutGoogle, fetchCurrentUserProjectsFromCloud, subscribeCurrentUserProjectsRealtime, subscribeProjectSharedSettings, fetchProjectSharedSettingsSnapshot, saveProjectSharedSettings, saveProjectAuditLog, loadProjectFromFirestoreCache, fetchProjectFromCloud, updateProjectPresence } from './lib/firebase';
 import { REALTIME_STATE_KEYS, STATE_KEY_TO_CLOUD_NAME } from './config/realtimeCollections';
 import { hasPendingChatOutboxForCurrentUser } from './lib/chatService';
 import { FIREBASE_ONLY_RUNTIME, LEGACY_LOCAL_BUSINESS_CACHE_WRITE_ENABLED, LEGACY_LOCAL_IMPORT_ENABLED } from './config/runtimeArchitecture';
@@ -669,6 +671,7 @@ function AuthenticatedApp() {
   const [businessDataSource, setBusinessDataSource] = useState<'cloud' | 'firestore-cache' | 'verified-offline-snapshot' | 'legacy-migration-fallback' | 'empty'>('empty');
   const [isExportPdfOpen, setIsExportPdfOpen] = useState(false);
   const [teamRateSheetScope, setTeamRateSheetScope] = useState('');
+  const [legacyCatalogRateParent,setLegacyCatalogRateParent]=useState<{scope:string;parentId:string}>();
   const [teamRateRefreshKey,setTeamRateRefreshKey] = useState(0);
   const [paymentHistoryScope,setPaymentHistoryScope]=useState<{key:string;editing:boolean}|null>(null);
 
@@ -4002,7 +4005,7 @@ function AuthenticatedApp() {
     // While payment is open, never fall through to project/business history.
     if(paymentHistoryScope.editing||!paymentSync.ready||paymentSync.saving)return;
     const key=paymentHistoryScope.key,draft=teamAdvanceDrafts.get(key);
-    if(draft){const next=replayPaymentCell(draft,direction);if(next!==draft)void paymentSync.change(key,next,draft);}
+    if(draft){const blocked=paymentReplayBlockReason(draft,direction);if(blocked){alert(blocked);return;}const next=replayPaymentCell(draft,direction);if(next!==draft)void paymentSync.change(key,next,draft);}
   };
   const handleUndo = () => runSharedHistory('undo');
   const handleRedo = () => runSharedHistory('redo');
@@ -6285,7 +6288,12 @@ function AuthenticatedApp() {
       unit: normalizeUnit(norm.unit) || norm.unit,
       normBasisUnit: norm.normBasisUnit ? (normalizeUnit(norm.normBasisUnit) || norm.normBasisUnit) : undefined,
     };
-    return reconcileMaterialNormWorkCategoryLinks([normalized], catalog).materialNorms[0] || normalized;
+    const resolved=reconcileMaterialNormWorkCategoryLinks([normalized], catalog).materialNorms[0] || normalized;
+    if(Object.prototype.hasOwnProperty.call(norm,'workCategoryChildCatalogIdsById')){
+      const parentIds=[...(resolved.workCategoryIds||[]),...(resolved.workCategoryId?[resolved.workCategoryId]:[])];
+      resolved.workCategoryChildCatalogIdsById=pruneMaterialChildSelection(norm.workCategoryChildCatalogIdsById||{},parentIds);
+    }
+    return resolved;
   };
 
   const handleAddNorm = (normData: Omit<MaterialNorm, 'id'>): string | null => {
@@ -6471,7 +6479,9 @@ function AuthenticatedApp() {
         return;
       }
       const materialId = raw.materialId || knownIds[0] || resolveNormMaterialId({ ...raw, unit: normalizedUnit });
-      const item = normalizeMaterialNormCandidate({ ...raw, unit: normalizedUnit, materialId }, present.workVolumes);
+      const old=present.materialNorms.find(n=>n.id===raw.id);
+      const preserve=!Object.prototype.hasOwnProperty.call(raw,'workCategoryChildCatalogIdsById')&&old&&Object.prototype.hasOwnProperty.call(old,'workCategoryChildCatalogIdsById');
+      const item = normalizeMaterialNormCandidate({ ...raw, ...(preserve?{workCategoryChildCatalogIdsById:old.workCategoryChildCatalogIdsById}:{}), unit: normalizedUnit, materialId }, present.workVolumes);
       canonical.push(item);
       if (materialId) {
         const ids = materialIdsByLegacyKey.get(key) || new Set<string>();
@@ -7018,6 +7028,55 @@ function AuthenticatedApp() {
       metricCalibrationCloudEpochRef.current += 1;
       setCloudDataRetryTick(t=>t+1);
     }
+  };
+
+  /** Map drag/redraw and calibration share one reviewed calculation pipeline.
+   * Ordinary edits retain local/offline saving; any accepted correction is a
+   * verified online transaction with an atomic append-only audit receipt. */
+  const handleCommitRoomQuantityAdjustment = async (request:QuantityAdjustmentRequest):Promise<void> => {
+    if(!isProjectRoleResolved||!canManageFloorPlanStructure(currentUserRole)||request.projectId!==activeProjectId||activeProjectIdRef.current!==activeProjectId||switchingProjectRef.current)
+      throw Error('Quyền hoặc dự án đã thay đổi. Chưa lưu.');
+    const {token,projectId,...input}=request;
+    const planFor=(data:typeof present)=>{
+      const floor=data.floorPlans.find(fp=>fp.id===input.floorId);
+      if(!floor)throw Error('Tầng đã thay đổi.');
+      const plan=planRoomQuantityAdjustment(input,floor,data.roomProgressList,data.workVolumes);
+      assertQuantityAdjustmentApproved(plan,token);return plan;
+    };
+    planFor(present);
+    if(input.kind==='geometry'&&!input.acceptedRoomIds.length){
+      updateAppData(prev=>{
+        try{
+          const plan=planFor(prev);
+          const floorPlans=prev.floorPlans;
+          return {...prev,floorPlans,roomProgressList:prev.roomProgressList.map(r=>plan.changedRooms.has(r.id)?{...plan.changedRooms.get(r.id)!,updatedAt:Math.max(Date.now(),r.updatedAt+1)}:r)};
+        }catch(error){window.setTimeout(()=>alert(error instanceof Error?error.message:String(error)),0);return prev;}
+      });
+      return;
+    }
+    if(!FIREBASE_ONLY_RUNTIME||!isOnline||!cloudInitialReady||projectRoleSource!=='cloud'||!projectRoleAllowed||businessDataSource!=='cloud')
+      throw Error('Cần ADMIN đã xác minh, online và tải xong dữ liệu để điều chỉnh nghiệm thu.');
+    const pending=()=> (['roomProgressList','floorPlans','workVolumes'] as const).some(key=>Number(localDirtyRevisionRef.current[key]||0)>0);
+    if(pending()||!metricCalibrationWriteReady||metricCalibrationCloudBusyRef.current||syncLockRef.current||undoCloudBusyRef.current||firestorePendingWriteCountRef.current!==0)throw Error('Còn dữ liệu mặt bằng/khối lượng chưa đồng bộ. Chờ đồng bộ rồi thử lại.');
+    metricCalibrationCloudBusyRef.current=true;metricCalibrationCloudEpochRef.current+=1;
+    setDataCloudStatus({phase:'syncing',message:'Đang xác nhận điều chỉnh nghiệm thu trên Firestore...'});
+    try{
+      let saved:Awaited<ReturnType<typeof commitRoomQuantityAdjustment>>|undefined;
+      await queueCloudSave(async()=>{
+        if(activeProjectIdRef.current!==projectId||switchingProjectRef.current||pending())throw Error('Dự án hoặc dữ liệu chờ lưu đã thay đổi. Chưa lưu.');
+        saved=await commitRoomQuantityAdjustment(projectId,request);
+      });
+      if(!saved||activeProjectIdRef.current!==projectId)throw Error('Dự án đã chuyển trong lúc lưu; mở lại dự án nguồn để xác minh.');
+      const acknowledged=saved as Awaited<ReturnType<typeof commitRoomQuantityAdjustment>>;
+      const apply=(data:typeof present)=>{
+        const rooms=new Map(acknowledged.rooms.map(r=>[r.id,r]));
+        return {...data,roomProgressList:data.roomProgressList.map(r=>{const fresh=rooms.get(r.id);return fresh&&Number(fresh.revision||0)>=Number(r.revision||0)?fresh:r;}),
+          floorPlans:data.floorPlans.map(f=>acknowledged.floor?.id===f.id&&Number(acknowledged.floor.revision||0)>=Number(f.revision||0)?{...f,highlightMetricCalibration:acknowledged.floor.highlightMetricCalibration,revision:acknowledged.floor.revision,updatedAt:acknowledged.floor.updatedAt}:f)};
+      };
+      setPresent(apply);if(lastSyncedPresentRef.current)lastSyncedPresentRef.current=apply(lastSyncedPresentRef.current);
+      setDataCloudStatus({phase:'synced',lastSyncAt:Date.now(),message:'Firestore đã xác nhận điều chỉnh và lưu nhật ký.'});
+    }catch(error){setDataCloudStatus({phase:'conflict',message:error instanceof Error?error.message:String(error)});throw error;}
+    finally{metricCalibrationCloudBusyRef.current=false;metricCalibrationCloudEpochRef.current+=1;setCloudDataRetryTick(t=>t+1);}
   };
 
   const handleUpdateFloorPlanImage = async (id: string, imageUrl: string) => {
@@ -8273,7 +8332,7 @@ function AuthenticatedApp() {
     && projectRoleSource === 'cloud' && teamRateUid && activeProjectId
     ? JSON.stringify([activeProjectId,teamRateUid]) : '';
   teamRateAccessRef.current = teamRateScope;
-  const openTeamRateSheet = teamRateScope ? () => setTeamRateSheetScope(teamRateScope) : undefined;
+
   const renderTeamRateRestore = teamRateScope ? () => (
     <React.Suspense fallback={<p role="status" className="text-xs">Đang mở khôi phục đơn giá…</p>}>
       <ProjectTeamRateSheet key={teamRateScope} projectId={activeProjectId} uid={teamRateUid} projectName={projectName}
@@ -8291,7 +8350,18 @@ function AuthenticatedApp() {
     if (!scopeStillActive()) throw new DOMException('Dự án hoặc quyền truy cập đã đổi', 'AbortError');
     const rates = await readProjectTeamRates(activeProjectId,teamRateUid);
     if (!scopeStillActive()) throw new DOMException('Dự án hoặc quyền truy cập đã đổi', 'AbortError');
-    return selectTeamRates(rates,collectTeamRateItems(getProjectTeamRateItems(roomProgressList,computedWorkVolumes,floorPlans)));
+    const output=new Map<string,number|null>(selectTeamRates(rates,collectTeamRateItems(getProjectTeamRateItems(roomProgressList,computedWorkVolumes,floorPlans))));
+    const {readChildCatalogBackup}=await import('./lib/projectChildCatalogStore');
+    const {currentChildCatalogRate,childCatalogPaymentRateKey}=await import('./utils/projectChildCatalog');
+    // The same project-admin scope used for payment rates also guards catalog prices.
+    // Catalog metadata can resolve approved legacy names even before a room is linked.
+    const {items,rates:prices}=await readChildCatalogBackup(activeProjectId,teamRateUid);
+    if (!scopeStillActive()) throw new DOMException('Dự án hoặc quyền truy cập đã đổi', 'AbortError');
+    for(const item of items){
+      const price=currentChildCatalogRate(item,prices);
+      if(price)output.set(childCatalogPaymentRateKey(item.parentId,item.id,item.unit),price.amount);
+    }
+    return Object.assign(output,{catalogItems:items});
   } : undefined;
 
   return (
@@ -8602,6 +8672,10 @@ function AuthenticatedApp() {
               style={{ display: visibleTab === 'volume' ? 'contents' : 'none' }}
             >
             <WorkVolumeTab
+              teams={teams}
+              catalogAdminEnabled={!!teamRateScope}
+              onCatalogRatesChanged={()=>setTeamRateRefreshKey(k=>k+1)}
+              onOpenCatalogLegacyRates={teamRateScope?parentId=>{setLegacyCatalogRateParent({scope:teamRateScope,parentId});setTeamRateSheetScope(teamRateScope);}:undefined}
               isActive={visibleTab === 'volume'}
               quickEditEnabled={allowPcQuickEdit}
               workVolumes={computedWorkVolumes}
@@ -8671,6 +8745,7 @@ function AuthenticatedApp() {
               onUpdateFloorPlan={handleUpdateFloorPlan}
               metricCalibrationWriteReady={metricCalibrationWriteReady}
               onSaveFloorMetricCalibration={handleSaveFloorMetricCalibration}
+              onCommitRoomQuantityAdjustment={handleCommitRoomQuantityAdjustment}
               onUpdateFloorPlanImage={handleUpdateFloorPlanImage}
               onUpdateFloorPlanImages={handleUpdateFloorPlanImages}
               onUseExistingFloorPlanAsset={handleUseExistingFloorPlanAsset}
@@ -8743,12 +8818,6 @@ function AuthenticatedApp() {
               userRole={currentUserRole}
               roleResolved={isProjectRoleResolved}
               currentUserUid={getCurrentRealFirebaseUser()?.uid || ''}
-              onOpenTeamRateSheet={openTeamRateSheet}
-              renderTeamRateQuick={teamRateScope ? controls=><ProjectTeamRateSheet key={teamRateScope+'-quick'} projectId={activeProjectId} uid={teamRateUid} projectName={projectName}
-                rooms={roomProgressList} floorPlans={floorPlans} workVolumes={computedWorkVolumes} quickEdit={controls} onClose={controls.onClose}
-                canAccess={()=>teamRateAccessRef.current===teamRateScope&&activeProjectIdRef.current===activeProjectId&&getCurrentRealFirebaseUser()?.uid===teamRateUid}
-                onRatesChanged={()=>setTeamRateRefreshKey(k=>k+1)}/> : undefined}
-              loadTeamPaymentRates={loadTeamPaymentRates}
               teamRateRefreshKey={teamRateRefreshKey}
               teamAdvanceDrafts={teamAdvanceDrafts}
               onPaymentHistoryScope={setPaymentHistoryScope}
@@ -9136,7 +9205,7 @@ function AuthenticatedApp() {
 
         {teamRateScope && teamRateSheetScope === teamRateScope && (
           <React.Suspense fallback={null}>
-            <ProjectTeamRateSheet key={teamRateScope} projectId={activeProjectId} uid={teamRateUid} projectName={projectName}
+            <ProjectTeamRateSheet key={teamRateScope} parentFilterId={legacyCatalogRateParent?.scope===teamRateScope?legacyCatalogRateParent.parentId:undefined} projectId={activeProjectId} uid={teamRateUid} projectName={projectName}
               rooms={roomProgressList} floorPlans={floorPlans} workVolumes={computedWorkVolumes}
               onClose={() => {setTeamRateSheetScope('');setTeamRateRefreshKey(k=>k+1);}} />
           </React.Suspense>

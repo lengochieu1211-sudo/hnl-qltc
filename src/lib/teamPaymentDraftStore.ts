@@ -1,6 +1,6 @@
 import { collection, doc, onSnapshot, runTransaction, serverTimestamp, type Unsubscribe } from 'firebase/firestore';
 import { db, getCurrentRealFirebaseUser } from './firebaseBase';
-import { isAdvancePeriod, isPaymentCellValue, type TeamAdvanceDraft, type TeamPaymentCellType } from '../utils/teamPaymentAdvance';
+import { isAdvancePeriod, isPaymentCellValue, isPersistedPaymentCellValue, type TeamAdvanceDraft, type TeamPaymentCellType } from '../utils/teamPaymentAdvance';
 export const PAYMENT_CELLS_COLLECTION='team_payment_cells';
 export type PaymentValue=string|number|undefined;
 export type PaymentCellEdit={period:string;key:string;type:TeamPaymentCellType;before:PaymentValue;after:PaymentValue};
@@ -46,7 +46,7 @@ function decode(data:Record<string,unknown>):SavedPaymentCell{
   const {teamId,period,cellKey,kind,value,revision}=data;
   if(!safeId(teamId)||typeof period!=='string'||!isAdvancePeriod(period)||typeof cellKey!=='string'||cellKey.length>2000||
     typeof kind!=='string'||paymentCellType(cellKey)!==kind||typeof revision!=='number'||!Number.isSafeInteger(revision)||revision<1||
-    (value!==null&&!isPaymentCellValue(value,kind as TeamPaymentCellType)))throw Error('Dữ liệu thanh toán không hợp lệ; không ghi đè.');
+    (value!==null&&!isPersistedPaymentCellValue(value,kind as TeamPaymentCellType)))throw Error('Dữ liệu thanh toán không hợp lệ; không ghi đè.');
   return {teamId,period,key:cellKey,type:kind as TeamPaymentCellType,value:value===null?undefined:value as string|number,revision};
 }
 export function watchProjectPaymentCells(projectId:string,uid:string,onData:(rows:SavedPaymentCell[])=>void,onError:(error:unknown)=>void):Unsubscribe{

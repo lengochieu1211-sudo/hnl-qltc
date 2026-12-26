@@ -96,7 +96,8 @@ export function reconcileMaterialNormWorkCategoryLinks(
           ?? norm.workCategoryNormsById?.[rawId];
         if (factor !== undefined) nextById[canonicalId] = factor;
 
-        if (resolved && factor === undefined && norm.workCategoryNorms?.[resolved.title] !== undefined) {
+        if (resolved && factor === undefined && norm.workCategoryNorms?.[resolved.title] !== undefined
+          && new Set(explicitIds.map(ref=>resolveById(ref)).filter((work):work is WorkVolume=>!!work&&work.title.trim().toLocaleLowerCase('vi-VN')===resolved.title.trim().toLocaleLowerCase('vi-VN')).map(canonicalCategoryId)).size===1) {
           // ID scope is authoritative, but legacy factor-by-name can be migrated once
           // when the ID itself proves the category relationship.
           nextById[canonicalId] = norm.workCategoryNorms[resolved.title];

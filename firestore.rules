@@ -855,6 +855,87 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // Project child work catalog: strict public metadata and separate Admin-only prices.
+      match /work_child_catalog/{childId} {
+        function validCatalogChild() {
+          let d = request.resource.data;
+          let keys = ['parentId','name','originName','unit','archived','revision','claim','updatedAt','updatedByUid'];
+          let claim = /databases/$(database)/documents/projects/$(projectId)/work_child_catalog_registry/$(d.claim);
+          let originClaim = /databases/$(database)/documents/projects/$(projectId)/work_child_catalog_registry/$(d.get('originClaim',d.claim));
+          let displayClaim = /databases/$(database)/documents/projects/$(projectId)/work_child_catalog_registry/$(d.get('displayClaim',d.claim));
+          return d.keys().hasAll(keys) && d.keys().hasOnly(keys.concat(['legacyDisplayApproved','originClaim','displayUnit','displayClaim']))
+            && (!('legacyDisplayApproved' in d) || d.legacyDisplayApproved is bool)
+            && (('displayUnit' in d)==('displayClaim' in d))
+            && (!('displayUnit' in d) || (d.displayUnit is string && d.displayUnit.size()>0 && d.displayUnit.size()<=50 && d.displayClaim is string && d.displayClaim.matches('[a-f0-9]{64}')))
+            && childId.size() <= 160 && d.parentId is string && d.parentId.size() > 0 && d.parentId.size() <= 160
+            && d.name is string && d.name.size() > 0 && d.name.size() <= 200
+            && d.originName is string && d.originName.size() > 0 && d.originName.size() <= 200
+            && d.unit is string && d.unit.size() > 0 && d.unit.size() <= 50
+            && d.archived is bool && d.revision is int && d.claim is string && d.claim.matches('[a-f0-9]{64}')
+            && d.updatedAt == request.time && d.updatedByUid == request.auth.uid
+            && d.originClaim is string && d.originClaim.matches('[a-f0-9]{64}')
+            && (d.archived || (existsAfter(claim) && getAfter(claim).data.childId == childId
+                && getAfter(claim).data.parentId == d.parentId
+                && existsAfter(originClaim) && getAfter(originClaim).data.childId == childId
+                && getAfter(originClaim).data.parentId == d.parentId
+                && (!('displayUnit' in d) || (existsAfter(displayClaim) && getAfter(displayClaim).data.childId==childId && getAfter(displayClaim).data.parentId==d.parentId))));
+        }
+        allow get, list: if isMember(projectId);
+        allow create: if canAdminOperate(projectId) && validCatalogChild()
+          && request.resource.data.revision == 1 && !request.resource.data.archived;
+        allow update: if canAdminOperate(projectId) && validCatalogChild() && !resource.data.archived
+          && request.resource.data.parentId == resource.data.parentId && request.resource.data.unit == resource.data.unit
+          && request.resource.data.originName == resource.data.originName
+          && (!('displayUnit' in resource.data) || 'displayUnit' in request.resource.data)
+          && (!('originClaim' in resource.data) || request.resource.data.originClaim == resource.data.originClaim)
+          && request.resource.data.revision == resource.data.revision + 1;
+        allow delete: if false;
+      }
+      match /work_child_catalog_registry/{claimId} {
+        function validClaim() {
+          let d = request.resource.data;
+          let child = /databases/$(database)/documents/projects/$(projectId)/work_child_catalog/$(d.childId);
+          return claimId.matches('[a-f0-9]{64}') && d.keys().hasOnly(['childId','parentId'])
+            && d.childId is string && d.parentId is string && existsAfter(child)
+            && (getAfter(child).data.claim == claimId || getAfter(child).data.get('originClaim','') == claimId || getAfter(child).data.get('displayClaim','') == claimId) && getAfter(child).data.parentId == d.parentId
+            && !getAfter(child).data.archived;
+        }
+        allow get: if canAdminOperate(projectId);
+        allow list: if false;
+        allow create: if canAdminOperate(projectId) && validClaim();
+        allow update: if canAdminOperate(projectId) && request.resource.data == resource.data && validClaim();
+        allow delete: if canAdminOperate(projectId)
+          && (getAfter(/databases/$(database)/documents/projects/$(projectId)/work_child_catalog/$(resource.data.childId)).data.archived
+            || (getAfter(/databases/$(database)/documents/projects/$(projectId)/work_child_catalog/$(resource.data.childId)).data.claim != claimId
+              && getAfter(/databases/$(database)/documents/projects/$(projectId)/work_child_catalog/$(resource.data.childId)).data.get('originClaim','') != claimId
+              && getAfter(/databases/$(database)/documents/projects/$(projectId)/work_child_catalog/$(resource.data.childId)).data.get('displayClaim','') != claimId));
+      }
+      // Optional raw arithmetic only, separate from the authoritative integer amount.
+      // Rules cannot evaluate arithmetic; clients validate exact amount against bounded parser.
+      function validRateExpression(d) {
+        return !d.keys().hasAny(['expression','expressionPreset'])
+          || (d.keys().hasAll(['expression','expressionPreset']) && d.amount != null
+            && d.expression is string && d.expression.size() > 0 && d.expression.size() <= 160
+            && d.expression.matches('[0-9.,=+*/() xX×:÷-]+') && d.expression.matches('.*[=+*/()xX×:÷-].*')
+            && d.expressionPreset in ['dot_comma','comma_dot']);
+      }
+      match /work_child_catalog_rates/{childId} {
+        function validChildRate() {
+          let d = request.resource.data;
+          let child = /databases/$(database)/documents/projects/$(projectId)/work_child_catalog/$(childId);
+          let fields = ['parentId','unit','amount','revision','updatedAt','updatedByUid'];
+          return d.keys().hasAll(fields) && d.keys().hasOnly(fields.concat(['expression','expressionPreset'])) && validRateExpression(d)
+            && d.revision is int && (d.amount == null || (d.amount is int && d.amount >= 0 && d.amount <= 1000000000000))
+            && d.updatedAt == request.time && d.updatedByUid == request.auth.uid
+            && exists(child) && !get(child).data.archived && d.parentId == get(child).data.parentId && d.unit == get(child).data.unit;
+        }
+        allow get, list: if canAdminOperate(projectId);
+        allow create: if canAdminOperate(projectId) && validChildRate() && request.resource.data.revision == 1;
+        allow update: if canAdminOperate(projectId) && validChildRate()
+          && request.resource.data.revision == resource.data.revision + 1;
+        allow delete: if false;
+      }
+
       // Shared current project payment rates. Legacy history is read-only.
       match /team_payment_rates/{recordId} {
         function validTeamRate() {
@@ -862,7 +943,7 @@ service cloud.firestore {
           let fields = ['kind', 'categoryId', 'childName', 'originChildName', 'unit', 'amount',
             'stageRefs', 'revision', 'updatedAt', 'updatedByUid'];
           return recordId.matches('current-[a-f0-9]{64}')
-            && data.keys().hasAll(fields) && data.keys().hasOnly(fields)
+            && data.keys().hasAll(fields) && data.keys().hasOnly(fields.concat(['expression','expressionPreset'])) && validRateExpression(data)
             && data.kind == 'current'
             && data.categoryId is string && data.categoryId.size() > 0 && data.categoryId.size() <= 160
             && data.childName is string && data.childName.size() > 0 && data.childName.size() <= 200
@@ -903,14 +984,14 @@ service cloud.firestore {
       }
 
       match /{collectionName}/{recordId} {
-        allow read: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'team_payment_rates' && collectionName != 'team_payment_cells' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts'
+        allow read: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'team_payment_rates' && collectionName != 'work_child_catalog' && collectionName != 'work_child_catalog_registry' && collectionName != 'work_child_catalog_rates' && collectionName != 'team_payment_cells' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts'
           && isMember(projectId)
           && (collectionName != 'trash' || canAdminOperate(projectId))
           && (collectionName != 'work_volumes' || !('unitPrice' in resource.data) || isAdmin(projectId));
         // Master project structure is ADMIN-only. EDITOR may create operational records
         // (defect, warehouse transaction, crew log, photo metadata) and may update only
         // explicitly allowed operational fields on rooms/checklist. VIEWER remains read-only.
-        allow create: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'team_payment_rates' && collectionName != 'team_payment_cells' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts'
+        allow create: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'team_payment_rates' && collectionName != 'work_child_catalog' && collectionName != 'work_child_catalog_registry' && collectionName != 'work_child_catalog_rates' && collectionName != 'team_payment_cells' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts'
           && !isLegacyReadOnlyCollection(collectionName)
           && (collectionName != 'floor_plans' || floorGroupIsNotDeleting(projectId))
           && (collectionName != 'work_volumes' || !('unitPrice' in request.resource.data))
@@ -924,7 +1005,7 @@ service cloud.firestore {
             ))
           )
           && (!isCoreBusinessCollection(collectionName) || coreCreateLifecycleIsValid(recordId));
-        allow update: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'team_payment_rates' && collectionName != 'team_payment_cells' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts'
+        allow update: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'team_payment_rates' && collectionName != 'work_child_catalog' && collectionName != 'work_child_catalog_registry' && collectionName != 'work_child_catalog_rates' && collectionName != 'team_payment_cells' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts'
           && !isLegacyReadOnlyCollection(collectionName)
           && (collectionName != 'floor_plans' || floorGroupIsNotDeleting(projectId))
           && (collectionName != 'work_volumes' || !('unitPrice' in request.resource.data))
@@ -939,7 +1020,7 @@ service cloud.firestore {
             ))
           )
           && (!isCoreBusinessCollection(collectionName) || (coreIdentityUpdateIsValid(recordId) && lifecycleUpdateIsMonotonic()));
-        allow delete: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'team_payment_rates' && collectionName != 'team_payment_cells' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts'
+        allow delete: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && collectionName != 'members' && collectionName != 'memberContacts' && collectionName != 'conversations' && collectionName != 'inventory_balances' && collectionName != 'work_volume_financials' && collectionName != 'team_payment_rates' && collectionName != 'work_child_catalog' && collectionName != 'work_child_catalog_registry' && collectionName != 'work_child_catalog_rates' && collectionName != 'team_payment_cells' && collectionName != 'equipment_catalog' && collectionName != 'warehouse_order_drafts'
           && canAdminOperate(projectId)
           && !isCoreBusinessCollection(collectionName);
 

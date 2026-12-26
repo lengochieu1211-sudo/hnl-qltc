@@ -1,3 +1,9 @@
+import {planRoomQuantityAdjustment,geometryEditFromRoom,type QuantityAdjustmentPlan,type QuantityAdjustmentRequest} from '../utils/roomQuantityAdjustment';
+import {QuantityAdjustmentDialog} from './QuantityAdjustmentDialog';
+import { observeProjectChildDisplay,getProjectChildDisplayUid } from '../lib/projectChildCatalogStore';
+import {createProjectChildDisplayResolver} from '../utils/projectChildDisplay';
+import {prepareCurrentProjectChildSources} from '../utils/projectChildCatalogInventory';
+import type {ProjectChildCatalogItem} from '../utils/projectChildCatalog';
 import { orderRoomCategories, orderRoomChildren } from '../utils/roomCategoryOrder';
 import { roomFormulaCategoryKey } from '../utils/roomQuantityAutoUpdate';
 import { buildFloorChildQuantitySummaries } from '../utils/floorChildQuantities';
@@ -92,7 +98,7 @@ import { addLocalCalendarDaysToDateInput, formatDateDDMMYYYY, parseLegacyTimesta
 import { vietnamDefectCreatedAtInput } from '../utils/vietnamBusinessDate';
 import { useFormatSettings, parseExcelNumber, formatDecimal } from '../utils/numberUtils';
 import { createEntityId } from '../utils/idUtils';
-import { normalizeUnit, unitKey, areSameUnit } from '../utils/unitUtils';
+import { normalizeUnit, unitKey, areSameUnit, resolveEffectiveChildUnit } from '../utils/unitUtils';
 import { ImageViewerModal } from './ImageViewerModal';
 import { ImageEditorModal } from './ImageEditorModal';
 import { RoomSidecarDemoBridge } from './RoomSidecarDemoBridge';
@@ -368,6 +374,7 @@ interface FloorPlanDefectTabProps {
   onAddFloorPlan: (plan: Omit<FloorPlan, 'id'> & { id?: string }) => void;
   onUpdateFloorPlan?: (id: string, updates: Partial<FloorPlan>, expectedPreviewToken?: string) => void;
   metricCalibrationWriteReady?: boolean;
+  onCommitRoomQuantityAdjustment?: (request:QuantityAdjustmentRequest)=>Promise<void>;
   onSaveFloorMetricCalibration?: (id: string, calibration: FloorMetricCalibrationData, expectedToken: string) => Promise<void>;
   onUpdateFloorPlanImage?: (id: string, imageUrl: string) => void | Promise<void>;
   onUpdateFloorPlanImages?: (ids: string[], imageUrl: string) => number | Promise<number>;
@@ -686,6 +693,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   onAddFloorPlan,
   onUpdateFloorPlan,
   metricCalibrationWriteReady = false,
+  onCommitRoomQuantityAdjustment,
   onSaveFloorMetricCalibration,
   onUpdateFloorPlanImage,
   onUpdateFloorPlanImages,
@@ -723,6 +731,31 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
 }) => {
   const { t } = useLanguage();
   const currentProjectId = projectId || (typeof window !== 'undefined' ? sessionStorage.getItem('active_project_id') || localStorage.getItem('active_project_id') : '') || 'default';
+  const displayUid=getProjectChildDisplayUid(currentProjectId);
+  const displayScope=JSON.stringify([currentProjectId,displayUid]);
+  const [displayCatalog,setDisplayCatalog]=useState<{scope:string;rows:ProjectChildCatalogItem[];source:'server'|'offline'}>();
+  useEffect(()=>{
+    let active=true;setDisplayCatalog(undefined);
+    if(!isActive||!roleResolved||!displayUid||currentProjectId==='default')return;
+    let unsubscribe:undefined|(()=>void);
+    try{unsubscribe=observeProjectChildDisplay(currentProjectId,displayUid,(rows,source)=>{if(active)setDisplayCatalog({scope:displayScope,rows,source});},()=>{if(active)setDisplayCatalog(undefined);});}catch{setDisplayCatalog(undefined);}
+    return ()=>{active=false;unsubscribe?.();};
+  },[displayScope,isActive,roleResolved]);
+  const displayParents=React.useMemo(()=>{
+    const map=new Map<string,Map<string,Set<string>>>();
+    for(const [parent,stages] of prepareCurrentProjectChildSources(roomProgressList,workVolumes,floorPlans).byParent)for(const {room,stage,effectiveUnit} of stages){
+      const k=JSON.stringify([room.id,stage.id]);const parents=map.get(k)??new Map<string,Set<string>>();
+      const units=parents.get(parent)??new Set<string>();units.add(effectiveUnit);parents.set(parent,units);map.set(k,parents);
+    } return map;
+  },[roomProgressList,workVolumes,floorPlans]);
+  const resolveDisplay=React.useMemo(()=>createProjectChildDisplayResolver(displayCatalog?.scope===displayScope&&isActive?displayCatalog.rows:[]),[displayCatalog,displayScope,isActive]);
+  const displayChild=(room:Pick<RoomProgressItem,'id'>,stage:NonNullable<RoomProgressItem['subItems']>[number])=>{
+    const parents=displayParents.get(JSON.stringify([room.id,stage.id]));
+    const unique=parents?.size===1?[...parents.entries()][0]:undefined;
+    const unit=resolveEffectiveChildUnit(stage.volumeUnit,unique?.[1].size===1?[...unique[1]][0]:undefined);
+    return resolveDisplay({...stage,volumeUnit:unit},unique?.[0]);
+  };
+
   const normalizedUserRole: UserRole = userRole === 'ADMIN' || userRole === 'EDITOR' ? userRole : 'VIEWER';
   const canManageStructure = roleResolved && canManageFloorPlanStructure(normalizedUserRole);
   const canEditDefects = roleResolved && canEditDefectData(normalizedUserRole);
@@ -2378,9 +2411,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       window.setTimeout(() => setCopyNotification(null), 3500);
       return;
     }
-    onSaveRoomProgress({ ...current, ...geometry, points: geometry.points ?? [], isPolyline: geometry.isPolyline === true });
-    setCopyNotification('Đã gửi yêu cầu lưu hình dạng. Kiểm tra trạng thái đồng bộ để xác nhận lưu Cloud.');
-    window.setTimeout(() => setCopyNotification(null), 2500);
+    void commitReviewedGeometry([{ ...current, ...geometry, points: geometry.points ?? [], isPolyline: geometry.isPolyline === true }]);
   };
 
   // Download excel template or current room data for Room Highlights
@@ -3323,6 +3354,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     );
     if (!confirmed) return;
 
+    if(transformedRooms.some(r=>r.inspectionStatus==='Đạt nghiệm thu'||r.subItems?.some(s=>s.inspectionStatus==='Đạt nghiệm thu'))){alert('Căn chỉnh CAD có phòng đã nghiệm thu. Điều chỉnh từng Highlight có xác nhận trước.');return;}
     if (transformedRooms.length > 1 && onBatchSaveRooms) onBatchSaveRooms(transformedRooms);
     else transformedRooms.forEach((room) => onSaveRoomProgress(room));
 
@@ -3385,7 +3417,8 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       roomName: room.roomName,
       mainCategory: room.workCategory || '',
       mainVolume: room.workVolume ?? '',
-      subItemName: subItem?.name || '',
+      subItemName: subItem?displayChild(room,subItem).name:'',
+      __subChildCatalogId:subItem?.childCatalogId||'',
       subTeamName: subItem?.assignedTeam || (subItem?.teamId ? teams.find((team) => team.id === subItem.teamId)?.name : '') || room.assignedTeam || '',
       progress: subItem?.status || room.frameStatus,
       inspection: subItem?.inspectionStatus || room.inspectionStatus || 'Chưa nghiệm thu',
@@ -3457,7 +3490,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     { key: 'roomName', label: 'Căn / Phòng', editable: (row) => canManageStructure && Boolean(row.__groupPrimary), required: true, width: 155 },
     { key: 'mainCategory', label: 'Hạng mục chính', editable: (row) => canManageStructure && Boolean(row.__groupPrimary), type: 'select', options: quickWorkCategoryOptions, width: 230 },
     { key: 'mainVolume', label: 'KL Hạng mục chính', editable: (row) => canManageStructure && Boolean(row.__groupPrimary), type: 'number', width: 145, validate: (value) => Number(value || 0) < 0 ? 'Không được âm' : null },
-    { key: 'subItemName', label: 'Hạng mục phụ / Công đoạn', editable: canManageStructure, width: 230 },
+    { key: 'subItemName', label: 'Hạng mục con', editable: row=>canManageStructure&&!row.__subChildCatalogId, width: 230 },
     { key: 'subTeamName', label: 'Đội thi công hạng mục phụ', editable: canManageStructure, type: 'select', options: quickTeamOptions, width: 190 },
     { key: 'progress', label: 'Tiến độ', editable: canManageStructure, type: 'select', options: ['Chưa làm', 'Đang làm', 'Đã hoàn thành'], width: 135 },
     {
@@ -3564,6 +3597,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       }
       const mainCategoryRecord = categoryMatches[0];
       if (categoryDirty) {
+        if(existing.subItems?.some(stage=>stage.childCatalogId)&&mainCategory!==existing.workCategory)throw Error('Căn đã liên kết danh mục con. Đổi hạng mục chính trong màn nghiệm thu để đối chiếu.');
         next.workCategory = mainCategory || undefined;
         next.workCategoryId = mainCategoryRecord ? (mainCategoryRecord.workCategoryId || mainCategoryRecord.id) : undefined;
       }
@@ -3594,7 +3628,10 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
           };
           next.subItems = [...(next.subItems || []), sub];
         }
-        sub.name = name || sub.name;
+        if(dirtyCellKeys.has(`${row.__rowKey}::subItemName`)){
+          if(sub.childCatalogId)throw Error('Hạng mục con đã liên kết. Sửa tên trong danh mục chung.');
+          sub.name=name||sub.name;
+        }
         const teamName = String(row.subTeamName || '').trim();
         const team = quickTeamByName.get(teamName.toLocaleLowerCase('vi-VN'));
         if (dirtyCellKeys.has(`${row.__rowKey}::subTeamName`)) {
@@ -3901,10 +3938,49 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   const [draggingRoomsPreview, setDraggingRoomsPreview] = useState<Record<string, RoomProgressItem> | null>(null);
   const draggingRoomsPreviewRef = useRef<Record<string, RoomProgressItem> | null>(null);
 
+  const [geometryReview,setGeometryReview]=useState<{plan:QuantityAdjustmentPlan;projectId:string}|null>(null);
+  const geometryReviewRef=useRef<typeof geometryReview>(null);
+  const [geometryReviewBusy,setGeometryReviewBusy]=useState(false);
+  const [geometryReviewError,setGeometryReviewError]=useState('');
+  const clearGeometryReview=()=>{geometryReviewRef.current=null;setGeometryReview(null);setGeometryReviewError('');};
+  useEffect(()=>{if(geometryReviewRef.current&&(!canManageStructure||geometryReviewRef.current.projectId!==currentProjectId||geometryReviewRef.current.plan.input.floorId!==activeFloor?.id))clearGeometryReview()},[canManageStructure,currentProjectId,activeFloor?.id]);
+  const commitReviewedGeometry=async(candidates:RoomProgressItem[])=>{
+    if(!canManageStructure||!activeFloor||!candidates.length||geometryReviewRef.current)return;
+    try{
+      if(candidates.some(r=>lockedRoomIds.has(r.id)))throw Error('Có Highlight đang khóa vị trí.');
+      const initial={kind:'geometry' as const,floorId:activeFloor.id,edits:candidates.map(geometryEditFromRoom),acceptedRoomIds:[]};
+      const pending=planRoomQuantityAdjustment(initial,activeFloor,roomProgressList,workVolumes);
+      if(!pending.changedRooms.size)return;
+      if(!onCommitRoomQuantityAdjustment){
+        if(pending.acceptedGeometryIds.length)throw Error('Chưa hỗ trợ xác nhận điều chỉnh nghiệm thu trên phiên bản này.');
+        if(onBatchSaveRooms&&candidates.length>1)onBatchSaveRooms(candidates);else candidates.forEach(onSaveRoomProgress);
+        return;
+      }
+      if(pending.acceptedGeometryIds.length){
+        const plan=planRoomQuantityAdjustment({...initial,acceptedRoomIds:pending.acceptedGeometryIds},activeFloor,roomProgressList,workVolumes);
+        const review={plan,projectId:currentProjectId};
+        geometryReviewRef.current=review;setGeometryReview(review);setGeometryReviewError('');return;
+      }
+      await onCommitRoomQuantityAdjustment({...initial,token:pending.token,projectId:currentProjectId});
+      notifyDefectsOutsideTransformedRooms(candidates);
+    }catch(err){setCopyNotification(err instanceof Error?err.message:String(err));window.setTimeout(()=>setCopyNotification(null),4200);}
+  };
+  const confirmGeometryReview=async()=>{
+    if(!geometryReviewRef.current||!onCommitRoomQuantityAdjustment||geometryReviewBusy)return;
+    const {plan,projectId}=geometryReviewRef.current;
+    setGeometryReviewBusy(true);setGeometryReviewError('');
+    try{
+      await onCommitRoomQuantityAdjustment({...plan.input,token:plan.token,projectId});
+      notifyDefectsOutsideTransformedRooms([...plan.changedRooms.values()]);
+      clearGeometryReview();
+    }catch(err){setGeometryReviewError(err instanceof Error?err.message:String(err));}
+    finally{setGeometryReviewBusy(false)}
+  };
   const displayedFloorRooms = React.useMemo(() => {
+    if(geometryReview)return floorRooms.map(r=>geometryReview.plan.changedRooms.get(r.id)||r);
     if (!draggingRoomsPreview) return floorRooms;
     return floorRooms.map((r) => draggingRoomsPreview[r.id] || r);
-  }, [floorRooms, draggingRoomsPreview]);
+  }, [floorRooms, draggingRoomsPreview,geometryReview]);
   // Visual order only: business room list, color assignment and Defect linkage stay unchanged.
   const layerFloorRooms = React.useMemo(() => floorRooms.filter(room => room.deletedAt == null), [floorRooms]);
   const layerDisplayRooms = React.useMemo(() => resolveHighlightLayerOrder(
@@ -4060,9 +4136,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         return mirrorRoomHighlight(room, 'vertical');
       });
     if (transformed.length === 0) return;
-    if (onBatchSaveRooms && transformed.length > 1) onBatchSaveRooms(transformed);
-    else transformed.forEach((room) => onSaveRoomProgress(room));
-    notifyDefectsOutsideTransformedRooms(transformed);
+    void commitReviewedGeometry(transformed);
   };
 
   const toggleSelectedRoomLock = () => {
@@ -4607,7 +4681,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
             const pdx = nx - room.x, pdy = ny - room.y;
             return { ...room, x: nx, y: ny, points: room.points?.map(pt => ({ x: Math.min(100, Math.max(0, Math.round((pt.x + pdx) * 10) / 10)), y: Math.min(100, Math.max(0, Math.round((pt.y + pdy) * 10) / 10)) })) };
           });
-          if (onBatchSaveRooms && moved.length > 1) onBatchSaveRooms(moved); else moved.forEach(onSaveRoomProgress);
+          void commitReviewedGeometry(moved);
         }
       }
 
@@ -4928,8 +5002,8 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   const isEmptyCategoryLink = React.useCallback((room: RoomProgressItem, name: string) => emptyCategoryLinkKeys.has(JSON.stringify([room.id, name])), [emptyCategoryLinkKeys]);
 
   const floorChildQuantitySummaries = React.useMemo(() =>
-    buildFloorChildQuantitySummaries(floorRooms, workVolumes, !FIREBASE_ONLY_RUNTIME, operationalWorkCategoryCatalog),
-    [floorRooms, workVolumes, operationalWorkCategoryCatalog],
+    buildFloorChildQuantitySummaries(floorRooms, workVolumes, !FIREBASE_ONLY_RUNTIME, operationalWorkCategoryCatalog,displayCatalog?.scope===displayScope&&isActive?displayCatalog.rows:undefined),
+    [floorRooms, workVolumes, operationalWorkCategoryCatalog,displayCatalog,displayScope,isActive],
   );
 
   const floorCategorySummary = React.useMemo(() => {
@@ -5600,12 +5674,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       if (previewToCommit) {
         const modifiedRooms = Object.values(previewToCommit) as RoomProgressItem[];
         if (modifiedRooms.length > 0) {
-          if (onBatchSaveRooms && modifiedRooms.length > 1) {
-            onBatchSaveRooms(modifiedRooms);
-          } else {
-            modifiedRooms.forEach((r) => onSaveRoomProgress(r));
-          }
-          if (activeDragHandle === 'rotate') notifyDefectsOutsideTransformedRooms(modifiedRooms);
+          void commitReviewedGeometry(modifiedRooms);
         }
       }
 
@@ -8296,7 +8365,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                 isFullscreen={isFullscreen} canSave={canOpenMetricCalibration}
                 onLaunchHandled={(token) => setMetricCalibrationLaunch(launch => launch?.token === token ? null : launch)}
                 onActiveChange={(active) => { setIsMetricCalibrating(active); if (!active) setMetricCalibrationLaunch(null); }}
-                onSave={onSaveFloorMetricCalibration} objectSnapEnabled={objectSnapEnabled} objectSnapMidpoints={objectSnapMidpoints}
+                onSave={onSaveFloorMetricCalibration} onReviewSave={onCommitRoomQuantityAdjustment?request=>onCommitRoomQuantityAdjustment({...request,projectId:currentProjectId}):undefined} childDisplayCatalog={displayCatalog?.scope===displayScope?displayCatalog.rows:[]} objectSnapEnabled={objectSnapEnabled} objectSnapMidpoints={objectSnapMidpoints}
                 cadGridSnap={cadGridSnap} cadOrtho={cadOrtho} cadPolar={cadPolar} />
             )}
 
@@ -8985,7 +9054,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                   const isFailed = room.inspectionStatus === 'Chưa đạt (Cần sửa)';
                   const isHovered = hoveredRoomId === room.id;
                   // Saved subItems are authoritative for map labels; legacy fallback only if absent.
-                  const roomMapStages = getRoomMapStageLabels(room);
+                  const roomMapStages = getRoomMapStageLabels(room).map((label,index)=>room.subItems?.[index]?{...label,name:displayChild(room,room.subItems[index]).name||label.name}:label);
                   const hasMultipleStageCategories = new Set(roomMapStages.map(stage => stage.category).filter(Boolean)).size > 1;
 
                   // Compute center point for label positioning
@@ -9788,11 +9857,11 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                                 {subs.map((sub, idx) => (
                                   <div key={`${sub.id || 'sub'}-${idx}`} className="bg-white p-2 rounded-xl border border-slate-200/80 space-y-1.5">
                                     <div className="flex flex-col gap-1">
-                                      <div className="min-w-0 break-words font-bold text-[11px] text-slate-800">#{idx + 1}. {sub.name}</div>
+                                      <div className="min-w-0 break-words font-bold text-[11px] text-slate-800">#{idx + 1}. {displayChild(room,sub).name}</div>
                                       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                                         {sub.workVolume !== undefined && sub.workVolume !== null && (
                                           <span data-hnl-room-subitem-quantity="true" className="max-w-full rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-800 break-words">
-                                            KL: {formatDecimal(sub.workVolume)} {sub.volumeUnit || 'm²'}
+                                            KL: {formatDecimal(sub.workVolume)} {displayChild(room,sub).unit || 'Chưa rõ ĐVT'}
                                           </span>
                                         )}
                                         {sub.assignedTeam && (
@@ -10364,8 +10433,10 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       />
       </React.Suspense>}
 
+      {geometryReview&&<QuantityAdjustmentDialog plan={geometryReview.plan} rooms={roomProgressList} childDisplayCatalog={displayCatalog?.scope===displayScope?displayCatalog.rows:[]} busy={geometryReviewBusy} error={geometryReviewError} onCancel={clearGeometryReview} onConfirm={()=>void confirmGeometryReview()}/>}
       <RoomSidecarDemoBridge
         projectId={currentProjectId}
+        childSuggestionRooms={roomProgressList}
         isOpen={isRoomModalOpen}
         onClose={() => {
           setIsRoomModalOpen(false);

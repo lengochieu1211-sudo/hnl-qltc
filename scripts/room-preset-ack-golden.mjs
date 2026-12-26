@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {persistCatalogAfterRoomAcknowledgement as run} from '../src/utils/roomPresetCatalog.ts';
+const retry={attempts:2,wait:async()=>{}};
+let writes=0,reads=0,saves=0;
+const base={saveRoom:async()=>{saves++},readConfirmedRoom:async()=>{reads++;return true},register:async()=>{writes++;return 1},stillScoped:()=>true};
+await assert.rejects(()=>run({...base,saveRoom:()=>{throw Error('save failed')}},retry)); assert.equal(writes,0);assert.equal(reads,0);
+assert.deepEqual(await run({...base,readConfirmedRoom:async()=>false},retry),{acknowledged:false,registered:false});assert.equal(writes,0);
+assert.deepEqual(await run({...base,stillScoped:()=>false},retry),{acknowledged:false,registered:false});assert.equal(writes,0);
+const fail=await run({...base,register:async()=>{throw Error('catalog rejected')}},retry);assert.equal(fail.acknowledged,true);assert.equal(fail.registered,false);assert.equal(writes,0);
+assert.deepEqual(await run(base,retry),{acknowledged:true,registered:true,result:1});assert.equal(writes,1);assert.equal(saves,4);
+console.log('PASS room save failure, sync timeout, switched scope, catalog failure, and confirmed success; no auto replay of room');

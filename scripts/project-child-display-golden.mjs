@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {createProjectChildDisplayResolver as resolver} from '../src/utils/projectChildDisplay.ts';
+const base={id:'child',parentId:'parent',originName:'Tên cũ',name:'Tên mới',unit:'m²',archived:false,revision:2};
+const old={name:'Tên cũ',volumeUnit:'m2',workVolume:12,childCatalogId:'child'};
+assert.deepEqual(resolver([base])(old,'parent'),{name:'Tên mới',unit:'m²'});
+assert.deepEqual(resolver([base])(old,'other'),{name:'Tên cũ',unit:'m2'});
+assert.deepEqual(resolver([base])({...old,volumeUnit:'kg'},'parent'),{name:'Tên cũ',unit:'kg'});
+assert.equal(resolver([base])({...old,childCatalogId:undefined},'parent').name,'Tên cũ');
+assert.equal(resolver([{...base,legacyDisplayApproved:true}])({...old,childCatalogId:undefined},'parent').name,'Tên mới');
+assert.equal(resolver([{...base,legacyDisplayApproved:true},{...base,id:'other',name:'Tên khác'}])({...old,childCatalogId:undefined},'parent').name,'Tên cũ');
+assert.equal(old.name,'Tên cũ');assert.equal(old.workVolume,12);
+const corrected={...base,displayUnit:'m',legacyDisplayApproved:true};
+assert.deepEqual(resolver([corrected])(old,'parent'),{name:'Tên mới',unit:'m'});
+assert.deepEqual(resolver([corrected])({...old,childCatalogId:undefined},'parent'),{name:'Tên mới',unit:'m'});
+assert.equal(old.volumeUnit,'m2');assert.equal(old.workVolume,12);
+console.log('PASS display: exact parent and stable ID, no unit conversion, explicit unique alias, raw quantity/identity unchanged');

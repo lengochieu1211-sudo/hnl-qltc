@@ -1,10 +1,11 @@
-import type { InventoryItem, MaterialNorm, TeamInfo, WorkVolume } from '../types';
+import type { InventoryItem, MaterialNorm, RoomProgressItem, TeamInfo, WorkVolume } from '../types';
 import type { TeamStatistics } from './teamUtils';
-import { canonicalNormCategoryIds, validateMaterialNormCatalog } from './linkageIntegrity';
+import { canonicalNormCategoryIds, validateMaterialNormCatalog, resolveUniqueMaterialIdentity, validateInventoryOutProvenance, isProjectConsumptionOut } from './linkageIntegrity';
 import { buildMaterialAliasMap, getMaterialIdentityKey, resolveNormMaterialId } from './inventoryUtils';
-import { areSameUnit, normalizeUnit } from './unitUtils';
+import { normalizeUnit } from './unitUtils';
 import { naturalCompare } from './sortUtils';
 import { createWarehouseDisplayNames } from './warehouseDisplayName';
+import { computeMaterialNeeds } from './materialNeedEngine';
 
 export interface TeamMaterialReconciliationLine {
   materialKey: string;
@@ -15,6 +16,7 @@ export interface TeamMaterialReconciliationLine {
   expectedAssignedQty: number;
   expectedConstructedQty: number;
   issuedQty: number;
+  /** Exact warehouse OUT voucher IDs for the selected team. */
   voucherIds?: string[];
   varianceQty: number;
   issuedVsConstructedPercent?: number;
@@ -25,46 +27,12 @@ export interface TeamMaterialReconciliationLine {
 const round2 = (value: number) => Math.round((Number(value) || 0) * 100) / 100;
 const active = <T extends { deletedAt?: number | null }>(item: T) => item.deletedAt === undefined || item.deletedAt === null;
 
-function normFactorForCategory(
-  norm: MaterialNorm,
-  category: TeamStatistics['categoryBreakdown'][number],
-  workVolumes: WorkVolume[],
-): number {
-  const categoryId = String(category.workCategoryId || '').trim();
-  const scope = canonicalNormCategoryIds(norm, workVolumes);
-  // Do not apply an orphaned norm to a different category sharing the same unit.
-  if (scope.unresolved.length > 0) return 0;
-  const scopedIds = scope.ids;
-  if (scopedIds.length > 0 && (!categoryId || !scopedIds.includes(categoryId))) return 0;
-
-  if (categoryId && norm.workCategoryNormsById && Object.keys(norm.workCategoryNormsById).length > 0) {
-    if (norm.workCategoryNormsById[categoryId] !== undefined) {
-      return Math.max(0, Number(norm.workCategoryNormsById[categoryId]) || 0);
-    }
-    return 0;
-  }
-
-  if ((!norm.workCategoryIds || norm.workCategoryIds.length === 0) && !norm.workCategoryId) {
-    const byName = norm.workCategoryNorms?.[category.categoryName];
-    if (byName !== undefined) return Math.max(0, Number(byName) || 0);
-  }
-
-  if (scopedIds.length === 0 && (norm.workCategories?.length || norm.workCategory)) {
-    const names = norm.workCategories || (norm.workCategory ? [norm.workCategory] : []);
-    if (!names.some((name) => String(name || '').trim().toLocaleLowerCase('vi-VN') === category.categoryName.trim().toLocaleLowerCase('vi-VN'))) {
-      return 0;
-    }
-  }
-
-  const sourceUnit = normalizeUnit(category.unit) || category.unit;
-  const basisUnit = normalizeUnit(norm.normBasisUnit || sourceUnit) || norm.normBasisUnit || sourceUnit;
-  if (!areSameUnit(sourceUnit, basisUnit)) return 0;
-  return Math.max(0, Number(norm.unitNormPerM2) || 0);
-}
-
 export function computeTeamMaterialReconciliation(params: {
   team: TeamInfo;
   stats: TeamStatistics;
+  /** Authoritative room and team scope; never infer material allocation from progress stats. */
+  rooms?: RoomProgressItem[];
+  teams?: TeamInfo[];
   inventory: InventoryItem[];
   materialNorms: MaterialNorm[];
   workVolumes: WorkVolume[];
@@ -78,7 +46,6 @@ export function computeTeamMaterialReconciliation(params: {
   // Use the SAME catalog validator as Material Need. Do not double-count duplicate
   // norm contributions; preserve issued stock and all original records untouched.
   const normIssues = validateMaterialNormCatalog(materialNorms, workVolumes);
-  const blockedNormIds = new Set(normIssues.flatMap((issue) => issue.normIds));
   const warningByMaterial = new Map<string, Set<string>>();
 
   const canonicalKey = (materialId?: string, materialName?: string, unit?: string) => {
@@ -103,34 +70,47 @@ export function computeTeamMaterialReconciliation(params: {
     }
   }
 
-  stats.categoryBreakdown.forEach((category) => {
-    materialNorms.forEach((norm) => {
-      if (blockedNormIds.has(norm.id)) return;
-      const factor = normFactorForCategory(norm, category, workVolumes);
-      if (!(factor > 0)) return;
-      const materialId = resolveNormMaterialId(norm);
-      const key = canonicalKey(materialId, norm.materialName, norm.unit);
-      const existing = lines.get(key) || {
-        materialKey: key,
-        materialId,
-        materialName: norm.materialName,
-        category: norm.category || 'Vật tư',
-        unit: normalizeUnit(norm.unit) || norm.unit,
-        expectedAssignedQty: 0,
-        expectedConstructedQty: 0,
-        issuedQty: 0,
-        varianceQty: 0,
-      };
-      existing.expectedAssignedQty += Math.max(0, Number(category.assignedVol) || 0) * factor;
-      existing.expectedConstructedQty += Math.max(0, Number(category.constructedVol) || 0) * factor;
-      lines.set(key, existing);
-    });
-  });
+  const rooms = params.rooms ?? stats.teamRooms ?? [];
+  const teams = params.teams ?? [team];
+  // Actual stock issuance is reconciled separately from the estimate. Avoid
+  // contaminating allocation/complete-main decisions with unrelated OUT warnings.
+  const request = {team, rooms, materialNorms, inventory: [], workVolumes, teams, scope:{teamId:team.id}};
+  const assigned = computeMaterialNeeds({...request,inventory});
+  const constructed = computeMaterialNeeds({...request, completedOnly:true});
+  function ensure(norm: MaterialNorm): TeamMaterialReconciliationLine {
+    const materialId=resolveNormMaterialId(norm);
+    const key=canonicalKey(materialId,norm.materialName,norm.unit);
+    const existing=lines.get(key) || {materialKey:key,materialId,materialName:norm.materialName,category:norm.category||'Vật tư',unit:normalizeUnit(norm.unit)||norm.unit,expectedAssignedQty:0,expectedConstructedQty:0,issuedQty:0,varianceQty:0};
+    lines.set(key,existing);return existing;
+  }
+  for (const [result,field] of [[assigned,'expectedAssignedQty'],[constructed,'expectedConstructedQty']] as const) {
+    for(const item of result.lines) {
+      const norm=materialNorms.find(n=>item.sourceNormIds.includes(n.id));
+      if(norm) ensure(norm)[field]=item.rawEstimatedQty;
+    }
+    for(const warning of result.warnings) {
+      // Catalog-wide warnings were already processed by the shared validator.
+      // A room/category warning masks only affected norm rows (including valid
+      // fragments from other rooms), rather than showing a false zero/partial sum.
+      if(warning.code==='UNALLOCATED_ISSUE'||!warning.roomId||!warning.workCategoryId) continue;
+      for(const norm of materialNorms) {
+        if(warning.normId && warning.normId!==norm.id) continue;
+        const scope=canonicalNormCategoryIds(norm,workVolumes);
+        if(scope.unresolved.length|| (scope.ids.length>0&&!scope.ids.includes(warning.workCategoryId))) continue;
+        const line=ensure(norm);
+        const messages=warningByMaterial.get(line.materialKey)||new Set<string>();
+        messages.add(warning.message);warningByMaterial.set(line.materialKey,messages);
+      }
+    }
+  }
 
+  const issueWarnings=assigned.warnings;
+  const warningsByVoucher=new Map(issueWarnings.filter(w=>w.code==='UNALLOCATED_ISSUE'&&w.voucherId).map(w=>[w.voucherId,w.message]));
   inventory.forEach((tx) => {
     if (tx.type !== 'out' || tx.sourceTeamId !== team.id) return;
-    if (tx.issuePurpose === 'external-project' || tx.issuePurpose === 'other') return;
-    const materialId = tx.materialId ? (aliasMap.get(String(tx.materialId)) || String(tx.materialId)) : undefined;
+    if (!isProjectConsumptionOut(tx)) return;
+    const resolved=resolveUniqueMaterialIdentity({materialId:tx.materialId,materialName:tx.materialName,unit:tx.unit,materialNorms});
+    const materialId=resolved.state==='resolved'?resolved.materialId:undefined;
     const key = canonicalKey(materialId, tx.materialName, tx.unit);
     const existing: TeamMaterialReconciliationLine = lines.get(key) || {
       materialKey: key,
@@ -146,6 +126,13 @@ export function computeTeamMaterialReconciliation(params: {
     existing.issuedQty += Math.max(0, Number(tx.quantity) || 0);
     existing.voucherIds = [...(existing.voucherIds || []), tx.id];
     lines.set(key, existing);
+    const provenance=validateInventoryOutProvenance({tx,rooms,teams,workVolumes,materialNorms});
+    const hasChildScope=materialNorms.some(n=>canonicalKey(resolveNormMaterialId(n),n.materialName,n.unit)===key&&Object.keys(n.workCategoryChildCatalogIdsById||{}).length>0&&(!tx.sourceNormId||tx.sourceNormId===n.id));
+    // Team-only historical vouchers are valid actual issues. Flag ambiguous
+    // allocation only where an explicit link or child-specific norm needs proof.
+    const requiresAllocationProof=!!(tx.sourceRoomId||tx.sourceWorkCategoryId||tx.sourceNormId)||hasChildScope;
+    const warning=(requiresAllocationProof?warningsByVoucher.get(tx.id):undefined) || (provenance.state!=='resolved'? `Phiếu ${tx.id}: ${provenance.reason||'liên kết chưa rõ'}; cần đối chiếu.`:undefined);
+    if(warning){const messages=warningByMaterial.get(key)||new Set<string>();messages.add(warning);warningByMaterial.set(key,messages);}
   });
 
   const names = createWarehouseDisplayNames(materialNorms);
@@ -155,7 +142,8 @@ export function computeTeamMaterialReconciliation(params: {
       const expectedConstructedQty = round2(line.expectedConstructedQty);
       const issuedQty = round2(line.issuedQty);
       const varianceQty = round2(issuedQty - expectedConstructedQty);
-      const integrityWarning = Array.from(warningByMaterial.get(line.materialKey) || []).join('; ');
+      const warnings=Array.from(warningByMaterial.get(line.materialKey)||[]);
+      const integrityWarning=warnings.slice(0,2).join('; ')+(warnings.length>2?` · Còn ${warnings.length-2} liên kết cần kiểm tra`:'');
       return {
         ...line,
         materialName: names.forItem(line),

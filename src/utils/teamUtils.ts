@@ -1,8 +1,8 @@
 import { TeamInfo, RoomProgressItem, DefectItem, CrewRecord, FloorPlan, TeamRoomDetail, RoomSubItem, WorkVolume } from '../types';
-import { normalizeUnit } from './unitUtils';
+import { normalizeUnit, isInheritedChildUnit, resolveEffectiveChildUnit, unitKey } from './unitUtils';
 import { getCrewShiftCounts } from './crewUtils';
 import { makeTeamRateStageRef, type TeamRateItem } from './projectTeamRates';
-import { isActiveRecord, canonicalWorkCategoryId, getCanonicalRoomCategoryEntries, resolveAuthoritativeWorkVolumeRef, resolveWorkVolumeRef } from './linkageIntegrity';
+import { isActiveRecord, canonicalWorkCategoryId, getCanonicalRoomCategoryEntries, resolveAuthoritativeWorkVolumeRef, resolveWorkVolumeRef, buildTeamResolver, resolveTeamId, resolveStageTeamId } from './linkageIntegrity';
 
 /**
  * Unified helper to get effective weight or volume of a subitem across the whole system.
@@ -23,16 +23,17 @@ export function getSubItemEffectiveWeight(s: Partial<RoomSubItem> | any): number
  * Pick one progress-weight system for a whole sibling group. Never mix m²/m with
  * percentage weights in the same calculation.
  */
-export function getSubItemGroupWeightMode(items: Array<Partial<RoomSubItem> | any>): 'workVolume' | 'progressWeight' | 'equal' {
+export function getSubItemGroupWeightMode(items: Array<Partial<RoomSubItem> | any>, parentUnit?: string): 'workVolume' | 'progressWeight' | 'equal' {
   const list = (items || []).filter(Boolean);
   if (list.length === 0) return 'equal';
-  if (list.every((s) => typeof s.workVolume === 'number' && Number.isFinite(s.workVolume) && s.workVolume > 0)) return 'workVolume';
+  const units = new Set(list.map(s => unitKey(resolveEffectiveChildUnit(s.volumeUnit, parentUnit))));
+  if (units.size === 1 && !units.has('') && list.every((s) => typeof s.workVolume === 'number' && Number.isFinite(s.workVolume) && s.workVolume > 0)) return 'workVolume';
   if (list.every((s) => typeof s.progressWeight === 'number' && Number.isFinite(s.progressWeight) && s.progressWeight > 0)) return 'progressWeight';
   return 'equal';
 }
 
-export function getSubItemGroupWeight(items: Array<Partial<RoomSubItem> | any>, item: Partial<RoomSubItem> | any): number {
-  const mode = getSubItemGroupWeightMode(items);
+export function getSubItemGroupWeight(items: Array<Partial<RoomSubItem> | any>, item: Partial<RoomSubItem> | any, parentUnit?: string): number {
+  const mode = getSubItemGroupWeightMode(items, parentUnit);
   if (mode === 'workVolume') return Number(item?.workVolume || 0);
   if (mode === 'progressWeight') return Number(item?.progressWeight || 0);
   return 1;
@@ -54,9 +55,7 @@ export function getRoomCategoryUnit(room: RoomProgressItem, categoryName: string
 
 export function isTeamMatch(assignedName?: string, team?: TeamInfo | null, assignedTeamId?: string): boolean {
   if (!team) return false;
-  if (assignedTeamId && team.id && assignedTeamId === team.id) {
-    return true;
-  }
+  if (assignedTeamId) return Boolean(team.id && assignedTeamId === team.id);
   if (!assignedName) return false;
   const a = assignedName.trim().toLowerCase();
   const b = team.name.trim().toLowerCase();
@@ -95,6 +94,10 @@ function getRoomTeamCategoryInputs(
       if (sub.workCategoryId) {
         const resolved = resolveAuthoritativeWorkVolumeRef({ workVolumes, workCategoryId: sub.workCategoryId, floorId: room.floorId, floorName });
         return resolved.state === 'resolved' && canonicalWorkCategoryId(resolved.work) === categoryId;
+      }
+      if (!sub.category && room.workCategoryId) {
+        const primary = resolveAuthoritativeWorkVolumeRef({ workVolumes, workCategoryId: room.workCategoryId, floorId: room.floorId, floorName });
+        return primary.state === 'resolved' && canonicalWorkCategoryId(primary.work) === categoryId;
       }
       const legacyName = sub.category || (!sub.category && !room.workCategoryId ? room.workCategory : undefined);
       if (!legacyName) return false;
@@ -136,7 +139,7 @@ export function getProjectTeamRateItems(rooms: RoomProgressItem[], workVolumes: 
     getRoomTeamCategoryInputs(room, workVolumes, floorNames.get(room.floorId)).flatMap(({category,allSubItems})=>
       allSubItems.map(sub=>({
         workCategoryId:category.id, workCategoryName:category.name, name:sub.name,
-        unit:normalizeUnit(sub.volumeUnit)||normalizeUnit(category.unit),
+        unit:resolveEffectiveChildUnit(sub.volumeUnit,resolveEffectiveChildUnit(category.unit,room.volumeUnit)),
         stageRef:makeTeamRateStageRef(room.id,sub.id),
       }))));
 }
@@ -146,11 +149,12 @@ function getTeamCategoryAssignments(
   team: TeamInfo,
   workVolumes: WorkVolume[] = [],
   resolvedFloorName?: string,
+  resolver = buildTeamResolver([team]),
 ): TeamCategoryAssignment[] {
-  const isMain = isTeamMatch(room.assignedTeam, team, room.teamId);
+  const isMain = resolveTeamId(room.teamId, room.assignedTeam, resolver) === team.id;
   return getRoomTeamCategoryInputs(room, workVolumes, resolvedFloorName).flatMap(({category,allSubItems})=>{
     const teamSubItems = allSubItems.filter((sub) =>
-      isTeamMatch(sub.assignedTeam, team, sub.teamId) || (!sub.assignedTeam && !sub.teamId && isMain),
+      resolveStageTeamId(sub, room, resolver) === team.id,
     );
     if (allSubItems.length > 0) {
       if (teamSubItems.length === 0) return [];
@@ -197,6 +201,8 @@ export interface TeamCategoryBreakdown {
 }
 
 export interface FloorGroupDetail {
+  floorKey: string;
+  floorId?: string;
   floorName: string;
   rooms: RoomProgressItem[];
   totalVol: number;
@@ -232,6 +238,8 @@ export interface TeamSubItemDetail {
   workCategoryId?: string;
   workCategoryName: string;
   parentUnit: string;
+  legacyPaymentParentUnit?: string;
+  legacyPaymentUnit?: string;
   subItemId: string;
   name: string;
   quantity: number | null;
@@ -244,6 +252,9 @@ export interface TeamSubItemDetail {
 export interface TeamStatistics {
   team: TeamInfo;
   teamRooms: RoomProgressItem[];
+  teamDefects: DefectItem[];
+  teamLogs: CrewRecord[];
+  integrityWarnings: string[];
   totalTeamVol: number;
   volumeByUnit: Record<string, number>;
   completedVolumeByUnit: Record<string, number>;
@@ -267,15 +278,31 @@ export interface TeamStatistics {
   teamSubItemDetails?: TeamSubItemDetail[];
 }
 
+// A duplicated/missing stage identity cannot form a defensible progress or payment allocation.
+function invalidStageIds(room: RoomProgressItem): Set<string> {
+  const counts = new Map<string, number>();
+  for (const stage of room.subItems || []) {
+    const id = String(stage.id || '');
+    counts.set(id, (counts.get(id) || 0) + 1);
+  }
+  return new Set([...counts].filter(([id, count]) => !id.trim() || count > 1).map(([id]) => id));
+}
+export function teamCategoryKey(category: {workCategoryId?:string; categoryName:string; unit:string}): string {
+  return JSON.stringify([category.workCategoryId ? ['id',category.workCategoryId] : ['name',category.categoryName.trim().toLocaleLowerCase('vi-VN')], unitKey(category.unit)]);
+}
+
 export function isTeamWorkCompletedInRoom(
   room: RoomProgressItem,
   team: TeamInfo,
   workVolumes: WorkVolume[] = [],
   resolvedFloorName?: string,
+  resolver = buildTeamResolver([team]),
 ): boolean {
-  const assignments = getTeamCategoryAssignments(room, team, workVolumes, resolvedFloorName);
+  const assignments = getTeamCategoryAssignments(room, team, workVolumes, resolvedFloorName, resolver);
   if (assignments.length === 0) return false;
+  const invalid = invalidStageIds(room);
   return assignments.every((assignment) => {
+    if (assignment.allSubItems.some(sub => invalid.has(String(sub.id || '')))) return false;
     if (assignment.allSubItems.length > 0) {
       return assignment.teamSubItems.length > 0 && assignment.teamSubItems.every(
         (sub) => sub.status === 'Đã hoàn thành' && sub.inspectionStatus === 'Đạt nghiệm thu',
@@ -304,22 +331,17 @@ export function calculateTeamStatistics(params: {
   const resolvedRoomFloorName = (room: RoomProgressItem): string =>
     room.floorName || floorNameById.get(room.floorId) || '';
 
-  // A durable team ID is authoritative for the new detail view. Name/leader
-  // fallback is only safe when exactly one current team matches.
-  const uniqueLegacyTeam = (name?: string): string | undefined => {
-    const matches = teams.filter(t => isTeamMatch(name,t));
-    return matches.length === 1 ? matches[0].id : undefined;
-  };
+  const resolver = buildTeamResolver(teams);
   teams.forEach((team) => {
     const activeRooms = roomProgressList.filter((room) => room.deletedAt === undefined || room.deletedAt === null);
     const assignmentsByRoom = new Map<string, TeamCategoryAssignment[]>();
     activeRooms.forEach((room) => {
-      const assignments = getTeamCategoryAssignments(room, team, workVolumes, resolvedRoomFloorName(room));
+      const assignments = getTeamCategoryAssignments(room, team, workVolumes, resolvedRoomFloorName(room), resolver);
       if (assignments.length > 0) assignmentsByRoom.set(room.id, assignments);
     });
     const teamRooms = activeRooms.filter((room) => assignmentsByRoom.has(room.id));
-    const teamDefects = defects.filter((defect) => !defect.archivedAt && isTeamMatch(defect.assignedTo, team, defect.teamId));
-    const teamLogs = crewRecords.filter((log) => isTeamMatch(log.teamName, team, log.teamId));
+    const teamDefects = defects.filter((defect) => isActiveRecord(defect) && !defect.archivedAt && resolveTeamId(defect.teamId, defect.assignedTo, resolver) === team.id);
+    const teamLogs = crewRecords.filter((log) => isActiveRecord(log) && resolveTeamId(log.teamId, log.teamName, resolver) === team.id);
 
     let totalTeamVol = 0;
     let completedFrameVol = 0;
@@ -330,12 +352,17 @@ export function calculateTeamStatistics(params: {
     const floorGroupMap: Record<string, FloorGroupDetail> = {};
     const teamRoomDetails: TeamRoomDetail[] = [];
     const teamSubItemDetails: TeamSubItemDetail[] = [];
+    const integrityWarnings: string[] = [];
 
     teamRooms.forEach((room) => {
       const fp = floorPlans.find((floor) => floor.id === room.floorId);
-      const floorName = room.floorName || fp?.floorName || 'Mặt bằng';
-      if (!floorGroupMap[floorName]) {
-        floorGroupMap[floorName] = {
+      const floorName = fp?.floorName || room.floorName || 'Mặt bằng';
+      // An ID is authoritative, including when two floors share a display name.
+      // Legacy rows without IDs retain their old grouping without merging into an ID.
+      const floorKey = JSON.stringify(room.floorId ? ['id',room.floorId] : ['name',floorName.trim().toLocaleLowerCase('vi-VN')]);
+      if (!floorGroupMap[floorKey]) {
+        floorGroupMap[floorKey] = {
+          floorKey, floorId: room.floorId,
           floorName,
           rooms: [],
           totalVol: 0,
@@ -348,7 +375,7 @@ export function calculateTeamStatistics(params: {
           categoryDetails: {},
         };
       }
-      floorGroupMap[floorName].rooms.push(room);
+      floorGroupMap[floorKey].rooms.push(room);
 
       let roomAssigned = 0;
       let roomConstructed = 0;
@@ -356,33 +383,43 @@ export function calculateTeamStatistics(params: {
       let roomBoard = 0;
       let roomInspected = 0;
       const assignments = assignmentsByRoom.get(room.id) || [];
-      const stageIdCounts = new Map<string, number>();
-      for (const sub of room.subItems || []) stageIdCounts.set(sub.id,(stageIdCounts.get(sub.id)||0)+1);
+      const invalid = invalidStageIds(room);
       const seenStageIds = new Set<string>();
 
       assignments.forEach((assignment) => {
         const { allSubItems, teamSubItems } = assignment;
+        const invalidGroup = allSubItems.some(sub => invalid.has(String(sub.id || '')));
+        if (invalidGroup) {
+          integrityWarnings.push(floorName + ' / ' + room.roomName + ' / ' + assignment.name + ': ID công đoạn trùng hoặc thiếu; cần đối chiếu. Chưa tính KL chính và thanh toán cho nhóm này.');
+        }
         const catTotal = Math.max(0, Number(assignment.totalVolume) || 0);
-        const unit = normalizeUnit(assignment.unit || '') || assignment.unit || 'm²';
+        const priorParentUnit = normalizeUnit(assignment.unit || '') || assignment.unit || 'm²';
+        const unit = resolveEffectiveChildUnit(priorParentUnit,room.volumeUnit);
         // Reuse canonical category assignment, but fail closed on conflicting
         // explicit team IDs, ambiguous legacy names or duplicate stage IDs.
         for (const sub of teamSubItems) {
-          const ownerId = sub.teamId || (sub.assignedTeam ? uniqueLegacyTeam(sub.assignedTeam) : room.teamId || uniqueLegacyTeam(room.assignedTeam));
-          if (ownerId !== team.id || !sub.id || stageIdCounts.get(sub.id)!==1 || seenStageIds.has(sub.id)) continue;
+          const ownerId = resolveStageTeamId(sub, room, resolver);
+          if (ownerId !== team.id || !sub.id || invalid.has(sub.id) || seenStageIds.has(sub.id)) continue;
           seenStageIds.add(sub.id);
           const quantity = typeof sub.workVolume === 'number' && Number.isFinite(sub.workVolume) && sub.workVolume >= 0 ? sub.workVolume : null;
+          const priorChildUnit = normalizeUnit(sub.volumeUnit) || priorParentUnit;
           teamSubItemDetails.push({
             roomId: room.id, roomName: room.roomName, floorId: room.floorId || fp?.id || '', floorName,
             teamId: team.id, teamName: team.name,
             workCategoryId: assignment.workCategoryId, workCategoryName: assignment.name, parentUnit: unit,
-            subItemId: sub.id, name: sub.name, quantity, unit: normalizeUnit(sub.volumeUnit) || unit,
+            subItemId: sub.id, name: sub.name, quantity, unit: resolveEffectiveChildUnit(sub.volumeUnit,unit),
+            ...(isInheritedChildUnit(priorParentUnit)?{legacyPaymentParentUnit:priorParentUnit}:{}),
+            ...(isInheritedChildUnit(priorChildUnit)?{legacyPaymentUnit:priorChildUnit}:{}),
             status: sub.status || 'Chưa làm', inspectionStatus: sub.inspectionStatus || 'Chưa nghiệm thu', targetDate: sub.targetDate || '',
           });
         }
+        // Valid stage rows remain visible as physical records for investigation;
+        // no group-level weighted allocation is safe until all IDs are repaired.
+        if (invalidGroup) return;
         let assigned = assignment.isMain ? catTotal : 0;
         if (allSubItems.length > 0) {
-          const totalWeight = allSubItems.reduce((sum, sub) => sum + getSubItemGroupWeight(allSubItems, sub), 0);
-          const teamWeight = teamSubItems.reduce((sum, sub) => sum + getSubItemGroupWeight(allSubItems, sub), 0);
+          const totalWeight = allSubItems.reduce((sum, sub) => sum + getSubItemGroupWeight(allSubItems, sub, unit), 0);
+          const teamWeight = teamSubItems.reduce((sum, sub) => sum + getSubItemGroupWeight(allSubItems, sub, unit), 0);
           assigned = totalWeight > 0 ? catTotal * (teamWeight / totalWeight) : 0;
         }
 
@@ -391,10 +428,10 @@ export function calculateTeamStatistics(params: {
         let board = 0;
         let inspected = 0;
         if (allSubItems.length > 0 && teamSubItems.length > 0) {
-          const totalWeight = allSubItems.reduce((sum, sub) => sum + getSubItemGroupWeight(allSubItems, sub), 0);
+          const totalWeight = allSubItems.reduce((sum, sub) => sum + getSubItemGroupWeight(allSubItems, sub, unit), 0);
           const doneWeight = (predicate: (sub: RoomSubItem) => boolean) => teamSubItems
             .filter(predicate)
-            .reduce((sum, sub) => sum + getSubItemGroupWeight(allSubItems, sub), 0);
+            .reduce((sum, sub) => sum + getSubItemGroupWeight(allSubItems, sub, unit), 0);
           constructed = totalWeight > 0 ? catTotal * (doneWeight((sub) => sub.status === 'Đã hoàn thành') / totalWeight) : 0;
           inspected = totalWeight > 0 ? catTotal * (doneWeight((sub) => sub.status === 'Đã hoàn thành' && sub.inspectionStatus === 'Đạt nghiệm thu') / totalWeight) : 0;
           frame = totalWeight > 0 ? catTotal * (doneWeight((sub) => sub.name.toLocaleLowerCase('vi-VN').includes('khung') && sub.status === 'Đã hoàn thành') / totalWeight) : 0;
@@ -422,10 +459,10 @@ export function calculateTeamStatistics(params: {
         volumeByUnit[unit] = (volumeByUnit[unit] || 0) + assigned;
         completedVolumeByUnit[unit] = (completedVolumeByUnit[unit] || 0) + inspected;
 
-        const categoryKey = `${assignment.name.toLocaleLowerCase('vi-VN')}|${unit.toLocaleLowerCase('vi-VN')}`;
-        floorGroupMap[floorName].categoryVolumes[categoryKey] = (floorGroupMap[floorName].categoryVolumes[categoryKey] || 0) + assigned;
-        if (!floorGroupMap[floorName].categoryDetails[categoryKey]) {
-          floorGroupMap[floorName].categoryDetails[categoryKey] = {
+        const categoryKey = teamCategoryKey({workCategoryId:assignment.workCategoryId, categoryName:assignment.name, unit});
+        floorGroupMap[floorKey].categoryVolumes[categoryKey] = (floorGroupMap[floorKey].categoryVolumes[categoryKey] || 0) + assigned;
+        if (!floorGroupMap[floorKey].categoryDetails[categoryKey]) {
+          floorGroupMap[floorKey].categoryDetails[categoryKey] = {
             categoryName: assignment.name,
             workCategoryId: assignment.workCategoryId,
             unit,
@@ -436,7 +473,7 @@ export function calculateTeamStatistics(params: {
             doneInspectedVol: 0,
           };
         }
-        const detail = floorGroupMap[floorName].categoryDetails[categoryKey];
+        const detail = floorGroupMap[floorKey].categoryDetails[categoryKey];
         detail.totalVol += assigned;
         detail.doneConstructedVol += constructed;
         detail.doneFrameVol += frame;
@@ -481,12 +518,12 @@ export function calculateTeamStatistics(params: {
         });
       });
 
-      floorGroupMap[floorName].totalVol += roomAssigned;
-      floorGroupMap[floorName].doneConstructedVol += roomConstructed;
-      floorGroupMap[floorName].doneFrameVol += roomFrame;
-      floorGroupMap[floorName].doneBoardVol += roomBoard;
-      floorGroupMap[floorName].doneInspectedVol += roomInspected;
-      if (isTeamWorkCompletedInRoom(room, team, workVolumes, floorName)) floorGroupMap[floorName].doneRooms += 1;
+      floorGroupMap[floorKey].totalVol += roomAssigned;
+      floorGroupMap[floorKey].doneConstructedVol += roomConstructed;
+      floorGroupMap[floorKey].doneFrameVol += roomFrame;
+      floorGroupMap[floorKey].doneBoardVol += roomBoard;
+      floorGroupMap[floorKey].doneInspectedVol += roomInspected;
+      if (isTeamWorkCompletedInRoom(room, team, workVolumes, floorName, resolver)) floorGroupMap[floorKey].doneRooms += 1;
       totalTeamVol += roomAssigned;
       completedFrameVol += roomFrame;
       completedBoardVol += roomBoard;
@@ -546,12 +583,13 @@ export function calculateTeamStatistics(params: {
     const maxWorkers = dailyCounts.length ? Math.max(...dailyCounts) : 0;
     const minWorkers = dailyCounts.length ? Math.min(...dailyCounts) : 0;
     const completedRoomsCount = teamRooms.filter((room) =>
-      isTeamWorkCompletedInRoom(room, team, workVolumes, resolvedRoomFloorName(room)),
+      isTeamWorkCompletedInRoom(room, team, workVolumes, resolvedRoomFloorName(room), resolver),
     ).length;
 
     statsMap[team.id] = {
       team,
       teamRooms,
+      teamDefects, teamLogs, integrityWarnings,
       totalTeamVol,
       volumeByUnit,
       completedVolumeByUnit,

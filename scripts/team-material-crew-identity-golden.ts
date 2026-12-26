@@ -3,7 +3,10 @@ import { computeTeamMaterialReconciliation } from '../src/utils/teamMaterialReco
 import { buildCrewReportRows } from '../src/utils/crewReportUtils';
 
 const team = { id: 'TEAM-1', name: 'Đội An' } as any;
-const stats = { categoryBreakdown: [{ workCategoryId: 'CAT-1', categoryName: 'Trần', unit: 'm²', assignedVol: 10, constructedVol: 8 }] } as any;
+const baseRoom={floorId:'F1',floorName:'F1',workCategoryId:'CAT-1',workCategory:'Trần',volumeUnit:'m²',teamId:'TEAM-1',assignedTeam:'Đội An',x:0,y:0,width:1,height:1,updatedAt:1};
+const rooms=[{...baseRoom,id:'R1',roomName:'1',workVolume:8,inspectionStatus:'Đạt nghiệm thu'},
+ {...baseRoom,id:'R2',roomName:'2',workVolume:2,inspectionStatus:'Chưa nghiệm thu'}];
+const stats={teamRooms:rooms,categoryBreakdown:[{workCategoryId:'CAT-1',categoryName:'Trần',unit:'m²',assignedVol:1000,constructedVol:1000}]} as any; // prove the shared engine ignores the progress aggregate.
 const workVolumes = [{ id: 'CAT-1', workCategoryId: 'CAT-1', title: 'Trần', unit: 'm²', floorId: 'F1', floorIds: ['F1'], floor: 'F1' }] as any;
 const norm = { id: 'N1', materialId: 'MAT-1', materialName: 'Vít', category: 'Phụ kiện', unit: 'hộp', workCategoryId: 'CAT-1', workCategoryIds: ['CAT-1'], workCategoryNormsById: { 'CAT-1': 0.2 }, unitNormPerM2: 0.2, normBasisUnit: 'm²' } as any;
 const inventory = [{ id: 'OUT', type: 'out', materialId: 'MAT-1', materialName: 'Vít', unit: 'hộp', quantity: 4, sourceTeamId: 'TEAM-1', issuePurpose: 'project-work' }] as any;

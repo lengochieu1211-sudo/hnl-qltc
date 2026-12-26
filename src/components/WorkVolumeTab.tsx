@@ -1,3 +1,9 @@
+import { ProjectChildRateQuickGrid } from './ProjectChildRateQuickGrid';
+import { ProjectChildCatalogPanel } from './ProjectChildCatalogPanel';
+import { readChildDetailView, type ChildDetailView } from './ProjectChildProgressDetail';
+import { workVolumeInlineActionClass } from './WorkVolumeFormActionButton';
+import { getCurrentRealFirebaseUser, db } from '../lib/firebase';
+import { doc, getDocFromServer } from 'firebase/firestore';
 import { TableRowNumberHeader, TableRowNumberCell } from './TableRowNumber';
 import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
 import { ExpressionDisplayInput } from './ExpressionDisplayInput';
@@ -30,7 +36,7 @@ import {
   Search,
   Copy
 } from 'lucide-react';
-import { WorkVolume, CategoryType, FloorPlan, RoomProgressItem } from '../types';
+import { WorkVolume, CategoryType, FloorPlan, RoomProgressItem, TeamInfo } from '../types';
 import { confirmAsync } from '../utils/confirmAsync';
 import { formatDecimal, formatVND, evaluateMathExpression, hasMathExpression, useFormatSettings, parseVietnameseNumber, parseExcelNumber } from '../utils/numberUtils';
 import { getTodayDateString, addDaysToDateString, formatDateVN, calculateDiffDays } from '../utils/dueDateUtils';
@@ -84,6 +90,10 @@ interface WorkVolumeTabProps {
   workVolumes: WorkVolume[];
   floorPlans?: FloorPlan[];
   roomProgressList?: RoomProgressItem[];
+  teams?: TeamInfo[];
+  catalogAdminEnabled?: boolean;
+  onCatalogRatesChanged?:()=>void;
+  onOpenCatalogLegacyRates?:(parentId:string)=>void;
   structureConfig: ProjectStructureConfig;
   projectName?: string;
   currentProjectId?: string;
@@ -111,6 +121,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
   workVolumes,
   floorPlans = [],
   roomProgressList = [],
+  teams=[],catalogAdminEnabled=false,onCatalogRatesChanged,onOpenCatalogLegacyRates,
   structureConfig,
   projectName,
   currentProjectId,
@@ -131,6 +142,48 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
   canRedo,
 }) => {
   const { t } = useLanguage();
+  const [volumeQuickTab,setVolumeQuickTab]=useState('volume');
+  const [catalogParent,setCatalogParent]=useState<WorkVolume>();
+  const [catalogRestore,setCatalogRestore]=useState<{key:string;view:ChildDetailView}>();
+  const [pendingCatalogParent,setPendingCatalogParent]=useState<{projectId:string;categoryId:string;uid:string;started:number}>();
+  const catalogReturnFocus=useRef<HTMLElement|null>(null);
+  const openCatalogAfterSubmit=useRef(false);
+  useEffect(()=>{setCatalogParent(undefined);setCatalogRestore(undefined);setPendingCatalogParent(undefined);},[currentProjectId,isActive]);
+  useEffect(()=>{
+    if(!pendingCatalogParent)return;
+    let active=true;let timer:ReturnType<typeof setTimeout>|undefined;
+    const pending=pendingCatalogParent;
+    const check=async()=>{
+      if(!active)return;
+      if(!isActive||pending.projectId!==currentProjectId||pending.uid!==getCurrentRealFirebaseUser()?.uid){setPendingCatalogParent(undefined);return;}
+      const local=workVolumes.filter(row=>!row.deletedAt&&row.workCategoryId===pending.categoryId);
+      if(local.length===1){
+        try{
+          const snap=await getDocFromServer(doc(db,'projects',pending.projectId,'work_volumes',local[0].id));
+          if(!active)return;
+          if(snap.exists()&&snap.data().workCategoryId===pending.categoryId&&!snap.data().deleted&&!snap.data().deletedAt){setCatalogParent(local[0]);setPendingCatalogParent(undefined);return;}
+        }catch{/* wait only for confirmation; no child writes */}
+      }
+      if(!active)return;
+      if(Date.now()-pending.started>=20000){setPendingCatalogParent(undefined);alert('Chưa xác nhận hạng mục chính đã đồng bộ. Mở Hạng mục con từ danh sách sau khi đồng bộ; chưa tạo dữ liệu con.');return;}
+      timer=setTimeout(check,1000);
+    };
+    void check();return()=>{active=false;if(timer)clearTimeout(timer);};
+  },[pendingCatalogParent,currentProjectId,isActive,workVolumes]);
+  const formCatalogActionClass = workVolumeInlineActionClass+' shrink-0 whitespace-nowrap rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 hover:bg-indigo-100';
+  const catalogEntry=(item:WorkVolume,inForm=false)=>isActive&&currentProjectId&&<button type="button"
+    data-hnl-child-catalog-entry={item.workCategoryId||item.id}
+    aria-haspopup="dialog"
+    className={inForm?formCatalogActionClass:workVolumeInlineActionClass}
+    onClick={event=>{
+      event.stopPropagation();
+      const current=workVolumes.find(row=>!row.deletedAt&&row.id===item.id&&(row.workCategoryId||row.id)===(item.workCategoryId||item.id));
+      if(current){catalogReturnFocus.current=event.currentTarget;setCatalogRestore(undefined);setCatalogParent(current);}
+    }}>
+    <Layers3 className="h-3 w-3 shrink-0" aria-hidden="true" />
+    <span>Hạng mục con</span>
+  </button>;
+
   const effectiveRole = userRole || getCurrentUserRole();
   const hasFinancialAccess = canViewFinancials(effectiveRole);
   const hasStructureManageAccess = canManageWorkVolumeStructure(effectiveRole);
@@ -186,6 +239,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
   const [showDetailRoomPicker, setShowDetailRoomPicker] = useState(false);
   const [showDetailTeamPicker, setShowDetailTeamPicker] = useState(false);
   const [showQuickEdit, setShowQuickEdit] = useState(false);
+  const closeVolumeQuickEdit=()=>{setShowQuickEdit(false);setVolumeQuickTab('volume');};
 
   useEffect(() => {
     if (!isActive) return;
@@ -200,6 +254,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
       }
       const item = workVolumes.find((value) => value.id === saved.volumeId);
       if (!item) return;
+      if(saved.childDetail && saved.childDetail.parentId===(item.workCategoryId||item.id)){ const view=readChildDetailView(saved.childDetail.view); if(view&&typeof saved.childDetail.key==='string'){setCatalogRestore({key:saved.childDetail.key,view});setCatalogParent(item);sessionStorage.removeItem('qlct_volume_detail_return_v1');return;} }
       detailReturnViewRef.current = {
         top: Math.max(0, Number(saved.scrollTop) || 0),
         left: Math.max(0, Number(saved.scrollLeft) || 0),
@@ -250,6 +305,11 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
     onOpenRoomFromDetail(roomId, floorId);
   };
 
+  const openRoomFromChildDetail=(key:string,roomId:string,floorId:string,view:ChildDetailView)=>{
+    if(!catalogParent||!currentProjectId||!onOpenRoomFromDetail)return;
+    try{sessionStorage.setItem('qlct_volume_detail_return_v1',JSON.stringify({projectId:currentProjectId,volumeId:catalogParent.id,createdAt:Date.now(),restore:false,childDetail:{key,parentId:catalogParent.workCategoryId||catalogParent.id,view}}));}catch{}
+    setCatalogParent(undefined);onOpenRoomFromDetail(roomId,floorId);
+  };
   const quickEditFloorNameToIds = useMemo(() => {
     const map = new Map<string, string[]>();
     if (!showQuickEdit) return map;
@@ -653,6 +713,8 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
     e.preventDefault();
     const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
     const submitMode = submitter?.value === 'continue' ? 'continue' : 'close';
+    const wantsCatalog = submitter?.value==='catalog';
+    if(wantsCatalog&&(!catalogAdminEnabled||!currentProjectId||!getCurrentRealFirebaseUser()?.uid))return;
     if (!hasStructureManageAccess) {
       alert('Chỉ ADMIN (Quản trị) được tạo hoặc sửa định nghĩa hạng mục khối lượng. Kỹ sư cập nhật tiến độ tại Mặt bằng.');
       handleCloseModal();
@@ -747,6 +809,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
       return;
     }
 
+    if(wantsCatalog&&currentProjectId){setPendingCatalogParent({projectId:currentProjectId,categoryId:assignedWorkCategoryId,uid:getCurrentRealFirebaseUser()!.uid,started:Date.now()});}
     handleCloseModal();
   };
 
@@ -1351,6 +1414,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                         </span>
                       )}
                       <div className="flex items-center gap-2 ml-auto">
+                        {catalogEntry(item)}
                         <button
                           type="button"
                           onClick={() => {
@@ -1458,7 +1522,10 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
       </React.Suspense>}
 
       {quickEditEnabled && showQuickEdit && <React.Suspense fallback={null}>
-      <LazyQuickEditGridModal
+      {volumeQuickTab==='catalog-rates' && catalogAdminEnabled && hasStructureManageAccess && hasFinancialAccess && currentProjectId
+        ? <ProjectChildRateQuickGrid projectId={currentProjectId} workVolumes={workVolumes} rooms={roomProgressList} floorPlans={floorPlans} onTabChange={setVolumeQuickTab} onRatesChanged={onCatalogRatesChanged} onClose={closeVolumeQuickEdit}/>
+        : <LazyQuickEditGridModal
+        tabs={catalogAdminEnabled&&hasStructureManageAccess&&hasFinancialAccess?[{key:'volume',label:'Khối lượng'},{key:'catalog-rates',label:'Hạng mục con'}]:undefined} activeTab="volume" onTabChange={setVolumeQuickTab}
         open={showQuickEdit}
         title="Bảng chỉnh nhanh · Khối lượng"
         subtitle="Khu/Khối tự đồng bộ từ các tầng đã gán. KL đã làm là dữ liệu thực tế chỉ đọc."
@@ -1481,9 +1548,9 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
           unitPrice: 0,
           dueDate: '',
         })}
-        onClose={() => setShowQuickEdit(false)}
+        onClose={closeVolumeQuickEdit}
         onSave={saveQuickEditRows}
-      />
+      />}
       </React.Suspense>}
 
       {/* Add / Edit Work Volume Modal */}
@@ -1493,6 +1560,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
             <div className="shrink-0 flex items-center justify-between border-b border-slate-100 px-5 pt-5 pb-3">
               <h3 className="text-base font-bold text-slate-900">
                 {editingVolume ? 'Sửa hạng mục khối lượng' : 'Tạo hạng mục mới'}
+                {editingVolume&&catalogEntry(editingVolume,true)}
               </h3>
               <button
                 onClick={handleCloseModal}
@@ -1736,6 +1804,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
               </div>
 
               <div data-hnl-pc-v35-actions="volume-save" className={`sticky bottom-0 z-10 -mx-5 -mb-5 mt-1 grid gap-2 border-t border-slate-100 bg-white px-5 py-4 lg:col-span-6 ${editingVolume ? 'grid-cols-1' : 'grid-cols-2'}`}>
+                {!editingVolume&&catalogAdminEnabled&&<button type="submit" value="catalog" className="col-span-2 text-xs font-bold text-indigo-700 rounded-lg border border-indigo-200 px-2 py-2">Lưu &amp; Hạng mục con</button>}
                 {!editingVolume && (
                   <button
                     type="submit"
@@ -1963,6 +2032,14 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
         </div>
       )}
 
+      {isActive&&currentProjectId&&catalogParent&&<div key={currentProjectId+'|'+(catalogParent.workCategoryId||catalogParent.id)}><ProjectChildCatalogPanel
+        projectId={currentProjectId} parentId={catalogParent.workCategoryId||catalogParent.id}
+        title={catalogParent.title} restoreDetail={catalogRestore} onOpenRoom={onOpenRoomFromDetail?openRoomFromChildDetail:undefined} teams={teams} structureConfig={structureConfig} rooms={roomProgressList} workVolumes={workVolumes} floorPlans={floorPlans} returnFocusRef={catalogReturnFocus} onRatesChanged={onCatalogRatesChanged} canEdit={catalogAdminEnabled&&hasStructureManageAccess}
+        onOpenLegacyRates={onOpenCatalogLegacyRates?()=>{
+          onOpenCatalogLegacyRates(catalogParent.workCategoryId||catalogParent.id);
+          setCatalogParent(undefined);
+        }:undefined}
+        onClose={()=>{setCatalogRestore(undefined);setCatalogParent(undefined);}} /></div>}
     </div>
   );
 };

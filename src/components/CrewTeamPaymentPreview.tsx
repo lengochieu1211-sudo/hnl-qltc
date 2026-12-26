@@ -1,12 +1,12 @@
 import { QuickEditGridModal, type QuickGridColumn, type QuickGridRow } from './QuickEditGridModal';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { buildTeamPaymentForm, type TeamPaymentOptions } from '../utils/teamPaymentForm';
+import { buildTeamPaymentForm, type TeamPaymentOptions, type TeamPaymentRateSnapshot } from '../utils/teamPaymentForm';
 import { teamRateVietnamDate } from '../utils/projectTeamRates';
 import { getNumberFormatPreset, useFormatSettings } from '../utils/numberUtils';
 import { isAdvancePeriod, commitPaymentCell, commitPaymentCells, parsePaymentCell, type TeamPaymentCell, type TeamAdvanceDraft } from '../utils/teamPaymentAdvance';
 
 type Props = Omit<TeamPaymentOptions, 'exportDate' | 'unitRates'> & {
-  loadRates: () => Promise<ReadonlyMap<string, number>>;
+  loadRates: () => Promise<TeamPaymentRateSnapshot>;
   refreshKey?: number;
   onEditingChange?: (editing:boolean)=>void;
   compactCellEditing?: boolean;
@@ -67,7 +67,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
   };
   const advanceAmount=advanceDraft.amounts[activePeriod]??0;
   const [retry,setRetry] = useState(0);
-  const [prices,setPrices] = useState<ReadonlyMap<string, number>>();
+  const [prices,setPrices] = useState<TeamPaymentRateSnapshot>();
   const [loading,setLoading] = useState(true);
   const [error,setError] = useState(false);
   const loadRef = useRef(loadRates);
@@ -97,7 +97,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
     let itemName='';
     return report.rows.flatMap((row,index)=>{
       const kind=report.kinds[index];
-      if(kind==='item')itemName=String(row[1]);
+      if(kind==='item')itemName=String(row[1])+(report.currentCatalogUnits.has(index+1)?' · ĐVT hiện hành: '+report.currentCatalogUnits.get(index+1):'');
       if(!['item','detail','extra','summaryInput'].includes(kind))return [];
       const rowRef=index+1;
       const label=kind==='detail'?itemName+' · '+row[1]:kind==='extra'?'Phát sinh '+row[0]:String(row[1]);
@@ -172,6 +172,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
     {loading && <p role="status" className="text-[12px] text-slate-600">Đang tải đơn giá hiện hành…</p>}
     {error && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">Chưa đọc được đơn giá từ máy chủ. Các ô giá đang để trống. Bấm Tải lại giá để thử lại.</p>}
     {draftSaving&&<p role="status" className="text-[12px] text-slate-600">Đang lưu thanh toán…</p>}
+    {report.invalidSavedMoney&&<p role="alert" className="text-[12px] text-amber-800">Có đơn giá đã lưu vượt giới hạn; kiểm tra và sửa ô giá để tính lại thành tiền.</p>}
     {entryNotice&&!cellEdit&&<p role="alert" className="text-[12px] text-rose-700">Giá trị không hợp lệ, đã giữ số cũ.</p>}
     {cellEdit?.error && <p role="alert" className="text-[12px] text-rose-700">{cellEdit.cell.type==='percent'?'Nhập tỷ lệ từ 0 đến 100%.':cellEdit.cell.type==='text'?'Nhập tối đa 240 ký tự.':'Số không hợp lệ. Kiểm tra dấu phân cách và giá trị.'}</p>}
     <div data-hnl-payment-scroll className="max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white" tabIndex={0} aria-label="Bảng Thanh toán chi tiết, cuộn ngang để xem đủ cột">
@@ -216,7 +217,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
                   className="min-h-7 w-full min-w-7 rounded px-0.5 text-inherit [text-align:inherit] hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500">
                   {displayValue}
                 </button> : c===1?value:cellText(value,c);
-                return c===1 ? <th key={columns[c]} scope="row" colSpan={summary?5:1} className={`${style} text-left ${kind==='detail'||kind==='extra'?'font-normal':'font-semibold'}`}>{content}</th>
+                return c===1 ? <th key={columns[c]} scope="row" colSpan={summary?5:1} className={`${style} text-left ${kind==='detail'||kind==='extra'?'font-normal':'font-semibold'}`}>{content}{kind==='item'&&report.currentCatalogUnits.has(i+1)&&<small className="block text-[11px] font-normal text-slate-500">ĐVT hiện hành: {report.currentCatalogUnits.get(i+1)} · ĐVT thanh toán giữ nguyên</small>}</th>
                   : <td key={columns[c]} data-hnl-payment-preview-col={columns[c]} className={style}>{content}</td>;
               })}
             </tr>;

@@ -996,13 +996,14 @@ export function exportMaterialNormTemplate(materialNorms?: MaterialNorm[]) {
     '__workCategoryId': n.workCategoryId || '',
     '__workCategoryIds': JSON.stringify(n.workCategoryIds || []),
     '__workCategoryNormsById': JSON.stringify(n.workCategoryNormsById || {}),
+    '__workCategoryChildCatalogIdsById': JSON.stringify(n.workCategoryChildCatalogIdsById || {}),
     '__inputExpressions': JSON.stringify(n.inputExpressions || {}),
     'Phân Loại': n.category,
     'Tên Hạng Mục Thi Công': n.workCategory || (n.workCategories ? n.workCategories.join(', ') : ''),
     'Tên Vật Tư': n.materialName,
     'Đơn Vị Tính': n.unit,
     'Số Lượng Định Mức': n.quotaQuantity,
-    'Định Mức Tiêu Hao (1m2)': n.unitNormPerM2 || 0,
+    'Định Mức Tiêu Hao (1m2)': n.unitNormPerM2 ?? '',
     'ĐVT Khối Lượng Nguồn': n.normBasisUnit || 'm²',
     'Ghi Chú': n.notes || ''
   }));
@@ -1330,6 +1331,8 @@ export function exportTeamStatisticsToExcel(params: {
     const materialLines = computeTeamMaterialReconciliation({
       team,
       stats: stat,
+      rooms: params.roomProgressList,
+      teams: params.teams,
       inventory: params.inventory || [],
       materialNorms: params.materialNorms || [],
       workVolumes: params.workVolumes || [],
@@ -1572,6 +1575,8 @@ export function exportTeamStatisticsToExcel(params: {
     const lines = computeTeamMaterialReconciliation({
       team,
       stats: stat,
+      rooms: params.roomProgressList,
+      teams: params.teams,
       inventory: params.inventory || [],
       materialNorms: params.materialNorms || [],
       workVolumes: params.workVolumes || [],
@@ -1756,13 +1761,14 @@ export function exportWarehouseUpdateTemplate(
       '__workCategoryId': n.workCategoryId || '',
       '__workCategoryIds': JSON.stringify(n.workCategoryIds || []),
       '__workCategoryNormsById': JSON.stringify(n.workCategoryNormsById || {}),
+    '__workCategoryChildCatalogIdsById': JSON.stringify(n.workCategoryChildCatalogIdsById || {}),
       '__inputExpressions': JSON.stringify(n.inputExpressions || {}),
       'Chủng Loại': n.category || 'Vật tư thạch cao',
       'Tên Hạng Mục Thi Công': workCatStr || '',
       'Tên Vật Tư': n.materialName,
       'Đơn Vị Tính': n.unit || 'Tấm',
       'Số Lượng Định Mức': n.quotaQuantity || 0,
-      'Định Mức Hao Phí / m2': n.unitNormPerM2 || 0,
+      'Định Mức Hao Phí / m2': n.unitNormPerM2 ?? '',
       'ĐVT Khối Lượng Nguồn': n.normBasisUnit || 'm²',
       'Ghi Chú': n.notes || ''
     };
@@ -1770,7 +1776,7 @@ export function exportWarehouseUpdateTemplate(
 
   const normHeaders = [
     'STT', '__normId', '__materialId', '__workCategoryId', '__workCategoryIds',
-    '__workCategoryNormsById', '__inputExpressions', 'Chủng Loại', 'Tên Hạng Mục Thi Công', 'Tên Vật Tư',
+    '__workCategoryNormsById', '__workCategoryChildCatalogIdsById', '__inputExpressions', 'Chủng Loại', 'Tên Hạng Mục Thi Công', 'Tên Vật Tư',
     'Đơn Vị Tính', 'Số Lượng Định Mức', 'Định Mức Hao Phí / m2',
     'ĐVT Khối Lượng Nguồn', 'Ghi Chú',
   ];
@@ -1782,7 +1788,7 @@ export function exportWarehouseUpdateTemplate(
   wsNorms['!cols'] = (wsNorms['!cols'] || []).map((col, index) =>
     index >= 1 && index <= 5 ? { ...col, hidden: true } : col
   );
-  wsNorms['!autofilter'] = { ref: `A1:O${Math.max(2, templateNormData.length + 1)}` };
+  wsNorms['!autofilter'] = { ref: `A1:P${Math.max(2, templateNormData.length + 1)}` };
   XLSX.utils.book_append_sheet(wb, wsNorms, 'Định Mức Vật Tư');
 
   // 4. Sheet "Hạng Mục Thi Công (Chỉ xem)" — reference-only here; edit it in WorkVolume.
