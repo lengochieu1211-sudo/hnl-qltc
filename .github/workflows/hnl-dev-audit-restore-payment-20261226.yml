@@ -8,6 +8,10 @@ on:
       - src/lib/teamPaymentDraftStore.ts
       - src/lib/useTeamPaymentDraftSync.ts
       - src/components/ProjectManagerModal.tsx
+      - src/lib/projectAuxiliaryBackup.ts
+      - src/lib/projectChildCatalogStore.ts
+      - src/utils/jsonRestorePreflight.ts
+      - src/utils/equipmentRestorePreflight.ts
   push:
     branches: [dev]
     paths:
@@ -16,6 +20,10 @@ on:
       - src/lib/teamPaymentDraftStore.ts
       - src/lib/useTeamPaymentDraftSync.ts
       - src/components/ProjectManagerModal.tsx
+      - src/lib/projectAuxiliaryBackup.ts
+      - src/lib/projectChildCatalogStore.ts
+      - src/utils/jsonRestorePreflight.ts
+      - src/utils/equipmentRestorePreflight.ts
 permissions:
   contents: read
 jobs:
