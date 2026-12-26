@@ -1,5 +1,8 @@
 import type { FloorPlan, RoomProgressItem, RoomSubItem, WorkVolume } from '../types';
 import { getSubItemGroupWeight } from './teamUtils';
+import {calculateWeightedRoomProgress,type ParentProgressWeightConfig,type RoomWeightedProgress} from './projectChildProgressWeights';
+import type {ProjectChildCatalogItem} from './projectChildCatalog';
+export type ProjectProgressWeightContext={catalog:readonly ProjectChildCatalogItem[];configs:ReadonlyMap<string,ParentProgressWeightConfig>};
 import { resolveEffectiveChildUnit } from './unitUtils';
 import {
   canonicalWorkCategoryId,
@@ -51,6 +54,9 @@ export interface WorkVolumeRoomDetail {
   teamIds: string[];
   teamNames: string[];
   hasDetailedStages: boolean;
+  progressEquivalentAssigned?: number;
+  progressEquivalentActual?: number;
+  weightReason?: Extract<RoomWeightedProgress,{mode:'legacy'}>['reason'];
 }
 
 export interface WorkVolumeDetailBreakdown {
@@ -59,6 +65,10 @@ export interface WorkVolumeDetailBreakdown {
   rows: WorkVolumeRoomDetail[];
   totalAssigned: number;
   totalActual: number;
+  totalProgressEquivalentActual?: number;
+  totalProgressEquivalentAssigned?: number;
+  weightedRows?: number;
+  fallbackRows?: number;
 }
 
 export function buildWorkVolumeSelectedTeamMatcher(
@@ -101,6 +111,7 @@ export function computeWorkVolumeDetailBreakdown(
   rooms: RoomProgressItem[],
   floorPlans: FloorPlan[] = [],
   teamFilter?: { id?: string; name?: string; leader?: string } | ((id?: string, name?: string) => boolean),
+  progressWeights?:ProjectProgressWeightContext,
 ): WorkVolumeDetailBreakdown {
   const categoryId = canonicalWorkCategoryId(item);
   if (!categoryId) {
@@ -178,14 +189,19 @@ export function computeWorkVolumeDetailBreakdown(
 
     const roundedAssigned = Math.round(scopedAssignedVolume * 100) / 100;
     const roundedActual = Math.round(actualVolume * 100) / 100;
+    const config=progressWeights?.configs.get(categoryId);
+    const weighted=config&&progressWeights&&calculateWeightedRoomProgress(config,categoryId,progressWeights.catalog,categorySubItems,parentUnit,teamFilter?stage=>matchesTeam(stage.teamId,stage.assignedTeam):undefined);
+    const displayAssigned=weighted?.mode==='weighted'?assignedVolume*weighted.assignedBasisPoints/10000:roundedAssigned;
+    const displayActual=weighted?.mode==='weighted'?assignedVolume*weighted.completedBasisPoints/10000:roundedActual;
     rows.push({
+      ...(weighted?.mode==='weighted'?{progressEquivalentAssigned:displayAssigned,progressEquivalentActual:displayActual}:weighted?.mode==='legacy'?{weightReason:weighted.reason}:{}),
       roomId: room.id,
       roomName: room.roomName || room.id,
       floorId: room.floorId,
       floorName: floorName || room.floorId || 'Mặt bằng',
       assignedVolume: roundedAssigned,
       actualVolume: roundedActual,
-      progressPercent: roundedAssigned > 0 ? Math.min(100, Math.round((roundedActual / roundedAssigned) * 100)) : 0,
+      progressPercent: displayAssigned > 0 ? Math.min(100, Math.round((displayActual / displayAssigned) * 100)) : 0,
       teamIds,
       teamNames,
       hasDetailedStages: categorySubItems.length > 0,
@@ -198,6 +214,12 @@ export function computeWorkVolumeDetailBreakdown(
     rows,
     totalAssigned: Math.round(rows.reduce((sum, row) => sum + row.assignedVolume, 0) * 100) / 100,
     totalActual: Math.round(rows.reduce((sum, row) => sum + row.actualVolume, 0) * 100) / 100,
+    ...(progressWeights?.configs.has(categoryId)?{
+      totalProgressEquivalentAssigned:rows.reduce((sum,row)=>sum+(row.progressEquivalentAssigned??row.assignedVolume),0),
+      totalProgressEquivalentActual:rows.reduce((sum,row)=>sum+(row.progressEquivalentActual??row.actualVolume),0),
+      weightedRows:rows.filter(row=>row.progressEquivalentActual!==undefined).length,
+      fallbackRows:rows.filter(row=>row.weightReason!==undefined).length,
+    }:{}),
   };
 }
 

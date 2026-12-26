@@ -1,5 +1,6 @@
 import {validRateExpression,rateExpressionFields,type RateExpression} from './childRateExpression.ts';
 import type { RoomSubItem } from '../types';
+import {validWeightShape,type ParentProgressWeightConfig} from './projectChildProgressWeights.ts';
 import { normalizeUnit, resolveEffectiveChildUnit } from './unitUtils.ts';
 
 /** Project-scoped metadata only. Amounts belong to a separate Admin-only record. */
@@ -76,7 +77,7 @@ export function childCatalogPaymentRateKey(parentId:string,childId:string,unit:s
 }
 
 export const CHILD_CATALOG_BACKUP_KEY='projectChildCatalogBackup';
-export interface ChildCatalogBackupProject {projectId:string;items:ProjectChildCatalogItem[];rates:ProjectChildCatalogRate[]}
+export interface ChildCatalogBackupProject {projectId:string;items:ProjectChildCatalogItem[];rates:ProjectChildCatalogRate[];progressWeights?:ParentProgressWeightConfig[]}
 export function previewChildCatalogBackup(saved:ChildCatalogBackupProject, active:ChildCatalogBackupProject) {
   if (!saved.projectId || active.projectId!==saved.projectId) throw Error('Bản sao thuộc dự án khác.');
   const ids=new Set(active.items.map(item=>item.id)), rates=new Set(active.rates.map(rate=>rate.childId));
@@ -117,7 +118,16 @@ export function readChildCatalogBackupProject(raw:unknown,projectId:string):Chil
    throw Error('JSON có đơn giá hạng mục con không khớp ID/ĐVT hoặc không hợp lệ.');
   rates.push({childId:item.id,parentId:item.parentId,unit:item.unit,amount:r.amount,...rateExpressionFields(r),revision:r.revision});rateIds.add(item.id);
  }
- return {projectId,items,rates};
+ const weightRows:ParentProgressWeightConfig[]=[];
+ if(target.progressWeights!==undefined){
+  if(!Array.isArray(target.progressWeights)||target.progressWeights.length>10000)throw Error('JSON tỷ trọng không hợp lệ.');
+  const seenParents=new Set<string>();
+  for(const cfg of target.progressWeights){
+   if(!cfg||!validWeightShape(cfg,cfg.parentId)||seenParents.has(cfg.parentId))throw Error('JSON tỷ trọng sai ID, trùng nhóm hoặc tổng khác 100%.');
+   seenParents.add(cfg.parentId);weightRows.push({parentId:cfg.parentId,revision:cfg.revision,basisPoints:{...cfg.basisPoints}});
+  }
+ }
+ return {projectId,items,rates,...(target.progressWeights!==undefined?{progressWeights:weightRows}:{})};
 }
 
 /** Missing only; existing ID, price 0/null/current are never overwritten.

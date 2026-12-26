@@ -21,7 +21,7 @@ import { createWarehouseDisplayNames } from '../utils/warehouseDisplayName';
 import { useProjectEquipmentLabels } from '../hooks/useProjectEquipmentLabels';
 import { isDisplayableFloorPlanUrl, loadFloorPlanImageFromCloud } from '../lib/floorPlanImageSync';
 import { buildWorkVolumeTeamScope } from '../utils/workVolumeTeamScope';
-import { computeWorkVolumeDetailBreakdown } from '../utils/workVolumeComputation';
+import { computeWorkVolumeDetailBreakdown,type ProjectProgressWeightContext } from '../utils/workVolumeComputation';
 import { buildRoomReportDetails, formatRoomReportQuantity, getRoomReportCategorySubQuantities } from '../utils/roomReportDetails';
 import {
   getStructureGroupName,
@@ -60,6 +60,8 @@ interface ExportPdfModalProps {
   inventory?: InventoryItem[];
   materialNorms?: MaterialNorm[];
   workVolumes?: WorkVolume[];
+  progressWeights?:ProjectProgressWeightContext;
+  weightUnavailable?:boolean;
   defects: DefectItem[];
   checklist: ChecklistItem[];
   floorPlans: FloorPlan[];
@@ -82,6 +84,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
   inventory = [],
   materialNorms = [],
   workVolumes = [],
+  progressWeights,weightUnavailable=false,
   defects = [],
   checklist = [],
   floorPlans = [],
@@ -671,10 +674,12 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
         filteredRooms,
         scopedFloorPlans,
         workVolumeTeamScope,
+        progressWeights,
       );
       return { item, detail };
     })
-    .filter(({ detail }) => !hasScopedLocationFilter || detail.rows.length > 0);
+    .filter(({ detail }) => !hasScopedLocationFilter || detail.rows.length > 0)
+    .sort((a,b)=>workVolumeReportSortMode==='progress-desc'?(b.detail.totalProgressEquivalentActual??b.detail.totalActual)/Math.max(b.item.planned,1)-(a.detail.totalProgressEquivalentActual??a.detail.totalActual)/Math.max(a.item.planned,1):0);
 
   const passedCount = filteredChecklist.filter((c) => c.status === 'passed').length;
   const passRate = filteredChecklist.length > 0 ? Math.round((passedCount / filteredChecklist.length) * 100) : 0;
@@ -718,7 +723,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
             <td style="text-align:right;">${formatDecimal(row.assignedVolume)}</td>
             <td style="text-align:right;color:#166534;font-weight:bold;">${formatDecimal(row.actualVolume)}</td>
             <td style="text-align:right;">${formatDecimal(remaining)}</td>
-            <td style="text-align:right;font-weight:bold;">${row.progressPercent}%</td>
+            <td style="text-align:right;font-weight:bold;">${row.progressPercent}%${row.progressEquivalentActual!==undefined?`<br><small>KL quy đổi tiến độ: ${formatDecimal(row.progressEquivalentActual)} / ${formatDecimal(row.progressEquivalentAssigned??0)}</small>`:row.weightReason?'<br><small>Cần đối chiếu · dùng cách tính hiện tại</small>':''}</td>
           </tr>
           ${children.length > 0 ? `<tr data-hnl-report-work-volume-children="true" style="font-size:8.8px;">
             <td colspan="${normalizedStructureConfig.enabled ? 8 : 7}" style="padding-left:14px;color:#334155;">
@@ -752,7 +757,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
                 <td style="text-align:right;"><strong>${formatDecimal(detail.totalAssigned)}</strong></td>
                 <td style="text-align:right;color:#166534;"><strong>${formatDecimal(detail.totalActual)}</strong></td>
                 <td style="text-align:right;"><strong>${formatDecimal(Math.max(0, detail.totalAssigned - detail.totalActual))}</strong></td>
-                <td></td>
+                <td>${detail.totalProgressEquivalentActual!==undefined?`KL quy đổi tiến độ: ${formatDecimal(detail.totalProgressEquivalentActual)} / ${formatDecimal(detail.totalProgressEquivalentAssigned??0)}${detail.fallbackRows?' · '+detail.fallbackRows+' căn cần đối chiếu':''}`:''}</td>
               </tr>
             </tfoot>
           </table>
@@ -932,6 +937,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
 
         ${includeWorkVolumes ? (workVolumeReportItems.length > 0 ? `
           <div class="section-title">📊 KHỐI LƯỢNG THI CÔNG &amp; SẢN LƯỢNG</div>
+          ${weightUnavailable?'<p>Chưa xác nhận tỷ trọng từ máy chủ; dùng cách tính tiến độ hiện tại.</p>':''}
           <table>
             <thead>
               <tr>
@@ -957,7 +963,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
                   <td style="text-align: center;">${wv.unit || ''}</td>
                   <td style="text-align: right;">${formatDecimal(wv.planned)}</td>
                   <td style="text-align: right;">${formatDecimal(detail.totalAssigned)}</td>
-                  <td style="text-align: right; color: #2563eb; font-weight: bold;">${formatDecimal(detail.totalActual)}</td>
+                  <td style="text-align: right; color: #2563eb; font-weight: bold;">${formatDecimal(detail.totalActual)}${detail.totalProgressEquivalentActual!==undefined?`<br><small>KL quy đổi tiến độ: ${formatDecimal(detail.totalProgressEquivalentActual)}${detail.fallbackRows?' · '+detail.fallbackRows+' căn cần đối chiếu':''}</small>`:''}</td>
                   ${hasFinancialAccess ? `
                   <td style="text-align: right;">${formatDecimal(wv.unitPrice)}</td>
                   <td style="text-align: right; font-weight: bold;">${formatDecimal((detail.totalActual ?? 0) * (wv.unitPrice ?? 0))}</td>
@@ -1727,6 +1733,7 @@ Báo cáo từ Hệ Thống Quản Lý Thi Công & Nghiệm Thu
       floorPlans: scopedFloorPlans,
       structureConfig: normalizedStructureConfig,
       workVolumeTeamFilter: workVolumeTeamScope,
+      progressWeights,weightUnavailable,
       includeWorkVolumeDetails,
       crewRecords: filteredCrew,
       canViewFinancials: hasFinancialAccess,

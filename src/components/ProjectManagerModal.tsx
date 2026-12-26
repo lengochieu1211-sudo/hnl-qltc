@@ -1873,7 +1873,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
         let updatedCount = 0;
         let skippedCount = 0;
         let firstImportedId: string | null = null;
-        let childCatalogCreated=0,childPricesCreated=0,childProtected=0,childArchivedSkipped=0;
+        let childCatalogCreated=0,childPricesCreated=0,childProtected=0,childArchivedSkipped=0,childWeightsCreated=0,childWeightsSkipped=0;
         const actor=getCurrentRealFirebaseUser();
         if(!actor)throw Error('Cần xác minh phiên đăng nhập trước khi phục hồi danh mục/đơn giá.');
 
@@ -1896,7 +1896,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
             if(linkedRefs.some(ref=>!known.has(ref.id)||(ref.parentId&&known.get(ref.id)!==ref.parentId)))
               throw Error('JSON thiếu danh mục hạng mục con hoặc sai liên kết hạng mục chính. Chọn bản sao đầy đủ đúng dự án.');
           };
-          if(action==='IMPORT_AS_NEW_COPY'&&(linkedIds.size||savedChildCatalog?.items.length||savedChildCatalog?.rates.length))
+          if(action==='IMPORT_AS_NEW_COPY'&&(linkedIds.size||savedChildCatalog?.items.length||savedChildCatalog?.rates.length||savedChildCatalog?.progressWeights?.length))
             throw Error('Dự án có ID danh mục/đơn giá hạng mục con. Hãy phục hồi đúng ID dự án; chưa hỗ trợ sao chép sang ID khác.');
           // For a known existing project, check conflicts BEFORE restoring business rows.
           if(item.existsLocally&&(savedChildCatalog||linkedIds.size)){
@@ -1956,7 +1956,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
             setMultiSyncProgress({label:'Đối chiếu & phục hồi danh mục hạng mục con còn thiếu…'});
             try{
               const result=await restoreMissingChildCatalog(savedChildCatalog,targetId,actor.uid);
-              childCatalogCreated+=result.created;childPricesCreated+=result.prices;childProtected+=result.protected;childArchivedSkipped+=result.skipped;
+              childCatalogCreated+=result.created;childPricesCreated+=result.prices;childProtected+=result.protected;childArchivedSkipped+=result.skipped;childWeightsCreated+=result.weightRestored;childWeightsSkipped+=result.weightSkipped;
             }catch(err){
               throw Error('Dữ liệu dự án đã được xử lý nhưng danh mục/đơn giá chưa phục hồi đầy đủ. Không ghi đè dữ liệu hiện có; nhập lại đúng bản JSON để tiếp tục: '+(err instanceof Error?err.message:String(err)));
             }
@@ -2061,7 +2061,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
         setProjects(firebaseList);
         setMultiProjectSyncState(null);
         logAuditAction('BACKUP_IMPORT_FIREBASE_ONLY', `Import Firestore/Storage: mới ${createdCount}, cập nhật ${updatedCount}, bỏ qua ${skippedCount}`);
-        alert(`🎉 Khôi phục dữ liệu Firebase hoàn tất!\n• Mới: ${createdCount}\n• Cập nhật/gộp: ${updatedCount}\n• Bỏ qua: ${skippedCount}\n• Danh mục con bổ sung: ${childCatalogCreated} · Đơn giá bổ sung: ${childPricesCreated} · Giữ nguyên: ${childProtected}${childArchivedSkipped?' · Mục lưu trữ bỏ qua: '+childArchivedSkipped:''}`);
+        alert(`🎉 Khôi phục dữ liệu Firebase hoàn tất!\n• Mới: ${createdCount}\n• Cập nhật/gộp: ${updatedCount}\n• Bỏ qua: ${skippedCount}\n• Danh mục con bổ sung: ${childCatalogCreated} · Đơn giá bổ sung: ${childPricesCreated} · Giữ nguyên: ${childProtected}${childArchivedSkipped?' · Mục lưu trữ bỏ qua: '+childArchivedSkipped:''}${childWeightsCreated||childWeightsSkipped?'\n• Tỷ trọng bổ sung: '+childWeightsCreated+' · Giữ nguyên/cần đối chiếu: '+childWeightsSkipped:''}`);
         if (firstImportedId && onSwitchProject && firstImportedId !== activeId) {
           await onSwitchProject(firstImportedId);
           setActiveId(firstImportedId);
@@ -2909,7 +2909,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
           const sourceActor=getCurrentRealFirebaseUser();
           if(sourceActor&&selectedTemplateProjectId){
             const catalog=await readChildCatalogBackup(selectedTemplateProjectId,sourceActor.uid);
-            if(catalog.items.length||catalog.rates.length)throw Error('Mẫu có danh mục hạng mục con/đơn giá. Chưa hỗ trợ ánh xạ sang dự án mới.');
+            if(catalog.items.length||catalog.rates.length||catalog.progressWeights?.length)throw Error('Mẫu có danh mục hạng mục con/đơn giá. Chưa hỗ trợ ánh xạ sang dự án mới.');
           }
           const resetLifecycle = (item: any) => ({
             ...item,
@@ -3338,7 +3338,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
         const sourceData=getCloudPayload(record as any)||{};
         const [catalog,aux,legacyRates]=await Promise.all([readChildCatalogBackup(project.id,currentUser.uid),readAuxiliaryPresence(project.id,currentUser.uid),readProjectTeamRates(project.id,currentUser.uid)]);
         if(aux.length)throw Error('Dự án nguồn còn dữ liệu riêng: '+aux.join(', ')+'. Chưa hỗ trợ ánh xạ sang dự án khác; không ghi dữ liệu hoặc chuyển hướng.');
-        if(linkedChildCatalogRefs(sourceData).length||catalog.items.length||catalog.rates.length||legacyRates.length)
+        if(linkedChildCatalogRefs(sourceData).length||catalog.items.length||catalog.rates.length||catalog.progressWeights?.length||legacyRates.length)
           throw Error('Dự án nguồn có danh mục hạng mục con/đơn giá. Chưa hỗ trợ ánh xạ sang dự án khác; không ghi dữ liệu hoặc chuyển hướng.');
       }
       const comparisonLines = records.map(({ project, record }) => {
@@ -3362,7 +3362,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
 
       for(const source of sources){
         const [catalog,aux,legacyRates]=await Promise.all([readChildCatalogBackup(source.id,currentUser.uid),readAuxiliaryPresence(source.id,currentUser.uid),readProjectTeamRates(source.id,currentUser.uid)]);
-        if(aux.length||catalog.items.length||catalog.rates.length||legacyRates.length)throw Error('Dữ liệu nguồn đã thay đổi hoặc có dữ liệu riêng chưa ánh xạ. Hủy hợp nhất.');
+        if(aux.length||catalog.items.length||catalog.rates.length||catalog.progressWeights?.length||legacyRates.length)throw Error('Dữ liệu nguồn đã thay đổi hoặc có dữ liệu riêng chưa ánh xạ. Hủy hợp nhất.');
       }
       const targetRecord = records.find((item) => item.project.id === target.id)!.record!;
       let mergedPayload: any = getCloudPayload(targetRecord) || {};

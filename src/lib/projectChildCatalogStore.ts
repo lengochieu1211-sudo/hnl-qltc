@@ -3,6 +3,7 @@ import { db, getCurrentRealFirebaseUser, onAuthUserChanged } from './firebase';
 import {validRateExpression,rateExpressionFields,sameRateValue,type RateExpression} from '../utils/childRateExpression';
 import { validateChildCatalogEdit, type ProjectChildCatalogItem, type ProjectChildCatalogRate } from '../utils/projectChildCatalog';
 import { normalizeUnit } from '../utils/unitUtils';
+import {isValidWeightConfig,type ParentProgressWeightConfig} from '../utils/projectChildProgressWeights';
 import {getCachedVerifiedProjectRole,getRememberedVerifiedAuthIdentity} from '../utils/offlineAccess';
 import {getAsyncItem,removeAsyncItem,setAsyncItem} from '../utils/asyncStorage';
 import {childDisplaySnapshotKey,makeChildDisplaySnapshot,resolveOfflineChildDisplay,type ChildDisplayIdentity} from '../utils/projectChildDisplaySnapshot';
@@ -108,13 +109,15 @@ export async function writeProjectChildCatalogRateBatch(projectId:string,uid:str
 
 // Quick-grid edits keep immutable identity and commit metadata + prices together.
 export type ChildCatalogQuickEdit={expected?:ProjectChildCatalogItem;next?:ProjectChildCatalogItem;rate?:({amount:number|null;expectedRevision:number}&RateExpression);legacyRate?:TeamRateEdit};
-export async function writeProjectChildCatalogQuickBatch(projectId:string,uid:string,edits:readonly ChildCatalogQuickEdit[]){
+export async function writeProjectChildCatalogQuickBatch(projectId:string,uid:string,edits:readonly ChildCatalogQuickEdit[],weightEdit?:{next:ParentProgressWeightConfig;expectedRevision:number}){
  uidGuard(projectId,uid);
  const metadata=edits.filter(e=>e.next);
  if(edits.length<1||edits.length>8||(metadata.length>0&&edits.length>3))throw Error('Mỗi lượt tối đa 8 dòng giá hoặc 3 dòng khi đổi tên/đăng ký mục.');
  const identities=edits.flatMap(e=>e.next||e.expected?[((e.next??e.expected) as ProjectChildCatalogItem).id]:[]);
  if(new Set(identities).size!==identities.length||edits.some(e=>e.rate&&(!e.expected|| !validRateExpression(e.rate.amount,e.rate.expression,e.rate.expressionPreset))))throw Error('Mục hoặc đơn giá không hợp lệ.');
  const siblings=(await readProjectChildCatalogList(projectId,uid));
+ const weightSiblings=weightEdit?siblings.filter(row=>row.parentId===weightEdit.next.parentId&&!row.archived):[];
+ if(weightEdit&&(!isValidWeightConfig(weightEdit.next,weightEdit.next.parentId,weightSiblings)||weightSiblings.length>20||weightEdit.next.revision!==weightEdit.expectedRevision+1||edits.some(e=>(e.next??e.expected)?.parentId!==weightEdit.next.parentId||!e.expected)))throw Error('Tỷ trọng hoặc danh mục vừa thay đổi. Chưa lưu dữ liệu.');
  // Reject alias swaps too, protecting historical names and existing claims.
  for(const {expected,next} of metadata){
   validateChildCatalogEdit(expected,next!,siblings);
@@ -145,6 +148,13 @@ export async function writeProjectChildCatalogQuickBatch(projectId:string,uid:st
    for(const {key,snapshot} of claims)if((key===p.after||key===p.origin||key===p.display)&&snapshot.exists()&&snapshot.data()?.childId!==item?.id)throw Error('Tên hoặc tên lịch sử đã có. Chưa lưu dòng nào.');
    return {...p,child,rate,claims};
   }));
+  const weightRef=weightEdit?doc(db,'projects',projectId,'work_child_progress_weights',weightEdit.next.parentId):undefined;
+  if(weightRef&&weightEdit){
+    const saved=await tx.get(weightRef);
+    if((saved.data()?.revision??0)!==weightEdit.expectedRevision)throw Error('Tỷ trọng vừa thay đổi. Chưa lưu dữ liệu.');
+    const checks=await Promise.all(weightSiblings.map(row=>tx.get(doc(db,'projects',projectId,CAT,row.id))));
+    if(checks.some((snap,i)=>!snap.exists()||snap.data()?.parentId!==weightEdit.next.parentId||snap.data()?.archived||snap.data()?.revision!==weightSiblings[i].revision))throw Error('Danh mục vừa thay đổi. Chưa lưu dữ liệu.');
+  }
   await checkPreparedTeamRateEdits(tx,preparedLegacy);
   uidGuard(projectId,uid);
   for(const {e,child,rate,claims,after,origin,display,item} of records){
@@ -159,6 +169,10 @@ export async function writeProjectChildCatalogQuickBatch(projectId:string,uid:st
    if(e.rate&&rate&&item)tx.set(rate,{parentId:item.parentId,unit:item.unit,amount:e.rate.amount,...rateExpressionFields(e.rate),revision:e.rate.expectedRevision+1,updatedAt:serverTimestamp(),updatedByUid:uid});
   }
   writePreparedTeamRateEdits(tx,uid,preparedLegacy);
+  if(weightRef&&weightEdit){
+    const {next}=weightEdit,childIds=Object.keys(next.basisPoints).sort();
+    tx.set(weightRef,{parentId:next.parentId,revision:next.revision,childIds,basisPoints:childIds.map(id=>next.basisPoints[id]),updatedAt:serverTimestamp(),updatedByUid:uid});
+  }
  });
 }
 
@@ -231,13 +245,16 @@ export function observeProjectChildDisplay(projectId:string,uid:string,onValue:(
 
 export async function readChildCatalogBackup(projectId:string,uid:string) {
   uidGuard(projectId,uid);
-  const [items,rates]=await Promise.all([
+  const [items,rates,weightRows]=await Promise.all([
     getDocsFromServer(collection(db,'projects',projectId,CAT)),
     getDocsFromServer(collection(db,'projects',projectId,RATE)),
+    getDocsFromServer(collection(db,'projects',projectId,'work_child_progress_weights')),
   ]);
   uidGuard(projectId,uid);
+  const {decodeProgressWeightDocument}=await import('./projectChildProgressWeightStore');
   return {
     projectId,
+    ...(weightRows.empty?{}:{progressWeights:weightRows.docs.map(row=>decodeProgressWeightDocument(row.id,row.data()))}),
     items:items.docs.map(row=>catalogMetadata(row.id,row.data())),
     rates:rates.docs.map(row=>{
       const {parentId,unit,amount,revision,expression,expressionPreset}=row.data();
@@ -270,10 +287,20 @@ export async function restoreMissingChildCatalog(saved:import('../utils/projectC
     // CAS expected=0; a concurrent new price (including 0 or null) causes failure, not overwrite.
     await writeProjectChildCatalogRate(projectId,uid,byId.get(r.childId)!,r.amount,0,rateExpressionFields(r));prices++;
   }
+  // Restore only missing valid weights, never overwrite a live configuration.
+  const liveWeights=new Set((live.progressWeights??[]).map(row=>row.parentId));
+  const {saveProjectChildProgressWeights}=await import('./projectChildProgressWeightStore');
+  let weightRestored=0,weightSkipped=0;
+  const restoredWeights:ParentProgressWeightConfig[]=[];
+  for(const cfg of saved.progressWeights||[]){
+    if(liveWeights.has(cfg.parentId)||!parents.has(cfg.parentId)||!isValidWeightConfig(cfg,cfg.parentId,items)){weightSkipped++;continue;}
+    await saveProjectChildProgressWeights(projectId,uid,{...cfg,revision:1},0,items);weightRestored++;restoredWeights.push(cfg);
+  }
   const verified=await readChildCatalogBackup(projectId,uid);
   for(const item of plan.additions)if(!verified.items.some(x=>x.id===item.id&&x.parentId===item.parentId&&x.originName===item.originName&&x.unit===item.unit&&x.displayUnit===item.displayUnit))
     throw Error('Chưa xác minh lại được hạng mục con '+item.name);
   for(const r of plan.rates)if(!verified.rates.some(x=>x.childId===r.childId&&x.parentId===r.parentId&&x.unit===r.unit&&sameRateValue(x,r)))
     throw Error('Chưa xác minh lại được đơn giá '+r.childId);
-  return {created,prices,protected:plan.protected,skipped:plan.skipped.length};
+  for(const cfg of restoredWeights){const found=verified.progressWeights?.find(row=>row.parentId===cfg.parentId);if(!found||Object.keys(cfg.basisPoints).length!==Object.keys(found.basisPoints).length||Object.entries(cfg.basisPoints).some(([id,bp])=>found.basisPoints[id]!==bp))throw Error('Chưa xác minh lại được tỷ trọng '+cfg.parentId);}
+  return {created,prices,weightRestored,weightSkipped,protected:plan.protected,skipped:plan.skipped.length};
 }

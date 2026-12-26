@@ -180,6 +180,42 @@ try {
   await expectDenied('Catalog price outside project scope denied',()=>getDocFromServer(doc(db,'projects',pid+'-other','work_child_catalog_rates','child-demo')));
   await expectDenied('Catalog child claim cannot be stolen',()=>updateDoc(catalogClaim,{childId:'another'}));
 
+  const progressRef=doc(db,'projects',pid,'work_child_progress_weights','WV-RULE-1');
+  const progressPayload={parentId:'WV-RULE-1',revision:1,childIds:['child-demo','child-other'],basisPoints:[4000,6000],updatedAt:serverTimestamp(),updatedByUid:ownerUid};
+  await expectDenied('Progress weights reject incomplete sum',()=>setDoc(progressRef,{...progressPayload,basisPoints:[4000,5000]}));
+  await expectDenied('Progress weights reject duplicate child IDs',()=>setDoc(progressRef,{...progressPayload,childIds:['child-demo','child-demo']}));
+  await expectDenied('Progress weights reject zero stage',()=>setDoc(progressRef,{...progressPayload,basisPoints:[0,10000]}));
+  await expectDenied('Progress weights reject mismatched array lengths',()=>setDoc(progressRef,{...progressPayload,childIds:['child-demo']}));
+  await expectDenied('Progress weights reject malicious price field',()=>setDoc(progressRef,{...progressPayload,amount:12345}));
+  await expectDenied('Progress weights reject noninteger basis points',()=>setDoc(progressRef,{...progressPayload,basisPoints:[3999.5,6000.5]}));
+  await expectDenied('Progress weights reject forged writer UID',()=>setDoc(progressRef,{...progressPayload,updatedByUid:'forged'}));
+  await expectDenied('Progress weights reject forged parent ID',()=>setDoc(progressRef,{...progressPayload,parentId:'other'}));
+  await expectAllowed('ADMIN writes atomic exact parent weights',()=>setDoc(progressRef,progressPayload));
+  await expectDenied('Progress weights stale revision denied',()=>setDoc(progressRef,progressPayload));
+  await expectDenied('Progress weights cross-project read denied',()=>getDocFromServer(doc(db,'projects',pid+'-other','work_child_progress_weights','WV-RULE-1')));
+  await expectDenied('Progress weights deletion denied',()=>deleteDoc(progressRef));
+  await expectDenied('Invalid parent weights roll back price in same atomic batch',()=>{
+    const batch=writeBatch(db);
+    batch.update(catalogRate,{amount:999,revision:4,updatedAt:serverTimestamp(),updatedByUid:ownerUid});
+    batch.update(progressRef,{revision:2,basisPoints:[3000,6000],updatedAt:serverTimestamp(),updatedByUid:ownerUid});
+    return batch.commit();
+  });
+  assert.equal((await getDocFromServer(catalogRate)).data().amount,0);
+  assert.equal((await getDocFromServer(progressRef)).data().revision,1);
+  await expectAllowed('Valid parent weights and price save in same atomic batch',()=>{
+    const batch=writeBatch(db);
+    batch.update(catalogRate,{amount:999,revision:4,updatedAt:serverTimestamp(),updatedByUid:ownerUid});
+    batch.update(progressRef,{revision:2,basisPoints:[3000,7000],updatedAt:serverTimestamp(),updatedByUid:ownerUid});
+    return batch.commit();
+  });
+  assert.equal((await getDocFromServer(catalogRate)).data().amount,999);
+  assert.deepEqual((await getDocFromServer(progressRef)).data().basisPoints,[3000,7000]);
+  const twenty=doc(db,'projects',pid,'work_child_progress_weights','P-TWENTY');
+  const twentyPayload={...progressPayload,parentId:'P-TWENTY',childIds:Array.from({length:20},(_,i)=>'child-'+i),basisPoints:Array(20).fill(500)};
+  await expectAllowed('Progress weights validate all 20 allowed slots',()=>setDoc(twenty,twentyPayload));
+  await expectDenied('Progress weights reject 21 slots even if total is 10000',()=>setDoc(twenty,{...twentyPayload,revision:2,childIds:[...twentyPayload.childIds,'child-extra'],basisPoints:[...Array(20).fill(450),1000]}));
+
+
   const teamRateRef = doc(db, 'projects', pid, 'team_payment_rates', 'current-'+'a'.repeat(64));
   const teamRatePayload = {kind:'current',categoryId:'WV-RULE-1',childName:'Lắp khung',originChildName:'Lắp khung',unit:'m²',amount:125000,
     stageRefs:['["R1","S1"]'],revision:1,updatedAt:serverTimestamp(),updatedByUid:ownerUid};
@@ -473,12 +509,16 @@ try {
   await expectDenied('EDITOR cannot update child metadata',()=>updateDoc(catalogRef,
     {name:'Không được sửa',revision:2,updatedAt:serverTimestamp(),updatedByUid:auth.currentUser.uid}));
 
+  await expectAllowed('EDITOR can read nonfinancial parent weights',()=>getDocFromServer(progressRef));
+  await expectDenied('EDITOR cannot edit parent weights',()=>updateDoc(progressRef,{revision:3,basisPoints:[5000,5000],updatedAt:serverTimestamp(),updatedByUid:auth.currentUser.uid}));
   await expectDenied('EDITOR cannot list team rates', () => getDocsFromServer(collection(db,'projects',pid,'team_payment_rates')));
   await expectDenied('EDITOR cannot create a team rate', () => setDoc(doc(db,'projects',pid,'team_payment_rates','current-'+'c'.repeat(64)),{...teamRatePayload,updatedByUid:auth.currentUser.uid}));
   await expectDenied('EDITOR cannot update a team rate', () => updateDoc(teamRateRef,{amount:5,revision:5,updatedAt:serverTimestamp(),updatedByUid:auth.currentUser.uid}));
   await signIn(viewerEmail);
   await expectDenied('VIEWER cannot read a team rate', () => getDocFromServer(teamRateRef));
   await expectAllowed('VIEWER can read child catalog metadata only',()=>getDocFromServer(catalogRef));
+  await expectAllowed('VIEWER can read nonfinancial progress weights',()=>getDocFromServer(progressRef));
+  await expectDenied('VIEWER cannot edit parent weights via generic rule',()=>updateDoc(progressRef,{revision:3,basisPoints:[5000,5000],updatedAt:serverTimestamp(),updatedByUid:auth.currentUser.uid}));
   await expectDenied('VIEWER cannot list child prices through generic match',()=>getDocsFromServer(collection(db,'projects',pid,'work_child_catalog_rates')));
 
   await expectDenied('VIEWER cannot list team rates', () => getDocsFromServer(collection(db,'projects',pid,'team_payment_rates')));
