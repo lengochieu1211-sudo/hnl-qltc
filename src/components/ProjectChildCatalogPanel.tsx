@@ -365,6 +365,5 @@ export function ProjectChildCatalogPanel({ projectId,parentId,title,canEdit,room
       <WorkVolumeFormActionButton type="submit" disabled={busy||!ready||Boolean((rowWeightChanged||newWeightInput)&&rowWeight.trim()!==''&&parseProgressPercentage(rowWeight)===null)}>Lưu</WorkVolumeFormActionButton>
     </div>
    </form>}
-   <p className="text-xs text-slate-600">Đổi ĐVT có xác nhận, giữ nguyên số KL và khóa thanh toán đã lưu.</p>
  </SettingsFeatureSheet>;
 }

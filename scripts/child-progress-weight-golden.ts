@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {parseProgressPercentage,buildWeightConfig,isValidWeightConfig,calculateWeightedRoomProgress} from '../src/utils/projectChildProgressWeights.ts';
 import type {ProjectChildCatalogItem} from '../src/utils/projectChildCatalog.ts';
 import type {RoomSubItem,WorkVolume,RoomProgressItem} from '../src/types.ts';
-import {computeWorkVolumeDetailBreakdown,computeDerivedWorkVolumes} from '../src/utils/workVolumeComputation';
+import {computeWorkVolumeDetailBreakdown,computeDerivedWorkVolumes,getWorkVolumeDisplayProgress} from '../src/utils/workVolumeComputation';
 const first:ProjectChildCatalogItem={id:'frame',parentId:'P',name:'Khung',originName:'Khung',unit:'m²',archived:false,revision:1};
 const second:ProjectChildCatalogItem={id:'board',parentId:'P',name:'Tấm',originName:'Tấm',unit:'m',archived:false,revision:1};
 const catalog=[first,second];
@@ -109,3 +109,62 @@ for(const [planned,expectedPercent,expectedStatus] of [[45,89,'Đang thi công']
  assert.equal(exported['Thành Tiền (VNĐ)'],50000);
 }
 console.log('PASS weighted Excel status/percent consistent with UI, overrun cap without changing financial amount.');
+
+
+// Reported quantity example and distinct planned/assigned denominators.
+// Configured stage weights represent completion states, not a raw sum or ratio of mixed child units.
+const reportedParent={...parent,planned:2272.76};
+const reportedConfig=buildWeightConfig('P',{frame:'70',board:'30'},catalog,0)!;
+const reportedRoom={...room,categoryVolumes:{P:2272.76}};
+const reportContext={catalog,configs:new Map([['P',reportedConfig]])};
+const reported=computeWorkVolumeDetailBreakdown(reportedParent,[reportedParent],[reportedRoom],[],undefined,reportContext);
+assert.equal(reported.totalProgressEquivalentAssigned,2272.76);
+assert.ok(Math.abs(reported.totalProgressEquivalentActual!-1590.932)<1e-9);
+assert.equal(reported.totalProgressEquivalentActual!.toFixed(2),'1590.93');
+assert.equal(reported.rows[0].progressPercent,70);
+assert.equal(getWorkVolumeDisplayProgress(reportedParent.planned,reported.totalProgressEquivalentActual!).percent,70);
+const changedChildQty={...reportedRoom,subItems:reportedRoom.subItems!.map((s,i)=>({...s,workVolume:i?10000:1}))};
+const changed=computeWorkVolumeDetailBreakdown(reportedParent,[reportedParent],[changedChildQty],[],undefined,reportContext);
+assert.equal(changed.totalProgressEquivalentActual,reported.totalProgressEquivalentActual);
+assert.equal(changed.totalActual,computeWorkVolumeDetailBreakdown(reportedParent,[reportedParent],[changedChildQty]).totalActual);
+const largerPlan={...reportedParent,planned:3000};
+const unequal=computeWorkVolumeDetailBreakdown(largerPlan,[largerPlan],[reportedRoom],[],undefined,reportContext);
+assert.equal(unequal.rows[0].progressPercent,70);
+assert.equal(getWorkVolumeDisplayProgress(largerPlan.planned,unequal.totalProgressEquivalentActual!).percent,53);
+const fallbackRoom={...reportedRoom,id:'R2',roomName:'R2',categoryVolumes:{P:100},subItems:[{...reportedRoom.subItems![0],childCatalogId:'STALE'},{...reportedRoom.subItems![1]}]};
+const fallbackOnly=computeWorkVolumeDetailBreakdown(reportedParent,[reportedParent],[fallbackRoom],[],undefined,reportContext);
+const aggregate=computeWorkVolumeDetailBreakdown(reportedParent,[reportedParent],[reportedRoom,fallbackRoom],[],undefined,reportContext);
+assert.equal(aggregate.weightedRows,1);
+assert.equal(aggregate.fallbackRows,1);
+assert.equal(fallbackOnly.rows[0].weightReason,'unlinked-stage');
+assert.equal(fallbackOnly.totalProgressEquivalentActual,fallbackOnly.totalActual);
+assert.equal(aggregate.totalProgressEquivalentActual,reported.totalProgressEquivalentActual!+fallbackOnly.totalActual);
+assert.equal(aggregate.totalProgressEquivalentAssigned,reported.totalProgressEquivalentAssigned!+fallbackOnly.totalAssigned);
+assert.equal(aggregate.totalActual,computeWorkVolumeDetailBreakdown(reportedParent,[reportedParent],[reportedRoom,fallbackRoom]).totalActual);
+console.log('PASS reported 1590.93 / 2272.76 = 70%, mixed child units and quantities not summed, assigned vs planned context, aggregate with explicit fallback, physical/financial unchanged.');
+
+// Additional display-only audit: zero/over-planned, invalid config, legacy quantity
+// ratios only when units match, and disjoint team allocations sum to parent quantity.
+assert.equal(getWorkVolumeDisplayProgress(0,1590.932).percent,0);
+assert.equal(getWorkVolumeDisplayProgress(1000,1590.932).percent,100);
+const invalidCtx={catalog,configs:new Map([['P',{...reportedConfig,basisPoints:{frame:7000,board:2000}}]])};
+const invalid=computeWorkVolumeDetailBreakdown(reportedParent,[reportedParent],[reportedRoom],[],undefined,invalidCtx);
+assert.equal(invalid.fallbackRows,1);assert.equal(invalid.weightedRows,0);
+assert.equal(invalid.rows[0].weightReason,'catalog-changed');
+assert.equal(invalid.totalProgressEquivalentActual,invalid.totalActual);
+const noConfig=computeWorkVolumeDetailBreakdown(reportedParent,[reportedParent],[reportedRoom],[],undefined,{catalog,configs:new Map()});
+assert.equal(noConfig.totalProgressEquivalentActual,undefined);
+assert.equal(noConfig.totalActual,invalid.totalActual);
+const missing=computeWorkVolumeDetailBreakdown(reportedParent,[reportedParent],[{...reportedRoom,subItems:[reportedRoom.subItems![0]]}],[],undefined,reportContext);
+assert.equal(missing.rows[0].weightReason,'missing-stage');assert.equal(missing.fallbackRows,1);
+const sameUnitLegacy={...room,subItems:[{...room.subItems![0],workVolume:20},{...room.subItems![1],volumeUnit:'m²',workVolume:80}]};
+assert.equal(computeWorkVolumeDetailBreakdown(parent,[parent],[sameUnitLegacy]).totalActual,20);
+const mixedUnitLegacy={...sameUnitLegacy,subItems:[sameUnitLegacy.subItems[0],{...sameUnitLegacy.subItems[1],volumeUnit:'m'}]};
+assert.equal(computeWorkVolumeDetailBreakdown(parent,[parent],[mixedUnitLegacy]).totalActual,50);
+const reportedA=computeWorkVolumeDetailBreakdown(reportedParent,[reportedParent],[reportedRoom],[],id=>id==='A',reportContext);
+const reportedB=computeWorkVolumeDetailBreakdown(reportedParent,[reportedParent],[reportedRoom],[],id=>id==='B',reportContext);
+assert.ok(Math.abs(reportedA.totalProgressEquivalentAssigned!+reportedB.totalProgressEquivalentAssigned!-2272.76)<1e-9);
+assert.ok(Math.abs(reportedA.totalProgressEquivalentActual!-1590.932)<1e-9);
+assert.equal(reportedB.totalProgressEquivalentActual,0);
+assert.equal(reportedA.rows[0].progressPercent,100);assert.equal(reportedB.rows[0].progressPercent,0);
+console.log('PASS extended audit: zero/over-plan display; invalid and missing config fallback; same-unit ratio vs mixed-unit legacy; disjoint teams add to assigned quantity, no double count.');
