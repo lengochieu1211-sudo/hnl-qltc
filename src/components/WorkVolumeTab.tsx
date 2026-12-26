@@ -47,7 +47,7 @@ import { createEntityId } from '../utils/idUtils';
 import { canonicalWorkCategoryId, validateWorkVolumeCatalog } from '../utils/linkageIntegrity';
 import { buildWorkVolumeSelectedTeamMatcher, computeWorkVolumeDetailBreakdown } from '../utils/workVolumeComputation';
 import type {ProjectProgressWeightContext} from '../utils/workVolumeComputation';
-import { progressDisplayPair,roomProgressDisplayPair,summarizeRoomProgressDisplay,summarizeWorkVolumeProgress,type ProgressUnitSummary } from '../utils/workVolumeProgressDisplay';
+import { progressDisplayPair,roomProgressDisplayPair,summarizeRoomProgressDisplay,summarizeWorkVolumeProgress,progressOriginalQuantityDetail,type ProgressUnitSummary } from '../utils/workVolumeProgressDisplay';
 import {
   getStructureGroupName,
   normalizeStructureGroupConfig,
@@ -168,8 +168,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
   const weightDetail=(item:WorkVolume)=>{
     const p=progressPair(item);
     if(!hasWeighted(item))return undefined;
-    return ['KL quy đổi: '+formatDecimal(p.actual)+' / '+formatDecimal(p.assigned)+' '+item.unit+' (KH)',
-      'KL thực tế gốc: '+formatDecimal(item.actual)+' '+item.unit];
+    return progressOriginalQuantityDetail(item.actual,p.actual,item.unit,formatDecimal);
   };
   const weightWarning=(item:WorkVolume)=>{
     const count=weightedBreakdowns.get(item.id)?.fallbackRows;
@@ -577,14 +576,12 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
   const totals=useMemo<ReturnType<typeof summarizeWorkVolumeProgress>>(()=>summarizeWorkVolumeProgress(workVolumes,item=>({
     actual:progressEquivalent(item),weighted:hasWeighted(item),
   })),[workVolumes,weightedBreakdowns]);
-  const summaryUnitDetail=(values:ProgressUnitSummary)=>{
-    if(!values.hasWeighted&&!values.excess&&!values.unplanned)return undefined;
-    return ['KL trong KH: '+formatDecimal(values.within)+' / '+formatDecimal(values.planned)+' '+values.displayUnit+' (KH)',
-      'KL thực tế gốc: '+formatDecimal(values.physicalActual)+' '+values.displayUnit,
-      ...(values.hasWeighted?['KL quy đổi: '+formatDecimal(values.equivalentActual)+' '+values.displayUnit]:[])];
-  };
-  const summaryWeightedLines=Object.values(totals.byUnit as Record<string,ProgressUnitSummary>).flatMap(values=>summaryUnitDetail(values)??[]);
-  const summaryWeightDetail=summaryWeightedLines.length?[
+  const summaryUnitDetail=(values:ProgressUnitSummary)=>values.hasWeighted
+    ? progressOriginalQuantityDetail(values.physicalActual,values.equivalentActual,values.displayUnit,formatDecimal)
+    : undefined;
+  const summaryGroups=Object.values(totals.byUnit as Record<string,ProgressUnitSummary>);
+  const summaryWeightedLines=summaryGroups.flatMap(values=>summaryUnitDetail(values)??[]);
+  const summaryWeightDetail=summaryGroups.some(values=>values.hasWeighted||values.excess||values.unplanned)?[
     totals.mode==='value'?'Tổng tiến độ theo giá trị':'Tổng tiến độ trung bình theo nhóm ĐVT',
     ...summaryWeightedLines,
   ]:undefined;
@@ -1301,7 +1298,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
               </div>
               {totals.pricedItemCount < totals.plannedItemCount && (
                 <p className="text-[10px] font-semibold text-amber-300">
-                  Giá trị đang tạm tính theo {totals.pricedItemCount}/{totals.plannedItemCount} hạng mục có đơn giá; khối lượng phía trên vẫn là số liệu đầy đủ.
+                  Đã có giá: {totals.pricedItemCount}/{totals.plannedItemCount} hạng mục
                 </p>
               )}
             </div>
@@ -1992,8 +1989,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                   Tổng danh mục: <strong>{formatDecimal(progressPair(detailVolumeTarget).actual)}</strong> / {formatDecimal(detailVolumeTarget.planned)} {detailVolumeTarget.unit}
                   {' · '}{hasDetailFilters?'Phân bổ đang xem: ':'Phân bổ qua Căn / Phòng: '}<strong>{formatDecimal(detailDisplayTotals.within)}</strong> / {formatDecimal(detailDisplayTotals.assigned)} {detailVolumeTarget.unit}
                   {' · '}<WorkVolumeProgressValue className="font-bold text-blue-700"
-                    detail={detailDisplayTotals.weightedRows?['KL quy đổi: '+formatDecimal(detailDisplayTotals.actual)+' / '+formatDecimal(detailDisplayTotals.assigned)+' '+detailVolumeTarget.unit+' (KL giao)',
-                      'KL thực tế gốc: '+formatDecimal(detailDisplayTotals.physicalActual)+' / '+formatDecimal(detailDisplayTotals.physicalAssigned)+' '+detailVolumeTarget.unit]:undefined}>
+                    detail={detailDisplayTotals.weightedRows?progressOriginalQuantityDetail(detailDisplayTotals.physicalActual,detailDisplayTotals.actual,detailVolumeTarget.unit,formatDecimal):undefined}>
                     {detailDisplayTotals.percent}%
                   </WorkVolumeProgressValue>
                   {detailDisplayTotals.excess>0?<span> · Vượt KH: +{formatDecimal(detailDisplayTotals.excess)} {detailVolumeTarget.unit}</span>:null}{detailDisplayTotals.unplanned>0?<span> · Chưa KH: {formatDecimal(detailDisplayTotals.unplanned)} {detailVolumeTarget.unit}</span>:null}
@@ -2130,7 +2126,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                             <td data-hnl-volume-detail-actual className="px-2 py-0 text-right font-extrabold text-emerald-700">{formatDecimal(roomProgressDisplayPair(row).actual)} {detailVolumeTarget.unit}</td>
                             <td className="px-2 py-0 text-right">
                               <WorkVolumeProgressValue className={`inline-flex min-w-[48px] justify-center rounded-full px-2 py-1 font-extrabold ${row.progressPercent >= 100 ? 'bg-emerald-100 text-emerald-800' : row.progressPercent > 0 ? 'bg-blue-100 text-blue-800' : 'bg-slate-100 text-slate-500'}`}
-                                detail={row.progressEquivalentActual!==undefined?['KL quy đổi: '+formatDecimal(roomProgressDisplayPair(row).actual)+' / '+formatDecimal(roomProgressDisplayPair(row).assigned)+' '+detailVolumeTarget.unit+' (KL giao)', 'KL thực tế gốc: '+formatDecimal(row.actualVolume)+' / '+formatDecimal(row.assignedVolume)+' '+detailVolumeTarget.unit]:undefined}>
+                                detail={row.progressEquivalentActual!==undefined?progressOriginalQuantityDetail(row.actualVolume,roomProgressDisplayPair(row).actual,detailVolumeTarget.unit,formatDecimal):undefined}>
                                 {row.progressPercent}%
                               </WorkVolumeProgressValue>{row.weightReason?<span className="block text-[10px] text-amber-700">Cần đối chiếu</span>:null}
                             </td>
