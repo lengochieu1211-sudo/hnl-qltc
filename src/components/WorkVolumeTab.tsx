@@ -583,7 +583,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
       'KL thực tế gốc: '+formatDecimal(values.physicalActual)+' '+values.displayUnit,
       ...(values.hasWeighted?['KL quy đổi: '+formatDecimal(values.equivalentActual)+' '+values.displayUnit]:[])];
   };
-  const summaryWeightedLines=Object.values(totals.byUnit).flatMap(values=>summaryUnitDetail(values)??[]);
+  const summaryWeightedLines=Object.values(totals.byUnit as Record<string,ProgressUnitSummary>).flatMap(values=>summaryUnitDetail(values)??[]);
   const summaryWeightDetail=summaryWeightedLines.length?[
     totals.mode==='value'?'Tổng tiến độ theo giá trị':'Tổng tiến độ trung bình theo nhóm ĐVT',
     ...summaryWeightedLines,
