@@ -6,6 +6,26 @@ const read=locator=>locator.evaluate(el=>{
  return Object.fromEntries(['fontSize','fontWeight','borderRadius','backgroundColor','color','borderWidth','borderColor','paddingTop','paddingBottom','paddingLeft','paddingRight','minHeight','lineHeight','height','boxShadow'].map(key=>[key,s[key]]).concat([['x',r.x],['width',r.width]]));
 });
 const comparable=({x,width,...style})=>style;
+const desktopFit=async(sheet,label)=>{
+ const m=await sheet.evaluate(el=>{
+  const r=el.getBoundingClientRect(),header=el.querySelector(':scope > header').getBoundingClientRect();
+  const body=el.querySelector('[data-hnl-settings-sheet-scrollbody="project-child-catalog"]');
+  const inner=body.firstElementChild,ir=inner.getBoundingClientRect();
+  const live=[...inner.children].filter(c=>c.getBoundingClientRect().height>0);
+  const bottom=Math.max(...live.map(c=>c.getBoundingClientRect().bottom),ir.top);
+  const natural=bottom-ir.top+parseFloat(getComputedStyle(inner).paddingBottom)+parseFloat(getComputedStyle(inner).borderBottomWidth);
+  const s=getComputedStyle(el),border=parseFloat(s.borderTopWidth)+parseFloat(s.borderBottomWidth);
+  const cap=Math.min(parseFloat(getComputedStyle(body).maxHeight),parseFloat(s.maxHeight)-header.height-border);
+  return {height:r.height,y:r.y,center:r.y+r.height/2,viewport:innerHeight,header:header.height,border,natural,cap,client:body.clientHeight,scroll:body.scrollHeight,rows:el.querySelectorAll('[data-hnl-current-child]').length};
+ });
+ console.log(label,JSON.stringify(m));
+ const expectedBody=Math.min(m.natural,m.cap);
+ assert.ok(Math.abs(m.height-(m.header+m.border+expectedBody))<=2,label+' sheet measures natural flow only');
+ assert.ok(Math.abs(m.client-expectedBody)<=2,label+' no vacant body space');
+ assert.ok(Math.abs(m.scroll-Math.max(m.client,m.natural))<=2,label+' full scrollable content retained');
+ assert.ok(Math.abs(m.center-m.viewport/2)<1&&m.y>=23&&m.height<=m.viewport-47,label+' centered viewport bounds');
+ return m;
+};
 try{
  for(const [width,theme] of [[1280,'light'],[393,'light'],[1280,'dark'],[393,'dark']]){
   const ctx=await browser.newContext({viewport:{width,height:850},hasTouch:width<500,isMobile:width<500});
@@ -42,19 +62,23 @@ try{
   assert.deepEqual(toolbarBits(addStyle),toolbarBits(primary));
   assert.deepEqual(toolbarBits(legacyStyle),toolbarBits(secondary));
   for(const style of [launchStyle,addStyle,legacyStyle])assert.ok(style.x>=0&&style.x+style.width<=width+1);
+  assert.equal(await sheet.locator('[data-hnl-current-child]').count(),3,'Three current fixture catalog rows');
   const listBox=await sheet.boundingBox();
-  if(width===1280)assert.ok(listBox.height<490&&Math.abs(listBox.y+listBox.height/2-425)<1,'Short desktop list hugs content and is centered');
+  const listGeometry=width===1280?await desktopFit(sheet,'Short desktop list'):null;
+  if(listGeometry)assert.ok(listGeometry.rows===3&&listGeometry.natural<listGeometry.cap-2&&Math.abs(listGeometry.scroll-listGeometry.client)<=1,'Short list fits without scrolling');
   else assert.ok(listBox.y<85&&listBox.height>700,'Mobile retains original bottom sheet');
   console.log('PASS content-fit catalog list '+width+'px '+theme+' '+listBox.height.toFixed(1)+'px');
   await page.screenshot({path:'.catalog-ui-output/CATALOG-COMMON-TOOLBAR-'+width+'-'+theme+'.png'});
   await addButton.click();
+  assert.equal(await sheet.locator('[data-hnl-child-weight-form="true"]').count(),0,'New child uses standard three input form');
   const names=['Tên','ĐVT','Đơn giá hiện hành (đ)'];const boxes=[];
   for(const label of names)boxes.push(await sheet.getByLabel(label,{exact:true}).boundingBox());
   assert.ok(boxes.every(b=>b&&b.x>=0&&b.x+b.width<=width+1));
   if(width===1280){assert.ok(boxes[0].width>=280&&boxes[0].width<=400);assert.ok(boxes[1].width<boxes[0].width);assert.equal(boxes[0].y,boxes[1].y);assert.equal(boxes[0].y,boxes[2].y);}
   else {assert.ok(boxes[0].width>=width-70);assert.ok(boxes[0].y<boxes[1].y&&boxes[1].y<boxes[2].y);}
   const editBox=await sheet.boundingBox();
-  if(width===1280)assert.ok(editBox.height>listBox.height&&editBox.height<580&&Math.abs(editBox.y+editBox.height/2-425)<1,'Desktop editor grows only to fit actual fields');
+  const editGeometry=width===1280?await desktopFit(sheet,'Desktop editor'):null;
+  if(editGeometry)assert.ok(editGeometry.natural>listGeometry.natural&&editBox.height>listBox.height&&editGeometry.natural<=editGeometry.cap+1&&Math.abs(editGeometry.scroll-editGeometry.client)<=1,'Editor grows only to fit actual fields');
   else assert.equal(editBox.height,listBox.height);
   console.log('PASS content-fit catalog form '+width+'px '+theme+' '+editBox.height.toFixed(1)+'px');
   console.log('PASS compact catalog form '+width+'px '+theme+' [name, unit, rate] '+boxes.map(b=>b.width.toFixed(1)).join('/'));

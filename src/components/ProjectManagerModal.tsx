@@ -1,22 +1,8 @@
 import {AUX_BACKUP_KEY,exportAuxiliaryBackup,readAuxiliaryBackup,restoreAuxiliaryBackup,readAuxiliaryPresence} from '../lib/projectAuxiliaryBackup';
-function linkedChildCatalogRefs(data:any):Array<{id:string;parentId?:string}> {
-  const refs:Array<{id:string;parentId?:string}>=[];
-  for(const room of Array.isArray(data?.roomProgressList)?data.roomProgressList:[])
-    for(const stage of Array.isArray(room.subItems)?room.subItems:[])
-      if(typeof stage.childCatalogId==='string'&&stage.childCatalogId)refs.push({id:stage.childCatalogId,parentId:stage.workCategoryId||undefined});
-  for(const norm of Array.isArray(data?.materialNorms)?data.materialNorms:[]){
-    const map=norm.workCategoryChildCatalogIdsById;
-    if(map==null)continue;
-    if(typeof map!=='object'||Array.isArray(map))throw Error('JSON có bản đồ định mức hạng mục con không hợp lệ.');
-    for(const [parentId,ids] of Object.entries(map)){
-      if(!Array.isArray(ids)||ids.some(id=>typeof id!=='string'||!id))throw Error('JSON có liên kết định mức hạng mục con không hợp lệ.');
-      for(const id of ids)refs.push({id,parentId});
-    }
-  }
-  return refs;
-}
+import { prepareJsonRestoreProject, linkedChildCatalogRefs, type JsonRestoreReview, type JsonRestoreJournalEntry } from '../lib/projectJsonRestorePlan';
+import { ChildRateRestoreReview } from './ChildRateRestoreReview';
 import { readChildCatalogBackup, restoreMissingChildCatalog } from '../lib/projectChildCatalogStore';
-import { CHILD_CATALOG_BACKUP_KEY, readChildCatalogBackupProject, planMissingChildCatalogRestore } from '../utils/projectChildCatalog';
+import { CHILD_CATALOG_BACKUP_KEY, readChildCatalogBackupProject } from '../utils/projectChildCatalog';
 import { makeTeamRateBackupProject, TEAM_RATE_BACKUP_KEY } from '../utils/projectTeamRateBackup';
 import { readProjectTeamRates } from '../lib/projectTeamRateStore';
 import { displaySearchTokens, matchesDisplaySearch } from '../utils/displaySearch';
@@ -68,6 +54,7 @@ import {
   isStorageDump, 
   getProjectsFromStorageDump, 
   createProjectId,
+  projectKey,
   extractProjectsFromImportData,
   smartMergeProjectData,
   ProjectImportCandidate
@@ -517,6 +504,16 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
     }[];
   } | null>(null);
   const [isExecutingMultiSync, setIsExecutingMultiSync] = useState(false);
+  const [restoreReview,setRestoreReview]=useState<{scope:string;uid:string;signature:string;projects:JsonRestoreReview[]}|null>(null);
+  const [restoreJournal,setRestoreJournal]=useState<Record<string,JsonRestoreJournalEntry>>({});
+  const restoreScope=multiProjectSyncState?.items.map(item=>[item.candidate.id,item.action]).map(pair=>JSON.stringify(pair)).join('|')||'';
+  const currentRestoreReview=restoreReview?.scope===restoreScope&&restoreReview.uid===googleUser?.uid?restoreReview:null;
+  const uncertainPrimary=Object.values<JsonRestoreJournalEntry>(restoreJournal).some(entry=>entry.phase==='primary-writing');
+  const reviewRequired=useMemo(()=>Boolean(FIREBASE_ONLY_RUNTIME&&multiProjectSyncState?.items.some(it=>{
+    if(it.action==='SKIP'||it.action==='KEEP_LOCAL'||restoreJournal[it.candidate.id]?.phase==='done')return false;
+    return Boolean(readChildCatalogBackupProject(multiProjectSyncState.rawData,it.candidate.id)||readAuxiliaryBackup(multiProjectSyncState.rawData,it.candidate.id)?.payment.length);
+  })),[multiProjectSyncState,restoreJournal]);
+
   const [multiSyncProgress, setMultiSyncProgress] = useState<{ label: string; done?: number; total?: number } | null>(null);
 
   // Legacy single project conflict modal state & Paste JSON state
@@ -828,6 +825,13 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
     const uniqueIds: string[] = Array.from(
       new Set<string>(targetIds.filter((id): id is string => typeof id === 'string' && id.length > 0))
     );
+    // The JSON import normalizer uses projectKey(), not App's local-storage getKey().
+    // Old projects may not begin with proj_; keep their real IDs in the manifest,
+    // but serialize their payload using the exact same key convention as the reader.
+    // Never permit two distinct IDs to collapse onto the same dump key.
+    if (new Set(uniqueIds.map(id => projectKey('construction_project_name', id))).size !== uniqueIds.length) {
+      throw new Error('Hai dự án có khóa sao lưu trùng nhau. Hãy xuất riêng từng dự án.');
+    }
     const selectedProjects = projects.filter((project) => uniqueIds.includes(project.id));
     data.construction_projects_list = JSON.stringify(selectedProjects.length > 0 ? selectedProjects : uniqueIds.map((id) => ({ id, name: id })));
     if (scope === 'active' || uniqueIds.length === 1) data.active_project_id = uniqueIds[0] || activeId || getActiveProjectId();
@@ -853,22 +857,30 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
         projectId, payload.floorPlans || [],
         (done, total, floorName) => onProgress?.('floorPlan', done, total, floorName || projectName),
       );
-      data[getKey('construction_project_name', projectId)] = projectName;
-      data[getKey('construction_contractor', projectId)] = payload.contractorName || '';
-      data[getKey('construction_inspector', projectId)] = payload.inspectorName || '';
-      data[getKey('construction_material_norms', projectId)] = JSON.stringify(payload.materialNorms || []);
-      data[getKey('construction_inventory', projectId)] = JSON.stringify(payload.inventory || []);
-      data[getKey('construction_work_volumes', projectId)] = JSON.stringify(payload.workVolumes || []);
-      data[getKey('construction_floor_plans', projectId)] = JSON.stringify(floorPlansForBackup);
-      data[getKey('construction_defects', projectId)] = JSON.stringify(payload.defects || []);
-      data[getKey('construction_room_progress', projectId)] = JSON.stringify(payload.roomProgressList || []);
-      data[getKey('construction_checklist', projectId)] = JSON.stringify(payload.checklist || []);
-      data[getKey('construction_crew_records', projectId)] = JSON.stringify(payload.crewRecords || []);
-      data[getKey('construction_teams', projectId)] = JSON.stringify(payload.teams || []);
+      data[projectKey('construction_project_name', projectId)] = projectName;
+      data[projectKey('construction_contractor', projectId)] = payload.contractorName || '';
+      data[projectKey('construction_inspector', projectId)] = payload.inspectorName || '';
+      data[projectKey('construction_material_norms', projectId)] = JSON.stringify(payload.materialNorms || []);
+      data[projectKey('construction_inventory', projectId)] = JSON.stringify(payload.inventory || []);
+      data[projectKey('construction_work_volumes', projectId)] = JSON.stringify(payload.workVolumes || []);
+      data[projectKey('construction_floor_plans', projectId)] = JSON.stringify(floorPlansForBackup);
+      data[projectKey('construction_defects', projectId)] = JSON.stringify(payload.defects || []);
+      data[projectKey('construction_room_progress', projectId)] = JSON.stringify(payload.roomProgressList || []);
+      data[projectKey('construction_checklist', projectId)] = JSON.stringify(payload.checklist || []);
+      data[projectKey('construction_crew_records', projectId)] = JSON.stringify(payload.crewRecords || []);
+      data[projectKey('construction_teams', projectId)] = JSON.stringify(payload.teams || []);
       if (payload.tombstones && typeof payload.tombstones === 'object' && !Array.isArray(payload.tombstones)) {
-        data[getKey('construction_tombstones', projectId)] = JSON.stringify(payload.tombstones);
+        data[projectKey('construction_tombstones', projectId)] = JSON.stringify(payload.tombstones);
       }
-      data[getKey('construction_updated_at', projectId)] = String(payload.updatedAt || projectInfo?.updatedAt || Date.now());
+      data[projectKey('construction_updated_at', projectId)] = String(payload.updatedAt || projectInfo?.updatedAt || Date.now());
+      // Fail closed if the projected dump would silently discard any collection.
+      const projected=normalizeImportedData(data, projectId, projectId);
+      for(const key of ['materialNorms','inventory','workVolumes','floorPlans','defects','roomProgressList','checklist','crewRecords','teams']){
+        const expected=key==='floorPlans'?floorPlansForBackup:(payload[key]||[]);
+        if(!Array.isArray(projected[key])||!Array.isArray(expected)||projected[key].length!==expected.length){
+          throw new Error(`Không xác minh được dữ liệu ${key} của dự án ${projectName}; từ chối xuất JSON thiếu dữ liệu.`);
+        }
+      }
       onProgress?.('project', projectIndex + 1, uniqueIds.length, projectName);
     }
     return data;
@@ -1835,6 +1847,8 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
         }
       }
 
+      setRestoreReview(null);
+      setRestoreJournal({});
       setMultiProjectSyncState({
         fileName: fileName || 'Tệp sao lưu',
         fileSize,
@@ -1877,61 +1891,42 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
         const actor=getCurrentRealFirebaseUser();
         if(!actor)throw Error('Cần xác minh phiên đăng nhập trước khi phục hồi danh mục/đơn giá.');
 
-        for (const item of multiProjectSyncState.items) {
-          const { candidate, action } = item;
-          if (action === 'SKIP' || action === 'KEEP_LOCAL') {
-            skippedCount++;
-            continue;
-          }
-
-          const candData = candidate.normalizedData || {};
-          const savedChildCatalog=readChildCatalogBackupProject(multiProjectSyncState.rawData,candidate.id);
-          const auxBackup=readAuxiliaryBackup(multiProjectSyncState.rawData,candidate.id);
-          if(auxBackup&&(auxBackup.payment.length||auxBackup.orders.length||auxBackup.equipment.length)&&action==='IMPORT_AS_NEW_COPY')throw Error('Bản sao có dữ liệu thanh toán/kho theo ID dự án. Chỉ phục hồi đúng ID.');
-          if(auxBackup&&item.existsLocally){const role=await fetchProjectUserRoleFromCloud(candidate.id,actor);if(!role.allowed||role.role!=='ADMIN')throw Error('Cần ADMIN của dự án để khôi phục dữ liệu bổ sung.');}
-          const linkedRefs=linkedChildCatalogRefs(candData);
-          const linkedIds=new Set(linkedRefs.map(ref=>ref.id));
-          const verifyLinks=(children:Array<{id:string;parentId:string}>)=>{
-            const known=new Map(children.map(child=>[child.id,child.parentId]));
-            if(linkedRefs.some(ref=>!known.has(ref.id)||(ref.parentId&&known.get(ref.id)!==ref.parentId)))
-              throw Error('JSON thiếu danh mục hạng mục con hoặc sai liên kết hạng mục chính. Chọn bản sao đầy đủ đúng dự án.');
-          };
-          if(action==='IMPORT_AS_NEW_COPY'&&(linkedIds.size||savedChildCatalog?.items.length||savedChildCatalog?.rates.length||savedChildCatalog?.progressWeights?.length))
-            throw Error('Dự án có ID danh mục/đơn giá hạng mục con. Hãy phục hồi đúng ID dự án; chưa hỗ trợ sao chép sang ID khác.');
-          // For a known existing project, check conflicts BEFORE restoring business rows.
-          if(item.existsLocally&&(savedChildCatalog||linkedIds.size)){
-            const role=await fetchProjectUserRoleFromCloud(candidate.id,actor);
-            if(!role.allowed||role.role!=='ADMIN')throw Error('Cần quyền ADMIN của đúng dự án để khôi phục danh mục.');
-            const live=await readChildCatalogBackup(candidate.id,actor.uid);
-            const parents=new Set<string>((Array.isArray(candData.workVolumes)?candData.workVolumes:[]).filter((row:any)=>row.deletedAt==null).map((row:any)=>String(row.workCategoryId||row.id)));
-            // Existing catalog metadata is sufficient for preflight when a partial backup omits master rows;
-            // the restore store rechecks actual active parent rows after server-confirmed import.
-            if(action!=='OVERWRITE_FILE')for(const child of live.items)parents.add(child.parentId);
-            if(savedChildCatalog)planMissingChildCatalogRestore(savedChildCatalog,live,parents);
-            verifyLinks([...live.items,...(savedChildCatalog?.items??[])]);
-          }else if(savedChildCatalog||linkedIds.size){
-            verifyLinks(savedChildCatalog?.items??[]);
-            if(savedChildCatalog){
-              const parents=new Set<string>((Array.isArray(candData.workVolumes)?candData.workVolumes:[]).filter((row:any)=>row.deletedAt==null).map((row:any)=>String(row.workCategoryId||row.id)));
-              planMissingChildCatalogRestore(savedChildCatalog,{projectId:candidate.id,items:[],rates:[]},parents);
-            }
-          }
-          let targetId = candidate.id;
-          let payload: any = candData;
-          let displayName = candData.projectName || candidate.name || 'Dự án nhập';
-
-          if (action === 'IMPORT_AS_NEW_COPY') {
-            targetId = createProjectId();
-            displayName = `${displayName} (Bản sao nhập)`;
-            payload = { ...candData, projectName: displayName, updatedAt: Date.now() };
-          } else if (action === 'SMART_MERGE') {
-            const existingCloud = await fetchProjectFromCloud(targetId).catch(() => null);
-            const existingPayload = existingCloud ? (getCloudPayload(existingCloud) || {}) : {};
-            payload = smartMergeProjectData(existingPayload, candData);
-            displayName = payload.projectName || displayName;
-          } else {
-            payload = { ...candData, projectName: displayName };
-          }
+        // Preflight all selected projects before any restore write, including later
+        // projects with missing team IDs. Re-read after the comparison is reviewed.
+        const prepared = new Map<string,Awaited<ReturnType<typeof prepareJsonRestoreProject>>>();
+        const reviewProjects:JsonRestoreReview[]=[];
+        const journal:Record<string,JsonRestoreJournalEntry>={...restoreJournal};
+        const recordPhase=(id:string,entry:JsonRestoreJournalEntry)=>{
+          journal[id]=entry;setRestoreJournal({...journal});
+        };
+        for(const item of multiProjectSyncState.items){
+          if(item.action==='SKIP'||item.action==='KEEP_LOCAL'||journal[item.candidate.id]?.phase==='done')continue;
+          setMultiSyncProgress({label:'Đối chiếu Cloud · '+item.candidate.name});
+          try{
+            const plan=await prepareJsonRestoreProject(item,multiProjectSyncState.rawData,actor,journal[item.candidate.id]);
+            prepared.set(item.candidate.id,plan);
+            if(plan.review)reviewProjects.push(plan.review);
+          }catch(error){throw Error(item.candidate.name+': '+(error instanceof Error?error.message:String(error)));}
+        }
+        const signature=JSON.stringify(reviewProjects);
+        if(reviewProjects.length&&(!currentRestoreReview||currentRestoreReview.uid!==actor.uid||currentRestoreReview.signature!==signature)){
+          setRestoreReview({scope:restoreScope,uid:actor.uid,signature,projects:reviewProjects});
+          return;
+        }
+        if(getCurrentRealFirebaseUser()?.uid!==actor.uid)throw Error('Phiên đăng nhập đã đổi.');
+        const resumedDone=Object.values<JsonRestoreJournalEntry>(journal).filter(entry=>entry.phase==='done').length;
+        for(const item of multiProjectSyncState.items){
+          const {candidate,action}=item;
+          if(action==='SKIP'||action==='KEEP_LOCAL'){skippedCount++;continue;}
+          const previous=journal[candidate.id];
+          if(previous?.phase==='done')continue;
+          const plan=prepared.get(candidate.id)!;
+          const {savedChildCatalog,auxBackup}=plan;
+          const candData=candidate.normalizedData||{};
+          const targetId=previous?.targetId||(action==='IMPORT_AS_NEW_COPY'?createProjectId():candidate.id);
+          let payload=plan.payload;
+          const displayName=plan.displayName;
+          if(action==='IMPORT_AS_NEW_COPY')payload={...payload,updatedAt:Date.now()};
 
           if (Array.isArray(payload.floorPlans)) {
             payload = {
@@ -1940,25 +1935,30 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
             };
           }
 
-          setMultiSyncProgress({ label: `Khôi phục dữ liệu · ${displayName}` });
-          await onRestoreData(payload, targetId, {
-            authoritativeBackupRestore: action === 'OVERWRITE_FILE',
-            sharedSettingsRestoreMode:
-              action === 'OVERWRITE_FILE'
-                ? 'replace'
-                : action === 'SMART_MERGE'
-                  ? 'merge-newer'
-                  : (action === 'CREATE_PRESERVE_ID' || action === 'IMPORT_AS_NEW_COPY')
-                    ? 'create'
-                    : undefined,
-          });
+          if(!previous){
+            if(getCurrentRealFirebaseUser()?.uid!==actor.uid)throw Error('Phiên đăng nhập đã đổi.');
+            setMultiSyncProgress({ label: `Khôi phục dữ liệu · ${displayName}` });
+            recordPhase(candidate.id,{uid:actor.uid,targetId,action,phase:'primary-writing'});
+            await onRestoreData(payload, targetId, {
+              authoritativeBackupRestore: action === 'OVERWRITE_FILE',
+              sharedSettingsRestoreMode:
+                action === 'OVERWRITE_FILE'
+                  ? 'replace'
+                  : action === 'SMART_MERGE'
+                    ? 'merge-newer'
+                    : (action === 'CREATE_PRESERVE_ID' || action === 'IMPORT_AS_NEW_COPY')
+                      ? 'create'
+                      : undefined,
+            });
+            recordPhase(candidate.id,{uid:actor.uid,targetId,action,phase:'primary-confirmed'});
+          }
           if(savedChildCatalog){
             setMultiSyncProgress({label:'Đối chiếu & phục hồi danh mục hạng mục con còn thiếu…'});
             try{
               const result=await restoreMissingChildCatalog(savedChildCatalog,targetId,actor.uid);
               childCatalogCreated+=result.created;childPricesCreated+=result.prices;childProtected+=result.protected;childArchivedSkipped+=result.skipped;childWeightsCreated+=result.weightRestored;childWeightsSkipped+=result.weightSkipped;
             }catch(err){
-              throw Error('Dữ liệu dự án đã được xử lý nhưng danh mục/đơn giá chưa phục hồi đầy đủ. Không ghi đè dữ liệu hiện có; nhập lại đúng bản JSON để tiếp tục: '+(err instanceof Error?err.message:String(err)));
+              throw Error('Dữ liệu dự án đã được xử lý nhưng danh mục/đơn giá chưa phục hồi đầy đủ. Giữ cửa sổ này và dùng Tiếp tục phần còn thiếu; không ghi đè lại dữ liệu chính: '+(err instanceof Error?err.message:String(err)));
             }
           }
           if(auxBackup&&targetId===candidate.id){
@@ -1966,7 +1966,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
             try{
               const aux=await restoreAuxiliaryBackup(auxBackup,targetId,actor.uid);
               if(aux.skippedArchived)alert(`Đã giữ nguyên các thiết bị hiện có. ${aux.skippedArchived} thiết bị đã xóa trong bản sao chỉ được lưu để đối chiếu, không tự khôi phục.`);
-            }catch(err){throw Error('Dữ liệu chính đã phục hồi; dữ liệu bổ sung chưa hoàn tất. Nhập lại cùng JSON để tiếp tục, không ghi đè dữ liệu hiện có: '+(err instanceof Error?err.message:String(err)));}
+            }catch(err){throw Error('Dữ liệu chính đã phục hồi; dữ liệu bổ sung chưa hoàn tất. Giữ cửa sổ này và dùng Tiếp tục phần còn thiếu; không ghi đè lại dữ liệu chính: '+(err instanceof Error?err.message:String(err)));}
           }
           if (action === 'OVERWRITE_FILE') {
             setMultiSyncProgress({
@@ -2054,14 +2054,18 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
             createdCount++;
           }
           if (!firstImportedId) firstImportedId = targetId;
+          recordPhase(candidate.id,{uid:actor.uid,targetId,action,phase:'done'});
+          // Retain completed project list/cache if a subsequent project fails.
+          saveProjectsList(firebaseList);setProjects(firebaseList);
         }
 
         setMultiSyncProgress({ label: 'Hoàn tất & cập nhật danh sách dự án…' });
         saveProjectsList(firebaseList);
         setProjects(firebaseList);
         setMultiProjectSyncState(null);
+        setRestoreReview(null);setRestoreJournal({});
         logAuditAction('BACKUP_IMPORT_FIREBASE_ONLY', `Import Firestore/Storage: mới ${createdCount}, cập nhật ${updatedCount}, bỏ qua ${skippedCount}`);
-        alert(`🎉 Khôi phục dữ liệu Firebase hoàn tất!\n• Mới: ${createdCount}\n• Cập nhật/gộp: ${updatedCount}\n• Bỏ qua: ${skippedCount}\n• Danh mục con bổ sung: ${childCatalogCreated} · Đơn giá bổ sung: ${childPricesCreated} · Giữ nguyên: ${childProtected}${childArchivedSkipped?' · Mục lưu trữ bỏ qua: '+childArchivedSkipped:''}${childWeightsCreated||childWeightsSkipped?'\n• Tỷ trọng bổ sung: '+childWeightsCreated+' · Giữ nguyên/cần đối chiếu: '+childWeightsSkipped:''}`);
+        alert(`🎉 Khôi phục dữ liệu Firebase hoàn tất!\n• Mới: ${createdCount}\n• Cập nhật/gộp: ${updatedCount}\n• Bỏ qua: ${skippedCount}${resumedDone?'\n• Đã hoàn tất trước đó: '+resumedDone:''}\n• Danh mục con bổ sung: ${childCatalogCreated} · Đơn giá bổ sung: ${childPricesCreated} · Giữ nguyên: ${childProtected}${childArchivedSkipped?' · Mục lưu trữ bỏ qua: '+childArchivedSkipped:''}${childWeightsCreated||childWeightsSkipped?'\n• Tỷ trọng bổ sung: '+childWeightsCreated+' · Giữ nguyên/cần đối chiếu: '+childWeightsSkipped:''}`);
         if (firstImportedId && onSwitchProject && firstImportedId !== activeId) {
           await onSwitchProject(firstImportedId);
           setActiveId(firstImportedId);
@@ -2313,6 +2317,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
       }
     } catch (err) {
       console.error('Multi project sync error:', err);
+      setRestoreReview(null);
       alert('Lỗi khi đồng bộ dự án: ' + (err instanceof Error ? err.message : String(err)));
     } finally {
       setIsExecutingMultiSync(false);
@@ -4780,7 +4785,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setMultiProjectSyncState(null)}
+                onClick={async () => {if(!Object.keys(restoreJournal).length||await confirmAsync('Đóng sẽ mất khả năng tiếp tục tự động phần còn thiếu trong phiên này. Không nhập lại để ghi đè dữ liệu chính. Vẫn đóng?'))setMultiProjectSyncState(null);}}
                 disabled={isExecutingMultiSync}
                 className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-white transition-all cursor-pointer font-bold text-lg leading-none"
               >
@@ -4804,7 +4809,9 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
               <p className="rounded-lg bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
                 {multiProjectSyncState.rawData?.[TEAM_RATE_BACKUP_KEY]
                   ? 'Tệp có đơn giá cũ ngoài danh mục. Giá cũ từ phiên bản trước cần đối chiếu riêng trong Khối lượng → Hạng mục con → Đơn giá cũ chưa chuyển danh mục.'
-                  : 'Tệp này chưa có phần đơn giá; đơn giá hiện hành được giữ nguyên.'}
+                  : multiProjectSyncState.rawData?.[CHILD_CATALOG_BACKUP_KEY]
+                    ? 'Tệp không có đơn giá cũ ngoài danh mục. Đơn giá hạng mục con được đối chiếu theo từng dự án.'
+                    : 'Tệp này chưa có phần đơn giá; đơn giá hiện hành được giữ nguyên.'}
               </p>
               {multiProjectSyncState.items.map((item, idx) => {
                 const { candidate, existsLocally, localUpdatedAt, isLocalNewer, isIncomingNewer, action } = item;
@@ -4889,8 +4896,13 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                       )}
                     </div>
 
+                    {currentRestoreReview?.projects.find(review=>review.projectId===candidate.id)&&
+                      <ChildRateRestoreReview review={currentRestoreReview.projects.find(review=>review.projectId===candidate.id)!}/>}
+                    {restoreJournal[candidate.id]&&<p className="mt-2 text-xs text-slate-700">
+                       {restoreJournal[candidate.id].phase==='done'?'Đã hoàn tất dự án.':restoreJournal[candidate.id].phase==='primary-confirmed'?'Đã phục hồi dữ liệu chính. Chỉ tiếp tục phần còn thiếu.':'Chưa xác minh xong dữ liệu chính. Dừng ghi đè để đối chiếu Cloud.'}
+                    </p>}
                     {/* Action Selector Buttons */}
-                    <div>
+                    <fieldset disabled={isExecutingMultiSync||Object.keys(restoreJournal).length>0}>
                       <div className="text-[11px] font-bold text-slate-700 mb-1.5 flex items-center justify-between">
                         <span>Hành động áp dụng:</span>
                         <span className="text-[10px] text-slate-400 font-normal">
@@ -5024,7 +5036,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                           </button>
                         </div>
                       )}
-                    </div>
+                    </fieldset>
                   </div>
                 );
               })}
@@ -5034,6 +5046,8 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
             <div className="p-4 border-t border-slate-100 bg-slate-50 flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs text-slate-500 min-w-0">
                 <div>{multiProjectSyncState.items.filter(it => it.action !== 'SKIP' && it.action !== 'KEEP_LOCAL').length} / {multiProjectSyncState.items.length} dự án sẽ được nạp/đồng bộ</div>
+                {uncertainPrimary&&<p className="mt-1 text-rose-700">Không tự ghi đè lại. Kiểm tra dữ liệu Cloud trước khi tiếp tục.</p>}
+                {!uncertainPrimary&&Object.keys(restoreJournal).length>0&&<p className="mt-1 text-slate-700">Giữ cửa sổ này để tiếp tục phần thiếu, tránh phục hồi lại dữ liệu chính.</p>}
                 {isExecutingMultiSync && multiSyncProgress ? (
                   <div className="mt-1 font-semibold text-indigo-700 truncate max-w-[280px] sm:max-w-md" title={multiSyncProgress.label}>
                     {multiSyncProgress.label}
@@ -5046,7 +5060,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setMultiProjectSyncState(null)}
+                  onClick={async () => {if(!Object.keys(restoreJournal).length||await confirmAsync('Đóng sẽ mất khả năng tiếp tục tự động phần còn thiếu trong phiên này. Không nhập lại để ghi đè dữ liệu chính. Vẫn đóng?'))setMultiProjectSyncState(null);}}
                   disabled={isExecutingMultiSync}
                   className="px-3.5 py-2 bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 rounded-xl font-bold text-xs cursor-pointer transition-all"
                 >
@@ -5065,7 +5079,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                 <button
                   type="button"
                   onClick={executeMultiProjectSync}
-                  disabled={isExecutingMultiSync}
+                  disabled={isExecutingMultiSync||uncertainPrimary}
                   className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-xs cursor-pointer transition-all shadow-xs flex items-center gap-2 disabled:opacity-50"
                 >
                   {isExecutingMultiSync ? (
@@ -5074,7 +5088,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                     </>
                   ) : (
                     <>
-                      <Sparkles className="w-4 h-4" /> Tiến hành đồng bộ &amp; nhập
+                      <Sparkles className="w-4 h-4" /> {reviewRequired&&!currentRestoreReview?'Đối chiếu trước khi nhập':Object.keys(restoreJournal).length?'Tiếp tục phần còn thiếu':'Tiến hành đồng bộ & nhập'}
                     </>
                   )}
                 </button>

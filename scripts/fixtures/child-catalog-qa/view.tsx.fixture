@@ -51,6 +51,13 @@ if(new URL(location.href).searchParams.has('material-tree')){
  try{
   const parsed=readAuxiliaryBackup({[AUX_BACKUP_KEY]:{schemaVersion:1,projects:[backup]}},projectId)!;
   if((await readAuxiliaryPresence(projectId,'owner')).length)throw Error('new auxiliary source not empty');
+  // The 101st row used to fail only after committing the first page.
+  const longPayment=Array.from({length:101},(_,i)=>({...parsed.payment[0],teamId:i===100?'team-does-not-exist':'team-test',period:new Date(Date.UTC(2025,0,1+i)).toISOString().slice(0,10)}));
+  let missingTeamRejected=false;
+  try{await restoreAuxiliaryBackup({...parsed,payment:longPayment},projectId,'owner');}catch(e){missingTeamRejected=String(e).includes('team-does-not-exist');}
+  if(!missingTeamRejected)throw Error('missing team was not rejected with its ID');
+  if((await readAuxiliaryPresence(projectId,'owner')).length)throw Error('preflight partially restored invalid auxiliary backup');
+
   const first=await restoreAuxiliaryBackup(parsed,projectId,'owner');
   if(first.payment!==2||first.orders!==1||first.equipment!==1)throw Error('first restore count '+JSON.stringify(first));
   const second=await restoreAuxiliaryBackup({...parsed,payment:parsed.payment.map(r=>({...r,value:999})),orders:parsed.orders.map(r=>({...r,expectedDeliveryDate:'2027-01-01'})),equipment:parsed.equipment.map(r=>({...r,notes:'changed',order:99}))},projectId,'owner');

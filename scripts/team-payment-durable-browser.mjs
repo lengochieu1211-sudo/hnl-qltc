@@ -184,6 +184,46 @@ try{
    await preview().getByText('Đang tải đơn giá hiện hành…',{exact:true}).waitFor({state:'hidden',timeout:30000});
    for(let i=0;i<150&&(await cell(item(),'F').innerText()).trim()!=='29';i++)await wait(100);
    pass('Exact corrected price retained after reload',(await cell(item(),'F').innerText()).trim(),'29');
+   // Actual browser disconnect after confirmed saved data. The old listener
+   // may still have cached values; they must not authorize edits or export.
+   const beforeOffline=await cloudCells();
+   let offlineDownloads=0;
+   const trackOfflineDownload=()=>{offlineDownloads++;};
+   page.on('download',trackOfflineDownload);
+   await context.setOffline(true);
+   await grid().waitFor({state:'hidden',timeout:30000});
+   pass('Previously verified payment table is unavailable offline',await grid().isVisible(),false);
+   const dialogStart=dialogs.length;
+   const excelButton=page.locator('[data-hnl-team-statistics-excel]');
+   // If the role gate closes the dialog entirely there is no export entry;
+   // otherwise the actual Excel action must fail closed.
+   if(await excelButton.isVisible()){
+     await excelButton.click();
+     for(let i=0;i<100&&!dialogs.slice(dialogStart).some(d=>d.includes('Chưa đồng bộ xong thanh toán'));i++)await wait(100);
+     pass('Offline Excel export reports unconfirmed payment',dialogs.slice(dialogStart).some(d=>d.includes('Chưa đồng bộ xong thanh toán')),true);
+   }else{
+     pass('Offline role gate removes Excel action',await excelButton.isVisible(),false);
+   }
+   await wait(250);
+   pass('Offline Excel action never downloads stale payment',offlineDownloads,0);
+   pass('Offline attempt does not mutate server payment cells',await cloudCells(),beforeOffline);
+   page.off('download',trackOfflineDownload);
+   await page.screenshot({path:dir+'/payment-offline-blocked.png'});
+   await context.setOffline(false);
+   // Role may be temporarily unresolved while reconnecting, but the existing
+   // team-statistics dialog still owns pointer events. Wait for its payment tab.
+   const closeStats=page.locator('[data-hnl-team-statistics-close]');
+   if(await closeStats.isVisible()){
+     await paymentTab().waitFor({state:'visible',timeout:60000});
+     if(await paymentTab().getAttribute('aria-pressed')!=='true')await paymentTab().click({timeout:60000});
+   }else{
+     await reopen();
+   }
+   await grid().waitFor({timeout:60000});
+   await period().fill('2026-12-15');
+   for(let i=0;i<150&&(await cell(item(),'F').innerText()).trim()!=='29';i++)await wait(100);
+   pass('Reconnect hydrates saved payment from server',(await cell(item(),'F').innerText()).trim(),'29');
+   await page.screenshot({path:dir+'/payment-reconnected.png'});
    const correctedDownload=page.waitForEvent('download',{timeout:60000});
    await page.locator('[data-hnl-team-statistics-excel]').click();
    await (await correctedDownload).saveAs(dir+'/corrected-calc.xlsx');

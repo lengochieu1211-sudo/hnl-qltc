@@ -252,6 +252,7 @@ export async function readChildCatalogBackup(projectId:string,uid:string) {
     getDocsFromServer(collection(db,'projects',projectId,'work_child_progress_weights')),
   ]);
   uidGuard(projectId,uid);
+  if([items,rates,weightRows].some(rows=>rows.metadata.fromCache||rows.metadata.hasPendingWrites))throw Error('Danh mục hoặc đơn giá chưa được máy chủ xác nhận.');
   const {decodeProgressWeightDocument}=await import('./projectChildProgressWeightStore');
   return {
     projectId,
@@ -273,6 +274,7 @@ export async function restoreMissingChildCatalog(saved:import('../utils/projectC
   const {planMissingChildCatalogRestore}=await import('../utils/projectChildCatalog');
   const {isActiveRecord}=await import('../utils/linkageIntegrity');
   const parentSnapshot=await getDocsFromServer(collection(db,'projects',projectId,'work_volumes'));
+  if(parentSnapshot.metadata.fromCache||parentSnapshot.metadata.hasPendingWrites)throw Error('Hạng mục chính chưa được máy chủ xác nhận.');
   const parents=new Set(parentSnapshot.docs.filter(row=>isActiveRecord(row.data())).map(row=>String(row.data().workCategoryId||row.id)));
   const live=await readChildCatalogBackup(projectId,uid);
   const plan=planMissingChildCatalogRestore(saved,live,parents);

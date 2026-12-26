@@ -4,11 +4,27 @@ on:
     branches: [dev]
     paths:
       - .github/workflows/hnl-dev-team-rate-control-sizing-qa.yml
+      - scripts/dev-team-payment-browser-golden.mjs
+      - src/components/ProjectChildCatalogPanel.tsx
+      - src/components/ProjectChildRateQuickGrid.tsx
+      - src/components/WorkVolumeTab.tsx
+      - src/styles/childCatalogCompact.css
+      - src/lib/projectChildCatalogStore.ts
       - src/components/ProjectTeamRateSheet.tsx
       - src/components/CrewTeamPaymentPreview.tsx
       - src/components/CrewTabBase.tsx
       - src/components/GoogleConfigTab.tsx
       - src/components/SettingsFeatureSheet.tsx
+  pull_request:
+    branches: [dev]
+    paths:
+      - .github/workflows/hnl-dev-team-rate-control-sizing-qa.yml
+      - scripts/dev-team-payment-browser-golden.mjs
+      - src/components/CrewTabBase.tsx
+      - src/components/ProjectChildCatalogPanel.tsx
+      - src/components/ProjectChildRateQuickGrid.tsx
+      - src/components/WorkVolumeTab.tsx
+      - src/lib/projectChildCatalogStore.ts
 permissions:
   contents: read
 jobs:
@@ -18,6 +34,7 @@ jobs:
     env:
       DEV_AUTO_TEST_ENV: isolated-emulator
       HNL_QA_TEST_PROJECT_RATES: '1'
+      HNL_QA_TEST_RATE_BACKUP: '1'
       HNL_QA_RATE_SIZING_DIRECT_FIXTURE: '1'
       HNL_QA_TEST_SETTINGS_TOUCH: '1'
       HNL_QA_TEST_TEAM_ACTIONS: '1'
@@ -53,7 +70,7 @@ jobs:
       - run: npm run build
       - run: npm install --no-save --package-lock=false playwright@1.51.1
       - run: npx playwright install --with-deps chromium
-      - name: Save project rate from team UI, check phone type and export actual XLSX
+      - name: Save catalog rate from Khối lượng, verify PC and mobile, export actual XLSX
         run: npx -y firebase-tools@14.12.0 emulators:exec --project demo-hnl-qltc-dev --only auth,firestore "node scripts/dev-team-payment-browser-golden.mjs"
       - uses: actions/upload-artifact@v4
         if: always()

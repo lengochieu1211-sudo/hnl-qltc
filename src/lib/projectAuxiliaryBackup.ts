@@ -11,7 +11,7 @@ async function assertAdmin(projectId:string,uid:string){
   const actor=getCurrentRealFirebaseUser();
   if(!actor||actor.uid!==uid)throw Error('Phiên đăng nhập đã đổi.');
   const role=await fetchProjectUserRoleFromCloud(projectId,actor);
-  if(!role.allowed||role.role!=='ADMIN')throw Error('Cần ADMIN đúng dự án.');
+  if(role.verification!=='verified'||!role.allowed||role.role!=='ADMIN')throw Error('Cần ADMIN đúng dự án.');
 }
 /** Non-destructive cross-project preflight. Only check existence, not contents. */
 export async function readAuxiliaryPresence(projectId:string,uid:string):Promise<string[]>{

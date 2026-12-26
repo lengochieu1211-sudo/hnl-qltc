@@ -1,5 +1,6 @@
 import { collection, doc, getDocsFromServer, onSnapshot, runTransaction, serverTimestamp, type Unsubscribe } from 'firebase/firestore';
 import { db, getCurrentRealFirebaseUser } from './firebaseBase';
+import { assertPaymentRestoreTeams, planMissingPaymentRows } from '../utils/jsonRestorePreflight';
 import { isAdvancePeriod, isPaymentCellValue, isPersistedPaymentCellValue, type TeamAdvanceDraft, type TeamPaymentCellType } from '../utils/teamPaymentAdvance';
 export const PAYMENT_CELLS_COLLECTION='team_payment_cells';
 export type PaymentValue=string|number|undefined;
@@ -49,10 +50,12 @@ function decode(data:Record<string,unknown>):SavedPaymentCell{
     (value!==null&&!isPersistedPaymentCellValue(value,kind as TeamPaymentCellType)))throw Error('Dữ liệu thanh toán không hợp lệ; không ghi đè.');
   return {teamId,period,key:cellKey,type:kind as TeamPaymentCellType,value:value===null?undefined:value as string|number,revision};
 }
-export function watchProjectPaymentCells(projectId:string,uid:string,onData:(rows:SavedPaymentCell[])=>void,onError:(error:unknown)=>void):Unsubscribe{
+// Metadata-only snapshots are significant: a cache or pending-write snapshot
+// invalidates server readiness even when its document contents did not change.
+export function watchProjectPaymentCells(projectId:string,uid:string,onData:(rows:SavedPaymentCell[])=>void,onError:(error:unknown)=>void,onUnconfirmed:()=>void):Unsubscribe{
   identity(projectId,uid);
   return onSnapshot(collection(db,'projects',projectId,PAYMENT_CELLS_COLLECTION),{includeMetadataChanges:true},snapshot=>{
-    if(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites)return;
+    if(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites){onUnconfirmed();return;}
     try{
       identity(projectId,uid);
       const rows=snapshot.docs.map(row=>decode(row.data()));
@@ -60,6 +63,21 @@ export function watchProjectPaymentCells(projectId:string,uid:string,onData:(row
       onData(rows);
     }catch(error){onError(error);}
   },onError);
+}
+/** An export must read the server, not rely on a previously confirmed listener. */
+export async function readVerifiedProjectPaymentCells(projectId:string,uid:string):Promise<SavedPaymentCell[]>{
+  identity(projectId,uid);
+  const snapshot=await getDocsFromServer(collection(db,'projects',projectId,PAYMENT_CELLS_COLLECTION));
+  identity(projectId,uid);
+  if(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites)throw Error('Thanh toán chưa được máy chủ xác nhận.');
+  const rows=await Promise.all(snapshot.docs.map(async d=>{
+    const row=decode(d.data());
+    if(d.id!==await cellId(row.teamId,row.period,row.key))throw Error('ID ô thanh toán không khớp.');
+    return row;
+  }));
+  if(new Set(rows.map(row=>JSON.stringify([row.teamId,row.period,row.key]))).size!==rows.length)throw Error('Trùng ID ô thanh toán; cần đối chiếu.');
+  identity(projectId,uid);
+  return rows;
 }
 export async function persistPaymentCells(projectId:string,uid:string,teamId:string,edits:PaymentCellEdit[]){
   identity(projectId,uid);
@@ -93,7 +111,7 @@ export async function readPaymentBackup(projectId:string,uid:string):Promise<Pay
   identity(projectId,uid);
   const snapshot=await getDocsFromServer(collection(db,'projects',projectId,PAYMENT_CELLS_COLLECTION));
   identity(projectId,uid);
-  if(snapshot.metadata.hasPendingWrites)throw Error('Thanh toán chưa đồng bộ. Hãy chờ lưu xong.');
+  if(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites)throw Error('Thanh toán chưa đồng bộ. Hãy chờ lưu xong.');
   return Promise.all(snapshot.docs.map(async d=>{
     const row=decode(d.data());
     if(d.id!==await cellId(row.teamId,row.period,row.key))throw Error('ID ô thanh toán không khớp.');
@@ -112,20 +130,52 @@ export function validatePaymentBackup(raw:unknown):PaymentBackupCell[]{
 }
 export async function restoreMissingPaymentBackup(projectId:string,uid:string,input:unknown):Promise<number>{
   identity(projectId,uid);
-  const rows=validatePaymentBackup(input);let created=0;
-  for(let offset=0;offset<rows.length;offset+=100){
-    const page=rows.slice(offset,offset+100);
-    const refs=await Promise.all(page.map(async r=>doc(db,'projects',projectId,PAYMENT_CELLS_COLLECTION,await cellId(r.teamId,r.period,r.key))));
-    created+=await runTransaction(db,async tx=>{
-      identity(projectId,uid);
-      const existing=await Promise.all(refs.map(ref=>tx.get(ref)));
-      let count=0;
-      page.forEach((r,i)=>{
-        if(existing[i].exists()){decode(existing[i].data()!);return;}
-        tx.set(refs[i],{teamId:r.teamId,period:r.period,cellKey:r.key,kind:r.type,value:r.value,revision:1,updatedAt:serverTimestamp(),updatedByUid:uid});count++;
+  const rows=validatePaymentBackup(input);
+  if(!rows.length)return 0;
+  // Validate every needed dependency before the first batch. Never discover an
+  // already missing team only after committing the earlier 100 cells.
+  const [live,teams]=await Promise.all([
+    readPaymentBackup(projectId,uid),
+    getDocsFromServer(collection(db,'projects',projectId,'teams')),
+  ]);
+  identity(projectId,uid);
+  if(teams.metadata.fromCache||teams.metadata.hasPendingWrites)throw Error('Danh sách đội chưa đồng bộ.');
+  const activeIds=new Set(teams.docs.filter(row=>row.data().deleted!==true&&row.data().deletedAt==null).map(row=>row.id));
+  const plan=planMissingPaymentRows(rows,live,activeIds);
+  assertPaymentRestoreTeams(plan);
+  let created=0;
+  // Group by exact team ID to stay below Firestore's rule-access budget even
+  // when restoring a project with many different construction teams.
+  const byTeam=new Map<string,PaymentBackupCell[]>();
+  for(const row of plan.missing){
+    const group=byTeam.get(row.teamId)||[];group.push(row);byTeam.set(row.teamId,group);
+  }
+  for(const [teamId,group] of byTeam){
+    for(let offset=0;offset<group.length;offset+=100){
+      const page=group.slice(offset,offset+100);
+      const refs=await Promise.all(page.map(async r=>doc(db,'projects',projectId,PAYMENT_CELLS_COLLECTION,await cellId(r.teamId,r.period,r.key))));
+      created+=await runTransaction(db,async tx=>{
+        identity(projectId,uid);
+        const [team,...existing]=await Promise.all([
+          tx.get(doc(db,'projects',projectId,'teams',teamId)),
+          ...refs.map(ref=>tx.get(ref)),
+        ]);
+        const needsWrite=existing.some(row=>!row.exists());
+        if(needsWrite&&(!team.exists()||team.data()?.deleted===true||team.data()?.deletedAt!=null))
+          throw Error('Đội '+teamId+' không còn hoạt động. Dừng ghi các ô còn thiếu; các ô đã ghi trước đó được giữ nguyên.');
+        let count=0;
+        page.forEach((r,i)=>{
+          if(existing[i].exists()){
+            const current=decode(existing[i].data()!);
+            if(current.teamId!==r.teamId||current.period!==r.period||current.key!==r.key||current.type!==r.type)
+              throw Error('ID ô thanh toán không còn khớp. Dừng ghi.');
+            return;
+          }
+          tx.set(refs[i],{teamId:r.teamId,period:r.period,cellKey:r.key,kind:r.type,value:r.value,revision:1,updatedAt:serverTimestamp(),updatedByUid:uid});count++;
+        });
+        return count;
       });
-      return count;
-    });
+    }
   }
   return created;
 }

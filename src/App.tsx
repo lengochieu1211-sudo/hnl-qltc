@@ -4662,8 +4662,9 @@ function AuthenticatedApp() {
       sharedSettingsRestoreMode?: 'create' | 'replace' | 'merge-newer';
     }
   ) => {
-    if (!rawData) return;
+    if (!rawData) {if(options)throw Error('Không có dữ liệu phục hồi.');return;}
     if (!isProjectRoleResolved || !canManageBackups(currentUserRole)) {
+      if(options)throw Error('Cần ADMIN đã xác minh để phục hồi dữ liệu dự án.');
       alert('Chỉ ADMIN được khôi phục/ghi đè dữ liệu dự án từ bản sao lưu.');
       return;
     }
@@ -4673,6 +4674,7 @@ function AuthenticatedApp() {
     const operationProjectId = targetProjectId || activeProjectIdRef.current || getActiveProjectId();
 
     if (switchingProjectRef.current) {
+      if(options)throw Error('Đang chuyển dự án; chưa thực hiện phục hồi.');
       console.warn('[RESTORE CANCELLED] Project switching in progress');
       return;
     }
@@ -9141,6 +9143,7 @@ function AuthenticatedApp() {
               teamAdvanceDrafts={teamAdvanceDrafts}
               onPaymentHistoryScope={setPaymentHistoryScope}
               onTeamAdvanceDraftChange={paymentSync.change}
+              verifyTeamPaymentForExport={paymentSync.verifyForExport}
               paymentDraftReady={paymentSync.ready}
               paymentDraftSaving={paymentSync.saving}
               paymentDraftError={paymentSync.error}
