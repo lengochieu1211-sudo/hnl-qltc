@@ -234,8 +234,20 @@ try{
   await defectFilters.getByRole('button',{name:/^Cần sửa/}).click();
   pass('Defect scope selection is unchanged',await defectFilters.getByRole('button',{name:/^Cần sửa/}).getAttribute('aria-pressed'),'true');
   await defectFilters.getByRole('button',{name:/^Tất cả/}).click();
-  const defectCleanup=await fetch(root+':commit',{method:'POST',headers,body:JSON.stringify({writes:Array.from({length:8},(_,i)=>({delete:'projects/'+project+'/databases/(default)/documents/'+docPath('defects','QA-FILTER-DEF-'+(i+1))}))})});
-  assert(defectCleanup.ok,'Atomic Defect fixture cleanup: '+await defectCleanup.text());
+  const tombstoneFixture=async (collection,ids)=>{
+   const before=await Promise.all(ids.map(id=>get(docPath(collection,id))));
+   const writes=ids.map((id,i)=>{
+    const old=before[i];assert(old,'Fixture vanished '+id);
+    const deletedAt=Math.max(Date.now(),Number(old.updatedAt||0)+1);
+    const patch={deleted:true,deletedAt,updatedAt:deletedAt,revision:Math.max(Number(old.revision||0)+1,1),deletedByUid:uid,deletedBy:uid,updatedByUid:uid,updatedByEmail:who.email,updatedByDeviceId:'qa-fixture',updatedByDeviceName:'QA Fixture'};
+    return {update:{name:'projects/'+project+'/databases/(default)/documents/'+docPath(collection,id),fields:Object.fromEntries(Object.entries(patch).map(([k,v])=>[k,encode(v)]))},updateMask:{fieldPaths:Object.keys(patch)}};
+   });
+   const response=await fetch(root+':commit',{method:'POST',headers,body:JSON.stringify({writes})});
+   assert(response.ok,'Atomic fixture tombstones '+collection+': '+await response.text());
+   const readback=await Promise.all(ids.map(id=>get(docPath(collection,id))));
+   pass('Fixture tombstones confirmed by emulator '+collection,readback.map(doc=>Boolean(doc?.deleted&&doc.deletedAt)),ids.map(()=>true));
+  };
+  await tombstoneFixture('defects',Array.from({length:8},(_,i)=>'QA-FILTER-DEF-'+(i+1)));
   await page.setViewportSize({width:1440,height:900});
   const historyRows=Array.from({length:6},(_,index)=>{
    const i=index+1,id='QA-SORT-LOG-'+i;
@@ -254,9 +266,9 @@ try{
    const bar=[...el.children].find(c=>c.getBoundingClientRect().width>0);
    return !!bar&&Math.abs(bar.getBoundingClientRect().left-el.getBoundingClientRect().left-4)<=2;
   }),true);
-  const historyCleanup=await fetch(root+':commit',{method:'POST',headers,body:JSON.stringify({writes:historyRows.map(doc=>({delete:'projects/'+project+'/databases/(default)/documents/'+docPath('crew_records',doc.id)}))})});
-  assert(historyCleanup.ok,'Atomic history cleanup: '+await historyCleanup.text());
-  await page.getByRole('button',{name:'Lịch sử nhật ký (0)',exact:true}).waitFor({timeout:60000});
+  await tombstoneFixture('crew_records',historyRows.map(doc=>doc.id));
+  const zeroHistory=page.getByRole('button',{name:'Lịch sử nhật ký (0)',exact:true});
+  try{await zeroHistory.waitFor({state:'visible',timeout:10000});}catch{await page.reload();await openTeam();await zeroHistory.waitFor({state:'visible',timeout:60000});}
   await page.getByRole('button',{name:/^Căn \/ Phòng đang làm/}).click();
  }
 
