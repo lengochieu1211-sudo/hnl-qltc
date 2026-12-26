@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { progressPercentExcelFormula, confirmedProgressPercent } from '../src/utils/progressPercent';
+import { calculateTeamStatistics } from '../src/utils/teamUtils';
 import {parseProgressPercentage,buildWeightConfig,isValidWeightConfig,calculateWeightedRoomProgress} from '../src/utils/projectChildProgressWeights.ts';
 import type {ProjectChildCatalogItem} from '../src/utils/projectChildCatalog.ts';
 import type {RoomSubItem,WorkVolume,RoomProgressItem} from '../src/types.ts';
@@ -54,7 +56,7 @@ assert.equal(teamWeighted.totalProgressEquivalentActual,40);
 assert.equal(teamWeighted.totalProgressEquivalentAssigned,40);
 assert.equal(teamWeighted.rows[0].progressPercent,100);
 const broken=computeWorkVolumeDetailBreakdown(parent,[parent],[{...room,subItems:[{...room.subItems![0],childCatalogId:undefined},room.subItems![1]]}],[],undefined,{catalog,configs:new Map([['P',valid]])});
-assert.equal(broken.totalProgressEquivalentActual,50);
+assert.equal(broken.totalProgressEquivalentActual,0);assert.equal(broken.totalActual,50);
 assert.equal(broken.rows[0].weightReason,'unlinked-stage');
 assert.equal(broken.fallbackRows,1);
 assert.equal(broken.weightedRows,0);
@@ -91,7 +93,7 @@ const amountCell=hdr('Thành Tiền (VNĐ)')+'2';
 assert.equal(ws[physical].v,50);
 assert.equal(ws[weightedCell].v,40);
 assert.equal(ws[progressCell].v,40);
-assert.equal(ws[progressCell].f,`IF(${plannedCell}>0,MIN(100,ROUND(${weightedCell}/${plannedCell}*100,0)),0)`);
+assert.equal(ws[progressCell].f,progressPercentExcelFormula(plannedCell,weightedCell));
 assert.equal(ws[amountCell].f,`${physical}*${priceCell}`);
 assert.equal(ws[amountCell].v,50000);
 console.log('PASS weighted Excel readback preserves financial formula, separate progress cell; backup v1 optional weights validated.');
@@ -138,8 +140,8 @@ const aggregate=computeWorkVolumeDetailBreakdown(reportedParent,[reportedParent]
 assert.equal(aggregate.weightedRows,1);
 assert.equal(aggregate.fallbackRows,1);
 assert.equal(fallbackOnly.rows[0].weightReason,'unlinked-stage');
-assert.equal(fallbackOnly.totalProgressEquivalentActual,fallbackOnly.totalActual);
-assert.equal(aggregate.totalProgressEquivalentActual,reported.totalProgressEquivalentActual!+fallbackOnly.totalActual);
+assert.equal(fallbackOnly.totalProgressEquivalentActual,0);
+assert.equal(aggregate.totalProgressEquivalentActual,reported.totalProgressEquivalentActual!);
 assert.equal(aggregate.totalProgressEquivalentAssigned,reported.totalProgressEquivalentAssigned!+fallbackOnly.totalAssigned);
 assert.equal(aggregate.totalActual,computeWorkVolumeDetailBreakdown(reportedParent,[reportedParent],[reportedRoom,fallbackRoom]).totalActual);
 console.log('PASS reported 1590.93 / 2272.76 = 70%, mixed child units and quantities not summed, assigned vs planned context, aggregate with explicit fallback, physical/financial unchanged.');
@@ -152,7 +154,7 @@ const invalidCtx={catalog,configs:new Map([['P',{...reportedConfig,basisPoints:{
 const invalid=computeWorkVolumeDetailBreakdown(reportedParent,[reportedParent],[reportedRoom],[],undefined,invalidCtx);
 assert.equal(invalid.fallbackRows,1);assert.equal(invalid.weightedRows,0);
 assert.equal(invalid.rows[0].weightReason,'catalog-changed');
-assert.equal(invalid.totalProgressEquivalentActual,invalid.totalActual);
+assert.equal(invalid.totalProgressEquivalentActual,0);
 const noConfig=computeWorkVolumeDetailBreakdown(reportedParent,[reportedParent],[reportedRoom],[],undefined,{catalog,configs:new Map()});
 assert.equal(noConfig.totalProgressEquivalentActual,undefined);
 assert.equal(noConfig.totalActual,invalid.totalActual);
@@ -201,3 +203,90 @@ assert.equal(progressOriginalQuantityDetail(100.001,100.004,'m²',vi),undefined)
 assert.equal(progressOriginalQuantityDetail(0,0,'m²',en),undefined);
 assert.equal(progressOriginalQuantityDetail(100.004,100.006,'m²',en),'KL gốc: 100 m²');
 console.log('PASS concise original tooltip in Vi/En number formatting, equal displayed values do not create trigger.');
+
+
+// Cross-module regression (26 Dec 19:29): all confirmed quantities are
+// display-only; incomplete linkage cannot masquerade as verified completion.
+assert.equal(missing.totalProgressEquivalentActual,0);
+assert.equal(missing.totalActual,2272.76);
+assert.equal(missing.rows[0].progressPercent,0);
+assert.equal(roomProgressDisplayPair(missing.rows[0]).actual,0);
+const almost=buildWeightConfig('P',{frame:'99.99',board:'0.01'},catalog,0)!;
+const near=computeWorkVolumeDetailBreakdown(parent,[parent],[room],[],undefined,{catalog,configs:new Map([['P',almost]])});
+assert.equal(near.rows[0].progressPercent,99.99);
+assert.equal(getWorkVolumeDisplayProgress(100,99.99).percent,99.99);
+assert.equal(getWorkVolumeDisplayProgress(100,99.99).status,'Đang thi công');
+assert.equal(confirmedProgressPercent(100,99.99999),99.99);
+assert.equal(confirmedProgressPercent(100,100),100);
+assert.equal(confirmedProgressPercent(100,120),100);
+const crewArgs={teams:[{id:'A',name:'A',leader:''},{id:'B',name:'B',leader:''}],roomProgressList:[room],workVolumes:[parent],defects:[],crewRecords:[]};
+const rawCrew=calculateTeamStatistics(crewArgs);
+const projectedCrew=calculateTeamStatistics({...crewArgs,constructionProgressWeights:{catalog,configs:new Map([['P',valid]])}});
+assert.equal(rawCrew.A.categoryBreakdown[0].assignedVol,50);
+assert.equal(rawCrew.A.categoryBreakdown[0].constructedVol,50);
+assert.equal(projectedCrew.A.categoryBreakdown[0].assignedVol,40);
+assert.equal(projectedCrew.A.categoryBreakdown[0].constructedVol,40);
+assert.equal(projectedCrew.B.categoryBreakdown[0].assignedVol,60);
+assert.deepEqual(projectedCrew.A.teamSubItemDetails,rawCrew.A.teamSubItemDetails);
+assert.deepEqual(calculateTeamStatistics(crewArgs),rawCrew);
+const incompleteCrew=calculateTeamStatistics({...crewArgs,roomProgressList:[{...room,subItems:[room.subItems![0]]}],constructionProgressWeights:{catalog,configs:new Map([['P',valid]])}});
+assert.equal(incompleteCrew.A.categoryBreakdown[0].constructedVol,0);
+assert.equal(incompleteCrew.A.progressWarnings?.length,1);
+const makeWorkbook=(items:WorkVolume[],rooms:RoomProgressItem[],context?:typeof reportContext,teamFilter?: (id?:string)=>boolean)=>XLSX.read(exportAllToExcelBase64({projectName:'Cross module',inventory:[],materialNorms:[],workVolumes:items,roomProgressList:rooms,defects:[],checklist:[],floorPlans:[],canViewFinancials:true,progressWeights:context,workVolumeTeamFilter:teamFilter,selectedModules:{inventory:false,workVolumes:true,floorPlan:false,checklist:false,crew:false}}),{type:'base64',cellFormula:true});
+const overRoom={...room,categoryVolumes:{P:120},subItems:room.subItems!.map(s=>({...s,status:'Đã hoàn thành' as const}))};
+const overItem=computeDerivedWorkVolumes([parent],[overRoom])[0];
+const overWorkbook=makeWorkbook([overItem],[overRoom]);
+const overData=XLSX.utils.sheet_to_json<Record<string,unknown>>(overWorkbook.Sheets['Khối Lượng Thi Công'])[0];
+assert.equal(overData['Tiến Độ (%)'],100);
+assert.equal(overData['Thành Tiền (VNĐ)'],120000);
+const teamWorkbook=makeWorkbook([{...parent,actual:50}],[room],{catalog,configs:new Map([['P',valid]])},id=>id==='A');
+const teamSummary=XLSX.utils.sheet_to_json<Record<string,unknown>>(teamWorkbook.Sheets['Khối Lượng Thi Công'])[0];
+assert.equal(teamSummary['Tiến Độ (%)'],40);
+assert.equal(teamSummary['Tiến độ phần giao (%)'],100);
+assert.equal(teamSummary['KL phần giao theo tỷ trọng'],40);
+assert.equal(teamSummary['Thành Tiền (VNĐ)'],50000);
+const teamDetail=XLSX.utils.sheet_to_json<Record<string,unknown>>(teamWorkbook.Sheets['Chi Tiết Khối Lượng'])[0];
+assert.equal(teamDetail['KL quy đổi tiến độ'],40);
+assert.equal(teamDetail['KL còn lại theo tiến độ'],0);
+const wholeWorkbook=makeWorkbook([{...parent,actual:50}],[room],{catalog,configs:new Map([['P',valid]])});
+const wholeDetail=XLSX.utils.sheet_to_json<Record<string,unknown>>(wholeWorkbook.Sheets['Chi Tiết Khối Lượng'])[0];
+assert.equal(wholeDetail['KL Thực Hiện'],50);
+assert.equal(wholeDetail['KL còn lại theo tiến độ'],60);
+assert.equal(wholeDetail['Thành Tiền Thực Hiện (VNĐ)'],50000);
+console.log('PASS cross-module: incomplete groups unverified, 99.99 not 100, 120% Excel cap, team 40/60, scoped and project denominators, raw financial values unchanged.');
+
+// Exercise the actual Crew download entry point twice, including its financial
+// sheets; enabling display weights must not change payment or stock workbook bytes/values.
+import { exportTeamStatisticsToExcel } from '../src/utils/excelExport';
+let downloaded:Blob|undefined;
+const originalCreate=URL.createObjectURL,originalRevoke=URL.revokeObjectURL;
+const originalDocument=Object.getOwnPropertyDescriptor(globalThis,'document');
+try {
+ URL.createObjectURL=((blob:Blob)=>{downloaded=blob;return 'blob:test-progress-crew';}) as typeof URL.createObjectURL;
+ URL.revokeObjectURL=()=>{};
+ Object.defineProperty(globalThis,'document',{configurable:true,value:{createElement:()=>({click(){},remove(){}}),body:{appendChild(){}}}});
+ const args={...crewArgs,projectName:'QA',floorPlans:[],inventory:[],materialNorms:[],selectedTeamName:'A',paymentExportDate:'2026-12-26'};
+ const download=async(weightContext?:typeof reportContext)=>{
+   downloaded=undefined;
+   await exportTeamStatisticsToExcel({...args,progressWeights:weightContext});
+   assert.ok(downloaded);
+   return XLSX.read(await (downloaded as Blob).arrayBuffer(),{type:'array',cellFormula:true});
+ };
+ const rawBook=await download();
+ const projectionBook=await download({catalog,configs:new Map([['P',valid]])});
+ const floorRows=XLSX.utils.sheet_to_json<Record<string,unknown>>(projectionBook.Sheets['02-Khối lượng theo tầng']);
+ assert.equal(floorRows[0]['KL Phụ Trách'],40);
+ assert.equal(floorRows[0]['KL Đã Thi Công'],40);
+ assert.equal(floorRows[0]['Tiến độ thi công (%)'],100);
+ const rawRows=XLSX.utils.sheet_to_json<Record<string,unknown>>(rawBook.Sheets['02-Khối lượng theo tầng']);
+ assert.equal(rawRows[0]['KL Phụ Trách'],50);
+ const paymentNames=rawBook.SheetNames.filter(n=>/thanh.toán/i.test(n));
+ assert.ok(paymentNames.length>0,'real crew payment workbook present');
+ for(const name of [...paymentNames,'06-Vật tư đối chiếu']){
+   assert.deepEqual(projectionBook.Sheets[name],rawBook.Sheets[name],name+' unaffected by progress projection');
+ }
+}finally{
+ URL.createObjectURL=originalCreate;URL.revokeObjectURL=originalRevoke;
+ if(originalDocument)Object.defineProperty(globalThis,'document',originalDocument);else Reflect.deleteProperty(globalThis,'document');
+}
+console.log('PASS actual Crew XLSX download: weighted 40/40, legacy 50/50, payment and material sheets identical.');

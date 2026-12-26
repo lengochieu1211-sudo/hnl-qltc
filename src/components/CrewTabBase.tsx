@@ -43,6 +43,8 @@ import { formatDateDDMMYYYY, formatExcelDate, toLocalDateInputValue, addLocalCal
 import { confirmAsync } from '../utils/confirmAsync';
 import { formatDecimal, evaluateMathExpression, useFormatSettings, parseExcelNumber } from '../utils/numberUtils';
 import { isTeamMatch, calculateTeamStatistics, teamCategoryKey, FloorGroupDetail } from '../utils/teamUtils';
+import type { ProjectProgressWeightContext } from '../utils/workVolumeComputation';
+import { confirmedProgressPercent } from '../utils/progressPercent';
 import { SortOrder, applySortOrder, compareDateValues, compareFloorValues, naturalCompare } from '../utils/sortUtils';
 import { PhotoAttachmentPicker } from './PhotoAttachmentPicker';
 import { MathNumberInput } from './MathNumberInput';
@@ -119,6 +121,8 @@ export interface CrewVoucherOrigin {
 export type CrewVoucherReturnRequest = CrewVoucherOrigin & { token: number };
 
 interface CrewTabProps {
+  progressWeights?: ProjectProgressWeightContext;
+  weightUnavailable?: boolean;
   isActive?: boolean;
   quickEditEnabled?: boolean;
   projectId?: string;
@@ -260,6 +264,7 @@ const getCrewLogFloorLabel = (log: CrewRecord, floorPlans: FloorPlan[]) => {
 
 const LazyCrewTeamPaymentPreview = React.lazy(() => import('./CrewTeamPaymentPreview').then(m => ({default:m.CrewTeamPaymentPreview})));
 export const CrewTab: React.FC<CrewTabProps> = ({
+  progressWeights, weightUnavailable=false,
   isActive = true,
   quickEditEnabled = true,
   projectId = 'default-project',
@@ -1403,6 +1408,13 @@ export const CrewTab: React.FC<CrewTabProps> = ({
     });
   }, [teams, structureScopedRooms, structureScopedDefects, structureScopedCrewRecords, floorPlans, workVolumes]);
 
+  // Display-only map, never passed to stock or payment.
+  const displayTeamStatsMap=useMemo(()=>progressWeights?.configs.size?calculateTeamStatistics({
+    teams,roomProgressList:structureScopedRooms||[],defects:structureScopedDefects||[],
+    crewRecords:structureScopedCrewRecords||[],floorPlans:floorPlans||[],workVolumes,
+    constructionProgressWeights:progressWeights,
+  }):allTeamStatsMap,[progressWeights,allTeamStatsMap,teams,structureScopedRooms,structureScopedDefects,structureScopedCrewRecords,floorPlans,workVolumes]);
+
   const selectedTeamMaterialReconciliation = useMemo(() => {
     if (!selectedTeamForDetail) return [];
     const stat = allTeamStatsMap[selectedTeamForDetail.id];
@@ -1778,6 +1790,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
       paymentExportDate,
       paymentAdvance,
       paymentCellValues:draft?.cells?.[draft.period],
+      progressWeights,weightUnavailable,
       workVolumes,
       inventory: structureScopedInventory,
       equipmentInventory: inventory,
@@ -2913,7 +2926,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-stretch">
               {sortedTeams.map((team) => {
-                const stat = allTeamStatsMap[team.id];
+                const stat = displayTeamStatsMap[team.id];
                 if (!stat) return null;
                 const {
                   teamRooms: assignedRooms,
@@ -3007,6 +3020,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                               {categoryBreakdown.map(cb => (
                                 <div key={teamCategoryKey(cb)} className="break-words">
                                   {cb.categoryName}: {formatDecimal(cb.assignedVol)} {cb.unit}
+                                  {progressWeights?.configs.has(cb.workCategoryId||"")&&<span className="block font-medium text-indigo-700">Thi công: {formatDecimal(cb.constructedVol)} / {formatDecimal(cb.assignedVol)} · {confirmedProgressPercent(cb.assignedVol,cb.constructedVol)}%</span>}
                                 </div>
                               ))}
                             </div>
@@ -3073,6 +3087,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                       </div>
                     )}
 
+                    {(stat.progressWarnings?.length||weightUnavailable)?<p className="text-xs text-amber-700">{weightUnavailable?"Chưa xác nhận tỷ trọng":stat.progressWarnings!.length+" nhóm cần đối chiếu tỷ trọng"}</p>:null}
                     {stat.integrityWarnings.length > 0 && <div role="alert" className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md p-2">Có {stat.integrityWarnings.length} nhóm KL cần đối chiếu. Mở thống kê để kiểm tra.</div>}
                     {teamWorkCategories.length > 0 && (
                       <div className="text-[11px] bg-indigo-50/20 border border-indigo-100/50 rounded-lg p-2 my-2 space-y-1 text-slate-600">
@@ -3796,7 +3811,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
       {/* TEAM DETAIL & STATISTICS MODAL */}
       {selectedTeamForDetail && (() => {
         const team = selectedTeamForDetail;
-        const stat = allTeamStatsMap[team.id];
+        const stat = displayTeamStatsMap[team.id];
         if (!stat) return null;
         const materialVouchers = (line: (typeof selectedTeamMaterialReconciliation)[number]) =>
           line.issuedQty > 0 && roleResolved && onOpenWarehouseVoucher
@@ -4191,12 +4206,13 @@ export const CrewTab: React.FC<CrewTabProps> = ({
               {/* Modal Body */}
               <div data-hnl-crew-team-modal-body="true" className="min-h-0 min-w-0 p-3 sm:p-4 overflow-y-auto flex-1 space-y-3">
                 {stat.integrityWarnings.length > 0 && <div role="alert" className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md p-2">{stat.integrityWarnings.map((warning,index)=><div key={index}>{warning}</div>)}</div>}
+                {detailModalTab==='rooms'&&(stat.progressWarnings?.length||weightUnavailable)?<div role="status" className="text-xs text-amber-700">{weightUnavailable?'Chưa xác nhận tỷ trọng; đang hiển thị KL gốc':stat.progressWarnings!.join(' · ')}</div>:null}
                 {detailModalTab === 'payment' && canReadTeamPayment && loadTeamPaymentRates && !stat.integrityWarnings.length && (
                   teams.filter(item=>isTeamMatch(team.name,item)).length === 1 ? (
                     <React.Suspense fallback={<p role="status" className="text-[13px] text-slate-600">Đang mở bảng Thanh toán…</p>}>
                       <LazyCrewTeamPaymentPreview key={JSON.stringify([projectId,team.id,currentUserUid])}
                         team={team} teams={teams} rooms={structureScopedRooms}
-                        main={stat.teamRoomDetails || []} children={stat.teamSubItemDetails || []}
+                        main={allTeamStatsMap[team.id]?.teamRoomDetails || []} children={allTeamStatsMap[team.id]?.teamSubItemDetails || []}
                         projectName={projectName || 'Công Trình'} loadRates={loadTeamPaymentRates} refreshKey={teamRateRefreshKey}
                         onEditingChange={setPaymentCellEditing} compactCellEditing={Boolean(paymentKeyboardFrame)}
                         advanceDraft={teamAdvanceDrafts?.get(paymentDraftKey(team.id)) ?? {period:teamRateVietnamDate(),amounts:{}}}
@@ -4298,6 +4314,8 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                                         name: detail.workCategoryName,
                                         unit: detail.unit || 'm²',
                                         vol: detail.assignedVolume,
+                                        constructedVol: detail.constructedVolume,
+                                        weighted: Boolean(detail.workCategoryId&&progressWeights?.configs.has(detail.workCategoryId)),
                                         frameVol: detail.frameVolume,
                                         boardVol: detail.boardVolume,
                                         inspectedVol: detail.inspectedVolume,
@@ -4366,6 +4384,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
                                                   </div>
 
                                                   <div className="space-y-1.5 text-[10px]">
+                                                    {c.weighted&&<div className="text-slate-600">Thi công: <b>{formatDecimal(c.constructedVol)} / {formatDecimal(c.vol)} {c.unit} · {confirmedProgressPercent(c.vol,c.constructedVol)}%</b></div>}
                                                     {/* Sub-items list with clean flat layout */}
                                                     {c.subItems && c.subItems.length > 0 && (
                                                       <div className="mt-1.5 pl-3.5 border-l border-slate-200 space-y-1.5">

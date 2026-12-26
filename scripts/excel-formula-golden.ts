@@ -1,3 +1,4 @@
+import { progressPercentExcelFormula } from '../src/utils/progressPercent';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as XLSX from 'xlsx';
@@ -73,7 +74,7 @@ assert.equal(priceInputCell?.f, '100000*2', 'User-entered unit-price expression 
 assert.equal(Number(priceInputCell?.v), 200000, 'Unit-price formula must retain its cached numeric value');
 assert.equal(amountCell?.f, `${actualCell}*${priceCell}`, 'Amount must remain a real Excel formula');
 assert.equal(Number(amountCell?.v), 5_000_000, 'Amount must keep the current cached numeric value');
-assert.equal(progressCell?.f, `IF(${plannedCell}>0,${actualCell}/${plannedCell}*100,0)`, 'Progress must remain a real Excel formula');
+assert.equal(progressCell?.f, progressPercentExcelFormula(plannedCell,actualCell), 'Progress must remain a real Excel formula');
 assert.equal(Number(progressCell?.v), 25, 'Progress must keep the current cached numeric value');
 
 const exportSource = readFileSync(new URL('../src/utils/excelExport.ts', import.meta.url), 'utf8');

@@ -22,6 +22,7 @@ import { useProjectEquipmentLabels } from '../hooks/useProjectEquipmentLabels';
 import { isDisplayableFloorPlanUrl, loadFloorPlanImageFromCloud } from '../lib/floorPlanImageSync';
 import { buildWorkVolumeTeamScope } from '../utils/workVolumeTeamScope';
 import { computeWorkVolumeDetailBreakdown,type ProjectProgressWeightContext } from '../utils/workVolumeComputation';
+import { roomProgressDisplayPair,summarizeRoomProgressDisplay,progressDisplayPair } from '../utils/workVolumeProgressDisplay';
 import { buildRoomReportDetails, formatRoomReportQuantity, getRoomReportCategorySubQuantities } from '../utils/roomReportDetails';
 import {
   getStructureGroupName,
@@ -705,12 +706,14 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
     const h = escapeHtml;
     const roomsById = new Map(filteredRooms.map(room => [room.id,room]));
     const blocks = detailed.map(({ item, detail }) => {
+      const totals=summarizeRoomProgressDisplay(detail.rows);
       const body = detail.rows.map((row) => {
         const floor = effectiveFloorPlans.find((candidate) => candidate.id === row.floorId);
         const groupName = normalizedStructureConfig.enabled && floor
           ? getStructureGroupName(resolveFloorStructureGroupId(floor, normalizedStructureConfig), normalizedStructureConfig)
           : '';
-        const remaining = Math.max(0, Number(row.assignedVolume || 0) - Number(row.actualVolume || 0));
+        const pair=roomProgressDisplayPair(row);
+        const original=(row.progressEquivalentActual!==undefined||row.weightReason)&&formatDecimal(row.actualVolume)!==formatDecimal(pair.actual)?'<br><small>KL gốc: '+formatDecimal(row.actualVolume)+'</small>':'';
         const room = roomsById.get(row.roomId);
         const children = room ? getRoomReportCategorySubQuantities(room, workVolumes, item, floor?.floorName || row.floorName,
           workVolumeTeamScope, roomReportDetails(room)) : [];
@@ -720,10 +723,10 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
             <td>${h(row.floorName)}</td>
             <td><strong>${h(row.roomName)}</strong></td>
             <td>${h(row.teamNames.length > 0 ? row.teamNames.join(', ') : 'Chưa gán đội')}</td>
-            <td style="text-align:right;">${formatDecimal(row.assignedVolume)}</td>
-            <td style="text-align:right;color:#166534;font-weight:bold;">${formatDecimal(row.actualVolume)}</td>
-            <td style="text-align:right;">${formatDecimal(remaining)}</td>
-            <td style="text-align:right;font-weight:bold;">${row.progressPercent}%${row.progressEquivalentActual!==undefined?`<br><small>KL quy đổi tiến độ: ${formatDecimal(row.progressEquivalentActual)} / ${formatDecimal(row.progressEquivalentAssigned??0)}</small>`:row.weightReason?'<br><small>Cần đối chiếu · dùng cách tính hiện tại</small>':''}</td>
+            <td style="text-align:right;">${formatDecimal(pair.assigned)}</td>
+            <td style="text-align:right;color:#166534;font-weight:bold;">${formatDecimal(pair.actual)}${original}</td>
+            <td style="text-align:right;">${formatDecimal(pair.remaining)}</td>
+            <td style="text-align:right;font-weight:bold;">${row.weightReason?'—<br><small>Cần đối chiếu</small>':pair.percent+'%'}</td>
           </tr>
           ${children.length > 0 ? `<tr data-hnl-report-work-volume-children="true" style="font-size:8.8px;">
             <td colspan="${normalizedStructureConfig.enabled ? 8 : 7}" style="padding-left:14px;color:#334155;">
@@ -744,8 +747,8 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
                 <th>Tầng</th>
                 <th>Căn / Phòng</th>
                 <th>Đội thi công</th>
-                <th style="text-align:right;">KL phân bổ</th>
-                <th style="text-align:right;">Đã thực hiện</th>
+                <th style="text-align:right;">KL phân bổ tiến độ</th>
+                <th style="text-align:right;">Đã thực hiện (tiến độ)</th>
                 <th style="text-align:right;">Còn lại</th>
                 <th style="text-align:right;">Tiến độ</th>
               </tr>
@@ -754,10 +757,10 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
             <tfoot>
               <tr>
                 <td colspan="${normalizedStructureConfig.enabled ? 4 : 3}"><strong>TỔNG · ${detail.rows.length} Căn / Phòng</strong></td>
-                <td style="text-align:right;"><strong>${formatDecimal(detail.totalAssigned)}</strong></td>
-                <td style="text-align:right;color:#166534;"><strong>${formatDecimal(detail.totalActual)}</strong></td>
-                <td style="text-align:right;"><strong>${formatDecimal(Math.max(0, detail.totalAssigned - detail.totalActual))}</strong></td>
-                <td>${detail.totalProgressEquivalentActual!==undefined?`KL quy đổi tiến độ: ${formatDecimal(detail.totalProgressEquivalentActual)} / ${formatDecimal(detail.totalProgressEquivalentAssigned??0)}${detail.fallbackRows?' · '+detail.fallbackRows+' căn cần đối chiếu':''}`:''}</td>
+                <td style="text-align:right;"><strong>${formatDecimal(totals.assigned)}</strong></td>
+                <td style="text-align:right;color:#166534;"><strong>${formatDecimal(totals.actual)}</strong></td>
+                <td style="text-align:right;"><strong>${formatDecimal(totals.remaining)}</strong></td>
+                <td>${totals.percent}%${totals.fallbackRows?' · '+totals.fallbackRows+' căn cần đối chiếu':''}</td>
               </tr>
             </tfoot>
           </table>
@@ -947,7 +950,8 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
                 <th style="width: 55px; text-align: center;">ĐVT</th>
                 <th style="width: 75px; text-align: right;">KL Kế Hoạch</th>
                 <th style="width: 75px; text-align: right;">KL Phân Bổ</th>
-                <th style="width: 75px; text-align: right;">KL Thực Hiện</th>
+                <th style="width: 75px; text-align: right;">KL Thực Hiện (tiến độ)</th>
+                <th style="width: 60px; text-align: right;">% KH</th>
                 ${hasFinancialAccess ? `
                 <th style="width: 85px; text-align: right;">Đơn Giá (đ)</th>
                 <th style="width: 95px; text-align: right;">Thành Tiền (đ)</th>
@@ -955,21 +959,22 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
               </tr>
             </thead>
             <tbody>
-              ${workVolumeReportItems.map(({ item: wv, detail }, idx) => `
+              ${workVolumeReportItems.map(({ item: wv, detail }, idx) => {const scoped=summarizeRoomProgressDisplay(detail.rows);const plan=progressDisplayPair(wv.planned,scoped.actual);return `
                 <tr>
                   <td style="text-align: center;">${idx + 1}</td>
                   <td><strong>${wv.title || ''}</strong></td>
                   <td>${wv.category || ''}</td>
                   <td style="text-align: center;">${wv.unit || ''}</td>
                   <td style="text-align: right;">${formatDecimal(wv.planned)}</td>
-                  <td style="text-align: right;">${formatDecimal(detail.totalAssigned)}</td>
-                  <td style="text-align: right; color: #2563eb; font-weight: bold;">${formatDecimal(detail.totalActual)}${detail.totalProgressEquivalentActual!==undefined?`<br><small>KL quy đổi tiến độ: ${formatDecimal(detail.totalProgressEquivalentActual)}${detail.fallbackRows?' · '+detail.fallbackRows+' căn cần đối chiếu':''}</small>`:''}</td>
+                  <td style="text-align: right;">${formatDecimal(scoped.assigned)}</td>
+                  <td style="text-align: right; color: #2563eb; font-weight: bold;">${formatDecimal(scoped.actual)}${formatDecimal(scoped.actual)!==formatDecimal(detail.totalActual)?`<br><small>KL gốc: ${formatDecimal(detail.totalActual)}</small>`:''}${scoped.fallbackRows?`<br><small>${scoped.fallbackRows} căn cần đối chiếu</small>`:''}</td>
+                  <td style="text-align:right;">${plan.percent}%${!allTeamsSelected?`<br><small>Phần giao: ${scoped.percent}%</small>`:''}</td>
                   ${hasFinancialAccess ? `
                   <td style="text-align: right;">${formatDecimal(wv.unitPrice)}</td>
                   <td style="text-align: right; font-weight: bold;">${formatDecimal((detail.totalActual ?? 0) * (wv.unitPrice ?? 0))}</td>
                   ` : ''}
                 </tr>
-              `).join('')}
+              `}).join('')}
             </tbody>
           </table>
           ${getWorkVolumeDetailHtml()}
@@ -1733,6 +1738,7 @@ Báo cáo từ Hệ Thống Quản Lý Thi Công & Nghiệm Thu
       floorPlans: scopedFloorPlans,
       structureConfig: normalizedStructureConfig,
       workVolumeTeamFilter: workVolumeTeamScope,
+      workVolumeLocationScoped:hasScopedLocationFilter,
       progressWeights,weightUnavailable,
       includeWorkVolumeDetails,
       crewRecords: filteredCrew,
@@ -1840,6 +1846,8 @@ Báo cáo từ Hệ Thống Quản Lý Thi Công & Nghiệm Thu
         floorPlans: scopedFloorPlans,
       structureConfig: normalizedStructureConfig,
         workVolumeTeamFilter: workVolumeTeamScope,
+        workVolumeLocationScoped:hasScopedLocationFilter,
+        progressWeights,weightUnavailable,
         includeWorkVolumeDetails,
         crewRecords: filteredCrew,
         canViewFinancials: hasFinancialAccess,

@@ -2,6 +2,9 @@ import { TeamInfo, RoomProgressItem, DefectItem, CrewRecord, FloorPlan, TeamRoom
 import { normalizeUnit, isInheritedChildUnit, resolveEffectiveChildUnit, unitKey } from './unitUtils';
 import { getCrewShiftCounts } from './crewUtils';
 import { makeTeamRateStageRef, type TeamRateItem } from './projectTeamRates';
+import { calculateWeightedRoomProgress } from './projectChildProgressWeights';
+import type { ProjectProgressWeightContext } from './workVolumeComputation';
+import { confirmedProgressPercent } from './progressPercent';
 import { isActiveRecord, canonicalWorkCategoryId, getCanonicalRoomCategoryEntries, resolveAuthoritativeWorkVolumeRef, resolveWorkVolumeRef, buildTeamResolver, resolveTeamId, resolveStageTeamId } from './linkageIntegrity';
 
 /**
@@ -255,6 +258,8 @@ export interface TeamStatistics {
   teamDefects: DefectItem[];
   teamLogs: CrewRecord[];
   integrityWarnings: string[];
+  /** Only populated in the opt-in, read-only construction-progress projection. */
+  progressWarnings?: string[];
   totalTeamVol: number;
   volumeByUnit: Record<string, number>;
   completedVolumeByUnit: Record<string, number>;
@@ -320,6 +325,7 @@ export function calculateTeamStatistics(params: {
   crewRecords: CrewRecord[];
   floorPlans?: FloorPlan[];
   workVolumes?: WorkVolume[];
+  constructionProgressWeights?: ProjectProgressWeightContext;
 }): Record<string, TeamStatistics> {
   const { teams, roomProgressList = [], defects = [], crewRecords = [], floorPlans = [], workVolumes = [] } = params;
   const statsMap: Record<string, TeamStatistics> = {};
@@ -353,6 +359,8 @@ export function calculateTeamStatistics(params: {
     const teamRoomDetails: TeamRoomDetail[] = [];
     const teamSubItemDetails: TeamSubItemDetail[] = [];
     const integrityWarnings: string[] = [];
+    const progressWarnings: string[] = [];
+    const unverifiedRooms = new Set<string>();
 
     teamRooms.forEach((room) => {
       const fp = floorPlans.find((floor) => floor.id === room.floorId);
@@ -445,6 +453,34 @@ export function calculateTeamStatistics(params: {
           frame = room.frameStatus === 'Đã hoàn thành' ? assigned : 0;
           board = room.boardStatus === 'Đã hoàn thành' ? assigned : 0;
         }
+        // Opt-in presentation projection. Existing callers (stock, payment,
+        // AI, persistence) still receive exactly their original calculations.
+        const weightContext=params.constructionProgressWeights;
+        const parentId=assignment.workCategoryId;
+        const config=parentId?weightContext?.configs.get(parentId):undefined;
+        if(config&&weightContext&&parentId){
+          const owns=(sub:RoomSubItem)=>resolveStageTeamId(sub,room,resolver)===team.id;
+          const completed=(sub:RoomSubItem)=>sub.status==='Đã hoàn thành';
+          const projected=calculateWeightedRoomProgress(config,parentId,weightContext.catalog,allSubItems,unit,owns);
+          if(projected.mode==='weighted'){
+            assigned=catTotal*(projected.assignedBasisPoints/10000);
+            constructed=catTotal*(projected.completedBasisPoints/10000);
+            const quantityFor=(predicate:(sub:RoomSubItem)=>boolean)=>{
+              const result=calculateWeightedRoomProgress(config,parentId,weightContext.catalog,allSubItems,unit,owns,predicate);
+              return result.mode==='weighted'?catTotal*(result.completedBasisPoints/10000):0;
+            };
+            inspected=quantityFor(sub=>completed(sub)&&sub.inspectionStatus==='Đạt nghiệm thu');
+            frame=quantityFor(sub=>completed(sub)&&sub.name.toLocaleLowerCase('vi-VN').includes('khung'));
+            board=quantityFor(sub=>completed(sub)&&(sub.name.toLocaleLowerCase('vi-VN').includes('tấm')||sub.name.toLocaleLowerCase('vi-VN').includes('bắn')));
+          }else{
+            // Unknown configured group: never present legacy completion as
+            // verified. Preserve the old assigned quantity for reconciliation.
+            constructed=inspected=frame=board=0;
+            unverifiedRooms.add(room.id);
+            progressWarnings.push(floorName+' / '+room.roomName+' / '+assignment.name+': Chưa đối chiếu tỷ trọng.');
+          }
+        }
+
         // Never let progress exceed the exact team allocation for this category.
         constructed = Math.min(assigned, constructed);
         inspected = Math.min(assigned, inspected);
@@ -509,7 +545,7 @@ export function calculateTeamStatistics(params: {
           frameVolume: frame,
           boardVolume: board,
           inspectedVolume: inspected,
-          progress: assigned > 0 ? Math.min(100, Math.round((inspected / assigned) * 100)) : 0,
+          progress: params.constructionProgressWeights ? confirmedProgressPercent(assigned,inspected) : assigned > 0 ? Math.min(100, Math.round((inspected / assigned) * 100)) : 0,
           frameStatus: aggregateWorkStatus(teamFrameSubs, room.frameStatus),
           boardStatus: aggregateWorkStatus(teamBoardSubs, room.boardStatus),
           inspectionStatus: aggregateInspectionStatus(teamSubItems, room.inspectionStatus),
@@ -523,7 +559,7 @@ export function calculateTeamStatistics(params: {
       floorGroupMap[floorKey].doneFrameVol += roomFrame;
       floorGroupMap[floorKey].doneBoardVol += roomBoard;
       floorGroupMap[floorKey].doneInspectedVol += roomInspected;
-      if (isTeamWorkCompletedInRoom(room, team, workVolumes, floorName, resolver)) floorGroupMap[floorKey].doneRooms += 1;
+      if (!unverifiedRooms.has(room.id)&&isTeamWorkCompletedInRoom(room, team, workVolumes, floorName, resolver)) floorGroupMap[floorKey].doneRooms += 1;
       totalTeamVol += roomAssigned;
       completedFrameVol += roomFrame;
       completedBoardVol += roomBoard;
@@ -583,13 +619,14 @@ export function calculateTeamStatistics(params: {
     const maxWorkers = dailyCounts.length ? Math.max(...dailyCounts) : 0;
     const minWorkers = dailyCounts.length ? Math.min(...dailyCounts) : 0;
     const completedRoomsCount = teamRooms.filter((room) =>
-      isTeamWorkCompletedInRoom(room, team, workVolumes, resolvedRoomFloorName(room), resolver),
+      !unverifiedRooms.has(room.id)&&isTeamWorkCompletedInRoom(room, team, workVolumes, resolvedRoomFloorName(room), resolver),
     ).length;
 
     statsMap[team.id] = {
       team,
       teamRooms,
       teamDefects, teamLogs, integrityWarnings,
+      ...(params.constructionProgressWeights?{progressWarnings}:{}),
       totalTeamVol,
       volumeByUnit,
       completedVolumeByUnit,
