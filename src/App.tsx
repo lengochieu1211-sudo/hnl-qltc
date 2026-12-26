@@ -9129,6 +9129,7 @@ function AuthenticatedApp() {
               style={{ display: visibleTab === 'crew' ? 'contents' : 'none' }}
             >
             <CrewTab
+              progressWeights={parentProgressWeights} weightUnavailable={parentWeightUnavailable}
               isActive={visibleTab === 'crew'}
               quickEditEnabled={allowPcQuickEdit}
               projectId={activeProjectId}

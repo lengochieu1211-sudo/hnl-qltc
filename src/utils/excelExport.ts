@@ -17,6 +17,8 @@ import { appendTeamPaymentSheet, serializeTeamPaymentWorkbook } from './teamPaym
 import { getCrewShiftCounts } from './crewUtils';
 import type { WorkVolumeTeamFilter } from './workVolumeTeamScope';
 import { getWorkVolumeDisplayProgress, computeWorkVolumeDetailBreakdown,type ProjectProgressWeightContext } from './workVolumeComputation';
+import { progressPercentExcelFormula, confirmedProgressPercent } from './progressPercent';
+import { roomProgressDisplayPair, summarizeRoomProgressDisplay, progressDisplayPair } from './workVolumeProgressDisplay';
 import { normalizeMathExpression } from './numberUtils';
 import type { EquipmentCatalogRecord } from '../lib/equipmentCatalog';
 import { consistentCatalogMass } from './warehouseOrderCatalogMass';
@@ -146,6 +148,7 @@ function applyWorkVolumeSummaryFormulas(
   const actualCol = findWorksheetHeaderColumn(ws, 'Khối lượng thực hiện (chỉ xem - không nhập lại)');
   const progressCol = findWorksheetHeaderColumn(ws, 'Tiến Độ (%)');
   const weightActualCol=findWorksheetHeaderColumn(ws,'KL quy đổi tiến độ');
+  const progressRemainingCol=findWorksheetHeaderColumn(ws,'KL còn lại theo tiến độ');
   const unitPriceCol = canFinancials ? findWorksheetHeaderColumn(ws, 'Đơn Giá (VNĐ)') : null;
   const amountCol = canFinancials ? findWorksheetHeaderColumn(ws, 'Thành Tiền (VNĐ)') : null;
   if (plannedCol === null || actualCol === null) return;
@@ -161,9 +164,10 @@ function applyWorkVolumeSummaryFormulas(
       ws,
       rowZeroBased,
       progressCol,
-      weighted?`IF(${plannedCell}>0,MIN(100,ROUND(${progressNumerator}/${plannedCell}*100,0)),0)`:`IF(${plannedCell}>0,${progressNumerator}/${plannedCell}*100,0)`,
+      progressPercentExcelFormula(plannedCell,progressNumerator),
       row['Tiến Độ (%)'],
     );
+    if (typeof row['KL còn lại theo tiến độ']==='number') setCachedNumericFormula(ws,rowZeroBased,progressRemainingCol,`MAX(0,${plannedCell}-${progressNumerator})`,row['KL còn lại theo tiến độ']);
     if (unitPriceCol !== null && amountCol !== null) {
       const priceCell = `${XLSX.utils.encode_col(unitPriceCol)}${sheetRow}`;
       setCachedNumericFormula(
@@ -188,6 +192,7 @@ function applyWorkVolumeDetailFormulas(
   const weightAssignedCol=findWorksheetHeaderColumn(ws,'KL phân bổ quy đổi tiến độ');
   const progressCol = findWorksheetHeaderColumn(ws, 'Tiến Độ (%)');
   const weightActualCol=findWorksheetHeaderColumn(ws,'KL quy đổi tiến độ');
+  const progressRemainingCol=findWorksheetHeaderColumn(ws,'KL còn lại theo tiến độ');
   const unitPriceCol = canFinancials ? findWorksheetHeaderColumn(ws, 'Đơn Giá (VNĐ)') : null;
   const amountCol = canFinancials ? findWorksheetHeaderColumn(ws, 'Thành Tiền Thực Hiện (VNĐ)') : null;
   if (assignedCol === null || actualCol === null) return;
@@ -211,9 +216,10 @@ function applyWorkVolumeDetailFormulas(
       ws,
       rowZeroBased,
       progressCol,
-      weightPresent?`IF(${pd}>0,MIN(100,ROUND(${pn}/${pd}*100,0)),0)`:`IF(${pd}>0,${pn}/${pd}*100,0)`,
+      progressPercentExcelFormula(pd,pn),
       row['Tiến Độ (%)'],
     );
+    if (typeof row['KL còn lại theo tiến độ']==='number') setCachedNumericFormula(ws,rowZeroBased,progressRemainingCol,`MAX(0,${pd}-${pn})`,row['KL còn lại theo tiến độ']);
     if (unitPriceCol !== null && amountCol !== null) {
       const priceCell = `${XLSX.utils.encode_col(unitPriceCol)}${sheetRow}`;
       setCachedNumericFormula(
@@ -341,8 +347,13 @@ function appendWorkVolumeDetailSheet(
         'KL Còn Lại': remaining,
         'Tiến Độ (%)': row.progressPercent,
       };
-      if(row.progressEquivalentActual!==undefined){record['KL quy đổi tiến độ']=row.progressEquivalentActual;record['KL phân bổ quy đổi tiến độ']=row.progressEquivalentAssigned??0;}
-      if(row.weightReason||params.weightUnavailable)record['Ghi chú tỷ trọng']=row.weightReason?'Cần đối chiếu; dùng cách tính hiện tại':'Chưa xác nhận tỷ trọng; dùng cách tính hiện tại';
+      if(row.progressEquivalentActual!==undefined||row.weightReason){
+        const pair=roomProgressDisplayPair(row);
+        record['KL quy đổi tiến độ']=pair.actual;
+        record['KL phân bổ quy đổi tiến độ']=pair.assigned;
+        record['KL còn lại theo tiến độ']=pair.remaining;
+      }
+      if(row.weightReason||params.weightUnavailable)record['Ghi chú tỷ trọng']=row.weightReason?'Cần đối chiếu; chưa tính KL xác nhận':'Chưa xác nhận tỷ trọng; dùng cách tính hiện tại';
       if (canFinancials) {
         record['Đơn Giá (VNĐ)'] = item.unitPrice || 0;
         record['Thành Tiền Thực Hiện (VNĐ)'] = (row.actualVolume || 0) * (item.unitPrice || 0);
@@ -475,6 +486,8 @@ export function exportAllToExcel(params: {
   floorPlans: FloorPlan[];
   structureConfig?: ProjectStructureConfig;
   workVolumeTeamFilter?: WorkVolumeTeamFilter;
+  /** Explicit filtered report; only the selected Rooms contribute old/weighted actual. */
+  workVolumeLocationScoped?: boolean;
   progressWeights?:ProjectProgressWeightContext;weightUnavailable?:boolean;
   includeWorkVolumeDetails?: boolean;
   crewRecords?: CrewRecord[];
@@ -528,7 +541,7 @@ export function exportAllToExcel(params: {
 
   // 2. Khoi luong thi cong
   if (mods.workVolumes && params.workVolumes && params.workVolumes.length > 0) {
-    const scopedWorkVolumes = params.workVolumeTeamFilter
+    const scopedWorkVolumes = (params.workVolumeTeamFilter || params.workVolumeLocationScoped)
       ? params.workVolumes.flatMap(item => {
         const detail = computeWorkVolumeDetailBreakdown(item, params.workVolumes, params.roomProgressList || [], params.floorPlans || [], params.workVolumeTeamFilter);
         return detail.rows.length ? [{ ...item, actual: detail.totalActual }] : [];
@@ -555,11 +568,20 @@ export function exportAllToExcel(params: {
       }
 
       const weighted=params.progressWeights?.configs.has(item.workCategoryId||item.id)?computeWorkVolumeDetailBreakdown(item,params.workVolumes,params.roomProgressList||[],params.floorPlans||[],params.workVolumeTeamFilter,params.progressWeights):undefined;
-      if(weighted?.totalProgressEquivalentActual!==undefined)row['KL quy đổi tiến độ']=weighted.totalProgressEquivalentActual;
-      if(weighted?.fallbackRows||params.weightUnavailable)row['Ghi chú tỷ trọng']=weighted?.fallbackRows?weighted.fallbackRows+' căn cần đối chiếu; dùng cách tính hiện tại':'Chưa xác nhận tỷ trọng; dùng cách tính hiện tại';
-      const display=weighted?.totalProgressEquivalentActual!==undefined?getWorkVolumeDisplayProgress(item.planned,weighted.totalProgressEquivalentActual):undefined;
-      row['Tiến Độ (%)'] = display?.percent??(item.planned > 0 ? Math.round(((item.actual??0) / item.planned) * 100) : 0);
-      row['Trạng Thái'] = display?.status??item.status??'Chưa thi công';
+      if(weighted?.totalProgressEquivalentActual!==undefined){
+        const pair=progressDisplayPair(item.planned,weighted.totalProgressEquivalentActual);
+        row['KL quy đổi tiến độ']=pair.actual;
+        row['KL còn lại theo tiến độ']=pair.remaining;
+        if(params.workVolumeTeamFilter){
+          const scoped=summarizeRoomProgressDisplay(weighted.rows);
+          row['KL phần giao theo tỷ trọng']=scoped.assigned;
+          row['Tiến độ phần giao (%)']=scoped.percent;
+        }
+      }
+      if(weighted?.fallbackRows||params.weightUnavailable)row['Ghi chú tỷ trọng']=weighted?.fallbackRows?weighted.fallbackRows+' căn cần đối chiếu; chưa tính KL xác nhận':'Chưa xác nhận tỷ trọng; dùng cách tính hiện tại';
+      const display=getWorkVolumeDisplayProgress(item.planned,weighted?.totalProgressEquivalentActual??item.actual);
+      row['Tiến Độ (%)'] = display.percent;
+      row['Trạng Thái'] = weighted?.fallbackRows?'Cần đối chiếu':display.status;
       row['Hạn Hoàn Thành'] = item.dueDate ? formatDateDDMMYYYY(item.dueDate) : '';
 
       return row;
@@ -706,6 +728,8 @@ export function exportAllToExcelBase64(params: {
   floorPlans: FloorPlan[];
   structureConfig?: ProjectStructureConfig;
   workVolumeTeamFilter?: WorkVolumeTeamFilter;
+  /** Explicit filtered report; only the selected Rooms contribute old/weighted actual. */
+  workVolumeLocationScoped?: boolean;
   progressWeights?:ProjectProgressWeightContext;weightUnavailable?:boolean;
   includeWorkVolumeDetails?: boolean;
   crewRecords?: CrewRecord[];
@@ -755,7 +779,7 @@ export function exportAllToExcelBase64(params: {
   }
 
   if (mods.workVolumes && params.workVolumes && params.workVolumes.length > 0) {
-    const scopedWorkVolumes = params.workVolumeTeamFilter
+    const scopedWorkVolumes = (params.workVolumeTeamFilter || params.workVolumeLocationScoped)
       ? params.workVolumes.flatMap(item => {
         const detail = computeWorkVolumeDetailBreakdown(item, params.workVolumes, params.roomProgressList || [], params.floorPlans || [], params.workVolumeTeamFilter);
         return detail.rows.length ? [{ ...item, actual: detail.totalActual }] : [];
@@ -780,11 +804,20 @@ export function exportAllToExcelBase64(params: {
         row['Thành Tiền (VNĐ)'] = (item.actual || 0) * (item.unitPrice || 0);
       }
       const weighted=params.progressWeights?.configs.has(item.workCategoryId||item.id)?computeWorkVolumeDetailBreakdown(item,params.workVolumes,params.roomProgressList||[],params.floorPlans||[],params.workVolumeTeamFilter,params.progressWeights):undefined;
-      if(weighted?.totalProgressEquivalentActual!==undefined)row['KL quy đổi tiến độ']=weighted.totalProgressEquivalentActual;
-      if(weighted?.fallbackRows||params.weightUnavailable)row['Ghi chú tỷ trọng']=weighted?.fallbackRows?weighted.fallbackRows+' căn cần đối chiếu; dùng cách tính hiện tại':'Chưa xác nhận tỷ trọng; dùng cách tính hiện tại';
-      const display=weighted?.totalProgressEquivalentActual!==undefined?getWorkVolumeDisplayProgress(item.planned,weighted.totalProgressEquivalentActual):undefined;
-      row['Tiến Độ (%)'] = display?.percent??(item.planned > 0 ? Math.round(((item.actual??0) / item.planned) * 100) : 0);
-      row['Trạng Thái'] = display?.status??item.status??'Chưa thi công';
+      if(weighted?.totalProgressEquivalentActual!==undefined){
+        const pair=progressDisplayPair(item.planned,weighted.totalProgressEquivalentActual);
+        row['KL quy đổi tiến độ']=pair.actual;
+        row['KL còn lại theo tiến độ']=pair.remaining;
+        if(params.workVolumeTeamFilter){
+          const scoped=summarizeRoomProgressDisplay(weighted.rows);
+          row['KL phần giao theo tỷ trọng']=scoped.assigned;
+          row['Tiến độ phần giao (%)']=scoped.percent;
+        }
+      }
+      if(weighted?.fallbackRows||params.weightUnavailable)row['Ghi chú tỷ trọng']=weighted?.fallbackRows?weighted.fallbackRows+' căn cần đối chiếu; chưa tính KL xác nhận':'Chưa xác nhận tỷ trọng; dùng cách tính hiện tại';
+      const display=getWorkVolumeDisplayProgress(item.planned,weighted?.totalProgressEquivalentActual??item.actual);
+      row['Tiến Độ (%)'] = display.percent;
+      row['Trạng Thái'] = weighted?.fallbackRows?'Cần đối chiếu':display.status;
       row['Hạn Hoàn Thành'] = item.dueDate ? formatDateDDMMYYYY(item.dueDate) : '';
       return row;
     });
@@ -1231,6 +1264,8 @@ export function exportTeamStatisticsToExcel(params: {
   paymentExportDate?: string;
   paymentAdvance?: import('./teamPaymentAdvance').TeamAdvanceInput;
   paymentCellValues?: import('./teamPaymentAdvance').TeamPaymentCellValues;
+  progressWeights?: ProjectProgressWeightContext;
+  weightUnavailable?: boolean;
 }) {
   const wb = XLSX.utils.book_new();
   const projectNameStr = params.projectName || 'Cong_Trinh';
@@ -1249,13 +1284,18 @@ export function exportTeamStatisticsToExcel(params: {
     workVolumes: params.workVolumes || []
   });
 
+  const displayStatsMap=params.progressWeights?.configs.size?calculateTeamStatistics({
+    teams:params.teams,roomProgressList:params.roomProgressList,defects:params.defects,crewRecords:params.crewRecords,
+    floorPlans:params.floorPlans,workVolumes:params.workVolumes||[],constructionProgressWeights:params.progressWeights,
+  }):teamStatsMap;
+
   const integrityWarnings=activeTeams.flatMap(team=>teamStatsMap[team.id]?.integrityWarnings||[]);
   if(integrityWarnings.length) throw new Error("Chưa thể xuất thống kê: "+integrityWarnings.join("\n"));
 
   // If a single team is selected ("Xuất Excel Đội Này"), export detailed operational sheets
   if (params.selectedTeamName && activeTeams.length === 1) {
     const team = activeTeams[0];
-    const stat = teamStatsMap[team.id] || calculateTeamStatistics({
+    const stat = displayStatsMap[team.id] || calculateTeamStatistics({
       teams: [team],
       roomProgressList: params.roomProgressList,
       defects: params.defects,
@@ -1273,6 +1313,7 @@ export function exportTeamStatisticsToExcel(params: {
       { 'THÔNG TIN BÁO CÁO': 'NGÀY XUẤT', 'GIÁ TRỊ': formatDateDDMMYYYY(toLocalDateInputValue(new Date())) },
       { 'THÔNG TIN BÁO CÁO': '', 'GIÁ TRỊ': '' },
       { 'THÔNG TIN BÁO CÁO': 'CHỈ TIÊU THỐNG KÊ', 'GIÁ TRỊ': 'KẾT QUẢ' },
+      { 'THÔNG TIN BÁO CÁO': 'Cơ sở tiến độ', 'GIÁ TRỊ': params.weightUnavailable?'Tỷ trọng chưa xác nhận; KL gốc':stat.progressWarnings?.length?stat.progressWarnings.join(' · '):params.progressWeights?.configs.size?'Theo tỷ trọng đã xác nhận (không đổi thanh toán/kho)':'KL gốc' },
       { 'THÔNG TIN BÁO CÁO': 'Số tầng phụ trách', 'GIÁ TRỊ': Object.keys(stat.floorGroupMap || {}).length },
       { 'THÔNG TIN BÁO CÁO': 'Số phòng / khu vực phụ trách', 'GIÁ TRỊ': stat.totalAssignedRoomsCount },
       { 'THÔNG TIN BÁO CÁO': 'Số phòng hoàn thành (nghiệm thu)', 'GIÁ TRỊ': stat.completedRoomsCount },
@@ -1304,6 +1345,8 @@ export function exportTeamStatisticsToExcel(params: {
           'ĐVT': det.unit || 'm²',
           'Số Phòng/Khu Vực': fg.rooms.length,
           'KL Phụ Trách': det.totalVol,
+          'KL Đã Thi Công': det.doneConstructedVol,
+          'Tiến độ thi công (%)': confirmedProgressPercent(det.totalVol,det.doneConstructedVol),
           'KL Xong Khung': det.doneFrameVol,
           'KL Xong Tấm': det.doneBoardVol,
           'KL Nghiệm Thu': det.doneInspectedVol,
@@ -1331,6 +1374,8 @@ export function exportTeamStatisticsToExcel(params: {
       'Hạng Mục Đội Phụ Trách': det.workCategoryName,
       'ĐVT': det.unit,
       'KL Phụ Trách': det.assignedVolume,
+      'KL Đã Thi Công': det.constructedVolume,
+      'Tiến độ thi công (%)': confirmedProgressPercent(det.assignedVolume,det.constructedVolume),
       'KL Xong Khung': det.frameVolume,
       'KL Xong Tấm': det.boardVolume,
       'KL Nghiệm Thu': det.inspectedVolume,
@@ -1405,7 +1450,7 @@ export function exportTeamStatisticsToExcel(params: {
     // Sheet 6: material issued vs constructed-volume norm.
     const materialLines = computeTeamMaterialReconciliation({
       team,
-      stats: stat,
+      stats: teamStatsMap[team.id],
       rooms: params.roomProgressList,
       teams: params.teams,
       inventory: params.inventory || [],
@@ -1453,7 +1498,7 @@ export function exportTeamStatisticsToExcel(params: {
     // Never export project contract prices as team rates.
     const payment = appendTeamPaymentSheet(wb, {
       team, teams: params.teams, rooms: params.roomProgressList,
-      main: stat.teamRoomDetails || [], children: stat.teamSubItemDetails || [],
+      main: teamStatsMap[team.id]?.teamRoomDetails || [], children: teamStatsMap[team.id]?.teamSubItemDetails || [],
       projectName: projectNameStr, exportDate: params.paymentExportDate ?? toLocalDateInputValue(new Date()), unitRates: params.paymentUnitRates, advance:params.paymentAdvance, cellValues:params.paymentCellValues,
     });
     const bytes = serializeTeamPaymentWorkbook(wb, payment);
@@ -1465,7 +1510,7 @@ export function exportTeamStatisticsToExcel(params: {
   // Multi-team report: preserve six existing views and add two equipment read-only sheets,
   // but aggregate every team into shared sheets and add a Team column for filtering.
   const summaryData = activeTeams.map((team, idx) => {
-    const stat = teamStatsMap[team.id];
+    const stat = displayStatsMap[team.id];
     return {
       'STT': idx + 1,
       '__teamId': team.id,
@@ -1484,7 +1529,7 @@ export function exportTeamStatisticsToExcel(params: {
       'Defect Đang Mở': stat?.openDefectsCount || 0,
       'Defect Đã Khắc Phục': stat?.resolvedDefectsCount || 0,
       'Defect Đã Nghiệm Thu': stat?.closedDefectsCount || 0,
-      'Ghi Chú': team.notes || '',
+      'Ghi Chú': [team.notes,params.weightUnavailable?'Tỷ trọng chưa xác nhận':stat?.progressWarnings?.join(' · ')].filter(Boolean).join(' · '),
     };
   });
   const wsSummary = XLSX.utils.json_to_sheet(summaryData);
@@ -1493,7 +1538,7 @@ export function exportTeamStatisticsToExcel(params: {
 
   const floorRows: any[] = [];
   activeTeams.forEach((team) => {
-    const stat = teamStatsMap[team.id];
+    const stat = displayStatsMap[team.id];
     Object.values(stat?.floorGroupMap || {}).forEach((floorGroup) => {
       Object.entries(floorGroup.categoryDetails || {}).forEach(([categoryName, detail]) => {
         floorRows.push({
@@ -1507,6 +1552,8 @@ export function exportTeamStatisticsToExcel(params: {
           'ĐVT': detail.unit || 'm²',
           'Số Phòng/Khu Vực': floorGroup.rooms.length,
           'KL Phụ Trách': detail.totalVol,
+          'KL Đã Thi Công': detail.doneConstructedVol,
+          'Tiến độ thi công (%)': confirmedProgressPercent(detail.totalVol,detail.doneConstructedVol),
           'KL Xong Khung': detail.doneFrameVol,
           'KL Xong Tấm': detail.doneBoardVol,
           'KL Nghiệm Thu': detail.doneInspectedVol,
@@ -1524,7 +1571,7 @@ export function exportTeamStatisticsToExcel(params: {
 
   const roomRows: any[] = [];
   activeTeams.forEach((team) => {
-    const stat = teamStatsMap[team.id];
+    const stat = displayStatsMap[team.id];
     (stat?.teamRoomDetails || []).forEach((detail) => {
       roomRows.push({
         'STT': roomRows.length + 1,
@@ -1537,6 +1584,8 @@ export function exportTeamStatisticsToExcel(params: {
         'Hạng Mục Đội Phụ Trách': detail.workCategoryName,
         'ĐVT': detail.unit,
         'KL Phụ Trách': detail.assignedVolume,
+        'KL Đã Thi Công': detail.constructedVolume,
+        'Tiến độ thi công (%)': confirmedProgressPercent(detail.assignedVolume,detail.constructedVolume),
         'KL Xong Khung': detail.frameVolume,
         'KL Xong Tấm': detail.boardVolume,
         'KL Nghiệm Thu': detail.inspectedVolume,
@@ -1560,7 +1609,7 @@ export function exportTeamStatisticsToExcel(params: {
 
   const defectRows: any[] = [];
   activeTeams.forEach((team) => {
-    const stat = teamStatsMap[team.id];
+    const stat = displayStatsMap[team.id];
     const teamDefects = stat?.teamDefects || [];
     teamDefects.forEach((defect) => {
       defectRows.push({
@@ -1600,7 +1649,7 @@ export function exportTeamStatisticsToExcel(params: {
 
   const logRows: any[] = [];
   activeTeams.forEach((team) => {
-    const stat = teamStatsMap[team.id];
+    const stat = displayStatsMap[team.id];
     const teamLogs = [...(stat?.teamLogs || [])]
       .sort((a, b) => a.date.localeCompare(b.date));
     teamLogs.forEach((record) => {
@@ -1645,10 +1694,10 @@ export function exportTeamStatisticsToExcel(params: {
 
   const materialRows: any[] = [];
   activeTeams.forEach((team) => {
-    const stat = teamStatsMap[team.id];
+    const stat = displayStatsMap[team.id];
     const lines = computeTeamMaterialReconciliation({
       team,
-      stats: stat,
+      stats: teamStatsMap[team.id],
       rooms: params.roomProgressList,
       teams: params.teams,
       inventory: params.inventory || [],

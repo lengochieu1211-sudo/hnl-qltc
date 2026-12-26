@@ -2,12 +2,13 @@ import type { FloorPlan, RoomProgressItem, RoomSubItem, WorkVolume } from '../ty
 import { getSubItemGroupWeight } from './teamUtils';
 import {calculateWeightedRoomProgress,type ParentProgressWeightConfig,type RoomWeightedProgress} from './projectChildProgressWeights';
 import type {ProjectChildCatalogItem} from './projectChildCatalog';
+import { confirmedProgressPercent } from './progressPercent';
 export type ProjectProgressWeightContext={catalog:readonly ProjectChildCatalogItem[];configs:ReadonlyMap<string,ParentProgressWeightConfig>};
 /** Display-only progress; never use this value to calculate money or physical quantities. */
 export function getWorkVolumeDisplayProgress(planned:number,actual:number) {
   const safeActual=Number.isFinite(actual)?Math.max(0,actual):0;
   const safePlanned=Number.isFinite(planned)?Math.max(0,planned):0;
-  const percent=safePlanned>0?Math.min(100,Math.round(safeActual/safePlanned*100)):0;
+  const percent=confirmedProgressPercent(safePlanned,safeActual);
   const status:WorkVolume['status']=safeActual>0?(safePlanned>0&&safeActual>=safePlanned?'Đã hoàn thành':'Đang thi công'):'Chưa thi công';
   return {percent,status};
 }
@@ -200,8 +201,8 @@ export function computeWorkVolumeDetailBreakdown(
     const roundedActual = Math.round(actualVolume * 100) / 100;
     const config=progressWeights?.configs.get(categoryId);
     const weighted=config&&progressWeights&&calculateWeightedRoomProgress(config,categoryId,progressWeights.catalog,categorySubItems,parentUnit,teamFilter?stage=>matchesTeam(stage.teamId,stage.assignedTeam):undefined);
-    const displayAssigned=weighted?.mode==='weighted'?assignedVolume*weighted.assignedBasisPoints/10000:roundedAssigned;
-    const displayActual=weighted?.mode==='weighted'?assignedVolume*weighted.completedBasisPoints/10000:roundedActual;
+    const displayAssigned=weighted?.mode==='weighted'?assignedVolume*(weighted.assignedBasisPoints/10000):roundedAssigned;
+    const displayActual=weighted?.mode==='weighted'?assignedVolume*(weighted.completedBasisPoints/10000):weighted?.mode==='legacy'?0:roundedActual;
     rows.push({
       ...(weighted?.mode==='weighted'?{progressEquivalentAssigned:displayAssigned,progressEquivalentActual:displayActual}:weighted?.mode==='legacy'?{weightReason:weighted.reason}:{}),
       roomId: room.id,
@@ -210,7 +211,7 @@ export function computeWorkVolumeDetailBreakdown(
       floorName: floorName || room.floorId || 'Mặt bằng',
       assignedVolume: roundedAssigned,
       actualVolume: roundedActual,
-      progressPercent: displayAssigned > 0 ? Math.min(100, Math.round((displayActual / displayAssigned) * 100)) : 0,
+      progressPercent: confirmedProgressPercent(displayAssigned,displayActual),
       teamIds,
       teamNames,
       hasDetailedStages: categorySubItems.length > 0,
@@ -225,7 +226,7 @@ export function computeWorkVolumeDetailBreakdown(
     totalActual: Math.round(rows.reduce((sum, row) => sum + row.actualVolume, 0) * 100) / 100,
     ...(progressWeights?.configs.has(categoryId)?{
       totalProgressEquivalentAssigned:rows.reduce((sum,row)=>sum+(row.progressEquivalentAssigned??row.assignedVolume),0),
-      totalProgressEquivalentActual:rows.reduce((sum,row)=>sum+(row.progressEquivalentActual??row.actualVolume),0),
+      totalProgressEquivalentActual:rows.reduce((sum,row)=>sum+(row.weightReason?0:(row.progressEquivalentActual??row.actualVolume)),0),
       weightedRows:rows.filter(row=>row.progressEquivalentActual!==undefined).length,
       fallbackRows:rows.filter(row=>row.weightReason!==undefined).length,
     }:{}),

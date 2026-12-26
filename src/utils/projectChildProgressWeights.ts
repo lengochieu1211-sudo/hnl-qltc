@@ -1,6 +1,7 @@
 import type { ProjectChildCatalogItem } from './projectChildCatalog.ts';
 import { resolveCatalogStage } from './projectChildCatalog.ts';
 import type { RoomSubItem } from '../types.ts';
+import { confirmedProgressPercent } from './progressPercent.ts';
 
 export const TOTAL_PROGRESS_BASIS_POINTS = 10000;
 export const MAX_PROGRESS_STAGES=8;
@@ -44,7 +45,7 @@ export function buildWeightConfig(parentId:string,draft:Record<string,string>,ca
   return isValidWeightConfig(config,parentId,catalog)?config:null;
 }
 /** A legacy alias is allowed for the read-only progress projection only after explicit catalog approval. No physical linkage, conversion or financial mutation. */
-export function calculateWeightedRoomProgress(config:ParentProgressWeightConfig|undefined,parentId:string,catalog:readonly ProjectChildCatalogItem[],stages:readonly RoomSubItem[],parentUnit:string,teamFilter?:(stage:RoomSubItem)=>boolean):RoomWeightedProgress{
+export function calculateWeightedRoomProgress(config:ParentProgressWeightConfig|undefined,parentId:string,catalog:readonly ProjectChildCatalogItem[],stages:readonly RoomSubItem[],parentUnit:string,teamFilter?:(stage:RoomSubItem)=>boolean, completed:(stage:RoomSubItem)=>boolean = stage=>stage.status==='Đã hoàn thành'):RoomWeightedProgress{
   if(!config)return{mode:'legacy',reason:'not-configured'};
   if(!isValidWeightConfig(config,parentId,catalog))return{mode:'legacy',reason:'catalog-changed'};
   const seen=new Set<string>();
@@ -60,8 +61,8 @@ export function calculateWeightedRoomProgress(config:ParentProgressWeightConfig|
     if(teamFilter&&!teamFilter(stage))continue;
     const bp=config.basisPoints[id];
     assignedBasisPoints+=bp;
-    if(stage.status==='Đã hoàn thành')completedBasisPoints+=bp;
+    if(completed(stage))completedBasisPoints+=bp;
   }
   if(seen.size!==Object.keys(config.basisPoints).length)return{mode:'legacy',reason:'missing-stage'};
-  return{mode:'weighted',assignedBasisPoints,completedBasisPoints,percent:assignedBasisPoints?Math.round(completedBasisPoints*100/assignedBasisPoints):0};
+  return{mode:'weighted',assignedBasisPoints,completedBasisPoints,percent:confirmedProgressPercent(assignedBasisPoints,completedBasisPoints)};
 }

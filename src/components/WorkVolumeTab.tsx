@@ -163,8 +163,8 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
   const progressEquivalent=(item:WorkVolume)=>weightedBreakdowns.get(item.id)?.totalProgressEquivalentActual??item.actual;
   const progressPair=(item:WorkVolume)=>progressDisplayPair(item.planned,progressEquivalent(item));
   const progressPercent=(item:WorkVolume)=>progressPair(item).percent;
-  const hasWeighted=(item:WorkVolume)=>Boolean(weightedBreakdowns.get(item.id)?.weightedRows);
-  const hasAnyWeighted=Array.from(weightedBreakdowns.values() as Iterable<ReturnType<typeof computeWorkVolumeDetailBreakdown>>).some(info=>Boolean(info.weightedRows));
+  const hasWeighted=(item:WorkVolume)=>Boolean(weightedBreakdowns.get(item.id)?.weightedRows || weightedBreakdowns.get(item.id)?.fallbackRows);
+  const hasAnyWeighted=Array.from(weightedBreakdowns.values() as Iterable<ReturnType<typeof computeWorkVolumeDetailBreakdown>>).some(info=>Boolean(info.weightedRows || info.fallbackRows));
   const weightDetail=(item:WorkVolume)=>{
     const p=progressPair(item);
     if(!hasWeighted(item))return undefined;
@@ -1146,7 +1146,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
   );
   const renderVolumeStatus = (item: WorkVolume, isDone: boolean) => (
     <span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${isDone ? 'bg-emerald-100 text-emerald-800' : progressEquivalent(item) > 0 ? 'bg-blue-100 text-blue-800' : 'bg-slate-100 text-slate-600'}`}>
-      {isDone ? 'Đã hoàn thành' : progressEquivalent(item)>0 ? 'Đang thi công' : 'Chưa làm'}
+      {weightedBreakdowns.get(item.id)?.fallbackRows ? 'Cần đối chiếu' : isDone ? 'Đã hoàn thành' : progressEquivalent(item)>0 ? 'Đang thi công' : 'Chưa làm'}
     </span>
   );
   const renderVolumeRemaining = (item: WorkVolume, withUnit: boolean) => {
@@ -1442,7 +1442,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
               </tr></thead>
               <tbody>{sortedFilteredVolumes.map((item,index)=>{
                 const itemPercent = progressPercent(item);
-                const isDone = item.planned > 0 && progressEquivalent(item) >= item.planned;
+                const isDone = item.planned > 0 && progressEquivalent(item) >= item.planned && !weightedBreakdowns.get(item.id)?.fallbackRows;
                 const selected = selectedItemIds.includes(item.id);
                 return <tr key={item.id} data-hnl-volume-catalog-row={item.id} className={`border-t border-slate-100 align-top ${selected ? 'bg-indigo-50' : 'bg-white'}`} {...volumeDragProps(item)}>
                   <TableRowNumberCell index={index} selected={selected}/>
@@ -1465,7 +1465,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
           <div data-hnl-volume-catalog-list="true" className="space-y-2">
             {sortedFilteredVolumes.map((item,index)=>{
               const itemPercent = progressPercent(item);
-              const isDone = item.planned > 0 && progressEquivalent(item) >= item.planned;
+              const isDone = item.planned > 0 && progressEquivalent(item) >= item.planned && !weightedBreakdowns.get(item.id)?.fallbackRows;
               return <article key={item.id} data-hnl-volume-catalog-row={item.id} {...volumeDragProps(item)} className={`flex items-start gap-2 rounded-xl border p-2.5 text-xs ${selectedItemIds.includes(item.id) ? 'border-indigo-300 bg-indigo-50/10' : 'border-slate-200 bg-white'}`}>
                 {renderVolumeSelection(item)}
                 <div className="min-w-0 flex-1 space-y-1.5">
@@ -1492,7 +1492,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
           <div data-hnl-volume-catalog-cards="true" className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
           {sortedFilteredVolumes.map((item, index) => {
             const itemPercent = progressPercent(item);
-            const isDone = item.planned > 0 && progressEquivalent(item) >= item.planned;
+            const isDone = item.planned > 0 && progressEquivalent(item) >= item.planned && !weightedBreakdowns.get(item.id)?.fallbackRows;
 
             return (
               <div
@@ -1533,7 +1533,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                               ? 'bg-blue-100 text-blue-800' 
                               : 'bg-slate-100 text-slate-500'
                           }`}>
-                            {isDone ? 'Đã hoàn thành' : progressEquivalent(item)>0 ? 'Đang thi công' : 'Chưa làm'}
+                            {weightedBreakdowns.get(item.id)?.fallbackRows ? 'Cần đối chiếu' : isDone ? 'Đã hoàn thành' : progressEquivalent(item)>0 ? 'Đang thi công' : 'Chưa làm'}
                           </span>
                         </div>
                         <h4 className="text-xs font-bold text-slate-900 leading-snug [overflow-wrap:anywhere]">{item.title}</h4>
@@ -1989,11 +1989,11 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                   Tổng danh mục: <strong>{formatDecimal(progressPair(detailVolumeTarget).actual)}</strong> / {formatDecimal(detailVolumeTarget.planned)} {detailVolumeTarget.unit}
                   {' · '}{hasDetailFilters?'Phân bổ đang xem: ':'Phân bổ qua Căn / Phòng: '}<strong>{formatDecimal(detailDisplayTotals.within)}</strong> / {formatDecimal(detailDisplayTotals.assigned)} {detailVolumeTarget.unit}
                   {' · '}<WorkVolumeProgressValue className="font-bold text-blue-700"
-                    detail={detailDisplayTotals.weightedRows?progressOriginalQuantityDetail(detailDisplayTotals.physicalActual,detailDisplayTotals.actual,detailVolumeTarget.unit,formatDecimal):undefined}>
+                    detail={(detailDisplayTotals.weightedRows||detailDisplayTotals.fallbackRows)?progressOriginalQuantityDetail(detailDisplayTotals.physicalActual,detailDisplayTotals.actual,detailVolumeTarget.unit,formatDecimal):undefined}>
                     {detailDisplayTotals.percent}%
                   </WorkVolumeProgressValue>
                   {detailDisplayTotals.excess>0?<span> · Vượt KH: +{formatDecimal(detailDisplayTotals.excess)} {detailVolumeTarget.unit}</span>:null}{detailDisplayTotals.unplanned>0?<span> · Chưa KH: {formatDecimal(detailDisplayTotals.unplanned)} {detailVolumeTarget.unit}</span>:null}
-                  {detailDisplayTotals.fallbackRows?<span className="block">{detailDisplayTotals.fallbackRows} căn cần đối chiếu, dùng cách tính hiện tại</span>:null}
+                  {detailDisplayTotals.fallbackRows?<span className="block">{detailDisplayTotals.fallbackRows} căn cần đối chiếu, chưa tính vào KL xác nhận</span>:null}
                 </p>
                 {!hasStructureManageAccess&&<div data-hnl-child-catalog-context="parent-detail">{catalogEntry(detailVolumeTarget)}</div>}
               </div>
@@ -2126,8 +2126,8 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                             <td data-hnl-volume-detail-actual className="px-2 py-0 text-right font-extrabold text-emerald-700">{formatDecimal(roomProgressDisplayPair(row).actual)} {detailVolumeTarget.unit}</td>
                             <td className="px-2 py-0 text-right">
                               <WorkVolumeProgressValue className={`inline-flex min-w-[48px] justify-center rounded-full px-2 py-1 font-extrabold ${row.progressPercent >= 100 ? 'bg-emerald-100 text-emerald-800' : row.progressPercent > 0 ? 'bg-blue-100 text-blue-800' : 'bg-slate-100 text-slate-500'}`}
-                                detail={row.progressEquivalentActual!==undefined?progressOriginalQuantityDetail(row.actualVolume,roomProgressDisplayPair(row).actual,detailVolumeTarget.unit,formatDecimal):undefined}>
-                                {row.progressPercent}%
+                                detail={(row.progressEquivalentActual!==undefined||row.weightReason)?progressOriginalQuantityDetail(row.actualVolume,roomProgressDisplayPair(row).actual,detailVolumeTarget.unit,formatDecimal):undefined}>
+                                {row.weightReason ? "—" : row.progressPercent+"%"}
                               </WorkVolumeProgressValue>{row.weightReason?<span className="block text-[10px] text-amber-700">Cần đối chiếu</span>:null}
                             </td>
                           </tr>

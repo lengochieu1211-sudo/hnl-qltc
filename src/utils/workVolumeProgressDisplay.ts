@@ -1,6 +1,7 @@
 import type { WorkVolume } from '../types';
 import { normalizeUnit, unitKey } from './unitUtils';
 import { getWorkVolumeDisplayProgress, type WorkVolumeRoomDetail } from './workVolumeComputation';
+import { confirmedProgressPercent } from './progressPercent';
 
 /** Read-only presentation. These values never feed persisted quantities, stock or money. */
 const quantity = (n: number) => Number.isFinite(n) ? Math.max(0, n) : 0;
@@ -21,7 +22,7 @@ export function progressDisplayPair(assigned: number, actual: number) {
 
 export function roomProgressDisplayPair(row: WorkVolumeRoomDetail) {
   return progressDisplayPair(row.progressEquivalentAssigned ?? row.assignedVolume,
-    row.progressEquivalentActual ?? row.actualVolume);
+    row.weightReason ? 0 : (row.progressEquivalentActual ?? row.actualVolume));
 }
 
 /** Total the exact visible rows, including a team's scoped pair. A larger completed
@@ -107,7 +108,7 @@ export function summarizeWorkVolumeProgress(
   const percent = mode === 'value'
     ? getWorkVolumeDisplayProgress(plannedProgressValue, completedProgressValue).percent
     : plannedGroups.length
-      ? Math.min(100, Math.round(plannedGroups.reduce((sum, group) => sum + group.within / group.planned, 0) / plannedGroups.length * 100))
+      ? confirmedProgressPercent(plannedGroups.length, plannedGroups.reduce((sum, group) => sum + group.within / group.planned, 0))
       : 0;
   return { plannedValue, actualValue, byUnit: Object.fromEntries(units), percent, plannedItemCount, pricedItemCount, mode };
 }
