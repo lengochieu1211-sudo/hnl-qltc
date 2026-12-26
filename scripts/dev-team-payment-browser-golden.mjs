@@ -39,7 +39,7 @@ try{
  await page.locator('[data-hnl-auth-gate="signed-out"]').waitFor({state:'hidden',timeout:60000});
  const who=await page.evaluate(async()=>{const {auth,FIREBASE_EMULATOR_ENABLED,FIREBASE_EMULATOR_PROJECT_ID}=await import('/src/lib/firebaseBase.ts');return {uid:auth.currentUser?.uid,email:auth.currentUser?.email,project:auth.app.options.projectId,emulator:FIREBASE_EMULATOR_ENABLED,envProject:FIREBASE_EMULATOR_PROJECT_ID}});
  assert(who.uid);assert.equal(who.email,'admin@hnl.test');assert.equal(who.project,project);assert.equal(who.envProject,project);assert(who.emulator);
- const uid=who.uid;await seed('projects/'+pid,{id:pid,name:'QA Isolated Team Payment',ownerUid:uid,ownerEmail:who.email,createdAt:Date.now(),updatedAt:Date.now(),...(process.env.HNL_QA_RATE_SIZING_DIRECT_FIXTURE==='1'?{schemaVersion:3}:{})});
+ const uid=who.uid;await seed('projects/'+pid,{id:pid,name:'QA Isolated Team Payment',ownerUid:uid,ownerEmail:who.email,createdAt:Date.now(),updatedAt:Date.now(),...(process.env.HNL_QA_RATE_SIZING_DIRECT_FIXTURE==='1'?{schemaVersion:3,dataSchemaVersion:6}:{})});
  // Direct fixtures store business records in subcollections. Mark the root with
  // the same schema version as the real writer so canonical server-only backup
  // reconstructs those collections rather than treating the root as legacy data.
@@ -58,9 +58,18 @@ try{
    const encodeValue=v=>Array.isArray(v)?{arrayValue:{values:v.map(encodeValue)}}:
      v && typeof v==='object'?{mapValue:{fields:encodeFields(v)}}:encode(v);
    const encodeFields=o=>Object.fromEntries(Object.entries(o).filter(([,v])=>v!==undefined).map(([k,v])=>[k,encodeValue(v)]));
-   for(const [collection,docs] of [['teams',payload.teams],['rooms',payload.roomProgressList],['work_volumes',payload.workVolumes],['floor_plans',payload.floorPlans],['inventory',payload.inventory]]){
+   // Seed a coherent V6 snapshot, including financial isolation and the immutable
+   // derived warehouse identity. A direct emulator fixture must match the real
+   // storage contract before exercising full JSON merge under Firestore Rules.
+   const fixtureTime=Date.now();
+   const businessVolumes=payload.workVolumes.map(({unitPrice,...row})=>row);
+   const privateFinancials=payload.workVolumes.map(row=>({id:row.id,projectId:pid,workVolumeId:row.id,unitPrice:row.unitPrice}));
+   const equipmentKey='equipment-ao-cong-nhan-ngan-tay--cai';
+   const ledgerRows=payload.inventory.map(row=>({...row,materialKey:equipmentKey,materialId:null}));
+   const balances=[{id:equipmentKey,projectId:pid,itemKind:'equipment',materialId:null,materialName:equipment.materialName,unit:equipment.unit,onHand:0,updatedByUid:uid}];
+   for(const [collection,docs] of [['teams',payload.teams],['rooms',payload.roomProgressList],['work_volumes',businessVolumes],['work_volume_financials',privateFinancials],['floor_plans',payload.floorPlans],['inventory',ledgerRows],['inventory_balances',balances]]){
      for(const doc of docs){
-       const r=await fetch(root+'/'+docPath(collection,doc.id),{method:'PATCH',headers,body:JSON.stringify({fields:encodeFields(doc)})});
+       const r=await fetch(root+'/'+docPath(collection,doc.id),{method:'PATCH',headers,body:JSON.stringify({fields:encodeFields({...doc,updatedAt:fixtureTime,revision:1})})});
        assert(r.ok,'Synthetic rate fixture '+collection+'/'+doc.id+' '+await r.text());
      }
    }
@@ -672,13 +681,13 @@ try{
    // Late, isolated second team so prior single-team fixtures remain valid.
    await page.locator('[data-hnl-team-statistics-close]').click();
    const secondTeam={id:'TEAM-QA-SECOND',name:'Đội QA Thứ Hai',leader:'QA 2',defaultCount:2};
-   await seed(docPath('teams',secondTeam.id),secondTeam);
+   await seed(docPath('teams',secondTeam.id),{...secondTeam,...(process.env.HNL_QA_RATE_SIZING_DIRECT_FIXTURE==='1'?{updatedAt:Date.now(),revision:1}:{})});
    const secondRoom=room('QA-R201',6,'Đang làm');
    const overrideTeam={teamId:secondTeam.id,assignedTeam:secondTeam.name};
    const nested=v=>Array.isArray(v)?{arrayValue:{values:v.map(nested)}}:v&&typeof v==='object'?{mapValue:{fields:fields(v)}}:encode(v);
    const fields=obj=>Object.fromEntries(Object.entries(obj).filter(([,v])=>v!==undefined).map(([k,v])=>[k,nested(v)]));
    const added=await fetch(root+'/'+docPath('rooms',secondRoom.id),{method:'PATCH',headers,
-     body:JSON.stringify({fields:fields({...secondRoom,...overrideTeam,subItems:secondRoom.subItems.map(item=>({...item,...overrideTeam}))})})});
+     body:JSON.stringify({fields:fields({...secondRoom,...overrideTeam,...(process.env.HNL_QA_RATE_SIZING_DIRECT_FIXTURE==='1'?{updatedAt:Date.now(),revision:1}:{}),subItems:secondRoom.subItems.map(item=>({...item,...overrideTeam}))})})});
    assert(added.ok,'Second team fixture room failed');
    // A mounted but hidden Quick Edit table may contain the same name before
    // the directory card. Wait for the visible stable team-ID action instead.
@@ -759,7 +768,8 @@ try{
   const clean=await browser.newContext({viewport:{width:1440,height:900}});
   await clean.addInitScript(()=>localStorage.setItem('app_number_format_preset','dot_comma'));
   await clean.route('**/*',r=>{try{const h=new URL(r.request().url()).hostname;return ['localhost','127.0.0.1'].includes(h)?r.continue():r.abort()}catch{return r.abort()}});
-  page=await clean.newPage();page.on('dialog',async d=>d.accept());
+  page=await clean.newPage();page.on('dialog',async d=>{const message=d.message();dialogs.push(message);console.log('SYNTHETIC_DIALOG '+message);await d.accept()});
+  page.on('console',msg=>{if(msg.type()==='error'&&/restore|khôi phục|sync error/i.test(msg.text()))console.log('SYNTHETIC_BROWSER_ERROR '+msg.text());});
   await page.goto(web);await page.locator('[data-hnl-dev-test-role="ADMIN"]').click({timeout:60000});
   await page.locator('[data-hnl-auth-gate="signed-out"]').waitFor({state:'hidden',timeout:60000});
   const reauth=await page.evaluate(async()=>{const {auth}=await import('/src/lib/firebaseBase.ts');return auth.currentUser?.uid});
@@ -788,6 +798,7 @@ try{
     const data=JSON.parse(fs.readFileSync(jsonPath,'utf8'));
     pass('Actual canonical backup includes every real fixture room',data.data.roomProgressList.map(r=>r.id).sort(),testWebPayment?['QA-R101','QA-R102','QA-R103','QA-R201']:['QA-R101','QA-R102','QA-R103']);
     pass('Legacy project ID and real records survive canonical backup', [data.project.id,data.data.inventory.map(r=>r.id).sort(),data.data.teams.map(r=>r.id).sort(),data.data.workVolumes.map(r=>r.id),data.data.floorPlans.map(r=>r.id),typeof data.data.tombstones], [pid,['QA-EQUIPMENT-ISSUE','QA-EQUIPMENT-RECEIPT'],testWebPayment?['TEAM-QA-PAY','TEAM-QA-SECOND']:['TEAM-QA-PAY'],['CAT-QA'],['F-QA'],'object']);
+    if(process.env.HNL_QA_RATE_SIZING_DIRECT_FIXTURE==='1') pass('Canonical backup preserves private contract price separately from child rate',data.data.workVolumes[0].unitPrice,987654);
     const section=data.projectChildCatalogBackup;
     const record=section.projects.find(p=>p.projectId===pid);
     pass('Actual project JSON preserves catalog metadata and stable priced child',
@@ -828,9 +839,14 @@ try{
     reviewRow=await choose(data);
     pass('Missing-price review offers addition but writes nothing',
       [(await reviewRow.innerText()).includes('Bổ sung'),await get(ratePath)],[true,null]);
+    const restoreDialogStart=dialogs.length;
     await page.getByRole('button',{name:'Tiến hành đồng bộ & nhập',exact:true}).click();
     let restored;
-    for(let i=0;i<90;i++){restored=await get(ratePath);if(restored?.amount===125000)break;await wait(1000);}
+    for(let i=0;i<90;i++){
+      const errors=dialogs.slice(restoreDialogStart).filter(m=>/lỗi khi đồng bộ dự án/i.test(m));
+      assert(!errors.length,'Full JSON restore error: '+errors.join(' | '));
+      restored=await get(ratePath);if(restored?.amount===125000)break;await wait(1000);
+    }
     assert(restored?.amount===125000,'Catalog rate restore never reached server');
     pass('Catalog JSON restores same absent child price, original ID and revision one',
       [restored.amount,restored.parentId,restored.revision],[125000,'CAT-QA',1]);
