@@ -234,20 +234,29 @@ try{
   await defectFilters.getByRole('button',{name:/^Cần sửa/}).click();
   pass('Defect scope selection is unchanged',await defectFilters.getByRole('button',{name:/^Cần sửa/}).getAttribute('aria-pressed'),'true');
   await defectFilters.getByRole('button',{name:/^Tất cả/}).click();
-  for(let i=1;i<=8;i++)assert((await fetch(root+'/'+docPath('defects','QA-FILTER-DEF-'+i),{method:'DELETE',headers})).ok);
+  const defectCleanup=await fetch(root+':commit',{method:'POST',headers,body:JSON.stringify({writes:Array.from({length:8},(_,i)=>({delete:'projects/'+project+'/databases/(default)/documents/'+docPath('defects','QA-FILTER-DEF-'+(i+1))}))})});
+  assert(defectCleanup.ok,'Atomic Defect fixture cleanup: '+await defectCleanup.text());
   await page.setViewportSize({width:1440,height:900});
-  for(let i=1;i<=6;i++){
-   const id='QA-SORT-LOG-'+i;
-   await seed(docPath('crew_records',id),{id,teamId:team.id,teamName:team.name,date:'2026-12-'+(10+i),workerCount:1,floorId:floor.id,floorName:floor.floorName,taskDescription:'Nhật ký QA '+i,createdAt:Date.now(),updatedAt:Date.now()});
-  }
-  await page.getByRole('button',{name:/^Lịch sử nhật ký/}).click();
+  const historyRows=Array.from({length:6},(_,index)=>{
+   const i=index+1,id='QA-SORT-LOG-'+i;
+   return {id,teamId:team.id,teamName:team.name,date:'2026-12-'+(10+i),workerCount:1,floorId:floor.id,floorName:floor.floorName,taskDescription:'Nhật ký QA '+i,createdAt:Date.now(),updatedAt:Date.now()};
+  });
+  const historyCommit=await fetch(root+':commit',{method:'POST',headers,body:JSON.stringify({writes:historyRows.map(doc=>({update:{name:'projects/'+project+'/databases/(default)/documents/'+docPath('crew_records',doc.id),fields:Object.fromEntries(Object.entries(doc).map(([k,v])=>[k,encode(v)]))}}))})});
+  assert(historyCommit.ok,'Atomic history fixture: '+await historyCommit.text());
+  const historyReadback=await Promise.all(historyRows.map(doc=>get(docPath('crew_records',doc.id))));
+  pass('All six history fixture records confirmed by emulator',historyReadback.map(doc=>doc?.taskDescription),historyRows.map(doc=>doc.taskDescription));
+  const historyTab=page.getByRole('button',{name:'Lịch sử nhật ký (6)',exact:true});
+  try{await historyTab.waitFor({state:'visible',timeout:10000});}catch{await page.reload();await openTeam();await historyTab.waitFor({state:'visible',timeout:60000});}
+  await historyTab.click();
   const historySort=page.locator('[data-hnl-team-history-sort]');
   await historySort.getByText('Sắp xếp nhanh:',{exact:true}).waitFor({timeout:30000});
   pass('Crew history quick sort aligns left on desktop',await historySort.evaluate(el=>{
    const bar=[...el.children].find(c=>c.getBoundingClientRect().width>0);
    return !!bar&&Math.abs(bar.getBoundingClientRect().left-el.getBoundingClientRect().left-4)<=2;
   }),true);
-  for(let i=1;i<=6;i++)assert((await fetch(root+'/'+docPath('crew_records','QA-SORT-LOG-'+i),{method:'DELETE',headers})).ok);
+  const historyCleanup=await fetch(root+':commit',{method:'POST',headers,body:JSON.stringify({writes:historyRows.map(doc=>({delete:'projects/'+project+'/databases/(default)/documents/'+docPath('crew_records',doc.id)}))})});
+  assert(historyCleanup.ok,'Atomic history cleanup: '+await historyCleanup.text());
+  await page.getByRole('button',{name:'Lịch sử nhật ký (0)',exact:true}).waitFor({timeout:60000});
   await page.getByRole('button',{name:/^Căn \/ Phòng đang làm/}).click();
  }
 
