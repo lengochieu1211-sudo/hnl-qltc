@@ -15,11 +15,12 @@ concurrency:
 
 jobs:
   publish:
-    if: github.repository == 'lengochieu1211-sudo/hnl-qltc' && github.event.before == 'e68089fdbecf7cb2f89c89a8c37b7a2e4ff2ccee'
+    if: github.repository == 'lengochieu1211-sudo/hnl-qltc' && github.event.before == 'c010f6bbd67ea26041ceddc3fb626e60b7f4caa6'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       APPROVED_SOURCE_SHA: e68089fdbecf7cb2f89c89a8c37b7a2e4ff2ccee
+      PRIOR_MARKER_SHA: c010f6bbd67ea26041ceddc3fb626e60b7f4caa6
       PRIOR_SOURCE_SHA: e5caf5e049c65304a840c786c48826ec8785e2dd
       VITE_APP_ENV: DEV
       VITE_RUNTIME_BACKEND: firebase-only
@@ -54,8 +55,9 @@ jobs:
           test "$GITHUB_REF" = refs/heads/dev
           test "$GITHUB_EVENT_NAME" = push
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(jq -r .before "$GITHUB_EVENT_PATH")" = "$APPROVED_SOURCE_SHA"
-          test "$(git rev-parse HEAD^1)" = "$APPROVED_SOURCE_SHA"
+          test "$(jq -r .before "$GITHUB_EVENT_PATH")" = "$PRIOR_MARKER_SHA"
+          test "$(git rev-parse HEAD^1)" = "$PRIOR_MARKER_SHA"
+          test "$(git rev-parse HEAD~2)" = "$APPROVED_SOURCE_SHA"
           test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$GITHUB_SHA"
           test "$(git rev-parse "$APPROVED_SOURCE_SHA^{tree}")" = c25e5d39ecf29fc08eb02e340c0b66bd2df20231
           printf '%s\n' .github/scripts/hnl-dev-work-volume-progress-cross-module-state.mjs .github/workflows/hnl-dev-work-volume-progress-cross-module-20261226.yml | LC_ALL=C sort > "$RUNNER_TEMP/expected-marker"
@@ -176,10 +178,13 @@ jobs:
           assert.ok(fs.readFileSync('dist'+tooltipPath,'utf8').includes('data-hnl-progress-equivalent-tip'));
           assert.ok(fs.readFileSync('dist'+tooltipPath,'utf8').includes('Tổng tiến độ theo giá trị'));
           const displayPath=find('data-hnl-volume-summary-within');
-          for(const marker of ['data-hnl-volume-detail-total-progress','Chưa KH','Thành tiền (KL gốc)','Đã có giá:','KL gốc:']) assert.ok(fs.readFileSync('dist'+displayPath,'utf8').includes(marker),marker);
+          for(const marker of ['data-hnl-volume-detail-total-progress','Chưa KH','Thành tiền (KL gốc)','Đã có giá:']) assert.ok(fs.readFileSync('dist'+displayPath,'utf8').includes(marker),marker);
           assert.ok(!fs.readFileSync('dist'+displayPath,'utf8').includes('Giá trị đang tạm tính theo'));
           assert.ok(!fs.readFileSync('dist'+displayPath,'utf8').includes('KL quy đổi:'));
 
+          const progressDisplayHelperName=fs.readdirSync('dist/assets').find(x=>/^workVolumeProgressDisplay-.*\.js$/.test(x)&&fs.readFileSync('dist/assets/'+x,'utf8').includes('KL gốc:'));
+          assert.ok(progressDisplayHelperName,'Missing original quantity tooltip helper');
+          const progressDisplayHelperPath='/assets/'+progressDisplayHelperName;
           const crewPath=find('nhóm cần đối chiếu tỷ trọng');
           const pdfPath=find('KL Thực Hiện (tiến độ)');
           const excelPath=find('Tiến độ phần giao (%)');
@@ -192,7 +197,7 @@ jobs:
             buildId:process.env.GITHUB_RUN_ID+'-'+process.env.GITHUB_RUN_ATTEMPT,
             indexSha256:hash('dist/index.html'),entryPath,entrySha256:hash('dist'+entryPath),
             catalogPath,catalogSha256:hash('dist'+catalogPath),refreshBridgePath,refreshBridgeSha256:hash('dist'+refreshBridgePath),
-            progressPath,progressSha256:hash('dist'+progressPath),layoutCssPath,layoutCssSha256:hash('dist'+layoutCssPath),tooltipPath,tooltipSha256:hash('dist'+tooltipPath),displayPath,displaySha256:hash('dist'+displayPath),crewPath,crewSha256:hash('dist'+crewPath),pdfPath,pdfSha256:hash('dist'+pdfPath),excelPath,excelSha256:hash('dist'+excelPath)
+            progressPath,progressSha256:hash('dist'+progressPath),layoutCssPath,layoutCssSha256:hash('dist'+layoutCssPath),tooltipPath,tooltipSha256:hash('dist'+tooltipPath),displayPath,displaySha256:hash('dist'+displayPath),crewPath,crewSha256:hash('dist'+crewPath),pdfPath,pdfSha256:hash('dist'+pdfPath),excelPath,excelSha256:hash('dist'+excelPath),progressDisplayHelperPath,progressDisplayHelperSha256:hash('dist'+progressDisplayHelperPath)
           },null,2));
           NODE
 

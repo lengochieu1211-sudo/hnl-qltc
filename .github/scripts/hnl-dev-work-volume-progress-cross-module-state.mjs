@@ -198,11 +198,14 @@ if(mode==='after'){
   assert.ok(tooltip.toString().includes('Tổng tiến độ theo giá trị'));
   const display=await get(alias+expected.displayPath+'?catalog='+sha);
   assert.equal(hash(display),expected.displaySha256);
-  for(const mark of ['data-hnl-volume-summary-within','data-hnl-volume-detail-total-progress','Chưa KH','Thành tiền (KL gốc)','Đã có giá:','KL gốc:'])assert.ok(display.toString().includes(mark),mark);
+  for(const mark of ['data-hnl-volume-summary-within','data-hnl-volume-detail-total-progress','Chưa KH','Thành tiền (KL gốc)','Đã có giá:'])assert.ok(display.toString().includes(mark),mark);
   assert.ok(!display.toString().includes('Giá trị đang tạm tính theo'));
   assert.ok(!display.toString().includes('KL quy đổi:'));
 
   assert.ok(app.toString().includes('Tỷ trọng (%)'));assert.ok(app.toString().includes('Tỷ trọng đang sửa:'));assert.ok(app.toString().includes('Bỏ bản nháp'));
+  const progressDisplayHelper=await get(alias+expected.progressDisplayHelperPath+'?catalog='+sha);
+  assert.equal(hash(progressDisplayHelper),expected.progressDisplayHelperSha256);
+  assert.ok(progressDisplayHelper.toString().includes('KL gốc:'));
   for(const [field,markerText] of [['crew','nhóm cần đối chiếu tỷ trọng'],['pdf','KL Thực Hiện (tiến độ)'],['excel','Tiến độ phần giao (%)']]){
    const body=await get(alias+expected[field+'Path']+'?catalog='+sha);
    assert.equal(hash(body),expected[field+'Sha256']);
