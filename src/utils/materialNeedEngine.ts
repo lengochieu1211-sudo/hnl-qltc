@@ -6,7 +6,7 @@ import { naturalCompare } from './sortUtils';
 import {
   isActiveRecord, canonicalNormCategoryIds, buildTeamResolver, resolveTeamId, resolveStageTeamId, isProjectConsumptionOut,
   canonicalWorkCategoryId as canonicalWorkCategoryIdShared,
-  getCanonicalRoomCategoryEntries,
+  getCanonicalRoomCategoryEntries, roomOwnsMainCategory,
   resolveAuthoritativeWorkVolumeRef,
   resolveUniqueMaterialIdentity,
   resolveWorkVolumeRef,
@@ -219,6 +219,17 @@ function completedMainCategory(room: RoomProgressItem, categoryName: string, sta
   return room.inspectionStatus==='Đạt nghiệm thu';
 }
 
+/** Main-only ignores child completion, since explicit [] selects the parent.
+ * Existing rooms with children save frameStatus/boardStatus as mirrors of the
+ * first two rows (not independent main-category completion). Require the room's
+ * explicit overall acceptance; preserve legacy name/status convention only in
+ * stage-free rooms. */
+function completedExplicitMain(room: RoomProgressItem, categoryName: string): boolean {
+  return (room.subItems || []).length > 0
+    ? room.inspectionStatus === 'Đạt nghiệm thu'
+    : completedMainCategory(room, categoryName, []);
+}
+
 function buildContributions(
   rooms: RoomProgressItem[],
   workVolumes: WorkVolume[],
@@ -283,6 +294,14 @@ function buildContributions(
           const selection=materialChildSelection(norm.workCategoryChildCatalogIdsById,canonicalCategoryId);
           const map=norm.workCategoryChildCatalogIdsById;
           const unknownParent=map&&Object.keys(map).some(id=>!canonicalNormCategoryIds(norm,workVolumes).ids.includes(id));
+          if (selection.mode === 'main' && !unknownParent) {
+            // Parent-only demand is independent of child IDs, owners and states.
+            if (completedOnly && roomOwnsMainCategory(room,canonicalCategoryId,workVolumes) && completedExplicitMain(room,cat.name)) contributions.push({...base,normId:norm.id});
+            if (completedOnly && !roomOwnsMainCategory(room,canonicalCategoryId,workVolumes)) {
+              warnings.push({code:'AMBIGUOUS_TEAM',roomId:room.id,floorId:room.floorId,workCategoryId:canonicalCategoryId,normId:norm.id,message:`${norm.materialName}: Căn ${room.roomName} chưa xác định được trạng thái riêng của hạng mục chính ${cat.name}. Không suy đoán phần hoàn thành.`});
+            }
+            continue;
+          }
           const stages=selection.mode==='subset'?categorySubs.filter(sub=>!!sub.childCatalogId&&selection.ids.includes(sub.childCatalogId)):categorySubs;
           const invalid=selection.mode==='invalid'||Boolean(unknownParent)||unresolvedSubs.length>0
             || stages.some(sub=>!sub.id||allStageIdCounts.get(sub.id)!==1)
@@ -335,6 +354,22 @@ function buildContributions(
         });
         if(invalidSelection){
           if(anyRoomRelevant) warn('AMBIGUOUS_TEAM',`Hạng mục ${cat.name} có mục con chưa liên kết ID hoặc lựa chọn không còn hợp lệ. Hãy đối chiếu danh mục và căn/phòng; không tự phân bổ vật tư.`);
+          continue;
+        }
+        if (selection.mode === 'main') {
+          // A positive parent quantity is represented exactly once. Selecting
+          // no children never expands it to all children or guesses their owner.
+          if (!roomOwnsMainCategory(room,canonicalCategoryId,workVolumes) || !roomOwnerId || !teamResolver.activeIds.has(roomOwnerId)) {
+            if (anyRoomRelevant) warn('AMBIGUOUS_TEAM',`Hạng mục chính ${cat.name} chưa xác định được đội phụ trách riêng. Không tự phân bổ theo hạng mục con.`);
+            continue;
+          }
+          if (!selected(roomOwnerId)) continue;
+          const evidence=parentEvidence();
+          if(evidence.length===0||evidence.some(unit=>!areSameUnit(unit,sourceUnit))){
+            warn('MIXED_WORK_UNIT',`ĐVT hạng mục chính ${cat.name} chưa rõ hoặc không thống nhất. Không suy đoán định mức vật tư theo đội.`);
+            continue;
+          }
+          if (!completedOnly || completedExplicitMain(room,cat.name)) contributions.push({...base,...(norm?{normId:norm.id}:{})});
           continue;
         }
         const owners=stages.length>0?stages.map(owner):[roomOwnerId];
@@ -601,7 +636,9 @@ export function computeMaterialNeeds(params: {
     const qty = Number(tx.quantity) || 0;
 
     const provenance = validateInventoryOutProvenance({ tx, rooms, workVolumes, materialNorms, teams });
-    if (provenance.state === 'resolved' && !provenance.teamId && tx.sourceTeamId !== '' && provenance.room) {
+    const provenanceNorm = provenance.normId ? materialNorms.find(n=>n.id===provenance.normId) : undefined;
+    const mainOnly = !!provenanceNorm && !!provenance.workCategoryId && materialChildSelection(provenanceNorm.workCategoryChildCatalogIdsById, provenance.workCategoryId).mode === 'main';
+    if (provenance.state === 'resolved' && !mainOnly && !provenance.teamId && tx.sourceTeamId !== '' && provenance.room) {
       const ids = new Set<string>(); let unclear = false;
       const collect = (idValue?:string,nameValue?:string) => {
         if (!idValue && !nameValue) return;

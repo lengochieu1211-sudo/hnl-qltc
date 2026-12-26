@@ -1,5 +1,5 @@
 import { useEffect,useRef,useState } from 'react';
-import { diffPaymentDraft,getDraftValue,persistPaymentCells,watchProjectPaymentCells,type SavedPaymentCell } from './teamPaymentDraftStore';
+import { diffPaymentDraft,getDraftValue,persistPaymentCells,readVerifiedProjectPaymentCells,watchProjectPaymentCells,type SavedPaymentCell } from './teamPaymentDraftStore';
 import { teamRateVietnamDate } from '../utils/projectTeamRates';
 import type { TeamAdvanceDraft } from '../utils/teamPaymentAdvance';
 
@@ -26,37 +26,107 @@ function hydrate(rows:SavedPaymentCell[],previous:DraftMap,scope:string):DraftMa
   }
   return map;
 }
+type SyncState={scope:string;ready:boolean;error:string};
+const online=()=>typeof navigator==='undefined'||navigator.onLine;
+const unconfirmed='Thanh toán chưa được máy chủ xác nhận. Đang chờ đồng bộ…';
+const offline='Mất kết nối. Chờ đồng bộ lại thanh toán.';
+function scopedTeamId(scope:string,key:string):string|undefined{
+  try{
+    const [project,uid]=JSON.parse(scope) as string[];
+    const parts=JSON.parse(key);
+    if(Array.isArray(parts)&&parts.length===3&&parts[0]===project&&parts[1]===uid&&typeof parts[2]==='string'&&parts[2])return parts[2];
+  }catch{}
+}
 export function useTeamPaymentDraftSync(scope:string){
   const [drafts,setDrafts]=useState<DraftMap>(()=>new Map());
-  const [state,setState]=useState<{scope:string;ready:boolean;error:string}>({scope:'',ready:false,error:''});
+  const [state,setState]=useState<SyncState>({scope:'',ready:false,error:''});
   const [saving,setSaving]=useState(false);
   const scopeRef=useRef(scope);scopeRef.current=scope;
-  const stateRef=useRef(state);stateRef.current=state;
+  const stateRef=useRef(state);
   const draftRef=useRef<DraftMap>(drafts);
-  const pendingRef=useRef<string|null>(null);
+  const pendingRef=useRef<object|null>(null);
+  const sessionRef=useRef(0);
+  const unconfirmedEpoch=useRef(0);
+  const editEpoch=useRef(0);
+  const retryRef=useRef<(()=>void)|null>(null);
   const replace=(next:DraftMap)=>{draftRef.current=next;setDrafts(next);};
+  const status=(next:SyncState)=>{
+    // Update the imperative guard synchronously; stale click handlers must not
+    // save/export in the window before React commits the next render.
+    if(!next.ready)unconfirmedEpoch.current++;
+    stateRef.current=next;setState(next);
+  };
   useEffect(()=>{
+    const session=++sessionRef.current;
     replace(new Map());pendingRef.current=null;setSaving(false);
-    setState({scope,ready:false,error:''});
+    status({scope,ready:false,error:''});
     if(!scope)return;
     const [project,uid]=JSON.parse(scope) as string[];
-    let active=true;
-    const error=(e:unknown)=>{if(active&&scopeRef.current===scope)setState({scope,ready:false,error:e instanceof Error?e.message:'Không đọc được thanh toán đã lưu.'});};
+    let generation=0;
     let unsubscribe:(()=>void)|undefined;
-    try{unsubscribe=watchProjectPaymentCells(project,uid,rows=>{
-      if(!active||scopeRef.current!==scope)return;
-      replace(hydrate(rows,draftRef.current,scope));
-      setState({scope,ready:true,error:''});
-    },error);}catch(e){error(e);}
-    return ()=>{active=false;unsubscribe?.();};
+    const active=()=>sessionRef.current===session&&scopeRef.current===scope;
+    const connect=()=>{
+      if(!active())return;
+      const currentGeneration=++generation;
+      unsubscribe?.();unsubscribe=undefined;
+      status({scope,ready:false,error:online()?unconfirmed:offline});
+      if(!online())return;
+      const current=()=>active()&&currentGeneration===generation;
+      const fail=(_e:unknown)=>{if(current())status({scope,ready:false,error:'Không đọc được thanh toán đã lưu. Tải lại phần mềm.'});};
+      try{unsubscribe=watchProjectPaymentCells(project,uid,rows=>{
+        if(!current()||!online())return;
+        replace(hydrate(rows,draftRef.current,scope));
+        status({scope,ready:true,error:''});
+      },fail,()=>{
+        if(current())status({scope,ready:false,error:online()?unconfirmed:offline});
+      });}catch(e){fail(e);}
+    };
+    // Re-subscribe on browser reconnect, never reuse the old confirmed state.
+    retryRef.current=connect;
+    window.addEventListener('online',connect);
+    window.addEventListener('offline',connect);
+    connect();
+    return ()=>{
+      sessionRef.current++;
+      generation++;
+      retryRef.current=null;
+      unsubscribe?.();
+      window.removeEventListener('online',connect);
+      window.removeEventListener('offline',connect);
+    };
   },[scope]);
-  const ready=Boolean(scope&&state.scope===scope&&state.ready);
-  const change=async(key:string,next:TeamAdvanceDraft,expected:TeamAdvanceDraft):Promise<boolean>=>{
-    if(!scope||scopeRef.current!==scope||stateRef.current.scope!==scope||!stateRef.current.ready||pendingRef.current)return false;
+  const ready=Boolean(scope&&state.scope===scope&&state.ready&&online());
+  const currentSession=(session:number)=>scopeRef.current===scope&&sessionRef.current===session&&stateRef.current.scope===scope;
+  const canUse=(session:number)=>Boolean(scope&&currentSession(session)&&stateRef.current.ready&&online()&&!pendingRef.current);
+
+  const renderedSession=sessionRef.current;
+  const verifyForExport=async(key:string):Promise<TeamAdvanceDraft>=>{
+    const session=renderedSession;
+    const teamId=scopedTeamId(scope,key);
+    if(!teamId||!canUse(session))throw Error('Chưa đồng bộ xong thanh toán. Vui lòng thử lại sau.');
     const [project,uid]=JSON.parse(scope) as string[];
-    let parts:unknown;
-    try{parts=JSON.parse(key);}catch{return false;}
-    if(!Array.isArray(parts)||parts.length!==3||parts[0]!==project||parts[1]!==uid||typeof parts[2]!=='string')return false;
+    const unconfirmedAtStart=unconfirmedEpoch.current;
+    const editAtStart=editEpoch.current;
+    try{
+      const rows=await readVerifiedProjectPaymentCells(project,uid);
+      if(!canUse(session)||unconfirmedEpoch.current!==unconfirmedAtStart||editEpoch.current!==editAtStart)
+        throw Error('Thanh toán vừa thay đổi trạng thái đồng bộ. Xuất lại để kiểm tra.');
+      // Use the actual server-read values, retaining the selected period only.
+      // Never overwrite a newer realtime snapshot with this one-off read.
+      return hydrate(rows,draftRef.current,scope).get(key)??emptyDraft();
+    }catch(e){
+      if(currentSession(session)&&!pendingRef.current)retryRef.current?.();
+      throw e;
+    }
+  };
+  const change=async(key:string,next:TeamAdvanceDraft,expected:TeamAdvanceDraft):Promise<boolean>=>{
+    const session=renderedSession;
+    if(!canUse(session))return false;
+    const [project,uid]=JSON.parse(scope) as string[];
+    const teamId=scopedTeamId(scope,key);
+    if(!teamId)return false;
+    const operation={};
+    editEpoch.current++;
     const current=draftRef.current.get(key)??emptyDraft(next.period);
     try{
       const edits=diffPaymentDraft(expected,next);
@@ -65,9 +135,9 @@ export function useTeamPaymentDraftSync(scope:string){
         return true;
       }
       if(edits.some(e=>getDraftValue(current,e.period,e.key)!==e.before))throw Error('Dữ liệu vừa được sửa trên thiết bị khác. Hãy kiểm tra lại.');
-      pendingRef.current=scope;setSaving(true);
-      await persistPaymentCells(project,uid,parts[2],edits);
-      if(scopeRef.current!==scope)return false;
+      pendingRef.current=operation;setSaving(true);
+      await persistPaymentCells(project,uid,teamId,edits);
+      if(!currentSession(session))return false;
       let latest=draftRef.current.get(key)??emptyDraft(next.period);
       let conflict=false;
       for(const e of edits){
@@ -84,11 +154,13 @@ export function useTeamPaymentDraftSync(scope:string){
       replace(new Map<string,TeamAdvanceDraft>(draftRef.current).set(key,{...latest,period:next.period,history:conflict?undefined:next.history}));
       return true;
     }catch(e){
-      if(scopeRef.current===scope)window.alert('Chưa lưu thanh toán: '+(e instanceof Error?e.message:String(e)));
+      if(currentSession(session))window.alert('Chưa lưu thanh toán: '+(e instanceof Error?e.message:String(e)));
       return false;
     }finally{
-      if(pendingRef.current===scope){pendingRef.current=null;if(scopeRef.current===scope)setSaving(false);}
+      if(pendingRef.current===operation){pendingRef.current=null;if(currentSession(session))setSaving(false);}
     }
   };
-  return {drafts:ready?drafts:new Map<string,TeamAdvanceDraft>(),ready,saving,error:state.scope===scope?state.error:'',change};
+  // Keep the last confirmed draft only inside the same authorized scope;
+  // reconnect restores its period/history without presenting it as ready.
+  return {drafts:scope&&state.scope===scope?drafts:new Map<string,TeamAdvanceDraft>(),ready,saving:state.scope===scope&&saving,error:state.scope===scope?state.error:'',change,verifyForExport};
 }

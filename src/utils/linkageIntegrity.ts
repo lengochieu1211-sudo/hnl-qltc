@@ -1,5 +1,6 @@
 import type { InventoryItem, MaterialNorm, RoomProgressItem, TeamInfo, WorkVolume } from '../types';
 import { areSameUnit, normalizeUnit } from './unitUtils';
+import { materialChildSelection } from './materialChildSelection';
 import { getMaterialIdentityKey, normalizeMaterialNameKey, resolveLegacyMaterialId, resolveNormMaterialId, buildMaterialAliasMap, isProjectConsumptionOut } from './inventoryUtils';
 
 export type LinkResolutionState = 'resolved' | 'missing' | 'ambiguous' | 'floor-mismatch';
@@ -405,6 +406,27 @@ export function resolveStageTeamId(stage: Pick<NonNullable<RoomProgressItem['sub
   return stage.teamId || stage.assignedTeam ? resolveTeamId(stage.teamId,stage.assignedTeam,resolver) : resolveTeamId(room.teamId,room.assignedTeam,resolver);
 }
 
+/** A room-level team is the primary hạng mục's owner, not a separate
+ * assignment for every possible parent in a multi-category room. For an old
+ * room with no primary reference, accept just one provable quantity entry.
+ * An explicit missing/ambiguous primary ID/name must never fall back to a child. */
+export function roomOwnsMainCategory(room: RoomProgressItem, categoryId: string | undefined, workVolumes: WorkVolume[]): boolean {
+  if (!categoryId) return false;
+  if (room.workCategoryId || room.workCategory) {
+    const ref = { workVolumes, workCategoryId: room.workCategoryId, workCategoryName: room.workCategory, floorId: room.floorId, floorName: room.floorName };
+    let primary = resolveAuthoritativeWorkVolumeRef(ref);
+    // Match the legacy floor-name compatibility path used by material need:
+    // only a genuinely name-only reference and a unique active identity.
+    if (!room.workCategoryId && primary.state === 'floor-mismatch' && !String(room.floorName || '').trim()) {
+      primary = resolveWorkVolumeRef({ workVolumes, workCategoryName: room.workCategory });
+    }
+    return primary.state === 'resolved' && canonicalWorkCategoryId(primary.work) === categoryId;
+  }
+  const entries = getCanonicalRoomCategoryEntries(room, workVolumes);
+  const keys = Object.keys(room.categoryVolumes || {});
+  return keys.length === 1 && entries.length === 1 && entries[0].sourceKey === keys[0] && entries[0].workCategoryId === categoryId;
+}
+
 export { isProjectConsumptionOut };
 
 export interface InventoryOutProvenanceResult {
@@ -493,8 +515,14 @@ export function validateInventoryOutProvenance(params: {
       return resolved.state==='resolved'&&canonicalWorkCategoryId(resolved.work)===categoryId;
     }) : [];
     const categoryOwners=matchingStages.length?matchingStages.map(stage=>resolveStageTeamId(stage,room,resolver)):[roomTeam];
+    const mainOnly = !!norm && !!categoryId && materialChildSelection(norm.workCategoryChildCatalogIdsById, categoryId).mode === 'main';
+    const validMainScope = mainOnly && Object.keys(norm?.workCategoryChildCatalogIdsById || {}).every(id=>normScope.includes(id));
+    const mainOwner = validMainScope && roomOwnsMainCategory(room, categoryId, workVolumes) && roomTeam && (!params.teams || resolver.activeIds.has(roomTeam)) ? roomTeam : undefined;
     const anyOwners=[roomTeam,...(room.subItems||[]).map(stage=>resolveStageTeamId(stage,room,resolver))];
-    const categoryTeams=categoryId?Array.from(new Set(categoryOwners.filter(Boolean) as string[])):[];
+    // The actual OUT ledger is still allowed to reference a historical child
+    // owner; current team allocation is checked separately by Material Need.
+    // Also recognize the explicit primary owner when children all have other teams.
+    const categoryTeams=categoryId?Array.from(new Set([...categoryOwners,...(mainOwner?[mainOwner]:[])].filter(Boolean) as string[])):[];
     const anyRoomTeams=Array.from(new Set(anyOwners.filter(Boolean) as string[]));
     if (teamId && categoryId && categoryTeams.length > 0 && !categoryTeams.includes(teamId)) {
       return { state: 'invalid', room, floorId, workCategoryId: categoryId, teamId, normId: norm?.id, reason: 'sourceTeamId không phụ trách hạng mục trong sourceRoomId' };
@@ -503,9 +531,14 @@ export function validateInventoryOutProvenance(params: {
       return { state: 'invalid', room, floorId, teamId, normId: norm?.id, reason: 'sourceTeamId không liên kết với sourceRoomId' };
     }
     if (!teamId && tx.sourceTeamId !== '') {
-      const fallbackTeams = categoryTeams.length > 0 ? categoryTeams : anyRoomTeams;
-      const relevantOwners=categoryId?categoryOwners:((room.subItems||[]).length?anyOwners.slice(1):anyOwners);
-      if (fallbackTeams.length === 1 && relevantOwners.every(id=>id===fallbackTeams[0]) && (!params.teams||resolver.activeIds.has(fallbackTeams[0]))) teamId = fallbackTeams[0];
+      if (mainOnly) {
+        // Main-only means no fallback to child owners, even if all agree.
+        teamId = mainOwner;
+      } else {
+        const fallbackTeams = categoryTeams.length > 0 ? categoryTeams : anyRoomTeams;
+        const relevantOwners=categoryId?categoryOwners:((room.subItems||[]).length?anyOwners.slice(1):anyOwners);
+        if (fallbackTeams.length === 1 && relevantOwners.every(id=>id===fallbackTeams[0]) && (!params.teams||resolver.activeIds.has(fallbackTeams[0]))) teamId = fallbackTeams[0];
+      }
       // Multiple candidate teams are acceptable for floor/project allocation, but
       // remain unallocated for team-scoped Material Need because teamId stays empty.
     }

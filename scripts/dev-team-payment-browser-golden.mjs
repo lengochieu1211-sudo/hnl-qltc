@@ -43,8 +43,9 @@ try{
 
  const team={id:'TEAM-QA-PAY',name:'Đội QA Thanh Toán',leader:'QA',defaultCount:2};
  const category={id:'CAT-QA',workCategoryId:'CAT-QA',title:'Trần QA',floor:'Tầng QA',floorId:'F-QA',category:'Trần',unit:'m²',planned:70,actual:0,unitPrice:987654,status:'Đang thi công'};
+ const catalogId='QA-CHILD-FRAME';
  const floor={id:'F-QA',floorName:'Tầng QA',imageUrl:'',uploadedAt:'2026-12-21'};
- const room=(id,qty,status)=>({id,floorId:floor.id,floorName:floor.floorName,roomName:id,workCategory:category.title,workCategoryId:category.id,teamId:team.id,assignedTeam:team.name,workVolume:qty,volumeUnit:'m²',x:10,y:10,width:10,height:10,frameStatus:status,boardStatus:'Chưa làm',subItems:[{id:'SUB-'+id,name:'Lắp khung',category:category.title,workCategoryId:category.id,status,inspectionStatus:'Chưa nghiệm thu',teamId:team.id,assignedTeam:team.name,workVolume:qty,volumeUnit:'m²'}]});
+ const room=(id,qty,status)=>({id,floorId:floor.id,floorName:floor.floorName,roomName:id,workCategory:category.title,workCategoryId:category.id,teamId:team.id,assignedTeam:team.name,workVolume:qty,volumeUnit:'m²',x:10,y:10,width:10,height:10,frameStatus:status,boardStatus:'Chưa làm',subItems:[{id:'SUB-'+id,name:'Lắp khung',category:category.title,workCategoryId:category.id,status,inspectionStatus:'Chưa nghiệm thu',teamId:team.id,assignedTeam:team.name,workVolume:qty,volumeUnit:'m²',...(testProjectRates?{childCatalogId:catalogId}:{})}]});
  const equipment={id:'QA-EQUIPMENT-ISSUE',type:'out',itemKind:'equipment',materialName:'Áo công nhân ngắn tay',unit:'Cái',quantity:33,sourceTeamId:team.id,date:'2026-12-15',location:'Kho QA',handler:'QA'};
  const payload={inventory:[{...equipment,id:'QA-EQUIPMENT-RECEIPT',type:'in',date:'2026-12-14',sourceTeamId:undefined},equipment],materialNorms:[],workVolumes:[category],floorPlans:[floor],defects:[],roomProgressList:[room('QA-R101',12,'Đang làm'),room('QA-R102',8,'Đã hoàn thành'),room('QA-R103',50,'Chưa làm')],checklist:[],crewRecords:[],teams:[team]};
  if(process.env.HNL_QA_RATE_SIZING_DIRECT_FIXTURE==='1'){
@@ -66,6 +67,38 @@ try{
    await saveProjectToCloud({id:pid,name:'QA Isolated Team Payment',payload});
  },{pid,payload});
  }
+ if(testProjectRates){
+   // Explicitly linked synthetic stages use catalog pricing; unlinked historical
+   // rows intentionally keep their separate legacy price and billing identity.
+   await page.evaluate(async({pid,uid,catalogId})=>{
+     const {auth,FIREBASE_EMULATOR_ENABLED}=await import('/src/lib/firebaseBase.ts');
+     if(!FIREBASE_EMULATOR_ENABLED||auth.app.options.projectId!=='demo-hnl-qltc-dev')throw Error('NOT_EMULATOR');
+     const {writeProjectChildCatalog}=await import('/src/lib/projectChildCatalogStore.ts');
+     await writeProjectChildCatalog(pid,uid,{id:catalogId,parentId:'CAT-QA',name:'Lắp khung',originName:'Lắp khung',unit:'m²',archived:false,revision:1});
+   },{pid,uid,catalogId});
+ }
+ const navigateVolume=async()=>{
+   const target=page.locator('[data-hnl-nav-tab="volume"]:visible');
+   if(!(await target.count()))await page.locator('[data-hnl-nav-tab="more"]:visible').click({timeout:60000});
+   await target.click({timeout:90000});
+   await page.locator('[data-hnl-child-catalog-entry="CAT-QA"]:visible').waitFor({timeout:60000});
+ };
+ const openCatalog=async()=>{
+   await page.locator('[data-hnl-child-catalog-entry="CAT-QA"]:visible').click({timeout:30000});
+   const sheet=page.getByRole('dialog',{name:'Danh mục hạng mục con',exact:true});
+   await sheet.getByRole('button',{name:'Thêm hạng mục con',exact:true}).click({trial:true,timeout:60000});
+   return sheet;
+ };
+ const closeCatalog=async(sheet)=>{
+   await sheet.getByRole('button',{name:'Đóng Danh mục hạng mục con',exact:true}).click();
+   await sheet.waitFor({state:'hidden'});
+ };
+ const openTeam=async()=>{
+   await page.locator('[data-hnl-nav-tab="crew"]:visible').click({timeout:90000});
+   await page.locator('#crew-subtab-navigation button').nth(1).click({timeout:90000});
+   await page.locator('[data-hnl-team-statistics-team-id="'+team.id+'"] button').click({timeout:60000});
+   await page.locator('[data-hnl-team-statistics-excel]').waitFor({timeout:60000});
+ };
  pass('Cloud team fixture persisted',(await get(docPath('teams',team.id)))?.name,team.name);
  pass('Cloud room fixture persisted',(await get(docPath('rooms','QA-R103')))?.roomName,'QA-R103');
  await page.evaluate(id=>{sessionStorage.setItem('active_project_id',id);localStorage.setItem('active_project_id',id)},pid);await page.reload();
@@ -133,15 +166,15 @@ try{
   const close=page.locator('[data-hnl-team-statistics-close="true"]');
   const body=page.locator('[data-hnl-crew-team-modal-body="true"]');
   pass('One close action outside the footer', [await close.count(),await actions.locator('[data-hnl-team-statistics-close]').count()],[1,0]);
-  pass('Footer visual order uses just rate and Excel',await actions.getByRole('button').allTextContents().then(rows=>rows.map(x=>x.trim())),['Đơn giá thi công','Tải Excel']);
+  pass('Footer has only Excel; catalog owns prices',await actions.getByRole('button').allTextContents().then(rows=>rows.map(x=>x.trim())),['Tải Excel']);
   for(const width of [1440,393,320]){
    await page.setViewportSize({width,height:800});
    const buttonStyles=await actions.getByRole('button').evaluateAll(nodes=>nodes.map(node=>{
     const s=getComputedStyle(node);const icon=node.querySelector('svg')?.getBoundingClientRect();
     return [s.fontSize,s.fontWeight,s.borderRadius,Math.round(icon?.width||0),node.offsetHeight];
    }));
-   pass('Rate and Excel buttons share bold 13px text, corner radius and icons at '+width,
-     buttonStyles.length===2&&buttonStyles.every(s=>s[0]==='13px'&&s[1]==='700'&&s[2]===buttonStyles[0][2]&&s[3]===16&&s[4]>=44),true);
+   pass('Excel button retains bold 13px text, rounded corners and icon at '+width,
+     buttonStyles.length===1&&buttonStyles.every(s=>s[0]==='13px'&&s[1]==='700'&&parseFloat(s[2])>0&&s[3]===16&&s[4]>=44),true);
   }
   for(const width of [1440,393,320]){
    await page.setViewportSize({width,height:width>=1000?900:720});
@@ -158,10 +191,10 @@ try{
    const footer=await actions.boundingBox();
    assert(header&&footer);
    console.log('TEAM_ACTIONS_GEOMETRY',JSON.stringify({width,buttons,header,footer}));
-   pass('Visible 44px hit targets and single same row at '+width,
-    buttons.length===2&&buttons.every(b=>b.height>=44&&b.x>=0&&b.right<=width+1)&&Math.abs(buttons[0].y-buttons[1].y)<=1
+   pass('Visible 44px Excel hit target and separate close at '+width,
+    buttons.length===1&&buttons.every(b=>b.height>=44&&b.x>=0&&b.right<=width+1)
     &&header.width>=44&&header.height>=44&&header.y>=0&&header.y+44<footer.y,true);
-   if(width<1000)pass('Mobile equal width at '+width,Math.abs(buttons[0].width-buttons[1].width)<=1,true);
+   if(width<640)pass('Mobile single action fills footer at '+width,await actions.evaluate(el=>{const b=el.querySelector('button').getBoundingClientRect(),s=getComputedStyle(el);return Math.abs(b.width-(el.clientWidth-parseFloat(s.paddingLeft)-parseFloat(s.paddingRight)))<=1}),true);
    // Set the scroll fixture height before measuring: the whole modal is
    // centered, so resizing its body moves the header, scrolling does not.
    const originalMaxHeight=await body.evaluate(el=>{
@@ -219,126 +252,122 @@ try{
  }
 
  if(testProjectRates){
-  await page.locator('[data-hnl-open-project-team-rates="team"]').click();
-  const rateSheet=page.locator('[data-hnl-settings-sheet="project-team-rates"]');
-  const grid=rateSheet.locator('[data-hnl-project-team-rate-table]');
-  await grid.waitFor({timeout:30000});
-  pass('Shared rates table groups item once',await grid.locator('tbody tr').count(),1);
-  pass('No price input until the pencil is pressed',await rateSheet.getByLabel('Đơn giá (VNĐ)').count(),0);
-  pass('Rate actions use the common pencil icon',await rateSheet.locator('[data-hnl-rate-edit-action] svg').first().count(),1);
-  await rateSheet.getByRole('button',{name:/Nhập giá Trần QA \/ Lắp khung/}).click();
-  pass('Unsaved rate does not offer stop',await rateSheet.getByRole('button',{name:'Ngừng áp giá',exact:true}).count(),0);
-  pass('Rate edit confirms and cancels via icons',[await rateSheet.locator('[data-hnl-rate-edit-commit] svg').count(),await rateSheet.locator('[data-hnl-rate-edit-cancel] svg').count()],[1,1]);
-  const priceInput=rateSheet.getByRole('textbox',{name:'Đơn giá (VNĐ)'});
-  pass('Desktop amount is 12px type and 32px high',await priceInput.evaluate(el=>[getComputedStyle(el).fontSize,el.offsetHeight]),['12px',32]);
-  const rateLabelGap=()=>priceInput.evaluate(el=>Math.round(el.getBoundingClientRect().top-el.previousElementSibling.getBoundingClientRect().bottom));
-  pass('Desktop unit price label has a 4px gap',await rateLabelGap(),4);
-  const priceIcons=rateSheet.locator(':is([data-hnl-rate-edit-commit], [data-hnl-rate-edit-cancel]) svg');
-  const exactIconSize=()=>priceIcons.evaluateAll(all=>all.map(el=>[Math.round(el.getBoundingClientRect().width),Math.round(el.getBoundingClientRect().height)]));
-  pass('Both editor glyphs are 14px, not oversized',await exactIconSize(),[[14,14],[14,14]]);
-  pass('Rate actions use Khu / Khối green and gray tiles',await rateSheet.locator('[data-hnl-inline-edit-action]').evaluateAll(els=>els.map(el=>{const s=getComputedStyle(el,'::before');return [s.width,s.backgroundColor]})),[['26px','rgb(5, 150, 105)'],['26px','rgb(226, 232, 240)']]);
-  const html=page.locator('html');
-  const oldIconSize=await html.getAttribute('data-hnl-icon-size');
-  try {
-    await html.evaluate(el=>el.setAttribute('data-hnl-icon-size','large'));
-    pass('Large icon mode does not enlarge the two rate glyphs',await exactIconSize(),[[14,14],[14,14]]);
-  } finally {
-    await html.evaluate((el,v)=>v===null?el.removeAttribute('data-hnl-icon-size'):el.setAttribute('data-hnl-icon-size',v),oldIconSize);
-  }
-  pass('No price application date or future schedule controls',await rateSheet.locator('input[type=date],input[type=checkbox]').count(),0);
-  await priceInput.fill('=25.000*4');
-  await rateSheet.getByRole('button',{name:'Lưu đơn giá'}).click();
-  await grid.getByText('100.000',{exact:false}).waitFor({timeout:30000});
+  const modalClose=page.locator('[data-hnl-team-statistics-close]');
+  await modalClose.click();
+  await modalClose.waitFor({state:'hidden'});
+  await navigateVolume();
+  let rateSheet=await openCatalog();
+  const currentRow=()=>rateSheet.locator('[data-hnl-current-child="catalog"]').filter({has:rateSheet.getByRole('button',{name:'Sửa Lắp khung',exact:true})});
+  const priceInput=()=>rateSheet.locator('[data-hnl-child-edit-price] input');
+  const waitPrice=async(display)=>currentRow().locator('[role=cell]').nth(3).filter({hasText:display+' đ'}).waitFor({timeout:60000});
+  const editRate=async()=>{
+   const pencil=currentRow().getByRole('button',{name:'Sửa Lắp khung',exact:true});
+   await pencil.click({timeout:60000});
+   await priceInput().waitFor();
+  };
   const readRates=async()=>{
-    const r=await fetch(root+'/projects/'+pid+'/team_payment_rates',{headers});
+    const r=await fetch(root+'/projects/'+pid+'/work_child_catalog_rates',{headers});
     assert(r.ok);return (await r.json()).documents??[];
   };
+  const rawRoomStages=async()=>Promise.all(['QA-R101','QA-R102','QA-R103'].map(async id=>{
+   const r=await fetch(root+'/'+docPath('rooms',id),{headers});assert(r.ok);
+   const d=await r.json();return d.fields.subItems;
+  }));
+  const roomStagesBefore=await rawRoomStages();
+  pass('Single shared child catalog row',await rateSheet.locator('[data-hnl-current-child]').count(),1);
+  const row=currentRow();
+  await row.getByText('70',{exact:true}).waitFor();
+  pass('Catalog summary shows original 70 m² assigned and 8 completed',await row.locator('[data-hnl-child-progress-summary]').evaluate(el=>[el.querySelector('span b')?.textContent,el.querySelector('button')?.textContent]),['70','8']);
+  pass('No editable price before pressing the common pencil',await priceInput().count(),0);
+  pass('Single common pencil glyph',await row.locator('[data-hnl-child-catalog-edit] svg').count(),1);
+  await editRate();
+  pass('One pencil opens approved name, unit, weight and price controls',[
+    await rateSheet.getByLabel('Tên',{exact:true}).count(),await rateSheet.getByLabel('ĐVT',{exact:true}).count(),
+    await rateSheet.getByLabel('Tỷ trọng Lắp khung',{exact:true}).count(),await priceInput().count()],[1,1,1,1]);
+  pass('No price schedule or duplicate legacy edit controls',await rateSheet.locator('form input[type=date], form input[type=checkbox], [data-hnl-open-project-team-rates]').count(),0);
+  await priceInput().fill('=25.000*4');
+  await rateSheet.getByRole('button',{name:'Lưu',exact:true}).click();
+  await waitPrice('100.000');
   const first=await readRates();
-  pass('Only one current record created',first.length,1);
-  await rateSheet.getByRole('button',{name:/Nhập giá Trần QA \/ Lắp khung/}).click();
+  pass('Real catalog save creates exactly one stable rate with raw expression',
+    [first.length,first[0].name.split('/').at(-1),decode(first[0].fields.amount),decode(first[0].fields.expression)],
+    [1,catalogId,100000,'=25.000*4']);
+  await editRate();
+  await priceInput().focus();
+  pass('Raw source formula reopens unchanged',await priceInput().inputValue(),'=25.000*4');
   await page.evaluate(()=>{localStorage.setItem('app_number_format_preset','comma_dot');window.dispatchEvent(new Event('app_settings_changed'));});
-  await priceInput.fill('125,000');
-  await rateSheet.getByRole('button',{name:'Lưu đơn giá'}).click();
-  await grid.getByText('125,000',{exact:false}).waitFor({timeout:30000});
-  pass('Grouped unit price follows the current comma-dot preset',await grid.getByText('125,000',{exact:false}).count(),1);
+  await priceInput().fill('125,000');
+  await rateSheet.getByRole('button',{name:'Lưu',exact:true}).click();
+  await waitPrice('125,000');
   await page.evaluate(()=>{localStorage.setItem('app_number_format_preset','dot_comma');window.dispatchEvent(new Event('app_settings_changed'));});
-  await grid.getByText('125.000',{exact:false}).waitFor({timeout:30000});
+  // The formatter is globally reactive in mounted screens, but a deliberate
+  // reload/reopen also guards against reading the stale formatted text.
+  await closeCatalog(rateSheet);
+  rateSheet=await openCatalog();
+  await waitPrice('125.000');
   const second=await readRates();
-
-  pass('Overwrite same stable ID, no new history document',[second.length,second[0].name,decode(second[0].fields.revision)],[1,first[0].name,2]);
-  const quickGrid=page.locator('[data-hnl-pc-v32-window="quick-grid"]');
+  pass('Same catalog ID, one current record, incremented revision',
+    [second.length,second[0].name,decode(second[0].fields.revision)],[1,first[0].name,2]);
   const setProjectPrice=async(value,display)=>{
-   pass('Unit price sheet no longer has separate quick edit button',await rateSheet.getByRole('button',{name:'Bảng chỉnh nhanh',exact:true}).count(),0);
-   await rateSheet.getByRole('button',{name:'Đóng Đơn giá thi công'}).click();
-   await page.locator('[data-hnl-team-statistics-close]').click();
-   await page.locator('[data-hnl-crew-directory-data] [data-hnl-action-menu-trigger]').click();
+   pass('No duplicate Quick Edit launcher inside catalog dialog',await rateSheet.getByRole('button',{name:'Bảng chỉnh nhanh',exact:true}).count(),0);
+   await closeCatalog(rateSheet);
+   await page.getByRole('button',{name:'Quản lý dữ liệu',exact:true}).first().click();
    await page.getByRole('menuitem',{name:'Bảng chỉnh nhanh',exact:true}).click();
-   await quickGrid.getByRole('button',{name:'Đơn giá thi công',exact:true}).click();
-   pass('Price quick edit is project-wide without team or period selectors',await quickGrid.locator('[data-hnl-payment-quick-scope]').count(),0);
-   const row=quickGrid.locator('tbody tr').filter({has:page.locator('input[value="Lắp khung"]')}).first();
-   const cell=row.locator('[data-column-key="price"]');
+   const quickGrid=page.locator('[data-hnl-pc-v32-window="quick-grid"]');
+   await quickGrid.getByRole('button',{name:'Hạng mục con',exact:true}).click();
+   await page.locator('[data-hnl-child-rate-quick-grid]').waitFor();
+   pass('Central child rate grid is project-wide without team or period selectors',await quickGrid.locator('[data-hnl-payment-quick-scope]').count(),0);
+   const quickRow=quickGrid.locator('tbody tr').filter({has:page.locator('input[value="Lắp khung"]')});
+   const cell=quickRow.locator('[data-column-key="price"]');
    await cell.dblclick();
    await cell.locator('input').fill(value);
    await cell.locator('input').press('Tab');
-   await quickGrid.getByRole('button',{name:/Lưu giá chung/}).click();
-   await quickGrid.locator('[data-column-key="price"] input').first().waitFor({state:'visible',timeout:30000});
-   await page.waitForFunction(expected=>Array.from(document.querySelectorAll('[data-hnl-pc-v32-window="quick-grid"] [data-column-key="price"] input')).some(el=>el.value.replace(/\D/g,'')===expected),display.replace(/\D/g,''));
+   await quickGrid.getByRole('button',{name:/^Lưu thay đổi/}).click();
+   await quickGrid.getByRole('button',{name:/Lưu thay đổi.*0/}).waitFor({timeout:60000});
+   await page.waitForFunction(expected=>Array.from(document.querySelectorAll('[data-hnl-child-rate-quick-grid] [data-column-key="price"] input')).some(el=>el.value.replace(/\D/g,'')===expected),display.replace(/\D/g,''));
    await quickGrid.getByRole('button',{name:'Đóng',exact:true}).click();
    await quickGrid.waitFor({state:'hidden'});
-   await page.locator('[data-hnl-team-statistics-action] button').first().click();
-   await page.locator('[data-hnl-open-project-team-rates="team"]').click();
-   await grid.getByText(display,{exact:false}).waitFor({timeout:30000});
+   rateSheet=await openCatalog();
+   await waitPrice(display);
   };
   await setProjectPrice('=125.000+100','125.100');
   const quickRates=await readRates();
-  pass('Quick project rate updates the same stable record',[quickRates.length,quickRates[0].name,decode(quickRates[0].fields.amount)],[1,first[0].name,125100]);
-  await setProjectPrice('125000','125.000');
-  await rateSheet.getByRole('button',{name:/Nhập giá Trần QA \/ Lắp khung/}).click();
-  const form=rateSheet.locator('form').filter({has:page.getByRole('textbox',{name:'Đơn giá (VNĐ)',exact:true})});
-  const formControls=[
-   priceInput,
-   form.getByRole('button',{name:'Lưu đơn giá',exact:true}),
-   form.getByRole('button',{name:'Hủy',exact:true}),
-   form.getByRole('button',{name:'Ngừng áp giá',exact:true}),
-  ];
-  const formGeometry=async()=>{
-   await formControls[3].click({trial:true});
-   const boxes=await Promise.all(formControls.map(control=>control.boundingBox()));
-   const outer=await form.boundingBox();
-   assert(outer&&boxes.every(Boolean),'the field and three actions are visible');
-   pass('Rate controls stay inside form at '+page.viewportSize().width,
-     boxes.every(box=>box.x>=outer.x-1&&box.x+box.width<=outer.x+outer.width+1),true);
-   return boxes;
-  };
-  for(const width of [1440,800]){
-   await page.setViewportSize({width,height:900});
-   const boxes=await formGeometry();
-   pass('PC price field and three actions on one line at '+width,
-     boxes.every((box,i)=>Math.abs(box.y-boxes[0].y)<=1&&(!i||box.x>=boxes[i-1].x+boxes[i-1].width-1)),true);
-   await page.screenshot({path:dir+'/project-rate-desktop-'+width+'.png'});
-  }
-  for(const width of [393,320]){
-   await page.setViewportSize({width,height:852});
-   const boxes=await formGeometry();
-   pass('Phone rate input, Save and Cancel share a row; Stop stays separate at '+width,
-     boxes.slice(1,3).every((box,i)=>Math.abs(box.y+box.height-boxes[0].y-boxes[0].height)<=1&&box.height>=44&&box.x>=boxes[i].x+boxes[i].width-1)
-       && boxes[3].y>=boxes[0].y+boxes[0].height-1,true);
-  }
-  await page.setViewportSize({width:393,height:852});
-  pass('Phone glyphs are compact while hit targets stay accessible',await exactIconSize(),[[14,14],[14,14]]);
-  pass('Phone unit price label has a 4px gap',await rateLabelGap(),4);
-  pass('Phone unit-price input matches the 13px settings typography',await priceInput.evaluate(el=>getComputedStyle(el).fontSize),'13px');
-  for (const label of ['Tìm hạng mục hoặc đơn vị']){
-   pass('Phone '+label+' stays consistent at 13px',await rateSheet.getByLabel(label).evaluate(el=>getComputedStyle(el).fontSize),'13px');
-  }
-  const overflow = await rateSheet.evaluate(el=>el.scrollWidth>el.clientWidth+1);
-  pass('Phone rate sheet does not overflow horizontally',overflow,false);
-  await page.screenshot({path:dir+'/project-rate-phone.png'});
+  pass('Quick edit writes formula to the same catalog record',
+    [quickRates.length,quickRates[0].name,decode(quickRates[0].fields.amount),decode(quickRates[0].fields.expression)],
+    [1,first[0].name,125100,'=125.000+100']);
+  await editRate();
+  await priceInput().focus();
+  pass('Catalog pencil reopens formula written through Quick Edit',await priceInput().inputValue(),'=125.000+100');
   await rateSheet.getByRole('button',{name:'Hủy',exact:true}).click();
+  await setProjectPrice('125000','125.000');
+  for(const width of [1440,393,320]){
+   await page.setViewportSize({width,height:width>=1000?900:852});
+   await editRate();
+   const form=rateSheet.locator('form');
+   const controls=[form.locator('[data-hnl-child-edit-name] input'),form.getByLabel('ĐVT',{exact:true}),
+     form.getByLabel('Tỷ trọng Lắp khung',{exact:true}),priceInput(),
+     form.getByRole('button',{name:'Hủy',exact:true}),form.getByRole('button',{name:'Lưu',exact:true})];
+   await controls[0].click({trial:true});
+   const boxes=await Promise.all(controls.map(c=>c.boundingBox()));
+   const sheetBox=await rateSheet.boundingBox();assert(sheetBox&&boxes.every(Boolean));
+   pass('Approved fields/actions stay horizontally inside catalog at '+width,
+     boxes.every(b=>b.x>=Math.max(0,sheetBox.x-1)&&b.x+b.width<=Math.min(width+1,sheetBox.x+sheetBox.width+1)),true);
+   const typography=await form.locator('[data-hnl-child-catalog-fields] input').evaluateAll(nodes=>nodes.map(el=>[parseFloat(getComputedStyle(el).fontSize),el.offsetHeight]));
+   pass('Shared compact field typography and matching heights at '+width,
+     typography.length===4&&typography.every(([f,h])=>f>=12&&f<=14&&h===typography[0][1]),true);
+   pass('Save and Cancel align, fit and have visible hit targets at '+width,
+     Math.abs(boxes[4].y-boxes[5].y)<=1&&boxes[4].x+boxes[4].width<=boxes[5].x+1&&boxes[4].height>=32&&boxes[5].height>=32,true);
+   pass('Catalog is contained without page overflow at '+width,await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+   await page.screenshot({path:dir+'/catalog-rate-editor-'+width+'.png'});
+   await priceInput().fill('999999');
+   await form.getByRole('button',{name:'Hủy',exact:true}).click();
+   await waitPrice('125.000');
+   pass('Cancel did not change saved rate at '+width,decode((await readRates())[0].fields.amount),125000);
+  }
   await page.setViewportSize({width:1440,height:900});
-  await rateSheet.getByRole('button',{name:'Đóng Đơn giá thi công'}).click();
-  await rateSheet.waitFor({state:'hidden'});
-  await page.locator('[data-hnl-team-statistics-excel]').waitFor({timeout:30000});
+  pass('Price saves and cancellation preserve original room stages/quantity exactly',await rawRoomStages(),roomStagesBefore);
+  await closeCatalog(rateSheet);
+  await openTeam();
  }
 
  if(testWebPayment){
@@ -649,24 +678,27 @@ try{
   await configTab.click({timeout:30000});
   await page.locator('[data-hnl-settings-surface]').waitFor();
   pass('Settings has no duplicate price editor shortcut',await page.locator('[data-hnl-open-project-team-rates="settings"]').count(),0);
-  // Close the previous client so its pending reconciliation cannot write its old
-  // snapshot back. Simulate a newer, revisioned cloud rename and use a clean
-  // client rather than trusting the old client's persisted cache.
+  // Rename through the actual catalog pencil, not by mutating room records:
+  // this preserves stage IDs, raw quantities, draft billing keys and price IDs.
+  await navigateVolume();
+  let renamedSheet=await openCatalog();
+  const readStageFields=async()=>{
+   const r=await fetch(root+'/'+docPath('rooms','QA-R101'),{headers});assert(r.ok);
+   return (await r.json()).fields.subItems.arrayValue.values[0].mapValue.fields;
+  };
+  const beforeRename=await readStageFields();
+  await renamedSheet.getByRole('button',{name:'Sửa Lắp khung',exact:true}).click();
+  await renamedSheet.getByLabel('Tên',{exact:true}).fill('Lắp khung trần mới');
+  await renamedSheet.getByRole('button',{name:'Lưu',exact:true}).click();
+  await renamedSheet.getByRole('button',{name:'Sửa Lắp khung trần mới',exact:true}).waitFor({timeout:60000});
+  const renamedRate=await get(docPath('work_child_catalog_rates',catalogId));
+  pass('Display rename keeps same catalog rate amount',renamedRate.amount,125000);
+  const renamedMeta=await get(docPath('work_child_catalog',catalogId));
+  pass('Catalog rename preserves historical origin name and identity',[renamedMeta.name,renamedMeta.originName],['Lắp khung trần mới','Lắp khung']);
+  pass('Catalog rename is presentation only, retaining original stage data',
+    await readStageFields(),beforeRename);
+  await closeCatalog(renamedSheet);
   await context.close();
-  // Only synthetic emulator room documents: preserve each child ID and change its name.
-  for(const id of ['QA-R101','QA-R102','QA-R103']){
-    const url=root+'/'+docPath('rooms',id);
-    const existing=await fetch(url,{headers}).then(r=>r.json());
-    const sub=existing.fields.subItems.arrayValue.values[0].mapValue.fields;
-    pass('Rename fixture child ID '+id,sub.id.stringValue,'SUB-'+id);
-    sub.name={stringValue:'Lắp khung trần mới'};
-    const revision=Number(existing.fields.revision?.integerValue??0)+1;
-    const updatedAt=Math.max(Date.now(),Number(existing.fields.updatedAt?.integerValue??0)+1);
-    const patch=await fetch(url+'?updateMask.fieldPaths=subItems&updateMask.fieldPaths=revision&updateMask.fieldPaths=updatedAt',{method:'PATCH',headers,body:JSON.stringify({fields:{subItems:existing.fields.subItems,revision:encode(revision),updatedAt:encode(updatedAt)}})});
-    assert(patch.ok,'Emulator rename patch '+id);
-    const fresh=await fetch(url,{headers}).then(r=>r.json());
-    pass('Server readback new child name '+id,fresh.fields.subItems.arrayValue.values[0].mapValue.fields.name.stringValue,'Lắp khung trần mới');
-  }
   const clean=await browser.newContext({viewport:{width:1440,height:900}});
   await clean.addInitScript(()=>localStorage.setItem('app_number_format_preset','dot_comma'));
   await clean.route('**/*',r=>{try{const h=new URL(r.request().url()).hostname;return ['localhost','127.0.0.1'].includes(h)?r.continue():r.abort()}catch{return r.abort()}});
@@ -677,26 +709,16 @@ try{
   pass('Fresh client same isolated project admin',reauth,uid);
   await page.evaluate(id=>{sessionStorage.setItem('active_project_id',id);localStorage.setItem('active_project_id',id)},pid);
   await page.reload();
-  await page.locator('[data-hnl-nav-tab="crew"]:visible').click({timeout:90000});
-  await page.locator('#crew-subtab-navigation button').nth(1).click({timeout:90000});
-  await page.locator('[data-hnl-team-statistics-action] button').first().click({timeout:60000});
-  await page.locator('[data-hnl-open-project-team-rates="team"]').click({timeout:30000});
-  const renamed=page.locator('[data-hnl-settings-sheet="project-team-rates"] [data-hnl-project-team-rate-table] tbody tr').filter({hasText:'Lắp khung trần mới'});
-  await renamed.getByText('125.000',{exact:false}).waitFor({timeout:60000});
-  pass('Renamed child price remains visible in actual rate sheet',await renamed.count(),1);
-  const rateSearch=page.getByRole('searchbox',{name:'Tìm hạng mục hoặc đơn vị'});
-  await rateSearch.fill('moi TRAN');
-  await renamed.waitFor({timeout:30000});
-  pass('Shared search matches an unaccented out-of-order query',await renamed.count(),1);
-  await rateSearch.fill('khong-co-hang-muc-123');
-  await renamed.waitFor({state:'hidden',timeout:30000});
-  await rateSearch.fill('');
-  await renamed.waitFor({timeout:30000});
+  await navigateVolume();
+  renamedSheet=await openCatalog();
+  const renamed=renamedSheet.locator('[data-hnl-current-child="catalog"]').filter({has:renamedSheet.getByRole('button',{name:'Sửa Lắp khung trần mới',exact:true})});
+  await renamed.locator('[role=cell]').nth(3).filter({hasText:'125.000 đ'}).waitFor({timeout:60000});
+  pass('Fresh client sees one renamed catalog row and same price',await renamed.count(),1);
   await page.screenshot({path:dir+'/project-rate-renamed.png'});
+  await closeCatalog(renamedSheet);
   if(testRateBackup){
-    const rateSheet=page.locator('[data-hnl-settings-sheet="project-team-rates"]');
-    pass('Rate editor has no JSON controls',await rateSheet.locator('[data-hnl-rate-backup-panel]').count(),0);
-    await rateSheet.getByRole('button',{name:'Đóng Đơn giá thi công'}).click();
+    // Central catalog rates now belong to the project catalog JSON section.
+    await page.locator('[data-hnl-nav-tab="config"]:visible').click({timeout:30000});
     await page.getByText('Trung tâm đồng bộ & sao lưu',{exact:true}).click({timeout:30000});
     await page.getByRole('button',{name:/Xuất bản sao JSON/}).click({timeout:30000});
     const scope=page.locator('[data-hnl-viewport-overlay="json-export-scope"]');
@@ -706,42 +728,55 @@ try{
     const actualDownload=await downloadPromise;
     const jsonPath=dir+'/team-rate-backup.json';await actualDownload.saveAs(jsonPath);
     const data=JSON.parse(fs.readFileSync(jsonPath,'utf8'));
-    const records=data.teamPaymentRateBackup.projects.find(p=>p.projectId===pid).records;
-    pass('Actual main project JSON exports exactly one stable price',[data.teamPaymentRateBackup.schemaVersion,records.length,records[0].amount,records[0].stageRefs.length],[1,1,125000,3]);
-    const ratePath=docPath('team_payment_rates',records[0].id);
+    const section=data.projectChildCatalogBackup;
+    const record=section.projects.find(p=>p.projectId===pid);
+    pass('Actual project JSON preserves catalog metadata and stable priced child',
+      [section.schemaVersion,record.items.length,record.rates.length,record.rates[0].childId,record.rates[0].amount],
+      [1,1,1,catalogId,125000]);
+    const ratePath=docPath('work_child_catalog_rates',catalogId);
     const before=await get(ratePath);
-    await page.reload();
-    await page.locator('[data-hnl-nav-surface="desktop"] [data-hnl-nav-tab="config"]').click({timeout:90000});
-    await page.getByText('Trung tâm đồng bộ & sao lưu',{exact:true}).click({timeout:30000});
-    await page.locator('[data-hnl-open-rate-restore-from-project-backup]').click({timeout:30000});
-    const panel=page.locator('[data-hnl-rate-backup-panel]');
-    const file=panel.getByLabel('Tệp sao lưu JSON');
-    const choose=async value=>file.setInputFiles({name:'backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))});
-    await choose(data);
-    await panel.locator('[data-hnl-rate-backup-status="same"]').waitFor({timeout:30000});
-    pass('Equal existing price is never restored',await panel.getByRole('button',{name:'Khôi phục giá thiếu'}).count(),0);
-    const different=structuredClone(data);different.teamPaymentRateBackup.projects[0].records[0].amount=999;
-    await choose(different);
-    await panel.locator('[data-hnl-rate-backup-status="keep"]').waitFor({timeout:30000});
-    pass('Different backup price never overwrites current price',await get(ratePath),before);
+    const choose=async value=>{
+      const input=page.locator('[data-hnl-pc-v35-trigger="json-import"] input');
+      await input.setInputFiles({name:'backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))});
+      await page.getByRole('heading',{name:/Đồng bộ & nhập dự án/}).waitFor({timeout:60000});
+      await page.getByRole('button',{name:'Đối chiếu trước khi nhập',exact:true}).click();
+      const review=page.locator('[data-hnl-child-rate-restore-review]');
+      await review.waitFor({timeout:60000});
+      const row=review.locator('[data-hnl-child-rate-restore-row]').filter({hasText:'Lắp khung trần mới'});
+      await row.waitFor();
+      return row;
+    };
+    const cancel=()=>page.getByRole('button',{name:'Hủy bỏ',exact:true}).click();
+    let reviewRow=await choose(data);
+    pass('Catalog comparison protects an existing price with no write',
+      [(await reviewRow.innerText()).includes('Giữ nguyên'),await get(ratePath)],[true,before]);
+    await cancel();
+    const different=structuredClone(data);
+    different.projectChildCatalogBackup.projects.find(p=>p.projectId===pid).rates[0].amount=999;
+    reviewRow=await choose(different);
+    pass('Differing JSON price is identified and current price protected',
+      [(await reviewRow.innerText()).includes('999 đ'),(await reviewRow.innerText()).includes('125.000 đ'),(await reviewRow.innerText()).includes('Giữ nguyên'),await get(ratePath)],[true,true,true,before]);
     await page.setViewportSize({width:320,height:720});
-    await panel.locator('[data-hnl-rate-backup-status="keep"]').scrollIntoViewIfNeeded();
-    pass('Rate comparison fits 320px',await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+    await reviewRow.scrollIntoViewIfNeeded();
+    pass('Catalog comparison remains within the page at 320px',await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
     await page.screenshot({path:dir+'/rate-backup-compare-phone.png'});
     await page.setViewportSize({width:1440,height:900});
-    // Synthetic isolated emulator only: simulate a lost price document.
-    const deleted=await fetch(root+'/'+ratePath,{method:'DELETE',headers});assert(deleted.ok);
-    await choose(data);
-    await panel.locator('[data-hnl-rate-backup-status="missing"]').waitFor({timeout:30000});
-    pass('Preview creates no document',await get(ratePath),null);
-    await panel.getByRole('button',{name:'Khôi phục giá thiếu'}).click();
-    await panel.locator('[data-hnl-rate-backup-status="same"]').waitFor({timeout:30000});
-    const restored=await get(ratePath);
-    pass('Explicit restore recreates original ID, price, current child name, revision one',
-      [restored.amount,restored.childName,restored.revision],[125000,'Lắp khung trần mới',1]);
-    pass('Second restore is unavailable',await panel.getByRole('button',{name:'Khôi phục giá thiếu'}).count(),0);
-    await page.screenshot({path:dir+'/rate-backup-compare-desktop.png'});
+    await cancel();
+    // Isolated emulator only: simulate a missing catalog price without deleting
+    // its stable child metadata or touching a real project.
+    assert((await fetch(root+'/'+ratePath,{method:'DELETE',headers})).ok);
+    reviewRow=await choose(data);
+    pass('Missing-price review offers addition but writes nothing',
+      [(await reviewRow.innerText()).includes('Bổ sung'),await get(ratePath)],[true,null]);
+    await page.getByRole('button',{name:'Tiến hành đồng bộ & nhập',exact:true}).click();
+    let restored;
+    for(let i=0;i<90;i++){restored=await get(ratePath);if(restored?.amount===125000)break;await wait(1000);}
+    assert(restored?.amount===125000,'Catalog rate restore never reached server');
+    pass('Catalog JSON restores same absent child price, original ID and revision one',
+      [restored.amount,restored.parentId,restored.revision],[125000,'CAT-QA',1]);
+    await page.screenshot({path:dir+'/rate-backup-compare-restored.png'});
   }
+
  }
  assert(ws['G'+pending].f&&ws['I'+pending].f);
  if(process.env.HNL_QA_TEST_SETTINGS_TOUCH==='1'){
@@ -769,26 +804,20 @@ try{
   await swipe(140,275,570);
   pass('Mobile Settings scrolls back up',await page.evaluate(start=>window.scrollY<start-40,down),true);
   pass('Phone Settings has no duplicate rate shortcut',await settings.locator('[data-hnl-open-project-team-rates="settings"]').count(),0);
-  await page.locator('[data-hnl-nav-tab="crew"]:visible').click({timeout:90000});
-  await page.locator('#crew-subtab-navigation button').nth(1).click({timeout:90000});
-  await page.locator('[data-hnl-team-statistics-action] button').first().click({timeout:60000});
-  await page.locator('[data-hnl-open-project-team-rates="team"]').click({timeout:30000});
-  const sheet=page.locator('[data-hnl-settings-sheet="project-team-rates"]');
-  await sheet.locator('[data-hnl-project-team-rate-table]').waitFor({timeout:30000});
+  await navigateVolume();
+  const sheet=await openCatalog();
   await page.setViewportSize({width:393,height:420});
-  await sheet.locator('[data-hnl-rate-edit-action]').first().click();
-  await sheet.getByRole('textbox',{name:'Đơn giá (VNĐ)'}).blur();
-  const scroller=sheet.locator('[data-hnl-settings-sheet-scrollbody="project-team-rates"]');
+  await sheet.locator('[data-hnl-child-catalog-edit]').first().click();
+  await sheet.locator('[data-hnl-child-edit-price] input').blur();
+  const scroller=sheet.locator('[data-hnl-settings-sheet-scrollbody="project-child-catalog"]');
   await scroller.evaluate(el=>{el.scrollTop=0});
   const b=await scroller.boundingBox();
-  assert(b&&b.height>110,'Rate sheet scroll body visible');
+  assert(b&&b.height>110,'Catalog sheet scroll body visible');
   await swipe(Math.round(b.x+b.width-35),Math.round(b.y+b.height-32),Math.round(b.y+38));
-  pass('Opened team rates scroll vertically on touch',await scroller.evaluate(el=>el.scrollTop>10),true);
+  pass('Opened catalog editor scrolls vertically on touch',await scroller.evaluate(el=>el.scrollTop>10),true);
   await sheet.getByRole('button',{name:'Hủy',exact:true}).click();
-  await sheet.getByRole('button',{name:'Đóng Đơn giá thi công'}).click();
-  await sheet.waitFor({state:'hidden'});
+  await closeCatalog(sheet);
   await page.setViewportSize({width:393,height:740});
-  await page.locator('[data-hnl-team-statistics-close]').click();
   await page.locator('[data-hnl-nav-tab="more"]:visible').click({timeout:60000});
   await page.locator('[data-hnl-nav-tab="config"]:visible').click({timeout:60000});
   await settings.waitFor({timeout:60000});

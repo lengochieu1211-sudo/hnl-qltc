@@ -153,6 +153,7 @@ interface CrewTabProps {
   teamAdvanceDrafts?: ReadonlyMap<string,TeamAdvanceDraft>;
   onPaymentHistoryScope?: (scope:{key:string;editing:boolean}|null)=>void;
   onTeamAdvanceDraftChange?: (key:string,draft:TeamAdvanceDraft,expected:TeamAdvanceDraft)=>Promise<boolean>;
+  verifyTeamPaymentForExport?: (key:string)=>Promise<TeamAdvanceDraft>;
   paymentDraftReady?: boolean;
   paymentDraftSaving?: boolean;
   paymentDraftError?: string;
@@ -294,6 +295,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
   teamRateRefreshKey,
   teamAdvanceDrafts,
   onTeamAdvanceDraftChange,
+  verifyTeamPaymentForExport,
   paymentDraftReady=false,paymentDraftSaving=false,paymentDraftError='',
   onPaymentHistoryScope,
   onOpenExportPdf,
@@ -1760,9 +1762,9 @@ export const CrewTab: React.FC<CrewTabProps> = ({
     const affected = (teamName ? matchingTeams : teams).flatMap(t=>allTeamStatsMap[t.id]?.integrityWarnings || []);
     if(affected.length){alert('Chưa thể xuất thống kê: '+affected.join('\n'));return;}
     const draftKey=matchingTeams.length===1 ? paymentDraftKey(matchingTeams[0].id) : '';
-    if(draftKey&&(!paymentDraftReady||paymentDraftSaving)){alert('Chưa đồng bộ xong thanh toán. Vui lòng thử lại sau.');return;}
-    const draft=draftKey ? teamAdvanceDrafts?.get(draftKey) : undefined;
-    const paymentAdvance=draft ? {period:draft.period,amount:draft.amounts[draft.period]} : undefined;
+    if(teamName&&(!roleResolved||(userRole==='ADMIN'&&(!draftKey||!verifyTeamPaymentForExport||!paymentDraftReady||paymentDraftSaving)))){
+      alert('Chưa đồng bộ xong thanh toán. Vui lòng thử lại sau.');return;
+    }
     const { exportTeamStatisticsToExcel } = await import('../utils/excelExport');
     const paymentExportDate = teamName ? teamRateVietnamDate() : undefined;
     let paymentUnitRates: TeamPaymentRateSnapshot | undefined;
@@ -1778,7 +1780,12 @@ export const CrewTab: React.FC<CrewTabProps> = ({
       }
     }
     const currentProjName = projectName || 'Công Trình';
-    try { await exportTeamStatisticsToExcel({
+    try {
+      // Read the live saved payment cells after any rate fetch or confirmation,
+      // immediately before generating the workbook.
+      const draft=draftKey&&verifyTeamPaymentForExport?await verifyTeamPaymentForExport(draftKey):undefined;
+      const paymentAdvance=draft?{period:draft.period,amount:draft.amounts[draft.period]}:undefined;
+      await exportTeamStatisticsToExcel({
       teams,
       roomProgressList: structureScopedRooms || [],
       defects: structureScopedDefects || [],

@@ -1,0 +1,125 @@
+name: HNL QLTC DEV material, JSON restore and payment sync QA
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - .github/workflows/hnl-dev-audit-restore-payment-20261226.yml
+      - src/utils/materialNeedEngine.ts
+      - src/lib/teamPaymentDraftStore.ts
+      - src/lib/useTeamPaymentDraftSync.ts
+      - src/components/ProjectManagerModal.tsx
+  push:
+    branches: [dev]
+    paths:
+      - .github/workflows/hnl-dev-audit-restore-payment-20261226.yml
+      - src/utils/materialNeedEngine.ts
+      - src/lib/teamPaymentDraftStore.ts
+      - src/lib/useTeamPaymentDraftSync.ts
+      - src/components/ProjectManagerModal.tsx
+permissions:
+  contents: read
+jobs:
+  regressions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck && npm run lint
+      - run: |
+          node --import tsx scripts/material-child-selection-golden.ts
+          node --import tsx scripts/material-parent-allocation-golden.ts
+          node --import tsx scripts/material-need-golden.ts
+          node --import tsx scripts/material-need-legacy-team-golden.ts
+          node --import tsx scripts/material-need-scope-hardening-golden.ts
+          node --import tsx scripts/material-need-mixed-unit-golden.ts
+          node --import tsx scripts/project-child-catalog-golden.mjs
+          node --import tsx scripts/project-child-catalog-payment-golden.mjs
+          node --import tsx scripts/warehouse-json-restore-golden.ts
+          node scripts/team-payment-sync-observer-golden.mjs
+          node --experimental-strip-types scripts/team-payment-model-golden.mjs
+          node --import tsx scripts/team-payment-excel-golden.ts
+      - run: npm run build
+  browser-payment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      DEV_AUTO_TEST_ENV: isolated-emulator
+      HNL_QA_RATE_SIZING_DIRECT_FIXTURE: '1'
+      HNL_QA_TEST_CALC_FIXES: '1'
+      HNL_QA_TEST_CALC_FIXES_ONLY: '1'
+      VITE_APP_ENV: DEV
+      VITE_USE_FIREBASE_EMULATORS: 'true'
+      VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+      VITE_FIREBASE_EMULATOR_HOST: 127.0.0.1
+      VITE_RUNTIME_BACKEND: firebase-only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false playwright@1.55.0
+      - run: npx playwright install --with-deps chromium
+      - name: Actual payment edits, offline and reconnect, Excel readback
+        run: npx --yes firebase-tools@14.12.0 emulators:exec --config firebase.rules-ci.json --project demo-hnl-qltc-dev --only auth,firestore "node scripts/team-payment-durable-browser.mjs"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hnl-payment-sync-evidence
+          path: runtime-evidence/payment-persistence/
+          if-no-files-found: warn
+  browser-restore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - name: Install pinned browser and Firestore emulator
+        run: |
+          mkdir -p "$RUNNER_TEMP/catalog-test-deps"
+          for pkg in playwright@1.56.1 playwright-core@1.56.1 @firebase/rules-unit-testing@5.0.0; do
+            id="${pkg%@*}"
+            filename="$(npm pack "$pkg" --silent --pack-destination "$RUNNER_TEMP/catalog-test-deps")"
+            mkdir -p "node_modules/$id"
+            tar -xzf "$RUNNER_TEMP/catalog-test-deps/$filename" -C "node_modules/$id" --strip-components=1
+          done
+          node node_modules/playwright/cli.js install --with-deps chromium --only-shell
+          curl --fail --location --retry 2 --max-time 90 'https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.19.8.jar' --output "$RUNNER_TEMP/firestore-catalog.jar"
+          printf '9b43a6daa590678de9b7df6d68260395  %s\n' "$RUNNER_TEMP/firestore-catalog.jar" | md5sum --check --strict -
+          printf 'FIRESTORE_EMULATOR_JAR=%s\n' "$RUNNER_TEMP/firestore-catalog.jar" >> "$GITHUB_ENV"
+      - name: Catalog restore, legacy price safeguards and missing team preflight actual emulator
+        run: bash scripts/fixtures/child-catalog-qa/run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hnl-catalog-restore-evidence
+          path: .catalog-ui-output/
+          include-hidden-files: true
+          if-no-files-found: warn

@@ -62,7 +62,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
       return;
     }
     cellSaveRef.current=true;
-    try{const ok=await onAdvanceDraftChange(commitPaymentCell(cellEdit.expected,cell,result.value),cellEdit.expected);if(ok)setCellEdit(null);else if(blur){setCellEdit(null);setEntryNotice(true);}}
+    try{const ok=await onAdvanceDraftChange(commitPaymentCell(cellEdit.expected,cell,result.value),cellEdit.expected);if(ok)setCellEdit(null);}
     finally{cellSaveRef.current=false;}
   };
   const advanceAmount=advanceDraft.amounts[activePeriod]??0;
@@ -143,12 +143,12 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
     if(ok)quickBaselineRef.current=next;
     return ok;
   };
-  if(quickEdit)return <QuickEditGridModal open title="Bảng chỉnh nhanh" subtitle={team.name+' · '+activePeriod.split('-').reverse().join('/')+' · Chỉ lưu bản nháp'}
-    rows={loading||!draftReady||!report?[]:quickRows} columns={quickColumns} canEdit={!loading&&draftReady&&Boolean(report)} canAddRows={false} canDeleteRows={false}
+  if(quickEdit)return <QuickEditGridModal open title="Bảng chỉnh nhanh" subtitle={team.name+' · '+activePeriod.split('-').reverse().join('/')+(draftReady?' · Chỉ lưu bản nháp':' · Chưa đồng bộ')}
+    rows={loading||!draftReady||!report?[]:quickRows} columns={quickColumns} canEdit={!loading&&draftReady&&!draftSaving&&Boolean(report)} canAddRows={false} canDeleteRows={false}
     requireCanonicalRows mobileKeyboardFriendly {...quickEdit}
-    emptyText={draftError?'Không đọc được bản thanh toán. Tải lại phần mềm.':loading||!draftReady?'Đang đồng bộ bảng Thanh toán…':'Không có dòng hợp lệ để chỉnh.'}
+    emptyText={draftError||(!draftReady||loading?'Đang đồng bộ bảng Thanh toán…':'Không có dòng hợp lệ để chỉnh.')}
     onSave={saveQuick} saveLabel="Lưu bản nháp"/>;
-  if(!draftReady)return <p role={draftError?'alert':'status'} className="text-[13px] text-slate-600">{draftError?'Không đọc được thanh toán đã lưu. Tải lại phần mềm.':'Đang đồng bộ Thanh toán…'}</p>;
+  if(!draftReady)return <p role={draftError?'alert':'status'} className="text-[13px] text-slate-600">{draftError||'Đang đồng bộ Thanh toán…'}</p>;
   if(!report) return <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[13px] text-rose-800">Có hạng mục thiếu hoặc trùng mã. Kiểm tra dữ liệu trước khi xem hoặc tải bảng Thanh toán.</p>;
   return <section data-hnl-team-payment-preview="true" aria-label="Xem trước bảng Thanh toán" className="min-w-0 space-y-2.5 text-[13px]">
     <div data-hnl-payment-toolbar style={compactCellEditing?{display:'none'}:undefined} className="space-y-2.5 lg:flex lg:flex-nowrap lg:items-center lg:justify-between lg:gap-x-4 lg:gap-y-2 lg:space-y-0 lg:rounded-xl lg:border lg:border-indigo-100 lg:bg-indigo-50 lg:p-3">
