@@ -39,7 +39,11 @@ try{
  await page.locator('[data-hnl-auth-gate="signed-out"]').waitFor({state:'hidden',timeout:60000});
  const who=await page.evaluate(async()=>{const {auth,FIREBASE_EMULATOR_ENABLED,FIREBASE_EMULATOR_PROJECT_ID}=await import('/src/lib/firebaseBase.ts');return {uid:auth.currentUser?.uid,email:auth.currentUser?.email,project:auth.app.options.projectId,emulator:FIREBASE_EMULATOR_ENABLED,envProject:FIREBASE_EMULATOR_PROJECT_ID}});
  assert(who.uid);assert.equal(who.email,'admin@hnl.test');assert.equal(who.project,project);assert.equal(who.envProject,project);assert(who.emulator);
- const uid=who.uid;await seed('projects/'+pid,{id:pid,name:'QA Isolated Team Payment',ownerUid:uid,ownerEmail:who.email,createdAt:Date.now(),updatedAt:Date.now()});
+ const uid=who.uid;await seed('projects/'+pid,{id:pid,name:'QA Isolated Team Payment',ownerUid:uid,ownerEmail:who.email,createdAt:Date.now(),updatedAt:Date.now(),...(process.env.HNL_QA_RATE_SIZING_DIRECT_FIXTURE==='1'?{schemaVersion:3}:{})});
+ // Direct fixtures store business records in subcollections. Mark the root with
+ // the same schema version as the real writer so canonical server-only backup
+ // reconstructs those collections rather than treating the root as legacy data.
+ if(process.env.HNL_QA_RATE_SIZING_DIRECT_FIXTURE==='1')pass('Direct fixture has canonical subcollection schema',(await get('projects/'+pid))?.schemaVersion,3);
 
  const team={id:'TEAM-QA-PAY',name:'Đội QA Thanh Toán',leader:'QA',defaultCount:2};
  const category={id:'CAT-QA',workCategoryId:'CAT-QA',title:'Trần QA',floor:'Tầng QA',floorId:'F-QA',category:'Trần',unit:'m²',planned:70,actual:0,unitPrice:987654,status:'Đang thi công'};
@@ -776,9 +780,11 @@ try{
     await scope.getByRole('button',{name:/Dự án hiện tại/}).click();
     const downloadPromise=page.waitForEvent('download',{timeout:90000});
     await scope.getByRole('button',{name:'Xuất JSON',exact:true}).click();
-    const actualDownload=await downloadPromise;
+    const exportFailure=page.getByRole('alertdialog',{name:'Xuất JSON chưa hoàn tất'}).waitFor({timeout:90000}).then(async()=>{throw Error('Canonical JSON export refused: '+await page.locator('#json-export-progress-detail').innerText());});
+    const actualDownload=await Promise.race([downloadPromise,exportFailure]);
     const jsonPath=dir+'/team-rate-backup.json';await actualDownload.saveAs(jsonPath);
     const data=JSON.parse(fs.readFileSync(jsonPath,'utf8'));
+    pass('Actual canonical backup includes the three real fixture rooms',data.data.roomProgressList.map(r=>r.id).filter(id=>['QA-R101','QA-R102','QA-R103'].includes(id)).sort(),['QA-R101','QA-R102','QA-R103']);
     const section=data.projectChildCatalogBackup;
     const record=section.projects.find(p=>p.projectId===pid);
     pass('Actual project JSON preserves catalog metadata and stable priced child',
