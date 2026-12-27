@@ -246,7 +246,7 @@ export const CatalogTemplatePickerModal: React.FC<CatalogTemplatePickerModalProp
           </div>
         </div>
 
-        <div className="flex flex-col gap-2 border-t border-slate-200 px-4 py-3">
+        <div className={`flex flex-col gap-2 border-t border-slate-200 px-4 py-3 ${allowWorkCatalogCopy&&kind==='workVolumes'?'':'sm:flex-row sm:items-center sm:justify-between'}`}>
           {allowWorkCatalogCopy && kind==='workVolumes' && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-700"><span>Danh mục con, ĐVT, tỷ trọng</span><label className="inline-flex items-center gap-2 font-medium"><input type="checkbox" checked={copyRates} disabled={importing} onChange={e=>setCopyRates(e.target.checked)} /> Lấy đơn giá (chính và con)</label></div>}
           {allowWorkCatalogCopy && kind==='workVolumes' && <p className="text-[10px] text-slate-500">Chỉ lấy danh mục con đã đăng ký từ công trình; không lấy KL, nghiệm thu hoặc thanh toán. Mẫu đã lưu chỉ lấy hạng mục chính.</p>}
           <div className="text-[10px] text-slate-500">Công trình nguồn đọc trực tiếp từ Cloud. “Mẫu đã lưu” được đồng bộ trong hồ sơ Google của bạn và giới hạn 40 mục/mẫu để tránh phình dữ liệu.</div>
