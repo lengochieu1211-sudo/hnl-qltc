@@ -45,7 +45,7 @@ import { assertConsistentMaterialCatalogMass, readCatalogMassFromExcel } from '.
 export { COMMON_CATEGORIES } from '../utils/warehouseMaterialCategory';
 import { MoveOrderControls } from './MoveOrderControls';
 import { EquipmentCatalogPanel } from './EquipmentCatalogPanel';
-import { CatalogTemplatePickerModal } from './CatalogTemplatePickerModal';
+import { CatalogTemplatePickerModal, type BasketItem } from './CatalogTemplatePickerModal';
 import { AddSourceMenu } from './AddSourceMenu';
 import { getProjectChildDisplayUid, observeProjectChildDisplay, readProjectChildCatalogList } from '../lib/projectChildCatalogStore';
 import type { ProjectChildCatalogItem } from '../utils/projectChildCatalog';
@@ -1774,7 +1774,7 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
         currentItems={activeMaterialNorms}
         kind="materialNorms"
         title="Lấy Định mức vật tư từ công trình/mẫu"
-        onImport={async (rows) => {
+        onImport={async (rows: BasketItem[]) => {
           const uid=getCurrentRealFirebaseUser()?.uid,projectId=currentProjectId;
           if (!hasManageAccess || !onImportNorms || !uid || !projectId || !navigator.onLine) throw Error('Chỉ ADMIN được lấy định mức khi Cloud kết nối.');
           const guard=()=>{
@@ -1785,7 +1785,8 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
           // Re-read current source records, not stale basket copies. Existing saved
           // templates lack verified source IDs and cannot widen explicit scope.
           const sources:MaterialCopySource[]=[];
-          for(const sourceId of [...new Set(rows.map(row=>row.sourceProjectId))]){
+          if(rows.some(row=>typeof row.sourceProjectId!=='string'||!row.sourceProjectId.trim()))throw Error('Công trình nguồn không hợp lệ.');
+          for(const sourceId of new Set<string>(rows.map(row=>row.sourceProjectId))){
             const chosen=rows.filter(row=>row.sourceProjectId===sourceId);
             if(sourceId.startsWith('template:')){
               sources.push(...chosen.map(row=>({norm:row.item as MaterialNorm}))); continue;

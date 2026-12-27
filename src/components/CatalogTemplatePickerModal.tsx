@@ -8,7 +8,7 @@ import { fetchCurrentUserProjectsFromCloud, fetchProjectFromCloud, getCloudPaylo
 
 export type CatalogTemplateKind = 'workVolumes' | 'teams' | 'materialNorms' | 'equipment';
 
-interface BasketItem {
+export interface BasketItem {
   key: string;
   sourceProjectId: string;
   sourceProjectName: string;

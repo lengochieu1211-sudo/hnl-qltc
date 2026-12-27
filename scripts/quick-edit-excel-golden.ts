@@ -3,6 +3,8 @@ import { compareMaterialGroupPriority, compareWorkVolumeManualOrder, isAccessory
   reorderVisibleWorkVolumes } from '../src/utils/catalogDisplayOrder';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+// Exercise actual cross-project copy planner in this existing CI gate.
+import './cross-project-catalog-copy-golden';
 
 const quick = fs.readFileSync('src/components/QuickEditGridModal.tsx', 'utf8');
 const excelExport = fs.readFileSync('src/utils/excelExport.ts', 'utf8');
@@ -18,6 +20,7 @@ const projectManager = fs.readFileSync('src/components/ProjectManagerModal.tsx',
 const materialNormModal = fs.readFileSync('src/components/MaterialNormModal.tsx', 'utf8');
 const quickSortBar = fs.readFileSync('src/components/QuickSortBar.tsx', 'utf8');
 const catalogTemplatePicker = fs.readFileSync('src/components/CatalogTemplatePickerModal.tsx', 'utf8');
+const crossProjectCopy = fs.readFileSync('src/utils/crossProjectCatalogCopy.ts', 'utf8');
 const dxf = fs.readFileSync('src/utils/dxfRoomDetection.ts', 'utf8');
 const pdfRoomDetection = fs.readFileSync('src/utils/pdfRoomDetection.ts', 'utf8');
 
@@ -211,11 +214,13 @@ assert.match(floor, /Tạo Căn \/ Phòng từ DXF/, 'DXF import must retain an 
 assert.match(floor, /Không ghi đè Căn \/ Phòng đã tồn tại/, 'DXF import must protect existing room highlights');
 assert.match(floor, /Lấy mặt bằng trực tiếp từ DXF/, 'DXF review must offer CAD-background materialization');
 assert.match(floor, /cadSource:/, 'Saved DXF room highlights must retain immutable CAD geometry for later alignment');
-assert.match(volume, /floorId: undefined[\s\S]{0,120}floorIds: targetFloorIds[\s\S]{0,120}floor: GLOBAL_WORK_SCOPE_LABEL/, 'Cross-project Work Volume copy must drop source floor identity and remain global until the target project scopes it explicitly');
+assert.match(volume, /planWorkVolumeCopies\(rows\.map\(row=>row\.item as WorkVolume\),workVolumes,/, 'Cross-project Work Volume must invoke the tested metadata-whitelist planner');
+assert.match(crossProjectCopy, /floor:'Toàn công trình',floorIds:\[\]/, 'Cross-project Work Volume copy must drop source floor identity and remain global until the target project scopes it explicitly');
 assert.doesNotMatch(volume, /const fallbackFloor = floorPlans\[0\]/, 'Cross-project Work Volume copy must not silently bind the imported catalog to the first target floor');
 assert.doesNotMatch(volume, /floorNamesById/, 'Cross-project Work Volume copy must not depend on non-schema source floor-name metadata');
-assert.match(materialNormModal, /uniqueByCanonicalId\.length !== 1/, 'Material Norm remap must fail closed when a target Work Category title is missing or ambiguous');
-assert.match(materialNormModal, /trùng tên/, 'Material Norm remap must explain ambiguous target Work Category names instead of choosing one silently');
+assert.match(materialNormModal, /planMaterialNormCopies\(sources,sourceCopyScope\.current\.works,targetChildren,/, 'Material Norm cross-project flow must invoke the tested canonical remap planner');
+assert.match(crossProjectCopy, /if\(byId\.size!==1\)fail\(/, 'Material Norm remap must fail closed when a target Work Category title is missing or ambiguous');
+assert.match(crossProjectCopy, /trùng tên\/ĐVT/, 'Material Norm remap must explain ambiguous target Work Category names instead of choosing one silently');
 assert.match(materialNormModal, /inputExpressions/, 'Material Norm editor must retain general/specific arithmetic expressions');
 assert.match(floor, /syncGroupColumns=\{quickEditMode === 'rooms'/, 'Room quick edit must synchronize shared room fields across child rows');
 assert.match(floor, /grid w-full grid-cols-2 gap-2[\s\S]*Khu\/Tầng[\s\S]*triggerLabel="Quản lý dữ liệu"[\s\S]*onQuickEdit/, 'Floor mobile actions must keep Khu/Tầng and Data Management side-by-side while retaining Quick Edit + Excel');
