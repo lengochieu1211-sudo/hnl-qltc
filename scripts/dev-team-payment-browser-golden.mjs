@@ -576,16 +576,22 @@ try{
   // Keyboard confirmation must restore focus to the actual confirmed cell
   // even if the realtime observer briefly remounts the table.
   const confirmedFocus=async expected=>{
-    const handle=await page.waitForFunction(async value=>{
-      const find=()=>document.querySelector('[data-hnl-payment-preview-kind="summaryInput"] [data-hnl-payment-preview-col="G"] button');
-      const same=()=>{const button=find();return Boolean(button&&!button.disabled&&button===document.activeElement&&button.textContent.trim()===value);};
-      if(!same())return false;
-      // Require continuous confirmed focus through three paint frames, rather
-      // than checking a potentially detached element in a second protocol call.
-      for(let i=0;i<3;i++){await new Promise(resolve=>requestAnimationFrame(resolve));if(!same())return false;}
-      return true;
-    },expected,{timeout:60000});
-    try{return await handle.jsonValue();}finally{await handle.dispose();}
+    // Playwright's poll treats an async predicate's Promise as truthy before
+    // it resolves; use a synchronous RAF poll and require stable focus for
+    // 80ms with no focus() calls, resetting the timer on each missing frame.
+    await page.evaluate(()=>{delete window.__hnlQaConfirmedFocus;});
+    const handle=await page.waitForFunction(value=>{
+      const button=document.querySelector('[data-hnl-payment-preview-kind="summaryInput"] [data-hnl-payment-preview-col="G"] button');
+      if(!button||button.disabled||button!==document.activeElement||button.textContent.trim()!==value){
+        delete window.__hnlQaConfirmedFocus;
+        return false;
+      }
+      const prev=window.__hnlQaConfirmedFocus;
+      const now=performance.now();
+      if(!prev||prev.value!==value){window.__hnlQaConfirmedFocus={value,started:now};return false;}
+      return now-prev.started>=80;
+    },expected,{timeout:60000,polling:'raf'});
+    try{return await handle.jsonValue();}finally{await handle.dispose();await page.evaluate(()=>{delete window.__hnlQaConfirmedFocus;});}
   };
   pass('Payment history focus is restored to the confirmed cell',await confirmedFocus('250.000'),true);
   await page.keyboard.press('Control+z');
