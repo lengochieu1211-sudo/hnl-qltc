@@ -1,0 +1,39 @@
+name: HNL A18 weight concurrency audit (emulator only)
+on:
+  push:
+    branches: [audit/a18-weight-race-20261227]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    if: github.ref == 'refs/heads/audit/a18-weight-race-20261227'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GCLOUD_PROJECT: demo-hnl-qltc-a18
+      FIREBASE_PROJECT_ID: demo-hnl-qltc-a18
+      FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
+      FIREBASE_AUTH_EMULATOR_HOST: 127.0.0.1:9099
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - name: Reproduce overlap using two authenticated synthetic Admins
+        run: |
+          set -o pipefail
+          npx --yes firebase-tools@13.35.1 emulators:exec --config firebase.rules-ci.json --only auth,firestore --project demo-hnl-qltc-a18 "node --import tsx scripts/a18-weight-concurrency-emulator.mjs" 2>&1 | tee a18-race-audit.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a18-weight-race-emulator
+          path: a18-race-audit.log
