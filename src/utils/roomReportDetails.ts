@@ -1,4 +1,4 @@
-import type { WorkVolumeTeamFilter } from './workVolumeTeamScope';
+import { matchesWorkVolumeTeamFilter, type WorkVolumeTeamFilter } from './workVolumeTeamScope';
 import type { RoomProgressItem, RoomSubItem, WorkVolume } from '../types';
 import {
   buildOperationalFloorCategoryCatalog,
@@ -104,8 +104,8 @@ export function formatRoomReportQuantity(quantity: Quantity): string {
   if (quantity.value === undefined) return '—';
   return `${formatDecimal(quantity.value)} ${quantity.unit || '(chưa rõ ĐVT)'}`;
 }
-export function formatRoomReportSubSummary(room: RoomProgressItem, workVolumes: WorkVolume[], floorName?: string): string {
-  return buildRoomReportDetails(room, workVolumes, floorName).subs.map(row =>
+export function formatRoomReportSubSummary(room: RoomProgressItem, workVolumes: WorkVolume[], floorName?: string, teamFilter?:WorkVolumeTeamFilter): string {
+  return buildRoomReportDetails(room, workVolumes, floorName).subs.filter(({sub})=>matchesWorkVolumeTeamFilter(teamFilter,sub.teamId,sub.assignedTeam)).map(row =>
     `${row.sub.name || 'Hạng mục'}: ${formatRoomReportQuantity(row)} · ${row.sub.status || row.sub.inspectionStatus || 'Chưa làm'}`).join('; ');
 }
 
@@ -118,11 +118,6 @@ export function getRoomReportCategorySubQuantities(
   details = buildRoomReportDetails(room,catalog,floorName),
 ) {
   const id = canonicalWorkCategoryId(work);
-  const predicate = typeof teamFilter === 'function' ? teamFilter : undefined;
-  const original = typeof teamFilter === 'function' ? undefined : teamFilter;
-  const names = [original?.name, original?.leader].map(normalizeLinkText).filter(Boolean);
   return details.subs.filter(({categoryId,sub}) =>
-    Boolean(id && categoryId === id) && (predicate ? predicate(sub.teamId, sub.assignedTeam) : !original?.id && names.length === 0 ||
-      Boolean(original?.id && sub.teamId === original.id) ||
-      Boolean(clean(sub.assignedTeam) && names.includes(normalizeLinkText(sub.assignedTeam)))));
+    Boolean(id && categoryId === id) && matchesWorkVolumeTeamFilter(teamFilter,sub.teamId,sub.assignedTeam));
 }

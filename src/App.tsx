@@ -6,7 +6,7 @@ import { useTeamPaymentDraftSync } from './lib/useTeamPaymentDraftSync';
 import { assertMaterialCatalogDeletionAllowed, localMaterialOrderRows, sameMaterialDeletionTarget } from './lib/materialCatalogDeletion';
 import { materialDeletionError, materialDeletionWarnings } from './utils/materialCatalogDeletion';
 import { mergeMaterialNormUpserts } from './utils/materialNormImportDelta';
-import { pruneMaterialChildSelection } from './utils/materialChildSelection';
+import { pruneMaterialChildSelection,materialChildSelection } from './utils/materialChildSelection';
 import {useWarehouseOrderSync} from './hooks/useWarehouseOrderSync';
 import { createWarehouseReadCache } from './utils/warehouseReadCache';
 import { getHnlPrimaryThemeColors } from './utils/hnlPrimaryTheme';
@@ -202,6 +202,9 @@ import { normalizeImportedData } from './utils/dataNormalizer';
 import { reconcileBackupSnapshot } from './utils/backupSnapshot';
 import { computeDerivedWorkVolumes,type ProjectProgressWeightContext } from './utils/workVolumeComputation';
 import {observeProjectProgressWeights} from './lib/projectChildProgressWeightStore';
+import {observeProjectChildDisplay,readProjectChildCatalogList} from './lib/projectChildCatalogStore';
+import type {ProjectChildCatalogItem} from './utils/projectChildCatalog';
+import {resolveMaterialAutoIssueOwner} from './utils/materialNeedEngine';
 import { mergeOperationalFloorRoomOrder } from './utils/operationalFloorCategories';
 import { applyHighlightCount, canSaveHighlightCount, type HighlightCountSaveRequest } from './utils/highlightCountPoints';
 import { compareWorkVolumeManualOrder, reorderVisibleWorkVolumes } from './utils/catalogDisplayOrder';
@@ -1649,14 +1652,38 @@ function AuthenticatedApp() {
   const progressWeightUid=getCurrentRealFirebaseUser()?.uid||'';
   const progressWeightScope=isProjectRoleResolved&&projectRoleAllowed&&activeProjectId&&progressWeightUid?JSON.stringify([activeProjectId,progressWeightUid]):'';
   const [parentWeightSnapshot,setParentWeightSnapshot]=useState<{scope:string;data:ProjectProgressWeightContext}>();
-  const [parentWeightUnavailable,setParentWeightUnavailable]=useState(false);
-  const parentProgressWeights=progressWeightScope&&parentWeightSnapshot?.scope===progressWeightScope?parentWeightSnapshot.data:undefined;
+  const [parentWeightObserverUnavailable,setParentWeightUnavailable]=useState(false);
+  // Never expose the previous render's confirmed snapshot after the app has
+  // already switched offline, changed roles, or lost server authority.
+  const parentProgressWeights=isOnline&&projectRoleSource==='cloud'&&!parentWeightObserverUnavailable&&progressWeightScope&&parentWeightSnapshot?.scope===progressWeightScope?parentWeightSnapshot.data:undefined;
+  const parentWeightUnavailable=!!activeProjectId&&!parentProgressWeights;
   useEffect(()=>{
     setParentWeightSnapshot(undefined);setParentWeightUnavailable(false);
     if(!progressWeightScope)return;
     if(!isOnline||projectRoleSource!=='cloud'){setParentWeightUnavailable(true);return;}
     return observeProjectProgressWeights(activeProjectId,progressWeightUid,data=>{setParentWeightSnapshot({scope:progressWeightScope,data});setParentWeightUnavailable(false);},()=>{setParentWeightSnapshot(undefined);setParentWeightUnavailable(true);});
   },[progressWeightScope,activeProjectId,progressWeightUid,projectRoleSource,isOnline]);
+
+  // The material catalog has its own member-confirmed scope: progress
+  // weights may be absent or invalid and must not authorize/block it.
+  const materialCatalogScope=isOnline&&projectRoleSource==='cloud'&&progressWeightScope?progressWeightScope:'';
+  const materialCatalogScopeRef=useRef(materialCatalogScope);materialCatalogScopeRef.current=materialCatalogScope;
+  const materialAutoIssueAccessRef=useRef(false);materialAutoIssueAccessRef.current=!!materialCatalogScope&&canEditWarehouseData(currentUserRole);
+  const [materialCatalogSnapshot,setMaterialCatalogSnapshot]=useState<{scope:string;rows:ProjectChildCatalogItem[]}>();
+  const materialChildCatalog=materialCatalogScope&&materialCatalogSnapshot?.scope===materialCatalogScope?materialCatalogSnapshot.rows:undefined;
+  useEffect(()=>{
+    setMaterialCatalogSnapshot(undefined);
+    if(!materialCatalogScope)return;
+    let active=true;
+    const invalidate=()=>{if(active&&materialCatalogScopeRef.current===materialCatalogScope)setMaterialCatalogSnapshot(undefined);};
+    let unsubscribe:(()=>void)|undefined;
+    try{unsubscribe=observeProjectChildDisplay(activeProjectId,progressWeightUid,(rows,source)=>{
+      if(!active||materialCatalogScopeRef.current!==materialCatalogScope)return;
+      if(source!=='server'){invalidate();return;}
+      setMaterialCatalogSnapshot({scope:materialCatalogScope,rows});
+    },invalidate,invalidate);}catch{invalidate();}
+    return()=>{active=false;unsubscribe?.();};
+  },[materialCatalogScope,activeProjectId,progressWeightUid]);
 
   // Single source of truth for derived work-volume progress. The catalog keeps
   // authoritative IDs/floor scope/planned values; actual/status come from Room stages.
@@ -6758,6 +6785,20 @@ function AuthenticatedApp() {
       throw new Error('P21_TRUSTED_ROOM_AUTO_REQUIRES_SERVER_VALIDATED_ROOM_FLOW');
     }
 
+    if(normalized.sourceType==='room-auto'&&normalized.sourceNormId&&normalized.sourceWorkCategoryId){
+      const norm=present.materialNorms.find(n=>n.id===normalized.sourceNormId);
+      if(norm&&materialChildSelection(norm.workCategoryChildCatalogIdsById,normalized.sourceWorkCategoryId).mode==='subset'){
+        const targetProject=activeProjectIdRef.current,uid=getCurrentRealFirebaseUser()?.uid||'';
+        const scope=materialCatalogScopeRef.current;
+        if(!scope||!uid||!materialAutoIssueAccessRef.current||!navigator.onLine||switchingProjectRef.current)throw Error('Chưa xác nhận danh mục hạng mục con. Không xuất tự động.');
+        const rows=await readProjectChildCatalogList(targetProject,uid);
+        if(materialCatalogScopeRef.current!==scope||!materialAutoIssueAccessRef.current||activeProjectIdRef.current!==targetProject||getCurrentRealFirebaseUser()?.uid!==uid||!navigator.onLine||switchingProjectRef.current)
+          throw Error('Dự án hoặc phiên đã đổi. Không xuất tự động.');
+        const room=present.roomProgressList.find(r=>r.id===normalized.sourceRoomId);
+        const owner=room&&resolveMaterialAutoIssueOwner(room,norm,normalized.sourceWorkCategoryId,present.workVolumes,present.teams,rows);
+        if(!owner||owner!==normalized.sourceTeamId)throw Error('Danh mục hạng mục con hoặc đội nguồn không còn hợp lệ. Không xuất tự động.');
+      }
+    }
     if (FIREBASE_ONLY_RUNTIME) {
       const existing = present.inventory.find((inv) => inv.id === newId);
       if (existing && !areSameUnit(existing.unit, normalized.unit)) {
@@ -8948,6 +8989,7 @@ function AuthenticatedApp() {
               isActive={visibleTab === 'warehouse'}
               quickEditEnabled={allowPcQuickEdit}
               currentProjectId={activeProjectId}
+              materialChildCatalog={materialChildCatalog}
               availableProjects={authorizedChatProjects}
               orderSync={warehouseOrderSync}
               projectName={projectName}
@@ -9161,6 +9203,7 @@ function AuthenticatedApp() {
               style={{ display: visibleTab === 'crew' ? 'contents' : 'none' }}
             >
             <CrewTab
+              materialChildCatalog={materialChildCatalog}
               loadChildReportCatalog={loadChildReportCatalog}
               progressWeights={parentProgressWeights} weightUnavailable={parentWeightUnavailable}
               isActive={visibleTab === 'crew'}

@@ -795,6 +795,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   const normalizedUserRole: UserRole = userRole === 'ADMIN' || userRole === 'EDITOR' ? userRole : 'VIEWER';
   const roomExcelScope=JSON.stringify([currentProjectId,getCurrentRealFirebaseUser()?.uid||'',normalizedUserRole,roleResolved]);
   const roomExcelScopeRef=useRef(roomExcelScope);roomExcelScopeRef.current=roomExcelScope;
+  const roomReportWeightsRef=useRef({progressWeights,weightUnavailable});roomReportWeightsRef.current={progressWeights,weightUnavailable};
   const canManageStructure = roleResolved && canManageFloorPlanStructure(normalizedUserRole);
   const canEditDefects = roleResolved && canEditDefectData(normalizedUserRole);
   const canDeleteDefects = roleResolved && canDeleteBusinessData(normalizedUserRole);
@@ -2690,7 +2691,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         }
         if(roomExcelScopeRef.current!==roomExcelScope||roomExcelScope!==JSON.stringify([currentProjectId,getCurrentRealFirebaseUser()?.uid||'',normalizedUserRole,roleResolved]))
           throw new DOMException('Dự án hoặc quyền truy cập đã đổi','AbortError');
-        appendRoomChildReportExcelSheet(wb,roomsToExport,workVolumes,floorPlans,{projectId:currentProjectId,progressWeights,weightUnavailable,verifiedCatalog,canViewChildRates});
+        appendRoomChildReportExcelSheet(wb,roomsToExport,workVolumes,floorPlans,{projectId:currentProjectId,...roomReportWeightsRef.current,verifiedCatalog,canViewChildRates});
       }catch(error){
         if(error instanceof DOMException&&error.name==='AbortError')return;
         alert('Chưa xuất danh mục hạng mục con: '+(error instanceof Error?error.message:String(error)));

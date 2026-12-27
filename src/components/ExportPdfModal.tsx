@@ -1,4 +1,4 @@
-import {createChildReportProjector,type ChildReportContext} from '../utils/childCatalogReport';
+import {createChildReportProjector,resolveReportProgressWeights,type ChildReportContext} from '../utils/childCatalogReport';
 import type {ChildCatalogBackupProject} from '../utils/projectChildCatalog';
 import {getCurrentRealFirebaseUser} from '../lib/firebase';
 import type {RoomSubItem} from '../types';
@@ -103,6 +103,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
   const hasFinancialAccess = canViewFinancials(effectiveRole);
   const reportScope=JSON.stringify([activeProjectId,getCurrentRealFirebaseUser()?.uid||'',effectiveRole]);
   const reportScopeRef=React.useRef(reportScope);reportScopeRef.current=reportScope;
+  const reportWeightsRef=React.useRef({progressWeights,weightUnavailable});reportWeightsRef.current={progressWeights,weightUnavailable};
   const getChildReportContext=async():Promise<ChildReportContext>=>{
     let verifiedCatalog:ChildCatalogBackupProject|undefined;
     if(hasFinancialAccess&&loadChildReportCatalog&&(includeWorkVolumes||includeFloorPlan)){
@@ -111,7 +112,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
     }
     if(reportScopeRef.current!==reportScope||reportScope!==JSON.stringify([activeProjectId,getCurrentRealFirebaseUser()?.uid||'',effectiveRole]))
       throw new DOMException('Dự án hoặc quyền truy cập đã đổi','AbortError');
-    return{projectId:activeProjectId,progressWeights,weightUnavailable,verifiedCatalog,canViewChildRates:hasFinancialAccess};
+    return{projectId:activeProjectId,...reportWeightsRef.current,verifiedCatalog,canViewChildRates:hasFinancialAccess};
   };
   const stockSummary = calculateStockSummary(inventory, materialNorms);
   const normalizedStructureConfig = useMemo(() => normalizeStructureGroupConfig(structureConfig), [structureConfig]);
@@ -384,14 +385,9 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
     })
   ));
   const allTeamsSelected = selectedTeamIds.includes('all');
-  const teamMatchesScope = (teamId?: string, teamName?: string): boolean => {
-    if (allTeamsSelected) return true;
-    if (teamId && selectedTeamIds.includes(teamId)) return true;
-    const normalizedName = String(teamName || '').trim().toLocaleLowerCase('vi-VN');
-    return availableTeamOptions.some((team) => selectedTeamIds.includes(team.id) && (
-      normalizedName === team.name.trim().toLocaleLowerCase('vi-VN') || normalizedName === String(team.leader || '').trim().toLocaleLowerCase('vi-VN')
-    ));
-  };
+  const workVolumeTeamScope = allTeamsSelected ? undefined : buildWorkVolumeTeamScope(teams, selectedTeamIds, roomProgressList);
+  const teamMatchesScope = (teamId?: string, teamName?: string): boolean =>
+    !workVolumeTeamScope||workVolumeTeamScope(teamId,teamName);
   const roomMatchesTeamScope = (room: RoomProgressItem): boolean => allTeamsSelected || teamMatchesScope(room.teamId, room.assignedTeam) || (room.subItems || []).some((sub) => teamMatchesScope(sub.teamId, sub.assignedTeam));
 
   // Cascading options are strictly upstream -> downstream:
@@ -682,9 +678,9 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
     return dateDesc || teamCmp || floorCmp;
   });
 
-  const workVolumeTeamScope = allTeamsSelected ? undefined : buildWorkVolumeTeamScope(teams, selectedTeamIds, roomProgressList);
+
   const hasScopedLocationFilter = !allStructureGroupsSelected || !isAllSelected || !allRoomsSelected || !allTeamsSelected;
-  const workVolumeReportItems = sortedWorkVolumes
+  const getWorkVolumeReportItems = (weights?:ProjectProgressWeightContext)=>sortedWorkVolumes
     .map((item) => {
       const detail = computeWorkVolumeDetailBreakdown(
         item,
@@ -692,7 +688,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
         filteredRooms,
         scopedFloorPlans,
         workVolumeTeamScope,
-        progressWeights,
+        weights,
       );
       return { item, detail };
     })
@@ -722,7 +718,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
     if(hasFinancialAccess)labels.push(fields.rate!==undefined?'Đơn giá danh mục: '+formatDecimal(fields.rate)+' VNĐ/'+fields.rateUnit:fields.rateNote||'Chưa xác nhận đơn giá');
     return labels.filter(Boolean).map(escapeHtml).join(' · ');
   };
-  const getWorkVolumeDetailHtml = (projectChild:ReturnType<typeof createChildReportProjector>): string => {
+  const getWorkVolumeDetailHtml = (projectChild:ReturnType<typeof createChildReportProjector>,workVolumeReportItems:ReturnType<typeof getWorkVolumeReportItems>): string => {
     if (!includeWorkVolumeDetails) return '';
     const detailed = workVolumeReportItems.filter(({ detail }) => detail.rows.length > 0);
     if (detailed.length === 0) return '';
@@ -796,6 +792,10 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
   // High-fidelity HTML Report Generator
   const getReportHtml = (context:ChildReportContext): string => {
     const h = escapeHtml;
+    // Export may have awaited the Admin server catalog after render. Recompute
+    // every progress total from the same effective snapshot as child rows.
+    const exportWeights=resolveReportProgressWeights(context);
+    const workVolumeReportItems=getWorkVolumeReportItems(exportWeights.progressWeights);
     const projectChild=createChildReportProjector(context);
     const reportChildQuantity=(sub:RoomSubItem,categoryId:string|undefined,value:number|undefined,unit:string)=>{
       const fields=projectChild(sub,categoryId,unit);
@@ -807,7 +807,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
     const targetFloorPlans = scopedFloorPlans
       .filter(fp => {
         if (!skipEmptyFloors) return true;
-        const fpRooms = roomProgressList.filter(r => r.floorId === fp.id);
+        const fpRooms = filteredRooms.filter(r => r.floorId === fp.id);
         const fpDefects = defectsForReport.filter(d => d.floorName === fp.floorName || d.floorId === fp.id);
         return fpRooms.length > 0 || fpDefects.length > 0;
       })
@@ -820,8 +820,8 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
           return bCount - aCount || floorCmp;
         }
         if (floorPlanReportSortMode === 'room-desc') {
-          const aCount = roomProgressList.filter((r) => r.floorId === a.id).length;
-          const bCount = roomProgressList.filter((r) => r.floorId === b.id).length;
+          const aCount = filteredRooms.filter((r) => r.floorId === a.id).length;
+          const bCount = filteredRooms.filter((r) => r.floorId === b.id).length;
           return bCount - aCount || floorCmp;
         }
         return floorCmp;
@@ -968,7 +968,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
 
         ${includeWorkVolumes ? (workVolumeReportItems.length > 0 ? `
           <div class="section-title">📊 KHỐI LƯỢNG THI CÔNG &amp; SẢN LƯỢNG</div>
-          ${weightUnavailable?'<p>Chưa xác nhận tỷ trọng từ máy chủ; dùng cách tính tiến độ hiện tại.</p>':''}
+          ${exportWeights.weightUnavailable?'<p>Chưa xác nhận tỷ trọng từ máy chủ; dùng cách tính tiến độ hiện tại.</p>':''}
           <table>
             <thead>
               <tr>
@@ -1005,7 +1005,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
               `}).join('')}
             </tbody>
           </table>
-          ${getWorkVolumeDetailHtml(projectChild)}
+          ${getWorkVolumeDetailHtml(projectChild,workVolumeReportItems)}
         ` : `
           <div class="section-title">📊 KHỐI LƯỢNG THI CÔNG &amp; SẢN LƯỢNG</div>
           <p style="color: #64748b; font-style: italic; margin-bottom: 16px;">Không có dữ liệu khối lượng thi công.</p>
@@ -1020,7 +1020,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
             <span style="color:#64748b;">Mã hệ thống DF-xxxx chỉ dùng để truy vết kỹ thuật.</span>
           </div>
           ${targetFloorPlans.map(fp => {
-            const fpRooms = roomProgressList.filter(r => r.floorId === fp.id);
+            const fpRooms = filteredRooms.filter(r => r.floorId === fp.id);
             const fpDefects = defectsForReport.filter(d => d.floorName === fp.floorName || d.floorId === fp.id);
             const hasRooms = fpRooms.length > 0;
             const hasDefects = fpDefects.length > 0;
@@ -1145,16 +1145,16 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
                                 const { categoryNames } = details;
                                 const volumeText = roomReportVolumeHtml(details);
                                 const assignedTeams = Array.from(new Set([
-                                  r.assignedTeam,
-                                  ...details.subs.map(({ sub }) => sub.assignedTeam),
-                                ].filter((value): value is string => Boolean(value && value.trim()))));
+                                  r,...details.subs.map(({sub})=>sub),
+                                ].filter(entry=>teamMatchesScope(entry.teamId,entry.assignedTeam)).map(entry=>entry.assignedTeam)
+                                  .filter((value): value is string => Boolean(value && value.trim()))));
                                 return `
                                   <tr data-hnl-report-room-main="true">
                                     <td style="text-align: center; font-weight: 900; color: #2563eb; padding: 4px;">${getRoomMapCode(rIdx)}</td>
                                     <td style="font-weight: bold; padding: 4px; color: #0f172a; word-break: normal; overflow-wrap: break-word;">${h(r.roomName)}</td>
                                     <td style="padding: 4px; word-break: normal; overflow-wrap: break-word;">${categoryNames.length > 0 ? categoryNames.map((name) => h(name)).join('<br/>') : '—'}</td>
-                                    <td style="padding: 4px; word-break: normal; overflow-wrap: break-word;">${volumeText}</td>
-                                    <td style="padding: 4px;"><span class="badge ${r.inspectionStatus === 'Đạt nghiệm thu' ? 'badge-passed' : r.inspectionStatus === 'Chưa đạt (Cần sửa)' ? 'badge-defect' : 'badge-pending'}">${r.inspectionStatus}</span></td>
+                                    <td style="padding: 4px; word-break: normal; overflow-wrap: break-word;">${workVolumeTeamScope?'<small>KL toàn căn:</small><br/>':''}${volumeText}</td>
+                                    <td style="padding: 4px;"><span class="badge ${r.inspectionStatus === 'Đạt nghiệm thu' ? 'badge-passed' : r.inspectionStatus === 'Chưa đạt (Cần sửa)' ? 'badge-defect' : 'badge-pending'}">${r.inspectionStatus}</span>${workVolumeTeamScope?'<br><small>Toàn căn</small>':''}</td>
                                     <td style="padding: 4px; word-break: normal; overflow-wrap: break-word;">${h(assignedTeams.length > 0 ? assignedTeams.join(', ') : '—')}<br/><span style="font-size: 8px; color: #64748b;">${h(r.inspectorName || displayInspector)}</span></td>
                                   </tr>
                                   ${details.subs.filter(({sub})=>!workVolumeTeamScope||workVolumeTeamScope(sub.teamId,sub.assignedTeam)).map(({ sub, category, categoryId, value, unit }) => `
@@ -1164,7 +1164,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
                                       <td>${h(category)}</td>
                                       <td>${reportChildQuantity(sub,categoryId,value,unit)}</td>
                                       <td><span class="badge ${sub.inspectionStatus === 'Đạt nghiệm thu' ? 'badge-passed' : sub.inspectionStatus === 'Chưa đạt (Cần sửa)' ? 'badge-defect' : 'badge-pending'}">${h(sub.inspectionStatus || 'Chưa nghiệm thu')}</span></td>
-                                      <td>${h(sub.assignedTeam || r.assignedTeam || '—')}</td>
+                                      <td>${h(sub.assignedTeam || (!workVolumeTeamScope?r.assignedTeam:'') || '—')}</td>
                                     </tr>
                                   `).join('')}
                                 `;
@@ -1303,10 +1303,10 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
                     <td style="word-break: normal; overflow-wrap: break-word;"><strong>${h(r.roomName)}</strong></td>
                     <td style="word-break: normal; overflow-wrap: break-word;">${h(formatFloorName(fp?.floorName))}</td>
                     <td style="word-break: normal; overflow-wrap: break-word;">${categoryNames.length > 0 ? categoryNames.map((name) => h(name)).join('<br/>') : '—'}</td>
-                    <td style="word-break: normal; overflow-wrap: break-word;">${volumeText}</td>
+                    <td style="word-break: normal; overflow-wrap: break-word;">${workVolumeTeamScope?'<small>KL toàn căn:</small><br/>':''}${volumeText}</td>
                     <td><span class="badge ${roomWorkStatus === 'Đã hoàn thành' ? 'badge-passed' : roomWorkStatus === 'Đang làm' ? 'badge-pending' : ''}">${roomWorkStatus}</span></td>
-                    <td><span class="badge ${r.inspectionStatus === 'Đạt nghiệm thu' ? 'badge-passed' : r.inspectionStatus === 'Chưa đạt (Cần sửa)' ? 'badge-defect' : 'badge-pending'}">${r.inspectionStatus}</span></td>
-                    <td style="word-break: normal; overflow-wrap: break-word;">${h(r.assignedTeam || '—')}<br/><span style="font-size: 8px; color: #64748b;">${h(r.inspectorName || displayInspector)}</span></td>
+                    <td><span class="badge ${r.inspectionStatus === 'Đạt nghiệm thu' ? 'badge-passed' : r.inspectionStatus === 'Chưa đạt (Cần sửa)' ? 'badge-defect' : 'badge-pending'}">${r.inspectionStatus}</span>${workVolumeTeamScope?'<br><small>Toàn căn</small>':''}</td>
+                    <td style="word-break: normal; overflow-wrap: break-word;">${h(teamMatchesScope(r.teamId,r.assignedTeam)?r.assignedTeam||'—':'—')}<br/><span style="font-size: 8px; color: #64748b;">${h(r.inspectorName || displayInspector)}</span></td>
                   </tr>
                 `;
 
@@ -1318,7 +1318,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
                     <td>${reportChildQuantity(sub,categoryId,value,unit)}</td>
                     <td><span class="badge ${sub.status === 'Đã hoàn thành' ? 'badge-passed' : sub.status === 'Đang làm' ? 'badge-pending' : ''}">${sub.status}</span></td>
                     <td><span class="badge ${sub.inspectionStatus === 'Đạt nghiệm thu' ? 'badge-passed' : sub.inspectionStatus === 'Chưa đạt (Cần sửa)' ? 'badge-defect' : 'badge-pending'}">${sub.inspectionStatus || 'Chưa nghiệm thu'}</span></td>
-                    <td style="color: #475569;">${h(sub.assignedTeam || r.assignedTeam || '—')}</td>
+                    <td style="color: #475569;">${h(sub.assignedTeam || (!workVolumeTeamScope?r.assignedTeam:'') || '—')}</td>
                   </tr>
                 `).join('') : '';
 
@@ -1768,7 +1768,7 @@ Báo cáo từ Hệ Thống Quản Lý Thi Công & Nghiệm Thu
       structureConfig: normalizedStructureConfig,
       workVolumeTeamFilter: workVolumeTeamScope,
       workVolumeLocationScoped:hasScopedLocationFilter,
-      progressWeights,weightUnavailable,childReportContext,
+      ...resolveReportProgressWeights(childReportContext),childReportContext,
       includeWorkVolumeDetails,
       crewRecords: filteredCrew,
       canViewFinancials: hasFinancialAccess,
@@ -1877,7 +1877,7 @@ Báo cáo từ Hệ Thống Quản Lý Thi Công & Nghiệm Thu
       structureConfig: normalizedStructureConfig,
         workVolumeTeamFilter: workVolumeTeamScope,
         workVolumeLocationScoped:hasScopedLocationFilter,
-        progressWeights,weightUnavailable,childReportContext,
+        ...resolveReportProgressWeights(childReportContext),childReportContext,
         includeWorkVolumeDetails,
         crewRecords: filteredCrew,
         canViewFinancials: hasFinancialAccess,

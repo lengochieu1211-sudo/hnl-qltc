@@ -11,10 +11,14 @@ const stage=(id:string,childCatalogId:string|undefined,teamId:string,more:Partia
 const room=(subItems:RoomSubItem[],more:Partial<RoomProgressItem>={}):RoomProgressItem=>({id:'R',floorId:'F',floorName:'Tầng',roomName:'Căn thử',workCategoryId:'P',workCategory:'Trần',workVolume:100,volumeUnit:'m²',categoryVolumes:{P:100},categoryVolumeUnits:{P:'m²'},subItems,x:0,y:0,width:100,height:100,frameStatus:'Đang làm',boardStatus:'Đang làm',inspectionStatus:'Chưa nghiệm thu',updatedAt:1,...more});
 const r=room([stage('Khung','CH-K','A'),stage('Tấm','CH-T','B',{status:'Đang làm'})]);
 const norms=[norm('FRAME',['CH-K'],2),norm('BOARD',['CH-T'],.35),norm('COMMON'),norm('MAIN',[])];
+const materialChildCatalog=[
+ {id:'CH-K',parentId:'P',originName:'Khung',name:'Khung',unit:'m²',archived:false,revision:1},
+ {id:'CH-T',parentId:'P',originName:'Tấm',name:'Tấm',unit:'m²',archived:false,revision:1},
+];
 const inventory=[{id:'IN',type:'in',materialId:'FRAME',materialName:'FRAME',unit:'Tấm',quantity:300},{id:'OUT',type:'out',materialId:'FRAME',materialName:'FRAME',unit:'Tấm',quantity:20,sourceRoomId:'R',sourceFloorId:'F',sourceWorkCategoryId:'P',sourceNormId:'FRAME',sourceTeamId:'A',issuePurpose:'project-work'}] as InventoryItem[];
 const before=JSON.stringify({r,norms,inventory});
-const need=(rooms:RoomProgressItem[],scope:string[]=[],only=false,input=norms)=>computeMaterialNeeds({rooms,materialNorms:input,inventory,workVolumes:[work],teams,scope:{teamIds:scope},completedOnly:only});
-const rec=(rooms:RoomProgressItem[],team:TeamInfo,input=norms)=>computeTeamMaterialReconciliation({team,stats:calculateTeamStatistics({teams,roomProgressList:rooms,workVolumes:[work],crewRecords:[],defects:[]})[team.id],rooms,teams,materialNorms:input,inventory,workVolumes:[work]});
+const need=(rooms:RoomProgressItem[],scope:string[]=[],only=false,input=norms)=>computeMaterialNeeds({materialChildCatalog,rooms,materialNorms:input,inventory,workVolumes:[work],teams,scope:{teamIds:scope},completedOnly:only});
+const rec=(rooms:RoomProgressItem[],team:TeamInfo,input=norms)=>computeTeamMaterialReconciliation({materialChildCatalog,team,stats:calculateTeamStatistics({teams,roomProgressList:rooms,workVolumes:[work],crewRecords:[],defects:[]})[team.id],rooms,teams,materialNorms:input,inventory,workVolumes:[work]});
 const by=(result:ReturnType<typeof need>,id:string)=>result.lines.find(line=>line.materialId===id);
 const all=need([r]);
 assert.equal(by(all,'FRAME')?.estimatedQty,200);assert.equal(by(all,'BOARD')?.estimatedQty,35);assert.equal(by(all,'COMMON')?.estimatedQty,100);assert.equal(by(all,'MAIN')?.estimatedQty,100);
@@ -47,18 +51,18 @@ import {smartMergeProjectData} from '../src/utils/dataNormalizer';
 import {validateInventoryOutProvenance} from '../src/utils/linkageIntegrity';
 const reversed=room([stage('K2','CH-K','B'),stage('T2','CH-T','A')],{id:'R2',roomName:'Căn 2'});
 const wrong={...inventory[1],id:'WRONG',sourceRoomId:'R2',quantity:50};
-const scoped=computeMaterialNeeds({rooms:[r,reversed],materialNorms:norms,inventory:[...inventory,wrong],workVolumes:[work],teams,scope:{teamId:'A'}});
+const scoped=computeMaterialNeeds({materialChildCatalog,rooms:[r,reversed],materialNorms:norms,inventory:[...inventory,wrong],workVolumes:[work],teams,scope:{teamId:'A'}});
 assert.equal(by(scoped,'FRAME')?.estimatedQty,200);
 assert.equal(by(scoped,'FRAME')?.alreadyIssued,20);
 assert.equal(by(scoped,'FRAME')?.remainingQty,180);
 assert.equal(by(scoped,'FRAME')?.unallocatedIssued,50);
 assert.equal(by(scoped,'FRAME')?.stockQty,230);
 assert.ok(scoped.warnings.some(w=>w.message.includes('WRONG')));
-const onlyWrong=computeMaterialNeeds({rooms:[reversed],materialNorms:norms,inventory:[wrong],workVolumes:[work],teams,scope:{teamId:'A'}});
+const onlyWrong=computeMaterialNeeds({materialChildCatalog,rooms:[reversed],materialNorms:norms,inventory:[wrong],workVolumes:[work],teams,scope:{teamId:'A'}});
 assert.ok(onlyWrong.warnings.some(w=>w.message.includes('WRONG')));
-assert.equal(resolveMaterialAutoIssueOwner(r,norms[0],'P',[work],teams),'A');
-assert.equal(resolveMaterialAutoIssueOwner(r,norms[1],'P',[work],teams),'B');
-assert.equal(resolveMaterialAutoIssueOwner(r,norms[2],'P',[work],teams),undefined);
+assert.equal(resolveMaterialAutoIssueOwner(r,norms[0],'P',[work],teams,materialChildCatalog),'A');
+assert.equal(resolveMaterialAutoIssueOwner(r,norms[1],'P',[work],teams,materialChildCatalog),'B');
+assert.equal(resolveMaterialAutoIssueOwner(r,norms[2],'P',[work],teams,materialChildCatalog),undefined);
 assert.equal(by(need([r],[],true),'FRAME')?.estimatedQty,200);
 assert.equal(by(need([r],[],true),'BOARD'),undefined);
 const orphan={...norms[0],workCategoryChildCatalogIdsById:{OLD:['CH-K']}};
@@ -85,7 +89,7 @@ const dynamic=norm('DYNAMIC',undefined,2);
 const allocated=room([stage('K','CH-K','A'),stage('T','CH-T','B',{status:'Đang làm'})],{teamId:'A'});
 const childrenB=room([stage('K','CH-K','B'),stage('T','CH-T','B')],{teamId:'A',frameStatus:'Đã hoàn thành',boardStatus:'Đã hoàn thành'});
 for (const candidate of [allocated,childrenB]) {
- assert.equal(resolveMaterialAutoIssueOwner(candidate,main,'P',[work],teams),'A');
+ assert.equal(resolveMaterialAutoIssueOwner(candidate,main,'P',[work],teams,materialChildCatalog),'A');
  assert.equal(by(need([candidate],['A'],false,[main]),main.id)?.estimatedQty,200);
  assert.equal(by(need([candidate],['B'],false,[main]),main.id),undefined);
  assert.equal(by(need([candidate],['A','B'],false,[main]),main.id)?.estimatedQty,200);
@@ -95,33 +99,33 @@ for (const candidate of [allocated,childrenB]) {
  assert.equal(by(need([{...candidate,inspectionStatus:'Đạt nghiệm thu'}],['A'],true,[main]),main.id)?.estimatedQty,200);
  assert.equal(by(need([{...candidate,inspectionStatus:'Đạt nghiệm thu'}],[],true,[main]),main.id)?.estimatedQty,200);
 }
-assert.equal(resolveMaterialAutoIssueOwner(allocated,dynamic,'P',[work],teams),undefined);
-assert.equal(resolveMaterialAutoIssueOwner(childrenB,dynamic,'P',[work],teams),'B');
+assert.equal(resolveMaterialAutoIssueOwner(allocated,dynamic,'P',[work],teams,materialChildCatalog),undefined);
+assert.equal(resolveMaterialAutoIssueOwner(childrenB,dynamic,'P',[work],teams,materialChildCatalog),'B');
 assert.equal(by(need([childrenB],[],true,[dynamic]),dynamic.id)?.estimatedQty,200);
 const noMainOwner={...childrenB,teamId:undefined,assignedTeam:undefined};
-assert.equal(resolveMaterialAutoIssueOwner(noMainOwner,main,'P',[work],teams),undefined);
+assert.equal(resolveMaterialAutoIssueOwner(noMainOwner,main,'P',[work],teams,materialChildCatalog),undefined);
 assert.equal(by(need([noMainOwner],['B'],false,[main]),main.id),undefined);
 assert.ok(need([noMainOwner],['B'],false,[main]).warnings.some(w=>w.normId===main.id&&w.code==='AMBIGUOUS_TEAM'));
 const staleOwner={...childrenB,teamId:'REMOVED',assignedTeam:'A'};
-assert.equal(resolveMaterialAutoIssueOwner(staleOwner,main,'P',[work],teams),undefined);
+assert.equal(resolveMaterialAutoIssueOwner(staleOwner,main,'P',[work],teams,materialChildCatalog),undefined);
 const staleParent={...childrenB,workCategoryId:'REMOVED'};
-assert.equal(resolveMaterialAutoIssueOwner(staleParent,main,'P',[work],teams),undefined);
+assert.equal(resolveMaterialAutoIssueOwner(staleParent,main,'P',[work],teams,materialChildCatalog),undefined);
 assert.equal(by(need([staleParent],[],false,[main]),main.id)?.estimatedQty,200);
 const secondParent={...work,id:'Q',title:'Vách'};
 const multiParent={...childrenB,categoryVolumes:{P:100,Q:50},categoryVolumeUnits:{P:'m²',Q:'m²'}};
 const secondNorm={...main,workCategoryId:'Q',workCategoryIds:['Q'],workCategoryChildCatalogIdsById:{Q:[]}};
-assert.equal(resolveMaterialAutoIssueOwner(multiParent,secondNorm,'Q',[work,secondParent],teams),undefined,'Room primary team does not prove an independent secondary parent owner');
-assert.equal(computeMaterialNeeds({rooms:[multiParent],materialNorms:[secondNorm],inventory:[],workVolumes:[work,secondParent],teams}).lines[0]?.estimatedQty,100);
-assert.equal(resolveMaterialAutoIssueOwner({...multiParent,workCategoryId:undefined,workCategory:undefined},main,'P',[work,secondParent],teams),undefined,'No primary with two categories must not guess');
-assert.equal(resolveMaterialAutoIssueOwner({...childrenB,workCategoryId:undefined,workCategory:undefined},main,'P',[work],teams),'A','One independently stored legacy parent with no primary reference is unambiguous');
+assert.equal(resolveMaterialAutoIssueOwner(multiParent,secondNorm,'Q',[work,secondParent],teams,materialChildCatalog),undefined,'Room primary team does not prove an independent secondary parent owner');
+assert.equal(computeMaterialNeeds({materialChildCatalog,rooms:[multiParent],materialNorms:[secondNorm],inventory:[],workVolumes:[work,secondParent],teams}).lines[0]?.estimatedQty,100);
+assert.equal(resolveMaterialAutoIssueOwner({...multiParent,workCategoryId:undefined,workCategory:undefined},main,'P',[work,secondParent],teams,materialChildCatalog),undefined,'No primary with two categories must not guess');
+assert.equal(resolveMaterialAutoIssueOwner({...childrenB,workCategoryId:undefined,workCategory:undefined},main,'P',[work],teams,materialChildCatalog),'A','One independently stored legacy parent with no primary reference is unambiguous');
 const staleChild={...childrenB,subItems:[stage('K','CH-K','B',{workCategoryId:'REMOVED'}),stage('K','CH-K','B',{workCategoryId:'REMOVED'})]};
-assert.equal(resolveMaterialAutoIssueOwner(staleChild,main,'P',[work],teams),'A','Unselected unresolved or duplicate children cannot block verified primary team');
-assert.equal(resolveMaterialAutoIssueOwner({...childrenB,categoryVolumeUnits:{P:'m'}},main,'P',[work],teams),undefined,'Wrong parent unit cannot allocate');
-assert.equal(resolveMaterialAutoIssueOwner(childrenB,{...main,workCategoryChildCatalogIdsById:{P:[],REMOVED:[]}},'P',[work],teams),undefined);
+assert.equal(resolveMaterialAutoIssueOwner(staleChild,main,'P',[work],teams,materialChildCatalog),'A','Unselected unresolved or duplicate children cannot block verified primary team');
+assert.equal(resolveMaterialAutoIssueOwner({...childrenB,categoryVolumeUnits:{P:'m'}},main,'P',[work],teams,materialChildCatalog),undefined,'Wrong parent unit cannot allocate');
+assert.equal(resolveMaterialAutoIssueOwner(childrenB,{...main,workCategoryChildCatalogIdsById:{P:[],REMOVED:[]}},'P',[work],teams,materialChildCatalog),undefined);
 
 const inMain={...inventory[0],id:'MAIN-IN',materialId:main.id,materialName:main.materialName};
 const outMain={...inventory[1],id:'MAIN-OUT',materialId:main.id,materialName:main.materialName,sourceNormId:main.id,sourceTeamId:'A'};
-const mainNeed=(candidate:RoomProgressItem,txs:InventoryItem[],teamIds?:string[])=>computeMaterialNeeds({rooms:[candidate],materialNorms:[main],inventory:txs,workVolumes:[work],teams,scope:{teamIds}});
+const mainNeed=(candidate:RoomProgressItem,txs:InventoryItem[],teamIds?:string[])=>computeMaterialNeeds({materialChildCatalog,rooms:[candidate],materialNorms:[main],inventory:txs,workVolumes:[work],teams,scope:{teamIds}});
 assert.equal(validateInventoryOutProvenance({tx:outMain,rooms:[childrenB],workVolumes:[work],materialNorms:[main],teams}).state,'resolved','Verified parent owner can issue even if no child is assigned to that team');
 assert.equal(mainNeed(childrenB,[inMain,outMain],['A']).lines[0]?.alreadyIssued,20);
 const historicalB={...outMain,id:'MAIN-OLD-B',sourceTeamId:'B',quantity:30};
@@ -150,10 +154,10 @@ import {materialCategoryValue,materialCategoryLabel} from '../src/utils/material
 import {parseExcelChildAllocation,validateExcelChildAllocation} from '../src/utils/excelImportUtils';
 import {planMissingEquipmentOrder} from '../src/utils/equipmentRestoreOrder';
 const inherited=room([stage('K','CH-K','',{teamId:undefined,assignedTeam:undefined}),stage('T','CH-T','B')],{teamId:'A'});
-assert.equal(resolveMaterialAutoIssueOwner(inherited,norms[0],'P',[work],teams),'A');
+assert.equal(resolveMaterialAutoIssueOwner(inherited,norms[0],'P',[work],teams,materialChildCatalog),'A');
 assert.equal(validateInventoryOutProvenance({tx:inventory[1],rooms:[inherited],workVolumes:[work],materialNorms:norms,teams}).state,'resolved');
 assert.equal(by(need([inherited],['A'],false,[norms[0]]),'FRAME')?.alreadyIssued,20);
-const badRec=computeTeamMaterialReconciliation({team:A,stats:calculateTeamStatistics({teams,roomProgressList:[r,reversed],workVolumes:[work],crewRecords:[],defects:[]})[A.id],rooms:[r,reversed],teams,materialNorms:norms,inventory:[...inventory,wrong],workVolumes:[work]});
+const badRec=computeTeamMaterialReconciliation({materialChildCatalog,team:A,stats:calculateTeamStatistics({teams,roomProgressList:[r,reversed],workVolumes:[work],crewRecords:[],defects:[]})[A.id],rooms:[r,reversed],teams,materialNorms:norms,inventory:[...inventory,wrong],workVolumes:[work]});
 const frameRec=badRec.find(l=>l.materialId==='FRAME')!;
 assert.ok(frameRec.integrityWarning?.includes('WRONG'));
 assert.equal(frameRec.issuedQty,70);
@@ -161,7 +165,7 @@ assert.equal(frameRec.issuedVsConstructedPercent,undefined);
 assert.deepEqual(frameRec.voucherIds,['OUT','WRONG']);
 const transfer={...inventory[1],id:'TRANSFER',issuePurpose:'project-transfer',sourceRoomId:undefined,sourceFloorId:undefined,sourceWorkCategoryId:undefined,sourceNormId:undefined,sourceTeamId:undefined,quantity:50} as InventoryItem;
 for(const item of [transfer,{...transfer,issuePurpose:'external-project',sourceType:'project-transfer-out'} as InventoryItem,{...transfer,issuePurpose:'project-work',sourceType:'project-transfer-out'} as InventoryItem]){
- const result=computeMaterialNeeds({rooms:[r],materialNorms:norms,inventory:[...inventory,item],workVolumes:[work],teams});
+ const result=computeMaterialNeeds({materialChildCatalog,rooms:[r],materialNorms:norms,inventory:[...inventory,item],workVolumes:[work],teams});
  assert.equal(by(result,'FRAME')?.alreadyIssued,20);assert.equal(by(result,'FRAME')?.stockQty,230);
 }
 const onlyStale=need([stale],[],false,[norms[0]]);
@@ -175,7 +179,7 @@ assert.equal(new Set(labels.map(w=>materialCategoryLabel(materialCategoryValue(w
 for(const w of labels)assert.equal(materialCategoryMatches(materialCategoryValue(w),labels)[0]?.id,w.id);
 assert.equal(materialCategoryMatches('Trần',labels).length,0);
 const legacyOut={...inventory[1],id:'LEGACY',materialId:undefined,quantity:20};
-const legacyRec=computeTeamMaterialReconciliation({team:A,stats:calculateTeamStatistics({teams,roomProgressList:[r],workVolumes:[work],crewRecords:[],defects:[]})[A.id],rooms:[r],teams,materialNorms:norms,inventory:[legacyOut],workVolumes:[work]});
+const legacyRec=computeTeamMaterialReconciliation({materialChildCatalog,team:A,stats:calculateTeamStatistics({teams,roomProgressList:[r],workVolumes:[work],crewRecords:[],defects:[]})[A.id],rooms:[r],teams,materialNorms:norms,inventory:[legacyOut],workVolumes:[work]});
 assert.equal(legacyRec.find(l=>l.materialId==='FRAME')?.issuedQty,20);
 assert.equal(legacyRec.filter(l=>l.materialName==='FRAME').length,1);
 const child={id:'CH-K',parentId:'P',name:'Khung',originName:'Khung',unit:'m²',archived:false,revision:1};
@@ -220,3 +224,38 @@ try{
  if(originalDocument)Object.defineProperty(globalThis,'document',originalDocument);else Reflect.deleteProperty(globalThis,'document');
 }
 console.log('PASS real XLSX norm/warehouse exports: subset, main-only, all, explicit zero vs blank readback');
+
+
+// A18.1: repeated IDs do not prove current authoritative catalog linkage.
+// Scope warnings must not shrink physical parent demand or erase OUT stock/history.
+const originalA18=JSON.stringify({r,norms,inventory});
+for(const [label,catalog] of [
+ ['unconfirmed',undefined],['empty',[]],['archive',materialChildCatalog.map(c=>c.id==='CH-K'?{...c,archived:true}:c)],
+ ['wrong-parent',materialChildCatalog.map(c=>c.id==='CH-K'?{...c,parentId:'OTHER'}:c)],
+ ['wrong-unit',materialChildCatalog.map(c=>c.id==='CH-K'?{...c,unit:'m'}:c)],
+ ['duplicate',[...materialChildCatalog,materialChildCatalog[0]]],
+] as const){
+ const base={rooms:[r],materialNorms:[norms[0]],inventory,workVolumes:[work],teams,materialChildCatalog:catalog};
+ const scoped=computeMaterialNeeds({...base,scope:{teamId:'A'}});
+ assert.equal(by(scoped,'FRAME'),undefined,label+' must not allocate');
+ assert.ok(scoped.failClosed&&scoped.warnings.some(w=>w.normId==='FRAME'&&w.roomId==='R'&&w.code==='AMBIGUOUS_TEAM'),label);
+ assert.ok(scoped.warnings.some(w=>w.voucherId==='OUT'&&w.code==='UNALLOCATED_ISSUE'),label+' team issue remains visible as unallocated');
+ const physical=computeMaterialNeeds(base);
+ assert.equal(by(physical,'FRAME')?.estimatedQty,200,label+' physical need unchanged');
+ assert.equal(by(physical,'FRAME')?.stockQty,280,label+' physical stock unchanged');
+ assert.equal(by(physical,'FRAME')?.alreadyIssued,20,label+' historical issued qty unchanged in global scope');
+ assert.equal(resolveMaterialAutoIssueOwner(r,norms[0],'P',[work],teams,catalog),undefined,label+' cannot auto issue');
+ assert.equal(computeMaterialNeeds({...base,completedOnly:true}).lines.length,0,label+' cannot claim completion');
+ const stats=calculateTeamStatistics({teams,roomProgressList:[r],workVolumes:[work],crewRecords:[],defects:[]});
+ const recon=computeTeamMaterialReconciliation({...base,team:A,stats:stats[A.id]});
+ assert.equal(recon[0]?.issuedQty,20,label+' reconciliation keeps actual OUT');
+ assert.equal(recon[0]?.issuedVsConstructedPercent,undefined,label+' comparison not claimed');
+ assert.ok(recon[0]?.integrityWarning,label+' reconciliation surfaces warning');
+}
+const currentCatalog=materialChildCatalog.map(c=>({...c,name:c.name+' đổi tên',displayUnit:'Bộ'}));
+assert.equal(resolveMaterialAutoIssueOwner(r,norms[0],'P',[work],teams,currentCatalog),'A','current label/display unit must not alter original unit identity');
+assert.equal(computeMaterialNeeds({rooms:[r],materialNorms:[norms[0]],inventory,workVolumes:[work],teams,materialChildCatalog:currentCatalog,scope:{teamId:'A'}}).lines[0]?.estimatedQty,200);
+assert.equal(JSON.stringify({r,norms,inventory}),originalA18);
+assert.equal(resolveMaterialAutoIssueOwner(childrenB,dynamic,'P',[work],teams,undefined),'B','legacy all remains independent of explicit catalog subset');
+assert.equal(resolveMaterialAutoIssueOwner(childrenB,main,'P',[work],teams,undefined),'A','main-only remains independent');
+console.log('A18.1 PASS verified current catalog; missing/archive/wrong parent/unit/duplicate/pending fail closed, parent totals and historic OUT preserved, team and auto issue safe');

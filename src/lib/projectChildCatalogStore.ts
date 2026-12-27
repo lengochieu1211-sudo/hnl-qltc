@@ -181,6 +181,7 @@ export async function readProjectChildCatalogList(projectId:string,uid:string) {
   uidGuard(projectId,uid);
   const items=await getDocsFromServer(collection(db,'projects',projectId,CAT));
   uidGuard(projectId,uid);
+  if(items.metadata.fromCache||items.metadata.hasPendingWrites)throw Error('Danh mục hạng mục con chưa được máy chủ xác nhận.');
   return items.docs.map(row=>catalogMetadata(row.id,row.data()));
 }
 

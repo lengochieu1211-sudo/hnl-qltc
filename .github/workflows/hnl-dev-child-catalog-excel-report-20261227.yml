@@ -19,6 +19,10 @@ on:
       - scripts/child-catalog-quick-excel-golden.ts
       - scripts/quick-child-progress-weight-golden.ts
       - scripts/child-catalog-report-golden.ts
+      - scripts/a18-weight-render-authority-golden.mjs
+      - src/utils/materialNeedEngine.ts
+      - src/utils/teamMaterialReconciliation.ts
+      - scripts/material-child-selection-golden.ts
       - scripts/room-quantity-xlsx-golden.ts
       - src/utils/roomChildExcelIdentity.ts
   push:
@@ -40,6 +44,10 @@ on:
       - scripts/child-catalog-quick-excel-golden.ts
       - scripts/quick-child-progress-weight-golden.ts
       - scripts/child-catalog-report-golden.ts
+      - scripts/a18-weight-render-authority-golden.mjs
+      - src/utils/materialNeedEngine.ts
+      - src/utils/teamMaterialReconciliation.ts
+      - scripts/material-child-selection-golden.ts
       - scripts/room-quantity-xlsx-golden.ts
       - src/utils/roomChildExcelIdentity.ts
 permissions:
@@ -65,6 +73,7 @@ jobs:
           node --import tsx scripts/child-catalog-quick-excel-golden.ts
           node --import tsx scripts/child-catalog-report-golden.ts
           node --import tsx scripts/child-progress-weight-golden.ts
+          node scripts/a18-weight-render-authority-golden.mjs
           node --import tsx scripts/room-excel-roundtrip-golden.ts
           node --import tsx scripts/room-quantity-xlsx-golden.ts
           node --import tsx scripts/room-report-details-golden.ts

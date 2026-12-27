@@ -1,4 +1,4 @@
-import {createChildReportProjector,type ChildReportContext,type ChildReportFields} from './childCatalogReport';
+import {createChildReportProjector,normalizeReportProgressInputs,resolveReportProgressWeights,type ChildReportContext,type ChildReportFields} from './childCatalogReport';
 import type {TeamPaymentRateSnapshot} from './teamPaymentForm';
 import { getCrewTaskDescription } from './crewTaskDescription';
 import * as XLSX from 'xlsx';
@@ -16,7 +16,7 @@ import { formatDateDDMMYYYY, formatDateTime, toLocalDateInputValue } from './dat
 import { saveWorkbookFile, saveBlobToDownloads } from './fileExport';
 import { appendTeamPaymentSheet, serializeTeamPaymentWorkbook } from './teamPaymentExcel';
 import { getCrewShiftCounts } from './crewUtils';
-import type { WorkVolumeTeamFilter } from './workVolumeTeamScope';
+import { matchesWorkVolumeTeamFilter, type WorkVolumeTeamFilter } from './workVolumeTeamScope';
 import { getWorkVolumeDisplayProgress, computeWorkVolumeDetailBreakdown,type ProjectProgressWeightContext } from './workVolumeComputation';
 import { progressPercentExcelFormula, confirmedProgressPercent } from './progressPercent';
 import { roomProgressDisplayPair, summarizeRoomProgressDisplay, progressDisplayPair } from './workVolumeProgressDisplay';
@@ -337,20 +337,11 @@ export function appendRoomChildReportExcelSheet(
     const floorName=byFloor.get(room.floorId)||room.floorName;
     const details=buildRoomReportDetails(room,catalog,floorName);
     for(const child of details.subs){
-      if(teamFilter){
-        // Respect the same verified single/multi-team filter used by the main
-        // volume report. Do not disclose other teams' child-rate rows.
-        if(typeof teamFilter==='function'){
-          if(!teamFilter(child.sub.teamId,child.sub.assignedTeam))continue;
-        }else{
-          const scoped=catalog.find(item=>(item.workCategoryId||item.id)===child.categoryId);
-          if(!scoped||!getRoomReportCategorySubQuantities(room,catalog,scoped,floorName,teamFilter,details).includes(child))continue;
-        }
-      }
+      if(!matchesWorkVolumeTeamFilter(teamFilter,child.sub.teamId,child.sub.assignedTeam))continue;
       const fields=project(child.sub,child.categoryId,child.unit);
       rows.push({'STT':rows.length+1,'__roomId':room.id,'__floorId':room.floorId,'__workCategoryId':child.categoryId||'','__subItemId':child.sub.id,
         'Tầng':floorName,'Căn / Phòng':room.roomName,'Hạng mục chính':child.category,'Hạng mục con (gốc)':child.sub.name,
-        'KL con (gốc)':child.value??'','ĐVT gốc':child.unit,'Đội thi công':child.sub.assignedTeam||room.assignedTeam||'',
+        'KL con (gốc)':child.value??'','ĐVT gốc':child.unit,'Đội thi công':child.sub.assignedTeam||(!teamFilter?room.assignedTeam:'')||'',
         'Tiến độ':child.sub.status,'Nghiệm thu':child.sub.inspectionStatus||'Chưa nghiệm thu',
         ...toChildReportColumns(fields,financial)});
     }
@@ -358,11 +349,12 @@ export function appendRoomChildReportExcelSheet(
   if(rows.length)appendChildCatalogRowsSheet(wb,rows,['STT','__roomId','__floorId','__workCategoryId','__subItemId','Tầng','Căn / Phòng','Hạng mục chính','Hạng mục con (gốc)','KL con (gốc)','ĐVT gốc','Đội thi công','Tiến độ','Nghiệm thu',...childReportHead,...(financial?childRateReportHead:[])],'Chi tiết mục con (chỉ xem)');
 }
 export function appendCatalogDefinitionsExcelSheet(wb:XLSX.WorkBook,workVolumes:WorkVolume[],context:ChildReportContext){
+  const resolved=resolveReportProgressWeights(context);
   const catalog=context.verifiedCatalog?.projectId===context.projectId&&context.canViewChildRates
-    ?context.verifiedCatalog?.items:context.progressWeights?.catalog;
+    ?context.verifiedCatalog?.items:resolved.progressWeights?.catalog;
   if(!catalog?.length){
-    if(context.weightUnavailable||context.canViewChildRates&&!context.verifiedCatalog){
-      appendChildCatalogRowsSheet(wb,[{'Đối chiếu tỷ trọng':context.weightUnavailable?'Chưa xác nhận tỷ trọng':'','Đối chiếu đơn giá':context.canViewChildRates&&!context.verifiedCatalog?'Chưa xác nhận đơn giá':''}],
+    if(resolved.weightUnavailable||context.canViewChildRates&&!context.verifiedCatalog){
+      appendChildCatalogRowsSheet(wb,[{'Đối chiếu tỷ trọng':resolved.weightUnavailable?'Chưa xác nhận tỷ trọng':'','Đối chiếu đơn giá':context.canViewChildRates&&!context.verifiedCatalog?'Chưa xác nhận đơn giá':''}],
         ['Đối chiếu tỷ trọng',...(context.canViewChildRates?['Đối chiếu đơn giá']:[])],'Danh mục con (chỉ xem)');
     }
     return;
@@ -579,6 +571,8 @@ export function exportAllToExcel(params: {
     crew?: boolean;
   };
 }, destination: 'picker' | 'downloads' = 'picker') {
+  params=normalizeReportProgressInputs(params);
+  if(params.workVolumeTeamFilter)params={...params,roomProgressList:params.roomProgressList.filter(room=>[room,...(room.subItems||[])].some(item=>matchesWorkVolumeTeamFilter(params.workVolumeTeamFilter,item.teamId,item.assignedTeam)))};
   const wb = XLSX.utils.book_new();
   const mods = params.selectedModules || { inventory: true, workVolumes: true, floorPlan: true, checklist: true, crew: true };
   const canFinancials = params.canViewFinancials !== false;
@@ -686,7 +680,7 @@ export function exportAllToExcel(params: {
     if (params.roomProgressList && params.roomProgressList.length > 0) {
       const roomData = params.roomProgressList.map((r, idx) => {
         const fp = params.floorPlans?.find((f) => f.id === r.floorId);
-        const subItemsSummary = formatRoomReportSubSummary(r, params.workVolumes, fp?.floorName);
+        const subItemsSummary = formatRoomReportSubSummary(r, params.workVolumes, fp?.floorName, params.workVolumeTeamFilter);
 
         return {
           'STT': idx + 1,
@@ -694,17 +688,19 @@ export function exportAllToExcel(params: {
           'Tên Căn / Phòng': r.roomName,
           'Tầng': fp?.floorName || r.floorName || 'Mặt bằng',
           'Chi Tiết Hạng Mục Con': subItemsSummary || '-',
-          'Khung Trần': r.frameStatus || '-',
-          'Bắn Tấm': r.boardStatus || '-',
-          'Nghiệm Thu': r.inspectionStatus || 'Chưa nghiệm thu',
-          'Giám Sát': r.inspectorName || '',
-          'Ghi Chú': r.notes || '',
+          [params.workVolumeTeamFilter?'Khung Trần (toàn căn)':'Khung Trần']: r.frameStatus || '-',
+          [params.workVolumeTeamFilter?'Bắn Tấm (toàn căn)':'Bắn Tấm']: r.boardStatus || '-',
+          [params.workVolumeTeamFilter?'Nghiệm Thu (toàn căn)':'Nghiệm Thu']: r.inspectionStatus || 'Chưa nghiệm thu',
+          [params.workVolumeTeamFilter?'Giám Sát (toàn căn)':'Giám Sát']: r.inspectorName || '',
+          [params.workVolumeTeamFilter?'Ghi Chú (toàn căn)':'Ghi Chú']: r.notes || '',
         };
       });
       const wsRooms = XLSX.utils.json_to_sheet(roomData);
       autoFitColumns(wsRooms);
       XLSX.utils.book_append_sheet(wb, wsRooms, 'Tien Do Can Ho');
-      appendRoomQuantityExcelSheet(XLSX,wb,params.roomProgressList,params.workVolumes,params.floorPlans);
+      // This sheet is an editable import template. Do not expose a partial team
+      // projection as importable or leak other stages from the same room.
+      if(!params.workVolumeTeamFilter)appendRoomQuantityExcelSheet(XLSX,wb,params.roomProgressList,params.workVolumes,params.floorPlans);
     }
 
     if (params.defects && params.defects.length > 0) {
@@ -825,6 +821,8 @@ export function exportAllToExcelBase64(params: {
     crew?: boolean;
   };
 }): string {
+  params=normalizeReportProgressInputs(params);
+  if(params.workVolumeTeamFilter)params={...params,roomProgressList:params.roomProgressList.filter(room=>[room,...(room.subItems||[])].some(item=>matchesWorkVolumeTeamFilter(params.workVolumeTeamFilter,item.teamId,item.assignedTeam)))};
   const wb = XLSX.utils.book_new();
   const mods = params.selectedModules || { inventory: true, workVolumes: true, floorPlan: true, checklist: true, crew: true };
   const canFinancials = params.canViewFinancials !== false;
@@ -924,7 +922,7 @@ export function exportAllToExcelBase64(params: {
     if (params.roomProgressList && params.roomProgressList.length > 0) {
       const roomData = params.roomProgressList.map((r, idx) => {
         const fp = params.floorPlans?.find((f) => f.id === r.floorId);
-        const subItemsSummary = formatRoomReportSubSummary(r, params.workVolumes, fp?.floorName);
+        const subItemsSummary = formatRoomReportSubSummary(r, params.workVolumes, fp?.floorName, params.workVolumeTeamFilter);
 
         return {
           'STT': idx + 1,
@@ -932,17 +930,19 @@ export function exportAllToExcelBase64(params: {
           'Tên Căn / Phòng': r.roomName,
           'Tầng': fp?.floorName || r.floorName || 'Mặt bằng',
           'Chi Tiết Hạng Mục Con': subItemsSummary || '-',
-          'Khung Trần': r.frameStatus || '-',
-          'Bắn Tấm': r.boardStatus || '-',
-          'Nghiệm Thu': r.inspectionStatus || 'Chưa nghiệm thu',
-          'Giám Sát': r.inspectorName || '',
-          'Ghi Chú': r.notes || '',
+          [params.workVolumeTeamFilter?'Khung Trần (toàn căn)':'Khung Trần']: r.frameStatus || '-',
+          [params.workVolumeTeamFilter?'Bắn Tấm (toàn căn)':'Bắn Tấm']: r.boardStatus || '-',
+          [params.workVolumeTeamFilter?'Nghiệm Thu (toàn căn)':'Nghiệm Thu']: r.inspectionStatus || 'Chưa nghiệm thu',
+          [params.workVolumeTeamFilter?'Giám Sát (toàn căn)':'Giám Sát']: r.inspectorName || '',
+          [params.workVolumeTeamFilter?'Ghi Chú (toàn căn)':'Ghi Chú']: r.notes || '',
         };
       });
       const wsRooms = XLSX.utils.json_to_sheet(roomData);
       autoFitColumns(wsRooms);
       XLSX.utils.book_append_sheet(wb, wsRooms, 'Tien Do Can Ho');
-      appendRoomQuantityExcelSheet(XLSX,wb,params.roomProgressList,params.workVolumes,params.floorPlans);
+      // This sheet is an editable import template. Do not expose a partial team
+      // projection as importable or leak other stages from the same room.
+      if(!params.workVolumeTeamFilter)appendRoomQuantityExcelSheet(XLSX,wb,params.roomProgressList,params.workVolumes,params.floorPlans);
     }
 
     if (params.defects && params.defects.length > 0) {
@@ -1350,6 +1350,7 @@ export function exportTeamStatisticsToExcel(params: {
   equipmentInventory?: InventoryItem[];
   equipmentMaster?: EquipmentCatalogRecord[];
   materialNorms?: MaterialNorm[];
+  materialChildCatalog?: readonly import('./projectChildCatalog').ProjectChildCatalogItem[];
   paymentUnitRates?: TeamPaymentRateSnapshot;
   paymentExportDate?: string;
   paymentAdvance?: import('./teamPaymentAdvance').TeamAdvanceInput;
@@ -1358,6 +1359,7 @@ export function exportTeamStatisticsToExcel(params: {
   weightUnavailable?: boolean;
   childReportContext?:ChildReportContext;
 }) {
+  params=normalizeReportProgressInputs(params);
   const wb = XLSX.utils.book_new();
   const projectNameStr = params.projectName || 'Cong_Trinh';
 
@@ -1365,7 +1367,8 @@ export function exportTeamStatisticsToExcel(params: {
     ? params.teams.filter(t => isTeamMatch(params.selectedTeamName, t))
     : params.teams;
 
-  const activeTeams = targetTeams.length > 0 ? targetTeams : params.teams;
+  if(params.selectedTeamName&&targetTeams.length!==1)throw Error('Tên đội chưa xác định được duy nhất.');
+  const activeTeams = targetTeams;
   const teamStatsMap = calculateTeamStatistics({
     teams: params.teams,
     roomProgressList: params.roomProgressList,
@@ -1547,6 +1550,7 @@ export function exportTeamStatisticsToExcel(params: {
       inventory: params.inventory || [],
       materialNorms: params.materialNorms || [],
       workVolumes: params.workVolumes || [],
+      materialChildCatalog:params.materialChildCatalog,
     });
     const materialRows: any[] = materialLines.length > 0
       ? materialLines.map((line, idx) => ({
@@ -1794,6 +1798,7 @@ export function exportTeamStatisticsToExcel(params: {
       inventory: params.inventory || [],
       materialNorms: params.materialNorms || [],
       workVolumes: params.workVolumes || [],
+      materialChildCatalog:params.materialChildCatalog,
     });
     if (lines.length === 0) {
       materialRows.push({

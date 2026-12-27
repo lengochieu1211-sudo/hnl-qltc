@@ -13,8 +13,8 @@ export type JsonRestoreJournalEntry={uid:string;targetId:string;action:JsonResto
 type Selection={candidate:ProjectImportCandidate;action:JsonRestoreAction};
 const identity=(actor:User)=>{if(getCurrentRealFirebaseUser()?.uid!==actor.uid)throw Error('Phiên đăng nhập đã đổi.');};
 
-export function linkedChildCatalogRefs(data:any):Array<{id:string;parentId?:string}>{
- const refs:Array<{id:string;parentId?:string}>=[];
+export function linkedChildCatalogRefs(data:any):Array<{id:string;parentId?:string;requireActive?:boolean}>{
+ const refs:Array<{id:string;parentId?:string;requireActive?:boolean}>=[];
  for(const room of Array.isArray(data?.roomProgressList)?data.roomProgressList:[])
   for(const stage of Array.isArray(room.subItems)?room.subItems:[])
    if(typeof stage.childCatalogId==='string'&&stage.childCatalogId)refs.push({id:stage.childCatalogId,parentId:stage.workCategoryId||undefined});
@@ -24,7 +24,7 @@ export function linkedChildCatalogRefs(data:any):Array<{id:string;parentId?:stri
   if(typeof map!=='object'||Array.isArray(map))throw Error('JSON có bản đồ định mức hạng mục con không hợp lệ.');
   for(const [parentId,ids] of Object.entries(map)){
    if(!Array.isArray(ids)||ids.some(id=>typeof id!=='string'||!id))throw Error('JSON có liên kết định mức hạng mục con không hợp lệ.');
-   for(const id of ids)refs.push({id,parentId});
+   for(const id of ids)refs.push({id,parentId,requireActive:norm.deletedAt==null});
   }
  }
  return refs;
@@ -100,10 +100,12 @@ export async function prepareJsonRestoreProject(selection:Selection,raw:any,acto
   const parentIds=new Set(finalParents.map(row=>String(row.workCategoryId||row.id)));
   const parentNames=new Map(finalParents.map(row=>[String(row.workCategoryId||row.id),String(row.title||row.name||row.id)]));
   if(savedChildCatalog)rates=describeChildRateRestore(savedChildCatalog,live,parentIds,parentNames);
-  const known=new Map(live.items.map(child=>[child.id,child.parentId]));
-  for(const child of savedChildCatalog?.items||[])if(!known.has(child.id)&&!child.archived)known.set(child.id,child.parentId);
-  if(finalLinks.some(ref=>!known.has(ref.id)||(ref.parentId&&known.get(ref.id)!==ref.parentId)))
-   throw Error('JSON thiếu danh mục hạng mục con hoặc sai liên kết hạng mục chính.');
+  // Archived live IDs can preserve historic Room references but cannot
+  // justify a new active material allocation. Do not revive or delete them.
+  const known=new Map(live.items.map(child=>[child.id,child]));
+  for(const child of savedChildCatalog?.items||[])if(!known.has(child.id)&&!child.archived)known.set(child.id,child);
+  if(finalLinks.some(ref=>{const item=known.get(ref.id);return !item||(ref.parentId&&item.parentId!==ref.parentId)||(ref.requireActive&&item.archived);}))
+   throw Error('JSON thiếu danh mục hạng mục con, sai liên kết hoặc định mức đang dùng mục đã lưu trữ.');
  }
  if(auxBackup?.payment.length){
   const [teamRows,currentPayment]=root.exists()?await Promise.all([serverRows(projectId,'teams'),readPaymentBackup(projectId,actor.uid)]):[[],[]] as const;

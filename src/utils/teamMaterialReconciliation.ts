@@ -33,6 +33,7 @@ export function computeTeamMaterialReconciliation(params: {
   /** Authoritative room and team scope; never infer material allocation from progress stats. */
   rooms?: RoomProgressItem[];
   teams?: TeamInfo[];
+  materialChildCatalog?: readonly import('./projectChildCatalog').ProjectChildCatalogItem[];
   inventory: InventoryItem[];
   materialNorms: MaterialNorm[];
   workVolumes: WorkVolume[];
@@ -74,7 +75,7 @@ export function computeTeamMaterialReconciliation(params: {
   const teams = params.teams ?? [team];
   // Actual stock issuance is reconciled separately from the estimate. Avoid
   // contaminating allocation/complete-main decisions with unrelated OUT warnings.
-  const request = {team, rooms, materialNorms, inventory: [], workVolumes, teams, scope:{teamId:team.id}};
+  const request = {team, rooms, materialNorms, inventory: [], workVolumes, teams, materialChildCatalog:params.materialChildCatalog, scope:{teamId:team.id}};
   const assigned = computeMaterialNeeds({...request,inventory});
   const constructed = computeMaterialNeeds({...request, completedOnly:true});
   function ensure(norm: MaterialNorm): TeamMaterialReconciliationLine {
