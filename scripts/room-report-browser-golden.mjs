@@ -66,7 +66,7 @@ try {
   const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(url+'?catalog=1&scope=1'+(stale?'&stale=1':''));
   await page.getByRole('button',{name:'Tất cả đội',exact:true}).click();
-  await page.getByRole('checkbox',{name:'Đội B',exact:true}).uncheck();
+  await page.getByRole('checkbox',{name:'Đội A',exact:true}).click();
   await page.getByRole('button',{name:'Đội A',exact:true}).click();
   const button=page.locator('[data-hnl-report-format="pdf"]');await button.scrollIntoViewIfNeeded();
   let report;
