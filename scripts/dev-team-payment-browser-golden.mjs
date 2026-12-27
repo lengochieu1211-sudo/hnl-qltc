@@ -573,8 +573,21 @@ try{
   pass('Confirmed advance changes preview and payment due',[await advanceCell.innerText(),await paymentCell.innerText()],['250.000','2.000.000']);
   pass('System undo is enabled after saving payment draft',await anyUndoEnabled(),true);
   await waitPaymentHistoryReady(undoTitle);
-  await advanceButton.focus();
-  assert.equal(await advanceButton.evaluate(el=>document.activeElement===el),true,'Payment history focus is on the confirmed button');
+  // Keyboard confirmation must restore focus to the actual confirmed cell
+  // even if the realtime observer briefly remounts the table.
+  const confirmedFocus=async expected=>{
+    const handle=await page.waitForFunction(async value=>{
+      const find=()=>document.querySelector('[data-hnl-payment-preview-kind="summaryInput"] [data-hnl-payment-preview-col="G"] button');
+      const same=()=>{const button=find();return Boolean(button&&!button.disabled&&button===document.activeElement&&button.textContent.trim()===value);};
+      if(!same())return false;
+      // Require continuous confirmed focus through three paint frames, rather
+      // than checking a potentially detached element in a second protocol call.
+      for(let i=0;i<3;i++){await new Promise(resolve=>requestAnimationFrame(resolve));if(!same())return false;}
+      return true;
+    },expected,{timeout:60000});
+    try{return await handle.jsonValue();}finally{await handle.dispose();}
+  };
+  pass('Payment history focus is restored to the confirmed cell',await confirmedFocus('250.000'),true);
   await page.keyboard.press('Control+z');
   await awaitAdvance('0');
   pass('Ctrl+Z routes to payment draft with no mirrored button',await advanceCell.innerText(),'0');
@@ -614,8 +627,12 @@ try{
   await awaitAdvance('260,000');
   pass('Blur commits a valid payment input without extra buttons',await advanceCell.innerText(),'260,000');
   await waitPaymentHistoryReady(undoTitle);
-  await advanceButton.focus();
-  assert.equal(await advanceButton.evaluate(el=>document.activeElement===el),true,'Payment history focus is on the confirmed button');
+  // A real single click on the enabled result must not enter the editor.
+  // Playwright waits for the actionable button, unlike focus() on a node
+  // that can become disabled while the server observer updates.
+  await advanceButton.click();
+  pass('Payment history click retains confirmed focus',await confirmedFocus('260,000'),true);
+  pass('Payment history single click does not open editor',await editor.count(),0);
   await page.keyboard.press('Control+z');
   await awaitAdvance('250,000');
   await page.evaluate(()=>{localStorage.setItem('app_number_format_preset','dot_comma');window.dispatchEvent(new Event('app_settings_changed'));});
@@ -999,6 +1016,81 @@ try{
   await swipe(140,540,275);
   pass('Mobile Settings still scrolls after closing rates',await page.evaluate(()=>window.scrollY>50),true);
   await page.screenshot({path:dir+'/settings-touch-after-rate-close.png'});
+ }
+ if(testProjectRates){
+  // A20 true UI entry point: seed two source parents using the real browser
+  // SDK, then exercise the source picker and verify actual committed copies.
+  const sourceId='qa-a20-copy-source';
+  const titles=['A20 nguồn không giá','A20 nguồn có giá'];
+  await page.evaluate(async({sourceId,titles,uid})=>{
+   const {auth,FIREBASE_EMULATOR_ENABLED,saveProjectToCloud}=await import('/src/lib/firebaseBase.ts');
+   if(!FIREBASE_EMULATOR_ENABLED||auth.app.options.projectId!=='demo-hnl-qltc-dev')throw Error('NOT_EMULATOR');
+   const {writeProjectChildCatalog,writeProjectChildCatalogRate}=await import('/src/lib/projectChildCatalogStore.ts');
+   const {saveProjectChildProgressWeights}=await import('/src/lib/projectChildProgressWeightStore.ts');
+   const workVolumes=titles.map((title,i)=>({id:'a20-source-'+i,workCategoryId:'a20-source-'+i,title,category:'Trần',floor:'Nguồn',floorIds:['foreign-floor'],unit:'m²',planned:100,actual:0,unitPrice:88000,status:'Chưa thi công',createdAt:Date.now(),updatedAt:Date.now(),revision:1}));
+   await saveProjectToCloud({id:sourceId,name:'QA A20 nguồn',payload:{workVolumes,inventory:[],materialNorms:[],floorPlans:[],defects:[],roomProgressList:[],checklist:[],crewRecords:[],teams:[]}});
+   for(const work of workVolumes){
+    const children=['Khung','Tấm'].map((name,i)=>({id:work.id+'-child-'+i,parentId:work.id,name,originName:name,unit:'m²',archived:false,revision:1}));
+    for(const child of children)await writeProjectChildCatalog(sourceId,uid,child);
+    await writeProjectChildCatalogRate(sourceId,uid,children[0],13000,0,{expression:'6500*2',expressionPreset:'dot_comma'});
+    await writeProjectChildCatalogRate(sourceId,uid,children[1],0,0);
+    await saveProjectChildProgressWeights(sourceId,uid,{parentId:work.id,revision:1,basisPoints:{[children[0].id]:4000,[children[1].id]:6000}},0,children);
+   }
+  },{sourceId,titles,uid});
+  // Source fixture's main financials must exist explicitly in the V6
+  // Admin-only collection; saveProjectToCloud may skip initial prices for
+  // a newly discovered project. Seed only synthetic loopback fixture data.
+  for(let i=0;i<titles.length;i++){
+   const sourceRatePath='projects/'+sourceId+'/work_volume_financials/a20-source-'+i;
+   await seed(sourceRatePath,{id:'a20-source-'+i,unitPrice:88000,deleted:false,updatedAt:Date.now(),updatedByUid:uid});
+   pass('A20 source main financial fixture confirmed '+i,(await get(sourceRatePath))?.unitPrice,88000);
+  }
+  await page.setViewportSize({width:1440,height:900});
+  await navigateVolume();
+  const openSource=async title=>{
+   await page.getByRole('button',{name:'Thêm hạng mục · chọn cách thêm',exact:true}).click({timeout:60000});
+   await page.getByText('Lấy từ công trình/mẫu',{exact:true}).click({timeout:60000});
+   const picker=page.locator('[data-hnl-pc-v32-window="source-picker"]');
+   await picker.locator('select option[value="'+sourceId+'"]').waitFor({state:'attached',timeout:60000});
+   await picker.locator('select').selectOption(sourceId);
+   await picker.locator('[data-hnl-pc-v32-region="source-results"] label').filter({hasText:title}).locator('input').check({timeout:60000});
+   await picker.getByRole('button',{name:'Thêm 1 mục vào giỏ',exact:true}).click();
+   return picker;
+  };
+  const decodeDeep=v=>v?.arrayValue?((v.arrayValue.values||[]).map(decodeDeep)):v?.mapValue?Object.fromEntries(Object.entries(v.mapValue.fields||{}).map(([k,x])=>[k,decodeDeep(x)])):decode(v);
+  const listRecords=async collectionName=>{
+   const response=await fetch(root+'/projects/'+pid+'/'+collectionName+'?pageSize=100',{headers});
+   assert(response.ok,'A20 fixture read '+collectionName);
+   const payload=await response.json();assert(!payload.nextPageToken);
+   return (payload.documents||[]).map(d=>({id:d.name.split('/').at(-1),data:Object.fromEntries(Object.entries(d.fields||{}).map(([k,v])=>[k,decodeDeep(v)]))}));
+  };
+  const inspect=async title=>{
+   const parents=(await listRecords('work_volumes')).filter(row=>row.data.title===title);
+   if(parents.length!==1)return null;
+   const {id,data:parent}=parents[0];
+   const [children,weights,rates,prices]=await Promise.all(['work_child_catalog','work_child_progress_weights','work_child_catalog_rates','work_volume_financials'].map(listRecords));
+   return {id,parent,rows:children.filter(row=>row.data.parentId===id).map(row=>({id:row.id,name:row.data.name,unit:row.data.unit})),
+    weight:weights.find(row=>row.id===id)?.data,rates:rates.filter(row=>row.data.parentId===id).map(row=>row.data),price:prices.find(row=>row.id===id)?.data};
+  };
+  for(let i=0;i<titles.length;i++){
+   const picker=await openSource(titles[i]);
+   const option=picker.getByRole('checkbox',{name:'Lấy đơn giá (chính và con)'});
+   pass('A20 price checkbox defaults OFF on reopening '+i,await option.isChecked(),false);
+   if(i===1){await page.setViewportSize({width:393,height:852});await option.check();}
+   await page.screenshot({path:dir+'/a20-copy-'+(i?'mobile-price':'desktop-default')+'.png'});
+   await picker.getByRole('button',{name:'Lấy 1 mục',exact:true}).click();
+   await picker.waitFor({state:'hidden',timeout:90000});
+   const saved=await inspect(titles[i]);assert(saved,'A20 parent must exist once');
+   pass('A20 exact new parent metadata and zero quantities '+i,[saved.parent.planned,saved.parent.actual,saved.parent.floorIds.length,saved.id.startsWith('work-template-')],[0,0,0,true]);
+   pass('A20 remapped child units and two names '+i,saved.rows.map(r=>r.name+':'+r.unit).sort(),['Khung:m²','Tấm:m²']);
+   pass('A20 remapped 40/60 weights '+i,Object.fromEntries(saved.rows.map(row=>[row.name,saved.weight.basisPoints[saved.weight.childIds.indexOf(row.id)]])),{Khung:4000,Tấm:6000});
+   pass('A20 optional isolated prices '+i,saved.rates.map(r=>r.amount).sort((a,b)=>a-b),i?[0,13000]:[]);
+   if(i)pass('A20 child formula and main current price copied',[saved.rates.find(r=>r.amount===13000).expression,saved.price.unitPrice],['6500*2',88000]);
+   else pass('A20 no main price copied when unchecked',saved.price,undefined);
+   await page.reload();await navigateVolume();
+   await page.locator('[data-hnl-child-catalog-entry="'+saved.id+'"]:visible').waitFor({timeout:60000});
+   await page.setViewportSize({width:1440,height:900});
+  }
  }
  report.status='PASS';
 }catch(e){report.status='FAIL';report.error=String(e?.stack||e);if(page)console.log('SYNTHETIC_UI_DIAGNOSTIC '+(await page.locator('body').innerText().catch(()=>'' )).slice(0,2500));if(page)await page.screenshot({path:dir+'/failure.png'}).catch(()=>{});throw e}

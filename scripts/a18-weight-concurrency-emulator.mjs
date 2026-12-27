@@ -13,6 +13,8 @@ import * as catalogUtils from '../src/utils/projectChildCatalog.ts';
 import * as unitUtils from '../src/utils/unitUtils.ts';
 import * as rateUtils from '../src/utils/childRateExpression.ts';
 import * as quickWeight from '../src/utils/quickChildProgressWeights.ts';
+import * as copyUtils from '../src/utils/crossProjectCatalogCopy.ts';
+import * as linkage from '../src/utils/linkageIntegrity.ts';
 
 const projectId=process.env.GCLOUD_PROJECT||process.env.FIREBASE_PROJECT_ID;
 if(!/^demo-hnl-qltc-[a-z0-9-]+$/.test(projectId||'')||
@@ -106,6 +108,41 @@ async function scenario(owner,other,parentId,quick=false,beforeQuery=false){
   }
 
 }
+async function testProjectCopy(owner,other){
+ const api=catalogStore(owner);
+ const aliases=['target-without-'+nonce,'target-with-'+nonce,'target-conflict-'+nonce];
+ const pref=(project,...parts)=>firestore.doc(owner.db,'projects',project,...parts);
+ const plist=async(project,sub)=>(await firestore.getDocsFromServer(firestore.collection(owner.db,'projects',project,sub))).docs;
+ for(const target of aliases)await firestore.setDoc(pref(target),{id:target,name:target,ownerUid:owner.user.uid,ownerEmail:owner.email,createdAt:Date.now(),updatedAt:Date.now()});
+ const parent={id:'source-parent',workCategoryId:'source-parent',title:'Trần mới',unit:'m²',category:'Trần',floor:'Tầng nguồn',floorIds:['foreign-floor'],planned:123,actual:45,status:'Đã thi công',revision:1,createdAt:Date.now(),updatedAt:Date.now(),deleted:false,deletedAt:null};
+ await firestore.setDoc(pref(pid,'work_volumes',parent.id),parent);
+ await firestore.setDoc(pref(pid,'work_volume_financials',parent.id),{id:parent.id,unitPrice:88000,deleted:false,updatedAt:Date.now()});
+ const children=Array.from({length:8},(_,n)=>item(parent.id,'source-stage-'+n,'Công đoạn '+n));
+ for(const child of children)await api.writeProjectChildCatalog(pid,owner.user.uid,child);
+ await api.writeProjectChildCatalogRate(pid,owner.user.uid,children[0],13000,0,{expression:'6500*2',expressionPreset:'dot_comma'});
+ await api.writeProjectChildCatalogRate(pid,owner.user.uid,children[1],0,0);
+ const weightApi=loadStore('../src/lib/projectChildProgressWeightStore.ts',{'firebase/firestore':firestore,'./firebase':{db:owner.db,getCurrentRealFirebaseUser:()=>owner.user,onAuthUserChanged:()=>()=>{}},'../utils/projectChildProgressWeights':weightUtils,'./projectChildCatalogStore':api});
+ await weightApi.saveProjectChildProgressWeights(pid,owner.user.uid,{parentId:parent.id,revision:1,basisPoints:Object.fromEntries(children.map(child=>[child.id,1250]))},0,children);
+ const copy=loadStore('../src/lib/projectWorkCatalogCopyStore.ts',{'firebase/firestore':firestore,'./firebase':{db:owner.db,getCurrentRealFirebaseUser:()=>owner.user,fetchProjectUserRoleFromCloud:async()=>({verification:'verified',allowed:true,role:'ADMIN'})},'./projectChildCatalogStore':api,'./projectChildProgressWeightStore':weightApi,'../utils/projectChildCatalog':catalogUtils,'../utils/projectChildProgressWeights':weightUtils,'../utils/crossProjectCatalogCopy':copyUtils,'../utils/linkageIntegrity':linkage,'../utils/unitUtils':unitUtils,'../utils/childRateExpression':rateUtils});
+ for(const [index,target] of aliases.slice(0,2).entries()){
+  assert.equal(await copy.copyProjectWorkCatalog(pid,target,parent,owner.user.uid,index===1),'copied');
+  const parents=await plist(target,'work_volumes');assert.equal(parents.length,1);
+  const p=parents[0].data();assert.equal(p.planned,0);assert.equal(p.actual,0);assert.equal(p.status,'Chưa thi công');assert.deepEqual(p.floorIds,[]);assert(!('unitPrice' in p));assert.notEqual(p.id,parent.id);
+  const rows=(await plist(target,'work_child_catalog')).map(d=>({id:d.id,...d.data()}));assert.equal(rows.length,8);assert(rows.every(row=>row.parentId===p.id&&!children.some(old=>old.id===row.id)));
+  const weight=(await firestore.getDocFromServer(pref(target,'work_child_progress_weights',p.id))).data();assert.equal(weight.membershipVersion,1);assert.equal(weight.basisPoints.reduce((a,b)=>a+b),10000);assert.deepEqual(new Set(weight.childIds),new Set(rows.map(row=>row.id)));
+  const rates=await plist(target,'work_child_catalog_rates');assert.equal(rates.length,index===1?2:0);
+  if(index===1){assert.equal(rates.find(d=>d.data().amount===13000).data().expression,'6500*2');assert(rates.some(d=>d.data().amount===0));}
+  assert.equal((await plist(target,'work_volume_financials')).length,index);
+  assert.equal(await copy.copyProjectWorkCatalog(pid,target,parent,owner.user.uid,true),'duplicate');
+  assert.equal((await plist(target,'work_volumes')).length,1);assert.equal((await plist(target,'work_child_catalog_rates')).length,index===1?2:0);
+  for(const area of ['rooms','inventory','team_payment_cells','team_payment_rates'])assert.equal((await plist(target,area)).length,0);
+ }
+ // Invalid source configuration must not leave a parent, child, or price in destination.
+ await api.writeProjectChildCatalog(pid,owner.user.uid,{...children[7],archived:true,revision:2},children[7]);
+ await assert.rejects(copy.copyProjectWorkCatalog(pid,aliases[2],parent,owner.user.uid,true),/Tỷ trọng/);
+ for(const area of ['work_volumes','work_child_catalog','work_child_catalog_rates','work_volume_financials','work_child_progress_weights'])assert.equal((await plist(aliases[2],area)).length,0);
+ console.log('PASS A20 copy 8 stages and remapped weights, 0/missing/formula price option, duplicate non-overwrite, invalid source atomic rejection');
+}
 try{
   const owner=await account('owner'),other=await account('admin');
   await firestore.setDoc(ref(owner),{id:pid,name:'A18 synthetic',ownerUid:owner.user.uid,ownerEmail:owner.email,createdAt:Date.now(),updatedAt:Date.now()});
@@ -132,6 +169,7 @@ try{
     assert.equal(await api.readChildCatalogMembershipVersion(pid,owner.user.uid,row.parentId),4);
     assert.equal((await firestore.getDocFromServer(ref(owner,'work_child_catalog_rates',row.id))).data().amount,12000);
     console.log('PASS multi-parent quick create, rename/display unit, archive/new, rate unchanged, unrelated guard unchanged');
+    await testProjectCopy(owner,other);
   }
   console.log(process.argv.includes('--expect-fixed')?'A18_CONCURRENCY_GUARD_PASS':'A18_CONCURRENCY_REPRODUCED: two real emulator ADMINs, baseline race exists; no live writes.');
 }finally{

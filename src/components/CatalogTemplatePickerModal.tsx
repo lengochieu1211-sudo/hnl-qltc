@@ -22,7 +22,8 @@ interface CatalogTemplatePickerModalProps {
   currentItems?: any[];
   kind: CatalogTemplateKind;
   title: string;
-  onImport: (items: BasketItem[]) => void | Promise<void>;
+  onImport: (items: BasketItem[], options?: {copyRates:boolean}) => void | Promise<void>;
+  allowWorkCatalogCopy?: boolean;
 }
 
 const itemLabel = (kind: CatalogTemplateKind, item: any) => {
@@ -52,6 +53,7 @@ export const CatalogTemplatePickerModal: React.FC<CatalogTemplatePickerModalProp
   kind,
   title,
   onImport,
+  allowWorkCatalogCopy = false,
 }) => {
   const [projects, setProjects] = React.useState<Array<{ id: string; name: string }>>([]);
   const [templates, setTemplates] = React.useState<UserCatalogTemplate[]>([]);
@@ -62,6 +64,8 @@ export const CatalogTemplatePickerModal: React.FC<CatalogTemplatePickerModalProp
   const [search, setSearch] = React.useState('');
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState('');
+  const [copyRates,setCopyRates]=React.useState(false);
+  const [importing,setImporting]=React.useState(false);
 
   React.useEffect(() => {
     if (!open) return;
@@ -129,6 +133,7 @@ export const CatalogTemplatePickerModal: React.FC<CatalogTemplatePickerModalProp
 
   React.useEffect(() => {
     if (!open) {
+      setCopyRates(false);
       setBasket([]);
       setSelectedIds([]);
       setSearch('');
@@ -165,7 +170,7 @@ export const CatalogTemplatePickerModal: React.FC<CatalogTemplatePickerModalProp
             <h3 className="text-sm font-black text-slate-900">{title}</h3>
             <p className="mt-0.5 text-[10px] text-slate-500">Có thể chọn từ nhiều công trình: thêm mục vào giỏ, đổi công trình nguồn rồi chọn tiếp.</p>
           </div>
-          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"><X className="h-4 w-4" /></button>
+          <button type="button" disabled={importing} onClick={onClose} className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"><X className="h-4 w-4" /></button>
         </div>
 
         <div data-hnl-pc-v32-region="source-selection" className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden p-4 md:grid-cols-[minmax(0,1fr)_280px]">
@@ -241,7 +246,9 @@ export const CatalogTemplatePickerModal: React.FC<CatalogTemplatePickerModalProp
           </div>
         </div>
 
-        <div className="flex flex-col gap-2 border-t border-slate-200 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className={`flex flex-col gap-2 border-t border-slate-200 px-4 py-3 ${allowWorkCatalogCopy&&kind==='workVolumes'?'':'sm:flex-row sm:items-center sm:justify-between'}`}>
+          {allowWorkCatalogCopy && kind==='workVolumes' && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-700"><span>Danh mục con, ĐVT, tỷ trọng</span><label className="inline-flex items-center gap-2 font-medium"><input type="checkbox" checked={copyRates} disabled={importing} onChange={e=>setCopyRates(e.target.checked)} /> Lấy đơn giá (chính và con)</label></div>}
+          {allowWorkCatalogCopy && kind==='workVolumes' && <p className="text-[10px] text-slate-500">Chỉ lấy danh mục con đã đăng ký từ công trình; không lấy KL, nghiệm thu hoặc thanh toán. Mẫu đã lưu chỉ lấy hạng mục chính.</p>}
           <div className="text-[10px] text-slate-500">Công trình nguồn đọc trực tiếp từ Cloud. “Mẫu đã lưu” được đồng bộ trong hồ sơ Google của bạn và giới hạn 40 mục/mẫu để tránh phình dữ liệu.</div>
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
             <button
@@ -288,15 +295,17 @@ export const CatalogTemplatePickerModal: React.FC<CatalogTemplatePickerModalProp
             >
               Lưu giỏ thành mẫu
             </button>
-            <button type="button" disabled={basket.length === 0 || loading} onClick={async () => {
+            <button type="button" disabled={basket.length === 0 || loading || importing} onClick={async () => {
               setLoading(true);
+              setImporting(true);
               setError('');
               try {
-                await onImport(basket);
+                await onImport(basket,{copyRates:allowWorkCatalogCopy&&copyRates});
                 onClose();
               } catch (err) {
                 setError(err instanceof Error ? err.message : 'Không lấy được dữ liệu; chưa cập nhật danh mục.');
               } finally {
+                setImporting(false);
                 setLoading(false);
               }
             }} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-black text-white disabled:opacity-40">

@@ -214,7 +214,8 @@ assert.match(floor, /Tạo Căn \/ Phòng từ DXF/, 'DXF import must retain an 
 assert.match(floor, /Không ghi đè Căn \/ Phòng đã tồn tại/, 'DXF import must protect existing room highlights');
 assert.match(floor, /Lấy mặt bằng trực tiếp từ DXF/, 'DXF review must offer CAD-background materialization');
 assert.match(floor, /cadSource:/, 'Saved DXF room highlights must retain immutable CAD geometry for later alignment');
-assert.match(volume, /planWorkVolumeCopies\(rows\.map\(row=>row\.item as WorkVolume\),workVolumes,/, 'Cross-project Work Volume must invoke the tested metadata-whitelist planner');
+assert.match(volume, /planWorkVolumeCopies\(remaining\.map\(row=>row\.item as WorkVolume\),workVolumes,/, 'Saved Work Volume templates must invoke the tested metadata-whitelist planner');
+assert.match(volume, /copyProjectWorkCatalog\(row\.sourceProjectId,currentProjectId,row\.item as WorkVolume,uid,options\?\.copyRates===true\)/, 'Live cross-project Work Volume uses the tested atomic copy workflow');
 assert.match(crossProjectCopy, /floor:'Toàn công trình',floorIds:\[\]/, 'Cross-project Work Volume copy must drop source floor identity and remain global until the target project scopes it explicitly');
 assert.doesNotMatch(volume, /const fallbackFloor = floorPlans\[0\]/, 'Cross-project Work Volume copy must not silently bind the imported catalog to the first target floor');
 assert.doesNotMatch(volume, /floorNamesById/, 'Cross-project Work Volume copy must not depend on non-schema source floor-name metadata');
