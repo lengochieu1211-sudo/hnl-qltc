@@ -73,6 +73,13 @@ jobs:
             const r=await f.projects.webApps.list({parent:'projects/hnl-qltc-dev'});
             console.log('Web DEV app count:',(r.data.apps||[]).length);
           }catch(e){console.log('Web DEV list unavailable; status=',e?.response?.status||'unknown');}
+          // Only test permissions on the existing DEV identity. No IAM change, key creation or send.
+          const iamPermissions=['iam.serviceAccounts.create','iam.serviceAccountKeys.create','iam.roles.create','resourcemanager.projects.setIamPolicy','cloudmessaging.messages.create','datastore.entities.get','datastore.entities.list'];
+          try{
+            const i=google.cloudresourcemanager({version:'v1',auth:c});
+            const r=await i.projects.testIamPermissions({resource:'hnl-qltc-dev',requestBody:{permissions:iamPermissions}});
+            for(const permission of iamPermissions)console.log('DEV permission',permission,(r.data.permissions||[]).includes(permission)?'available':'not available');
+          }catch(e){console.log('DEV permission check unavailable; status=',e?.response?.status||'unknown');}
           JS
   browser-ui:
     runs-on: ubuntu-24.04
