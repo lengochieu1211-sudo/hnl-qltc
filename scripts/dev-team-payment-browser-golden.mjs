@@ -1028,13 +1028,20 @@ try{
   // SDK, then exercise the source picker and verify actual committed copies.
   const sourceId='qa-a20-copy-source';
   const titles=['A20 nguồn không giá','A20 nguồn có giá'];
+  // Use a coherent canonical source root and index, not the full-project
+  // writer (whose metadata creation is intentionally best-effort for UPSERT).
+  await seed('projects/'+sourceId,{id:sourceId,name:'QA A20 nguồn',ownerUid:uid,ownerEmail:who.email,canonicalProjectId:sourceId,schemaVersion:3,dataSchemaVersion:6,createdAt:Date.now(),updatedAt:Date.now()});
+  pass('A20 source root owner matches signed-in ADMIN',(await get('projects/'+sourceId))?.ownerUid,uid);
+  for(let i=0;i<titles.length;i++){
+   const id='a20-source-'+i;
+   await seed('projects/'+sourceId+'/work_volumes/'+id,{id,workCategoryId:id,title:titles[i],category:'Trần',floor:'Nguồn',unit:'m²',planned:100,actual:0,status:'Chưa thi công',revision:1,createdAt:Date.now(),updatedAt:Date.now(),deleted:false,deletedAt:null});
+  }
   await page.evaluate(async({sourceId,titles,uid})=>{
-   const {auth,FIREBASE_EMULATOR_ENABLED,saveProjectToCloud}=await import('/src/lib/firebaseBase.ts');
-   if(!FIREBASE_EMULATOR_ENABLED||auth.app.options.projectId!=='demo-hnl-qltc-dev')throw Error('NOT_EMULATOR');
+   const {auth,FIREBASE_EMULATOR_ENABLED}=await import('/src/lib/firebaseBase.ts');
+   if(!FIREBASE_EMULATOR_ENABLED||auth.app.options.projectId!=='demo-hnl-qltc-dev'||auth.currentUser?.uid!==uid)throw Error('NOT_EMULATOR_OR_WRONG_USER');
    const {writeProjectChildCatalog,writeProjectChildCatalogRate}=await import('/src/lib/projectChildCatalogStore.ts');
    const {saveProjectChildProgressWeights}=await import('/src/lib/projectChildProgressWeightStore.ts');
    const workVolumes=titles.map((title,i)=>({id:'a20-source-'+i,workCategoryId:'a20-source-'+i,title,category:'Trần',floor:'Nguồn',floorIds:['foreign-floor'],unit:'m²',planned:100,actual:0,unitPrice:88000,status:'Chưa thi công',createdAt:Date.now(),updatedAt:Date.now(),revision:1}));
-   await saveProjectToCloud({id:sourceId,name:'QA A20 nguồn',payload:{workVolumes,inventory:[],materialNorms:[],floorPlans:[],defects:[],roomProgressList:[],checklist:[],crewRecords:[],teams:[]}});
    for(const work of workVolumes){
     const children=['Khung','Tấm'].map((name,i)=>({id:work.id+'-child-'+i,parentId:work.id,name,originName:name,unit:'m²',archived:false,revision:1}));
     for(const child of children)await writeProjectChildCatalog(sourceId,uid,child);
@@ -1054,9 +1061,16 @@ try{
   // Ensure the synthetic project's discovery-only user index is present.
   // The source root and membership are still checked by the real app;
   // update only the test fixture index key, preserving the existing target.
-  const userIndexUrl=root+'/users/'+uid+'?updateMask.fieldPaths='+encodeURIComponent('projects.'+'`'+sourceId+'`');
-  const indexResp=await fetch(userIndexUrl,{method:'PATCH',headers,body:JSON.stringify({fields:{projects:{mapValue:{fields:{[sourceId]:{mapValue:{fields:{id:encode(sourceId),name:encode('QA A20 nguồn'),role:encode('ADMIN'),updatedAt:encode(Date.now())}}}}}}}})});
+  const indexGet=await fetch(root+'/users/'+uid,{headers});
+  assert(indexGet.ok,'A20 actual synthetic user index exists');
+  const indexData=await indexGet.json();
+  const existingProjects=indexData.fields?.projects?.mapValue?.fields||{};
+  existingProjects[sourceId]={mapValue:{fields:{id:encode(sourceId),name:encode('QA A20 nguồn'),role:encode('ADMIN'),updatedAt:encode(Date.now())}}};
+  const indexResp=await fetch(root+'/users/'+uid+'?updateMask.fieldPaths=projects',{method:'PATCH',headers,body:JSON.stringify({fields:{projects:{mapValue:{fields:existingProjects}}}})});
   assert(indexResp.ok,'A20 source discovery fixture '+await indexResp.text());
+  // Assert the serialized root and discovery entry before asking the real API.
+  const indexRead=await (await fetch(root+'/users/'+uid,{headers})).json();
+  pass('A20 synthetic source discovery entry persisted',indexRead.fields?.projects?.mapValue?.fields?.[sourceId]?.mapValue?.fields?.id?.stringValue,sourceId);
   let discoverable=false;
   for(let i=0;i<20&&!discoverable;i++){
     discoverable=await page.evaluate(async id=>{
