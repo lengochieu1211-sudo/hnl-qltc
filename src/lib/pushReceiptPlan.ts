@@ -84,3 +84,13 @@ export function planAtomicPushReceipts(input:{firebaseProject:string;collectionN
   else {const w=witness(stageProgress);if(w)add('acceptance',w);}
   return results;
 }
+
+/** Only explicit rejection of the optional atomic attempt permits the same existing
+ * business-only transaction. Unknown delivery/commit or changed actor never retry. */
+export async function runReceiptFallback<T>(enabled:boolean,intent:PushMutationIntent|undefined,stillCurrent:()=>boolean,run:(allowedIntent:PushMutationIntent|undefined)=>Promise<T>):Promise<T>{
+  const active=enabled?intent:undefined;
+  try{return await run(active);}catch(err){
+    if(!active||!stillCurrent()||String((err as {code?:string})?.code||'')!=='permission-denied')throw err;
+    return run(undefined);
+  }
+}

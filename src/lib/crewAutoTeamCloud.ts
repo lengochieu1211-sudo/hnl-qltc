@@ -1,14 +1,14 @@
 import { doc, runTransaction, type Firestore } from 'firebase/firestore';
 import type { CrewRecord, TeamInfo } from '../types';
-import { appendAtomicPushReceipts } from './pushReceiptWriter';
+import { appendAtomicPushReceipts,runWithOptionalPush } from './pushReceiptWriter';
 
 /** Narrow transaction for the automatic team creation route. Both writes commit
  * or neither does. An existing ID (including a tombstone) is never overwritten. */
-export async function commitCrewAutoTeamPair(db:Firestore,projectId:string,team:TeamInfo,record:CrewRecord,original?:CrewRecord,notificationIntent?:'USER_CREATE'):Promise<{team:TeamInfo;record:CrewRecord}> {
+export async function commitCrewAutoTeamPair(db:Firestore,projectId:string,team:TeamInfo,record:CrewRecord,original?:CrewRecord,notificationIntent?:'USER_CREATE',stillCurrent:()=>boolean=()=>false):Promise<{team:TeamInfo;record:CrewRecord}> {
   if (!projectId || !team.id || !record.id || record.teamId!==team.id || record.teamName!==team.name) throw new Error('Liên kết đội/quân số không hợp lệ.');
   const teamRef=doc(db,'projects',projectId,'teams',team.id);
   const crewRef=doc(db,'projects',projectId,'crew_records',record.id);
-  return runTransaction(db,async tx=>{
+  return runWithOptionalPush(db,notificationIntent,stillCurrent,allowedIntent=>runTransaction(db,async tx=>{
     const t=await tx.get(teamRef);
     const c=await tx.get(crewRef);
     if(t.exists()) throw new Error('Mã đội đã tồn tại hoặc đã xóa. Chưa lưu; hãy kiểm tra danh mục.');
@@ -19,7 +19,7 @@ export async function commitCrewAutoTeamPair(db:Firestore,projectId:string,team:
     } else if(c.exists()) throw new Error('Mã ghi nhận đã tồn tại. Chưa tạo đội.');
     tx.set(teamRef,team);
     tx.set(crewRef,record,{merge:!!original});
-    if(!original&&record.updatedByUid)appendAtomicPushReceipts(db,tx,projectId,'crew_records',record.updatedByUid,notificationIntent,null,record);
+    if(!original&&record.updatedByUid)appendAtomicPushReceipts(db,tx,projectId,'crew_records',record.updatedByUid,allowedIntent,null,record);
     return {team,record};
-  },{maxAttempts:3});
+  },{maxAttempts:3}));
 }

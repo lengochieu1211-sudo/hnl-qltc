@@ -39,6 +39,10 @@ jobs:
           node cloudflare/push-gateway/committed-change-policy.test.mjs
           node --experimental-strip-types scripts/push-p06-receipt-planner-golden.mjs
           node --experimental-strip-types scripts/push-p08-intent-registry-golden.mjs
+          node --experimental-strip-types scripts/push-p09-direct-receipts-golden.mjs
+          node scripts/floor-image-scope-audit-golden.mjs
+          node scripts/warehouse-transfer-amend-golden.mjs
+          node --experimental-strip-types scripts/dev-warehouse-transfer-replay-pure-golden.mjs
           node cloudflare/push-gateway/atomic-outbox-dispatch.test.mjs
       - run: npm ci
       - run: npm run typecheck && npm run lint

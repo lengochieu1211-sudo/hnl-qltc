@@ -7258,7 +7258,7 @@ function AuthenticatedApp() {
       let saved:Awaited<ReturnType<typeof commitRoomQuantityAdjustment>>|undefined;
       await queueCloudSave(async()=>{
         if(activeProjectIdRef.current!==projectId||switchingProjectRef.current||pending())throw Error('Dự án hoặc dữ liệu chờ lưu đã thay đổi. Chưa lưu.');
-        saved=await commitRoomQuantityAdjustment(projectId,request);
+        saved=await commitRoomQuantityAdjustment(projectId,request,'USER_UPDATE');
       });
       if(!saved||activeProjectIdRef.current!==projectId)throw Error('Dự án đã chuyển trong lúc lưu; mở lại dự án nguồn để xác minh.');
       const acknowledged=saved as Awaited<ReturnType<typeof commitRoomQuantityAdjustment>>;
@@ -7285,7 +7285,7 @@ function AuthenticatedApp() {
     if (!sameScope()) throw new Error(scopeChangedMessage);
     if (!floorPlans.some(plan => plan.id === id)) throw new Error('Không tìm thấy tầng cần thay bản vẽ. Hãy mở lại mặt bằng.');
     try {
-      await stageFloorPlanImageOutbox(projectId, id, imageRevision, imageUrl);
+      await stageFloorPlanImageOutbox(projectId, id, imageRevision, imageUrl,'USER_UPDATE');
     } catch (err) {
       appendRuntimeDiagnostic({
         level: 'error',

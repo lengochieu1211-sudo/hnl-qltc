@@ -1,5 +1,5 @@
 import {doc,serverTimestamp,type Firestore,type Transaction,type WriteBatch} from 'firebase/firestore';
-import {planAtomicPushReceipts,type PushMutationIntent} from './pushReceiptPlan';
+import {planAtomicPushReceipts,runReceiptFallback,type PushMutationIntent} from './pushReceiptPlan';
 export function isAtomicPushOutboxEnabled(db:Firestore):boolean {
   const env=import.meta.env;
   return Boolean(env?.VITE_APP_ENV==='DEV'&&env?.VITE_HNL_PUSH_ENABLE_ATOMIC_OUTBOX==='true'&&db.app.options.projectId==='hnl-qltc-dev');
@@ -22,4 +22,11 @@ export function appendAtomicPushReceipts(
     if('get' in tx)tx.set(ref,payload);else tx.set(ref,payload);
   }
   return planned.length;
+}
+
+/** Receipt errors must not turn an otherwise authorized business operation into
+ * a lost write. Only a definitive Firestore permission denial is eligible for
+ * the unchanged business-only transaction; unknown commit results never retry. */
+export async function runWithOptionalPush<T>(db:Firestore,intent:PushMutationIntent|undefined,stillCurrent:()=>boolean,run:(allowedIntent:PushMutationIntent|undefined)=>Promise<T>):Promise<T>{
+  return runReceiptFallback(isAtomicPushOutboxEnabled(db),intent,stillCurrent,run);
 }

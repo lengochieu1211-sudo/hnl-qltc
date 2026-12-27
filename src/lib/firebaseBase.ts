@@ -55,7 +55,7 @@ import { validateEmptyRoomCategoryDetach, type EmptyRoomCategoryDetachRequest } 
 import { validateRoomMainCategoryChange, type RoomMainCategoryChangeRequest } from '../utils/roomMainCategoryChange';
 import { crewAutoTeamId, normalizeTeamDirectoryName } from '../utils/teamDirectoryIntegrity';
 import { commitCrewAutoTeamPair } from './crewAutoTeamCloud';
-import { appendAtomicPushReceipts,isAtomicPushOutboxEnabled,isOfflineCreatePushOutboxEnabled } from './pushReceiptWriter';
+import { appendAtomicPushReceipts,isAtomicPushOutboxEnabled,isOfflineCreatePushOutboxEnabled,runWithOptionalPush } from './pushReceiptWriter';
 import { lookupPushIntent,projectAfterMerge,type PushIntentScope } from './pushIntentRegistry';
 import type { DirectHighlightCommitRequest } from '../utils/floorHighlightDirectShapes';
 import { canApplyDirectHighlightShapes, canApplyDirectHighlightQuantity, withDirectHighlightShapes, withDirectHighlightQuantity, verifyDirectHighlightMeasurement, isDirectPrimaryCategory } from '../utils/floorHighlightDirectShapes';
@@ -2279,7 +2279,7 @@ export async function commitDirectHighlightCas(projectId: string, request: Direc
   const roomRef = doc(db, 'projects', projectId, 'rooms', request.roomId);
   const quantityRequest = 'measuredQuantity' in request ? request : null;
   const floorRef = quantityRequest ? doc(db, 'projects', projectId, 'floor_plans', quantityRequest.floorId) : null;
-  return runTransaction(db, async (transaction): Promise<RoomProgressItem> => {
+  return runWithOptionalPush(db,notificationIntent,()=>getCurrentRealFirebaseUser()?.uid===user.uid,allowedIntent=>runTransaction(db, async (transaction): Promise<RoomProgressItem> => {
     const roomSnap = await transaction.get(roomRef);
     // Reads precede writes in a Firestore transaction, including the floor calibration.
     const floorSnap = floorRef ? await transaction.get(floorRef) : null;
@@ -2324,15 +2324,15 @@ export async function commitDirectHighlightCas(projectId: string, request: Direc
       else fields.subItems = changed.subItems;
     }
     transaction.update(roomRef, sanitizePayloadForCloud(fields));
-    appendAtomicPushReceipts(db,transaction,projectId,'rooms',user.uid,notificationIntent,current,{...current,...fields});
+    appendAtomicPushReceipts(db,transaction,projectId,'rooms',user.uid,allowedIntent,current,{...current,...fields});
     return { ...changed, ...fields } as RoomProgressItem;
-  }, { maxAttempts: 3 });
+  }, { maxAttempts: 3 }));
 }
 
 /** Confirmed accepted quantity correction: the geometry/calibration, quantities
  * and append-only activity receipts commit together or not at all. No payment
  * records, room identities, status, units or unrelated fields are rewritten. */
-export async function commitRoomQuantityAdjustment(projectId:string,request:QuantityAdjustmentRequest):Promise<{rooms:RoomProgressItem[];floor?:FloorPlan}>{
+export async function commitRoomQuantityAdjustment(projectId:string,request:QuantityAdjustmentRequest,notificationIntent?:'USER_UPDATE'):Promise<{rooms:RoomProgressItem[];floor?:FloorPlan}>{
   const user=getCurrentRealFirebaseUser();
   if(!user||!user.email||user.isAnonymous||!projectId||projectId!==request.projectId||
      (typeof navigator!=='undefined'&&!navigator.onLine)||[projectId,request.floorId].some(id=>!id||id.includes('/')))throw Error('Cần ADMIN đã đăng nhập và có mạng.');
@@ -2351,7 +2351,7 @@ export async function commitRoomQuantityAdjustment(projectId:string,request:Quan
   const roomRefs=roomIds.map(id=>doc(parent('rooms'),id));
   const catalogRefs=catalogIds.map(id=>doc(parent('work_volumes'),id));
   const receiptRefs=new Map(roomIds.map(id=>[id,doc(parent('activityLogs'))]));
-  return runTransaction(db,async tx=>{
+  return runWithOptionalPush(db,notificationIntent,()=>getCurrentRealFirebaseUser()?.uid===user.uid,allowedIntent=>runTransaction(db,async tx=>{
     const [floorSnap,roomReads,catalogReads]=await Promise.all([tx.get(floorRef),Promise.all(roomRefs.map(r=>tx.get(r))),Promise.all(catalogRefs.map(r=>tx.get(r)))]);
     if(!floorSnap.exists()||floorSnap.data().deleted===true||roomReads.some(r=>!r.exists()||r.data()?.deleted===true)||catalogReads.some(r=>!r.exists()||r.data()?.deleted===true))throw Error('Mặt bằng hoặc danh mục đã thay đổi. Chưa lưu.');
     const floor={...floorSnap.data(),id:floorSnap.id} as FloorPlan;
@@ -2368,6 +2368,7 @@ export async function commitRoomQuantityAdjustment(projectId:string,request:Quan
     if(input.kind==='calibration'){
       const fields={highlightMetricCalibration:input.calibration,revision:Math.max(0,Number(floor.revision||0))+1,updatedAt:Math.max(now,Number(floor.updatedAt||0)+1),...actor};
       tx.update(floorRef,sanitizePayloadForCloud(fields));savedFloor={...floor,...fields};
+      if(plan.changedRooms.size<=3)appendAtomicPushReceipts(db,tx,projectId,'floor_plans',user.uid,allowedIntent,floor,{...floor,...fields});
     }
     const savedRooms:RoomProgressItem[]=[];
     for(const [i,room] of rooms.entries()){
@@ -2379,6 +2380,7 @@ export async function commitRoomQuantityAdjustment(projectId:string,request:Quan
       if(next.quantityFormulaSettings!==room.quantityFormulaSettings)fields.quantityFormulaSettings=next.quantityFormulaSettings;
       if(next.subItems!==room.subItems)fields.subItems=next.subItems;
       tx.update(roomRefs[i],sanitizePayloadForCloud(fields));
+      if(input.kind==='geometry'&&plan.changedRooms.size<=3)appendAtomicPushReceipts(db,tx,projectId,'rooms',user.uid,allowedIntent,room,{...room,...fields});
       savedRooms.push({...next,...fields} as RoomProgressItem);
       const rows=plan.changes.filter(c=>c.roomId===room.id);
       const correction=input.acceptedRoomIds.includes(room.id);
@@ -2390,7 +2392,7 @@ export async function commitRoomQuantityAdjustment(projectId:string,request:Quan
       tx.set(ref,sanitizePayloadForCloud({id:ref.id,projectId,userUid:user.uid,userEmail:normalizeEmail(user.email),userName:user.displayName||'',actorRole:'ADMIN',deviceId:getDeviceId(),deviceName:getDeviceName(),...getClientAuditContext(),module:'rooms',action:'UPDATE',recordId:room.id,description,details:description,beforeData,afterData,clientTimestamp:now,timestamp:now,createdAt:now,syncStatus:'SYNCED'}));
     }
     return {rooms:savedRooms,floor:savedFloor};
-  },{maxAttempts:3});
+  },{maxAttempts:3}));
 }
 
 /** Explicit category correction for a bounded set of unstarted rooms. Replace
@@ -2489,7 +2491,7 @@ export async function commitNewCrewTeamAndLog(projectId:string, team:TeamInfo, r
   const metadata={updatedAt:now,updatedByUid:user.uid,updatedByEmail:normalizeEmail(user.email),updatedByDeviceId:getDeviceId(),updatedByDeviceName:getDeviceName(),deleted:false,deletedAt:null,deletedByUid:null,deletedBy:null};
   const teamPayload=sanitizePayloadForCloud({...team,...metadata,revision:1,createdAt:now,createdByUid:user.uid}) as TeamInfo;
   const recordPayload=sanitizeSubcollectionItemForCloud('crew_records',{...record,...metadata,revision:Math.max(0,Number(original?.revision||0))+1,updatedAt:Math.max(now,Number(original?.updatedAt||0)+1),createdAt:original?.createdAt||record.createdAt||now,...(!original?{createdByUid:user.uid}:{})}) as CrewRecord;
-  const saved=await commitCrewAutoTeamPair(db,projectId,teamPayload,recordPayload,original,notificationIntent);
+  const saved=await commitCrewAutoTeamPair(db,projectId,teamPayload,recordPayload,original,notificationIntent,()=>getCurrentRealFirebaseUser()?.uid===user.uid);
   // Audit is best-effort only after the pair is durably acknowledged; no second data write.
   void Promise.all([saveProjectAuditLog(projectId,{module:'teams',action:'CREATE',recordId:saved.team.id,description:'Tạo đội tự động từ ghi nhận quân số',actorRole:'ADMIN'}),saveProjectAuditLog(projectId,{module:'crew_records',action:original?'UPDATE':'CREATE',recordId:saved.record.id,description:'Lưu quân số và liên kết đội mới',actorRole:'ADMIN'})]).catch(err=>console.warn('Crew auto-team audit warning',err));
   return saved;

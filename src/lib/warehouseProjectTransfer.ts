@@ -5,6 +5,7 @@
  * All operations require network; no offline replay/automatic local stock mutation.
  */
 import { collection, doc, getDocFromServer, onSnapshot, runTransaction, type Unsubscribe } from 'firebase/firestore';
+import {appendAtomicPushReceipts,runWithOptionalPush} from './pushReceiptWriter';
 import type { InventoryItem, InventoryItemKind } from '../types';
 import { db, getCurrentRealFirebaseUser, sanitizePayloadForCloud } from './firebase';
 import { getWarehouseMaterialKey } from '../utils/warehouseLedgerMath';
@@ -72,7 +73,7 @@ export function assertWarehouseTransferInput(sourceProjectId: string, toProjectI
 }
 
 export async function createWarehouseProjectTransferAtomic(
-  fromProjectId: string, toProjectId: string, item: InventoryItem,
+  fromProjectId: string, toProjectId: string, item: InventoryItem,notificationIntent?:'USER_CREATE',
 ): Promise<{ transferId: string; duplicate: boolean }> {
   assertWarehouseTransferInput(fromProjectId, toProjectId, item);
   const user = online();
@@ -82,7 +83,7 @@ export async function createWarehouseProjectTransferAtomic(
   const balanceRef = doc(db, 'projects', fromProjectId, 'inventory_balances', balanceKey);
   const inboxRef = doc(db, 'projects', toProjectId, 'warehouse_incoming', transferId);
   const destinationProjectRef = doc(db, 'projects', toProjectId);
-  return runTransaction(db, async (tx) => {
+  return runWithOptionalPush(db,notificationIntent,()=>getCurrentRealFirebaseUser()?.uid===user.uid,allowedIntent=>runTransaction(db, async (tx) => {
     const [existingOut, balanceSnap, existingInbox, destProject] = await Promise.all([
       tx.get(outRef), tx.get(balanceRef), tx.get(inboxRef), tx.get(destinationProjectRef),
     ]);
@@ -108,14 +109,16 @@ export async function createWarehouseProjectTransferAtomic(
       throw new Error('TRANSFER_UNIT_STALE: Đơn vị đã được đổi. Hãy đồng bộ danh mục rồi thử lại.');
     }
     const now = Date.now();
-    tx.set(outRef, safe({
+    const outPayload=safe({
       ...item, id: item.id, type: 'out', itemKind: item.itemKind === 'equipment' ? 'equipment' : 'material',
       issuePurpose: 'external-project', sourceType: 'project-transfer-out',
       warehouseTransferId: transferId, transferToProjectId: toProjectId,
       materialKey: balanceKey, revision: 1, createdAt: now, createdByUid: user.uid,
       updatedAt: now, updatedByUid: user.uid, deleted: false, deletedAt: null,
       deletedByUid: null, deletedBy: null,
-    }));
+    });
+    tx.set(outRef,outPayload);
+    appendAtomicPushReceipts(db,tx,fromProjectId,'inventory',user.uid,allowedIntent,null,outPayload);
     tx.set(balanceRef, safe({
       id: balanceKey, projectId: fromProjectId,
       itemKind: item.itemKind === 'equipment' ? 'equipment' : 'material',
@@ -133,12 +136,12 @@ export async function createWarehouseProjectTransferAtomic(
       status: 'pending', createdAt: now, createdByUid: user.uid,
     }));
     return { transferId, duplicate: false };
-  });
+  }));
 }
 
 /** Receive is idempotent, atomic and project-local; sender ledger is never replayed. */
 export async function receiveWarehouseProjectTransferAtomic(
-  toProjectId: string, transferId: string, mapped: WarehouseDestinationItem, handler: string,
+  toProjectId: string, transferId: string, mapped: WarehouseDestinationItem, handler: string,notificationIntent?:'USER_CREATE',
 ): Promise<{ receiptId: string; duplicate: boolean }> {
   const user = online();
   if (!toProjectId || !transferId || transferId.includes('/')) throw new Error('TRANSFER_INVALID_ID');
@@ -146,7 +149,7 @@ export async function receiveWarehouseProjectTransferAtomic(
   const inboxRef = doc(db, 'projects', toProjectId, 'warehouse_incoming', transferId);
   const receiptId = warehouseTransferReceiptId(transferId);
   const receiptRef = doc(db, 'projects', toProjectId, 'inventory', receiptId);
-  return runTransaction(db, async (tx) => {
+  return runWithOptionalPush(db,notificationIntent,()=>getCurrentRealFirebaseUser()?.uid===user.uid,allowedIntent=>runTransaction(db, async (tx) => {
     const incomingSnap = await tx.get(inboxRef);
     if (!incomingSnap.exists()) throw new Error('TRANSFER_NOT_FOUND');
     const incoming = incomingSnap.data() as WarehouseIncomingTransfer;
@@ -200,10 +203,12 @@ export async function receiveWarehouseProjectTransferAtomic(
     const now = Date.now();
     const nextOnHand = Number(balanceSnap.data()?.onHand || 0) + incoming.quantity;
     if (!Number.isFinite(nextOnHand)) throw new Error('TRANSFER_BALANCE_INVALID');
-    tx.set(receiptRef, safe({ ...received, unit: destinationUnit, materialKey: balanceKey, revision: 1,
+    const receiptPayload=safe({ ...received, unit: destinationUnit, materialKey: balanceKey, revision: 1,
       createdAt: now, createdByUid: user.uid, updatedAt: now, updatedByUid: user.uid,
       deleted: false, deletedAt: null, deletedByUid: null, deletedBy: null,
-    }));
+    });
+    tx.set(receiptRef,receiptPayload);
+    appendAtomicPushReceipts(db,tx,toProjectId,'inventory',user.uid,allowedIntent,null,receiptPayload);
     tx.set(balanceRef, safe({
       id: balanceKey, projectId: toProjectId, itemKind: incoming.itemKind,
       materialId: received.materialId || null, materialName: received.materialName, unit: destinationUnit,
@@ -212,7 +217,7 @@ export async function receiveWarehouseProjectTransferAtomic(
     }), { merge: true });
     tx.update(inboxRef, { status: 'received', receiptId, receivedAt: now, receivedByUid: user.uid });
     return { receiptId, duplicate: false };
-  });
+  }));
 }
 
 /**
