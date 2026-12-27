@@ -112,3 +112,27 @@ jobs:
           name: push-settings-browser-evidence
           path: runtime-evidence/dev-push-preference/
           if-no-files-found: warn
+
+  p04-outbox-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - name: Test candidate atomic receipts in isolated local emulators only
+        env:
+          GCLOUD_PROJECT: demo-hnl-qltc-push-p04
+        run: |
+          trap 'rm -f firestore.push-p04.generated.rules firebase.push-p04.generated.json' EXIT
+          node scripts/push-p04-generate-test-rules.mjs
+          npx -y firebase-tools@14.12.0 emulators:exec --config firebase.push-p04.generated.json --project demo-hnl-qltc-push-p04 --only auth,firestore "node scripts/push-p04-emulator-golden.mjs"
