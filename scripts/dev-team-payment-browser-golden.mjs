@@ -697,15 +697,22 @@ try{
   if(testWebPayment){
    const grid=page.locator('[data-hnl-team-payment-preview-table]');
    const button=col=>grid.locator('[data-hnl-payment-cell="'+col+'"]');
-   const put=async (col,value)=>{
+   const put=async (col,value,expectedText)=>{
+    await button(col).click({trial:true});
     await button(col).dblclick();
     await page.locator('[data-hnl-payment-edit-input]').fill(value);
     await page.locator('[data-hnl-payment-edit-input]').press('Enter');
     await page.locator('[data-hnl-payment-edit-input]').waitFor({state:'hidden'});
+    // The editor may disappear temporarily during server re-confirmation.
+    // Verify the actual committed cell, not just absence of an editor.
+    await page.waitForFunction(({col,expectedText})=>{
+     const b=document.querySelector('[data-hnl-payment-cell="'+col+'"]');
+     return b&&!b.disabled&&b.textContent.trim()===expectedText;
+    },{col,expectedText},{timeout:60000});
     await button(col).click({trial:true});
    };
    const rowExtra=find('PHÁT SINH KHÁC')+1;
-   await put('F'+active,'130.000');
+   await put('F'+active,'130.000','130.000');
    pass('Item percentage is read-only in the preview',await button('H'+active).count(),0);
 
    pass('Payment preview has no duplicate quick edit button',await page.locator('[data-hnl-team-payment-preview]').getByRole('button',{name:'Bảng chỉnh nhanh',exact:true}).count(),0);
@@ -742,11 +749,16 @@ try{
    await page.keyboard.press('Control+z');
    await button('H'+(active+1)).filter({hasText:'90%'}).click({trial:true});
    pass('Quick payment batch undoes together',[(await button('H'+(active+1)).innerText()).trim(),(await button('D'+(active+1)).innerText()).trim()],['90%','']);
+   // Wait for real redo confirmation before opening an additional-payment cell.
+   await page.waitForFunction(()=>[...document.querySelectorAll('button[title]')].some(el=>el.title==='Khôi phục thao tác (Ctrl + Y)'&&!el.disabled),null,{timeout:60000});
    await page.keyboard.press('Control+y');
-   await put('B'+rowExtra,'=TÊN THỬ');
-   await put('C'+rowExtra,'m²');
-   await put('D'+rowExtra,'2');
-   await put('F'+rowExtra,'10.000');
+   await button('H'+(active+1)).filter({hasText:'80%'}).click({trial:true});
+   await button('D'+(active+1)).filter({hasText:'1,5'}).click({trial:true});
+   pass('Quick payment redo batch restores both confirmed cells',[(await button('H'+(active+1)).innerText()).trim(),(await button('D'+(active+1)).innerText()).trim()],['80%','1,5']);
+   await put('B'+rowExtra,'=TÊN THỬ','=TÊN THỬ');
+   await put('C'+rowExtra,'m²','m²');
+   await put('D'+rowExtra,'2','2');
+   await put('F'+rowExtra,'10.000','10.000');
    const testFile=page.waitForEvent('download',{timeout:60000});
    await page.locator('[data-hnl-team-statistics-excel]').click();
    const d=await testFile;await d.saveAs(dir+'/payment-edited.xlsx');
