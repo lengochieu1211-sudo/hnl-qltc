@@ -9,6 +9,16 @@ on:
       - 'scripts/crew-report-export-browser-golden.mjs'
       - 'scripts/fixtures/crew-report/**'
       - '.github/workflows/crew-report-export-click-golden.yml'
+  push:
+    branches: [dev]
+    paths:
+      - 'src/components/CrewReportShareModal.tsx'
+      - 'src/utils/crewReportExcel.ts'
+      - 'src/utils/crewReportUtils.ts'
+      - 'scripts/crew-report-excel-golden.ts'
+      - 'scripts/crew-report-export-browser-golden.mjs'
+      - 'scripts/fixtures/crew-report/**'
+      - '.github/workflows/crew-report-export-click-golden.yml'
   workflow_dispatch:
 permissions:
   contents: read

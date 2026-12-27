@@ -33,7 +33,7 @@ const sanitizeFilePart = (value: string) => String(value || '')
   .trim()
   .replace(/[\\/:*?"<>|]+/g, '-')
   .replace(/\s+/g, '-')
-  .slice(0, 80) || 'bao-cao-quan-so';
+  .slice(0, 80) || 'bang-theo-doi-nhan-cong';
 
 const formatCell = (value: number | null, reported: boolean) => reported ? String(value ?? 0) : 'Chưa báo';
 
@@ -381,7 +381,7 @@ async function renderCrewReportImages(params: {
     const dataUrl = canvas.toDataURL('image/png');
     attachments.push({
       id: `crew-report-${pageIndex + 1}`,
-      fileName: `Bao-cao-quan-so-${sanitizeFilePart(matrix.projectName)}-${params.startDate}-${params.endDate}-trang-${pageIndex + 1}.png`,
+      fileName: `Bang-theo-doi-nhan-cong-${sanitizeFilePart(matrix.projectName)}-${params.startDate}-${params.endDate}-trang-${pageIndex + 1}.png`,
       mimeType: 'image/png',
       dataUrl,
     });
@@ -422,7 +422,7 @@ export const CrewReportShareModal: React.FC<CrewReportShareModalProps> = ({
   initialEndDate,
   maxDate,
   rangeLocked = false,
-  title = 'Báo cáo quân số',
+  title = 'Bảng theo dõi nhân công',
 }) => {
   const resolvedMaxDate = maxDate || initialEndDate || initialStartDate;
   const [mode, setMode] = useState<'single' | 'range'>('single');
@@ -667,7 +667,7 @@ export const CrewReportShareModal: React.FC<CrewReportShareModalProps> = ({
         await saveBlobToDownloads(item.blob,item.fileName,item.mimeType);
         setMessage('Đã yêu cầu tải Excel quân số với công thức MAX/SUM.');
       }else{
-        const result=await sharePreparedContent({title:'Báo cáo quân số',text:title,
+        const result=await sharePreparedContent({title:'Bảng theo dõi nhân công',text:title,
           attachments:[{id:'crew-excel',fileName:item.fileName,mimeType:item.mimeType,dataUrl:item.dataUrl}],
           allowTextFallback:false});
         if(result.status==='shared')setMessage('Đã yêu cầu mở chia sẻ file Excel.');
@@ -679,12 +679,12 @@ export const CrewReportShareModal: React.FC<CrewReportShareModalProps> = ({
   };
 
   return (
-    <div data-hnl-pc-v32-window="crew-share" className="hnl-ios-safe-modal fixed inset-0 z-[95] overflow-y-auto bg-slate-950/55 p-2 backdrop-blur-[1px] sm:p-4" role="dialog" aria-modal="true" aria-label="Chia sẻ báo cáo quân số">
+    <div data-hnl-pc-v32-window="crew-share" className="hnl-ios-safe-modal fixed inset-0 z-[95] overflow-y-auto bg-slate-950/55 p-2 backdrop-blur-[1px] sm:p-4" role="dialog" aria-modal="true" aria-label="Chia sẻ bảng theo dõi nhân công">
       <div className="mx-auto w-full max-w-6xl overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl">
         <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-5">
-          <div>
-            <div className="flex items-center gap-2 text-base font-black text-slate-900"><Share2 className="h-5 w-5 text-emerald-600" /> Chia sẻ báo cáo quân số</div>
-            <p className="mt-0.5 text-[10.5px] text-slate-500">Chọn 1 ngày hoặc nhiều ngày, lọc dự án/đội và chia sẻ nội dung hoặc ảnh.</p>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-base font-black text-slate-900"><Share2 className="h-5 w-5 shrink-0 text-emerald-600" /><span>Chia sẻ bảng theo dõi nhân công</span></div>
+            <p className="mt-0.5 text-[10.5px] text-slate-500">Chọn ngày, lọc dự án/đội và chia sẻ nội dung, ảnh hoặc Excel.</p>
           </div>
           <button type="button" onClick={onClose} className="flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50" aria-label="Đóng"><X className="h-5 w-5" /></button>
         </div>
@@ -868,14 +868,14 @@ export const CrewReportShareModal: React.FC<CrewReportShareModalProps> = ({
           {actionMenu && typeof document !== 'undefined' && createPortal(
             <div data-hnl-crew-action-overlay="true" className="fixed inset-0 z-[160] flex items-end justify-center sm:items-center">
             <button type="button" data-hnl-crew-action-backdrop="true" onClick={()=>!busy&&setActionMenu(null)}
-              className="absolute inset-0 bg-slate-950/45" aria-label="Đóng tùy chọn chia sẻ quân số" />
-            <div role="dialog" aria-modal="true" aria-label="Tùy chọn xuất và chia sẻ báo cáo quân số"
+              className="absolute inset-0 bg-slate-950/45" aria-label="Đóng tùy chọn chia sẻ bảng theo dõi nhân công" />
+            <div role="dialog" aria-modal="true" aria-label="Tùy chọn xuất và chia sẻ bảng theo dõi nhân công"
               data-hnl-crew-action-menu={actionMenu}
               className="relative z-10 mb-[calc(0.75rem+env(safe-area-inset-bottom))] w-[calc(100%-1.5rem)] max-w-md rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl sm:mb-0">
               <div className="mb-3 flex items-center justify-between gap-2">
-                <p className="text-sm font-bold text-slate-900">Báo cáo quân số · {actionMenu==='text'?'nội dung':actionMenu==='image'?'ảnh':'Excel'}</p>
+                <p className="text-sm font-bold text-slate-900">Bảng theo dõi nhân công · {actionMenu==='text'?'nội dung':actionMenu==='image'?'ảnh':'Excel'}</p>
                 <button type="button" disabled={Boolean(busy)} onClick={()=>setActionMenu(null)}
-                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-600"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-600"
                   aria-label="Đóng tùy chọn"><X className="h-4 w-4" /></button>
               </div>
               <div className="grid grid-cols-2 gap-2">

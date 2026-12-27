@@ -42,8 +42,12 @@ try{
     const page=await context.newPage();const errors=[];
     page.on('pageerror',err=>errors.push(err.message));
     await page.goto(url,{waitUntil:'domcontentloaded'});
-    const dialog=page.getByRole('dialog',{name:'Chia sẻ báo cáo quân số',exact:true});
+    const dialog=page.getByRole('dialog',{name:'Chia sẻ bảng theo dõi nhân công',exact:true});
     await dialog.waitFor({state:'visible',timeout:20000});
+    assert(await dialog.getByText('Chia sẻ bảng theo dõi nhân công',{exact:true}).isVisible());
+    const closeBounds=await dialog.getByRole('button',{name:'Đóng',exact:true}).boundingBox();
+    assert(closeBounds&&closeBounds.x>=0&&closeBounds.x+closeBounds.width<=viewport.width+1,name+': modal close fits new title');
+    await page.screenshot({path:'runtime-evidence/crew-guide-'+name+'.png'});
     // Reproduce Android screenshot: user scrolls to the export buttons below long tables.
     await dialog.evaluate(el=>{el.scrollTop=el.scrollHeight;});
     const scrollBefore=await dialog.evaluate(el=>el.scrollTop);
@@ -88,6 +92,8 @@ try{
     assert.equal(bytes.subarray(0,2).toString(),'PK');
     const wb=XLSX.read(bytes,{type:'buffer',cellFormula:true});
     const ws=wb.Sheets[wb.SheetNames[0]];
+    assert.equal(ws['A1']?.v,'BẢNG THEO DÕI NHÂN CÔNG','XLSX title uses the new report name');
+    assert.match(excelDownload.suggestedFilename(),/^Bang-theo-doi-nhan-cong-/);
     assert.equal(ws['A9']?.v,1,'STT begins at 1');
     assert.equal(ws['B9']?.v,'14/10/2026','Date shifts right after mandatory STT');
     assert.match(String(ws['F9']?.f),/^MAX\(/,'Daily headcount with STT must keep MAX formula');
@@ -113,6 +119,7 @@ try{
     const imageDownload=await pngPromise;
     const png=fs.readFileSync(await imageDownload.path());
     assert(png.length>3000&&png.subarray(1,4).toString()==='PNG','Crew share PNG invalid');
+    assert.match(imageDownload.suggestedFilename(),/^Bang-theo-doi-nhan-cong-/);
     results.push({viewport:name,format:'png',bytes:png.length,file:imageDownload.suggestedFilename()});
 
     await page.getByRole('button',{name:'Chia sẻ ảnh'}).click();

@@ -569,8 +569,8 @@ export function buildCrewReportText(params: {
 
   matrices.forEach((matrix, projectIndex) => {
     const heading = multiProject
-      ? `${params.title || 'Báo cáo quân số'} – ${matrix.projectName}`
-      : `${params.title || 'Báo cáo quân số'}${matrix.projectName ? ` – ${matrix.projectName}` : ''}`;
+      ? `${params.title || 'Bảng theo dõi nhân công'} – ${matrix.projectName}`
+      : `${params.title || 'Bảng theo dõi nhân công'}${matrix.projectName ? ` – ${matrix.projectName}` : ''}`;
     lines.push(heading);
     if (matrix.projectLocation) lines.push(`Địa điểm: ${matrix.projectLocation}`);
     lines.push(params.startDate === params.endDate

@@ -183,7 +183,7 @@ const buildCrewRecordShareText = (record: CrewRecord, projectName?: string, proj
     ])),
   ].map((value) => String(value || '').trim()).filter(Boolean)));
   return [
-    'Báo cáo quân số theo ngày',
+    'Bảng theo dõi nhân công theo ngày',
     projectName ? `Dự án: ${projectName}` : '',
     projectLocation ? `Địa điểm: ${projectLocation}` : '',
     `Ngày: ${formatDateDDMMYYYY(record.date)}`,
@@ -2513,11 +2513,13 @@ export const CrewTab: React.FC<CrewTabProps> = ({
               <button
                 type="button"
                 onClick={() => setShowCrewReportShare(true)}
+                aria-label="Chia sẻ bảng theo dõi nhân công"
+                title="Chia sẻ bảng theo dõi nhân công"
                 className="flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2 text-[11px] font-bold text-slate-700 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 lg:px-3 lg:text-xs"
               >
                 <FileText className="h-4 w-4 shrink-0 text-slate-600" />
-                <span className="sm:hidden">Chia sẻ</span>
-                <span className="hidden sm:inline">Chia sẻ báo cáo quân số</span>
+                <span className="sm:hidden">Nhân công</span>
+                <span className="hidden sm:inline">Bảng theo dõi nhân công</span>
               </button>
 
               <DataManagementMenu
@@ -4989,7 +4991,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
         initialStartDate={getTodayString()}
         initialEndDate={getTodayString()}
         maxDate={getTodayString()}
-        title="Báo cáo quân số"
+        title="Bảng theo dõi nhân công"
       />
 
     </div>

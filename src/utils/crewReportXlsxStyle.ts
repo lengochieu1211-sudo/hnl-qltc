@@ -11,11 +11,11 @@ const columnIndex = (letters:string) => [...letters].reduce((v,c)=>v*26+c.charCo
 const columnName = (n:number) => {let value='';for(let i=n+1;i>0;i=Math.floor((i-1)/26)) value=String.fromCharCode(65+(i-1)%26)+value;return value;};
 
 export function styleCrewReportXlsx(bytes:Uint8Array, layouts:CrewXlsxSheetLayout[]):Uint8Array {
-  if(!layouts.length)throw new Error('Không có bảng quân số để định dạng.');
+  if(!layouts.length)throw new Error('Không có bảng theo dõi nhân công để định dạng.');
   const zip=unzipSync(bytes);
   if(!zip['xl/styles.xml'])throw new Error('Thiếu styles.xml của Excel quân số.');
   layouts.forEach(({columnCount,totalRow},idx)=>{
-    if(columnCount<2||columnCount>150||totalRow<8)throw new Error('Bố cục bảng quân số không hợp lệ.');
+    if(columnCount<2||columnCount>150||totalRow<8)throw new Error('Bố cục bảng theo dõi nhân công không hợp lệ.');
     const path=`xl/worksheets/sheet${idx+1}.xml`;
     if(!zip[path])throw new Error('Thiếu sheet Excel quân số.');
     let xml=strFromU8(zip[path]);
