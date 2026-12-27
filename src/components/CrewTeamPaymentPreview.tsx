@@ -89,7 +89,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
     if(!pending)return;
     if(pending.period!==activePeriod||pending.teamId!==team.id){returnFocusRef.current=null;return;}
     if(!draftReady||draftSaving||cellEdit||quickOpen)return;
-    const button=Array.from(paymentSectionRef.current?.querySelectorAll<HTMLButtonElement>('button[data-hnl-payment-cell-key]')??[])
+    const button=Array.from((paymentSectionRef.current as HTMLElement|null)?.querySelectorAll<HTMLButtonElement>('button[data-hnl-payment-cell-key]')??[])
       .find(node=>node.dataset.hnlPaymentCellKey===pending.key&&!node.disabled);
     if(!button)return;
     const active=document.activeElement;
