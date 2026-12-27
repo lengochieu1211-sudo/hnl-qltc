@@ -50,6 +50,9 @@ import { AddSourceMenu } from './AddSourceMenu';
 import { getProjectChildDisplayUid, observeProjectChildDisplay, readProjectChildCatalogList } from '../lib/projectChildCatalogStore';
 import type { ProjectChildCatalogItem } from '../utils/projectChildCatalog';
 import { materialChildSelection, toggleMaterialChildSelection, pruneMaterialChildSelection, type MaterialChildSelectionMap } from '../utils/materialChildSelection';
+import { planMaterialNormCopies, type MaterialCopySource } from '../utils/crossProjectCatalogCopy';
+import { fetchProjectFromCloud, getCloudPayload } from '../lib/firebaseBase';
+import { getCurrentRealFirebaseUser } from '../lib/firebase';
 
 interface MaterialNormModalProps {
   isOpen: boolean;
@@ -643,6 +646,8 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
   const [childSelection,setChildSelection]=useState<MaterialChildSelectionMap>({});
   const [expandedChildParents,setExpandedChildParents]=useState<Set<string>>(()=>new Set());
   const catalogUid=getProjectChildDisplayUid(currentProjectId);
+  const sourceCopyScope=React.useRef({projectId:currentProjectId,uid:catalogUid,allowed:hasManageAccess,open:isOpen,works:activeWorkVolumes,norms:materialNorms});
+  sourceCopyScope.current={projectId:currentProjectId,uid:catalogUid,allowed:hasManageAccess,open:isOpen,works:activeWorkVolumes,norms:materialNorms};
   const catalogScope=currentProjectId&&catalogUid?currentProjectId+'|'+catalogUid:'';
   const [childDisplay,setChildDisplay]=useState<{scope:string;rows:ProjectChildCatalogItem[];source:'server'|'offline'}>();
   React.useEffect(()=>{
@@ -1770,103 +1775,41 @@ export const MaterialNormModal: React.FC<MaterialNormModalProps> = ({
         kind="materialNorms"
         title="Lấy Định mức vật tư từ công trình/mẫu"
         onImport={async (rows) => {
-          if (!hasManageAccess || !onImportNorms) return;
-          const targetWorksByName = new Map<string, WorkVolume[]>();
-          activeWorkVolumes.forEach((work) => {
-            const key = String(work.title || '').trim().toLocaleLowerCase('vi-VN');
-            if (!key) return;
-            targetWorksByName.set(key, [...(targetWorksByName.get(key) || []), work]);
-          });
-          const merged = [...activeMaterialNorms];
-          const skipped: string[] = [];
-          let changed = false;
-
-          for (const row of rows) {
-            const source = row.item as MaterialNorm;
-            const sourceNames = Array.from(new Set([
-              ...(Array.isArray(source.workCategories) ? source.workCategories : []),
-              ...(source.workCategory ? [source.workCategory] : []),
-            ].map((name) => String(name || '').trim()).filter(Boolean)));
-            const targetWorks: WorkVolume[] = [];
-            const unresolvedNames: string[] = [];
-            sourceNames.forEach((name) => {
-              const candidates = targetWorksByName.get(name.toLocaleLowerCase('vi-VN')) || [];
-              const uniqueByCanonicalId = Array.from(new Map(
-                candidates.map((work) => [String(work.workCategoryId || work.id), work] as [string, WorkVolume]),
-              ).values());
-              if (uniqueByCanonicalId.length !== 1) {
-                unresolvedNames.push(`${name}${uniqueByCanonicalId.length > 1 ? ' (trùng tên)' : ' (không có)'}`);
-                return;
-              }
-              targetWorks.push(uniqueByCanonicalId[0]);
-            });
-            if (unresolvedNames.length) {
-              skipped.push(`${source.materialName}: Hạng mục ${unresolvedNames.join(', ')}`);
-              continue;
+          const uid=getCurrentRealFirebaseUser()?.uid,projectId=currentProjectId;
+          if (!hasManageAccess || !onImportNorms || !uid || !projectId || !navigator.onLine) throw Error('Chỉ ADMIN được lấy định mức khi Cloud kết nối.');
+          const guard=()=>{
+            const scope=sourceCopyScope.current;
+            if(!scope.allowed||!scope.open||scope.projectId!==projectId||scope.uid!==uid||getCurrentRealFirebaseUser()?.uid!==uid||!navigator.onLine)
+              throw Error('Dự án, quyền hoặc kết nối đã thay đổi. Chưa lấy định mức.');
+          };
+          // Re-read current source records, not stale basket copies. Existing saved
+          // templates lack verified source IDs and cannot widen explicit scope.
+          const sources:MaterialCopySource[]=[];
+          for(const sourceId of [...new Set(rows.map(row=>row.sourceProjectId))]){
+            const chosen=rows.filter(row=>row.sourceProjectId===sourceId);
+            if(sourceId.startsWith('template:')){
+              sources.push(...chosen.map(row=>({norm:row.item as MaterialNorm}))); continue;
             }
-
-            const targetIds = targetWorks.map((work) => String(work.workCategoryId || work.id));
-            const normalizedUnit = normalizeUnit(source.unit) || source.unit;
-            const existingIndex = merged.findIndex((norm) =>
-              norm.materialName.trim().toLocaleLowerCase('vi-VN') === String(source.materialName || '').trim().toLocaleLowerCase('vi-VN')
-              && (normalizeUnit(norm.unit) || norm.unit) === normalizedUnit
-            );
-
-            const remappedNormsById: Record<string, number> = {};
-            targetWorks.forEach((work) => {
-              const name = String(work.title || '').trim();
-              const sourceIdIndex = sourceNames.findIndex((candidate) => candidate.toLocaleLowerCase('vi-VN') === name.toLocaleLowerCase('vi-VN'));
-              const sourceId = sourceIdIndex >= 0 ? source.workCategoryIds?.[sourceIdIndex] : undefined;
-              const value = source.workCategoryNorms?.[name]
-                ?? (sourceId ? source.workCategoryNormsById?.[sourceId] : undefined)
-                ?? source.unitNormPerM2;
-              if (value !== undefined && Number.isFinite(Number(value))) remappedNormsById[String(work.workCategoryId || work.id)] = Number(value);
+            if(sourceId===projectId)throw Error('Công trình nguồn trùng công trình nhận.');
+            const record=await fetchProjectFromCloud(sourceId,{serverOnly:true});guard();
+            if(!record)throw Error('Không xác minh được công trình nguồn.');
+            const payload=getCloudPayload(record) as any;
+            if(!Array.isArray(payload?.materialNorms)||!Array.isArray(payload?.workVolumes))throw Error('Dữ liệu nguồn chưa đầy đủ.');
+            const selected=chosen.map(row=>{
+              const found=payload.materialNorms.filter((norm:MaterialNorm)=>norm.id===row.item.id&&norm.deletedAt==null);
+              if(found.length!==1)throw Error('Định mức nguồn vừa thay đổi. Hãy chọn lại.');
+              return found[0] as MaterialNorm;
             });
-
-            if (existingIndex >= 0) {
-              const existing = merged[existingIndex];
-              const names = Array.from(new Set([...(existing.workCategories || (existing.workCategory ? [existing.workCategory] : [])), ...sourceNames]));
-              const ids = Array.from(new Set([...(existing.workCategoryIds || (existing.workCategoryId ? [existing.workCategoryId] : [])), ...targetIds]));
-              merged[existingIndex] = {
-                ...existing,
-                workCategories: names,
-                workCategoryIds: ids,
-                workCategory: names[0],
-                workCategoryId: ids[0],
-                workCategoryNorms: { ...(existing.workCategoryNorms || {}), ...(source.workCategoryNorms || {}) },
-                workCategoryNormsById: { ...(existing.workCategoryNormsById || {}), ...remappedNormsById },
-                unitNormPerM2: existing.unitNormPerM2 ?? source.unitNormPerM2,
-                notes: [existing.notes, source.notes].filter(Boolean).join(' · '),
-                updatedAt: Date.now(),
-              };
-              changed = true;
-            } else {
-              const id = createEntityId('norm-template');
-              merged.push({
-                ...source,
-                workCategoryChildCatalogIdsById: {},
-                id,
-                materialId: resolveNormMaterialId({ id, materialName: source.materialName, unit: normalizedUnit }),
-                unit: normalizedUnit,
-                workCategories: sourceNames,
-                workCategoryIds: targetIds,
-                workCategory: sourceNames[0],
-                workCategoryId: targetIds[0],
-                workCategoryNormsById: remappedNormsById,
-                quotaQuantity: 0,
-                createdAt: Date.now(),
-                updatedAt: Date.now(),
-                revision: 1,
-                deletedAt: null,
-              });
-              changed = true;
-            }
+            const requiresCatalog=selected.some(norm=>Object.values(norm.workCategoryChildCatalogIdsById||{}).some(ids=>Array.isArray(ids)&&ids.length>0));
+            const children=requiresCatalog?await readProjectChildCatalogList(sourceId,uid):undefined;guard();
+            sources.push(...selected.map(norm=>({norm,works:payload.workVolumes as WorkVolume[],children})));
           }
-
-          if (skipped.length) {
-            alert('Một số định mức chưa được lấy vì Hạng mục ở công trình hiện tại đang thiếu hoặc trùng tên nên không thể remap an toàn:\n' + skipped.map((item) => '• ' + item).join('\n') + '\n\nHãy bổ sung hoặc làm rõ Hạng mục thi công, sau đó lấy lại Định mức.');
-          }
-          if (changed) onImportNorms(collectMaterialNormUpserts(activeMaterialNorms, merged));
+          const needsChildren=sources.some(({norm})=>Object.values(norm.workCategoryChildCatalogIdsById||{}).some(ids=>Array.isArray(ids)&&ids.length>0));
+          const targetChildren=needsChildren?await readProjectChildCatalogList(projectId,uid):undefined;guard();
+          const {rows: imported,skipped}=planMaterialNormCopies(sources,sourceCopyScope.current.works,targetChildren,sourceCopyScope.current.norms,()=>createEntityId('norm-template'),Date.now());
+          if(skipped.length)alert('Một số định mức chưa lấy được; dữ liệu hiện tại được giữ nguyên:\n'+skipped.map(item=>'• '+item).join('\n'));
+          guard();
+          if(imported.length)onImportNorms(imported);
         }}
       />
 

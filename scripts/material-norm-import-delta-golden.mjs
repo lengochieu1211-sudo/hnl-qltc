@@ -21,5 +21,5 @@ assert.match(app,/materialNorms: mergeMaterialNormUpserts\(prev.materialNorms, c
 assert.doesNotMatch(app,/materialNorms: canonical\s*}/);
 assert.match(warehouse,/onImportNorms\(Array.from\(affectedNormIds\)/);
 assert.match(warehouse,/onImportNorms\(collectMaterialNormUpserts\(materialNorms, newNorms\)\)/);
-assert.match(modal,/collectMaterialNormUpserts\(activeMaterialNorms, merged\)/);
+assert.match(modal,/if\(imported.length\)onImportNorms\(imported\)/);
 console.log('MATERIAL NORM DELTA GOLDEN PASS — stale snapshots cannot delete unrelated IDs');

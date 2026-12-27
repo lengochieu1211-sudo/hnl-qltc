@@ -157,12 +157,17 @@ try {
   const catalogRef=doc(db,'projects',pid,'work_child_catalog','child-demo');
   const catalogClaim=doc(db,'projects',pid,'work_child_catalog_registry','c'.repeat(64));
   const catalogRate=doc(db,'projects',pid,'work_child_catalog_rates','child-demo');
+  const membership=doc(db,'projects',pid,'work_child_catalog_membership','WV-RULE-1');
+  const membershipPayload=version=>({parentId:'WV-RULE-1',version,updatedAt:serverTimestamp(),updatedByUid:ownerUid});
   const catalogData={parentId:'WV-RULE-1',name:'Khung',originName:'Khung',unit:'m²',archived:false,revision:1,claim:'c'.repeat(64),originClaim:'c'.repeat(64),
     updatedAt:serverTimestamp(),updatedByUid:ownerUid};
   await expectDenied('Child catalog requires existing atomic name claim',()=>setDoc(catalogRef,catalogData));
+  await expectDenied('Old client atomic name claim without membership bump is denied',()=>{
+    const batch=writeBatch(db);batch.set(catalogRef,catalogData);batch.set(catalogClaim,{childId:'child-demo',parentId:'WV-RULE-1'});return batch.commit();
+  });
   await expectAllowed('Admin claims and creates child metadata atomically',()=>{
     const batch=writeBatch(db);
-    batch.set(catalogRef,catalogData);batch.set(catalogClaim,{childId:'child-demo',parentId:'WV-RULE-1'});
+    batch.set(catalogRef,catalogData);batch.set(catalogClaim,{childId:'child-demo',parentId:'WV-RULE-1'});batch.set(membership,membershipPayload(1));
     return batch.commit();
   });
   await expectAllowed('Admin sets child price before room references exist',()=>setDoc(catalogRate,
@@ -181,7 +186,7 @@ try {
   await expectDenied('Catalog child claim cannot be stolen',()=>updateDoc(catalogClaim,{childId:'another'}));
 
   const progressRef=doc(db,'projects',pid,'work_child_progress_weights','WV-RULE-1');
-  const progressPayload={parentId:'WV-RULE-1',revision:1,childIds:['child-demo','child-other'],basisPoints:[4000,6000],updatedAt:serverTimestamp(),updatedByUid:ownerUid};
+  const progressPayload={parentId:'WV-RULE-1',revision:1,membershipVersion:1,childIds:['child-demo','child-other'],basisPoints:[4000,6000],updatedAt:serverTimestamp(),updatedByUid:ownerUid};
   await expectDenied('Progress weights reject incomplete sum',()=>setDoc(progressRef,{...progressPayload,basisPoints:[4000,5000]}));
   await expectDenied('Progress weights reject duplicate child IDs',()=>setDoc(progressRef,{...progressPayload,childIds:['child-demo','child-demo']}));
   await expectDenied('Progress weights reject zero stage',()=>setDoc(progressRef,{...progressPayload,basisPoints:[0,10000]}));
@@ -190,6 +195,8 @@ try {
   await expectDenied('Progress weights reject noninteger basis points',()=>setDoc(progressRef,{...progressPayload,basisPoints:[3999.5,6000.5]}));
   await expectDenied('Progress weights reject forged writer UID',()=>setDoc(progressRef,{...progressPayload,updatedByUid:'forged'}));
   await expectDenied('Progress weights reject forged parent ID',()=>setDoc(progressRef,{...progressPayload,parentId:'other'}));
+  await expectDenied('Old client weight without membershipVersion denied',()=>{const {membershipVersion,...old}=progressPayload;return setDoc(progressRef,old);});
+  await expectDenied('Stale membershipVersion denied',()=>setDoc(progressRef,{...progressPayload,membershipVersion:0}));
   await expectAllowed('ADMIN writes atomic exact parent weights',()=>setDoc(progressRef,progressPayload));
   await expectDenied('Progress weights stale revision denied',()=>setDoc(progressRef,progressPayload));
   await expectDenied('Progress weights cross-project read denied',()=>getDocFromServer(doc(db,'projects',pid+'-other','work_child_progress_weights','WV-RULE-1')));
@@ -211,7 +218,7 @@ try {
   assert.equal((await getDocFromServer(catalogRate)).data().amount,999);
   assert.deepEqual((await getDocFromServer(progressRef)).data().basisPoints,[3000,7000]);
   const eight=doc(db,'projects',pid,'work_child_progress_weights','P-EIGHT');
-  const eightPayload={...progressPayload,parentId:'P-EIGHT',childIds:Array.from({length:8},(_,i)=>'child-'+i),basisPoints:Array(8).fill(1250)};
+  const eightPayload={...progressPayload,parentId:'P-EIGHT',membershipVersion:0,childIds:Array.from({length:8},(_,i)=>'child-'+i),basisPoints:Array(8).fill(1250)};
   await expectAllowed('Progress weights validate all 8 allowed slots',()=>setDoc(eight,eightPayload));
   await expectAllowed('Progress weights 8-slot group and price save atomically',()=>{
     const batch=writeBatch(db);
@@ -225,9 +232,10 @@ try {
     const batch=writeBatch(db);
     const nextClaim='b'.repeat(64);
     batch.set(doc(db,'projects',pid,'work_child_catalog_registry',nextClaim),{childId:'child-demo',parentId:'WV-RULE-1'});
+    batch.set(membership,membershipPayload(2));
     batch.update(catalogRef,{name:'Khung mới',claim:nextClaim,revision:2,updatedAt:serverTimestamp(),updatedByUid:ownerUid});
     batch.update(catalogRate,{amount:1001,revision:6,updatedAt:serverTimestamp(),updatedByUid:ownerUid});
-    batch.update(progressRef,{revision:3,childIds:['child-demo',...Array.from({length:7},(_,i)=>'stage-'+i)],basisPoints:Array(8).fill(1250),updatedAt:serverTimestamp(),updatedByUid:ownerUid});
+    batch.update(progressRef,{revision:3,membershipVersion:2,childIds:['child-demo',...Array.from({length:7},(_,i)=>'stage-'+i)],basisPoints:Array(8).fill(1250),updatedAt:serverTimestamp(),updatedByUid:ownerUid});
     return batch.commit();
   });
   assert.equal((await getDocFromServer(catalogRef)).data().name,'Khung mới');
