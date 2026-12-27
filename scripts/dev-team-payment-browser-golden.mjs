@@ -573,8 +573,13 @@ try{
   pass('Confirmed advance changes preview and payment due',[await advanceCell.innerText(),await paymentCell.innerText()],['250.000','2.000.000']);
   pass('System undo is enabled after saving payment draft',await anyUndoEnabled(),true);
   await waitPaymentHistoryReady(undoTitle);
-  await advanceButton.focus();
-  assert.equal(await advanceButton.evaluate(el=>document.activeElement===el),true,'Payment history focus is on the confirmed button');
+  // Keyboard confirmation must restore focus to the actual confirmed cell
+  // even if the realtime observer briefly remounts the table.
+  await page.waitForFunction(()=>{
+    const button=document.querySelector('[data-hnl-payment-preview-kind="summaryInput"] [data-hnl-payment-preview-col="G"] button');
+    return button&&!button.disabled&&button===document.activeElement&&button.textContent.trim()==='250.000';
+  },undefined,{timeout:60000});
+  pass('Payment history focus is restored to the confirmed cell',await advanceButton.evaluate(el=>document.activeElement===el),true);
   await page.keyboard.press('Control+z');
   await awaitAdvance('0');
   pass('Ctrl+Z routes to payment draft with no mirrored button',await advanceCell.innerText(),'0');

@@ -36,6 +36,9 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
   const [entryNotice,setEntryNotice]=useState(false);
   const [cellEdit,setCellEdit]=useState<{cell:TeamPaymentCell;raw:string;error:boolean;expected:TeamAdvanceDraft}|null>(null);
   const cellSaveRef=useRef(false);
+  const paymentSectionRef=useRef<HTMLElement|null>(null);
+  const returnFocusRef=useRef<{key:string;period:string;teamId:string}|null>(null);
+  const keyboardFocusEpoch=useRef(0);
   const quickBaselineRef=useRef<TeamAdvanceDraft|null>(null);
   if(quickOpen&&draftReady&&!quickBaselineRef.current)quickBaselineRef.current=advanceDraft;
   const cellEditing=Boolean(cellEdit);
@@ -47,6 +50,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
   const activePeriod=advanceDraft.period;
   const cellValues=advanceDraft.cells?.[activePeriod];
   const beginCell=(cell:TeamPaymentCell,value:string|number)=>{
+    returnFocusRef.current=null;
     setEntryNotice(false);
     const raw=typeof value==='number'&&(cell.type==='qty'||cell.type==='percent')
       ? new Intl.NumberFormat(locale,{maximumFractionDigits:2,useGrouping:false}).format(cell.type==='percent'?value*100:value)
@@ -62,11 +66,49 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
       else setCellEdit({...cellEdit,error:true});
       return;
     }
+    const restoreKeyboardFocus=!blur&&document.activeElement?.hasAttribute('data-hnl-payment-edit-input');
+    const focusEpoch=keyboardFocusEpoch.current;
     cellSaveRef.current=true;
-    try{const ok=await onAdvanceDraftChange(commitPaymentCell(cellEdit.expected,cell,result.value),cellEdit.expected);if(ok)setCellEdit(null);}
+    try{
+      const ok=await onAdvanceDraftChange(commitPaymentCell(cellEdit.expected,cell,result.value),cellEdit.expected);
+      if(ok){
+        const active=document.activeElement;
+        if(restoreKeyboardFocus&&keyboardFocusEpoch.current===focusEpoch&&(!active||active===document.body||active.hasAttribute('data-hnl-payment-edit-input')))
+          returnFocusRef.current={key:cell.key,period:cellEdit.expected.period,teamId:team.id};
+        setCellEdit(null);
+      }
+    }
     finally{cellSaveRef.current=false;}
   };
   const advanceAmount=advanceDraft.amounts[activePeriod]??0;
+  // The authoritative observer may briefly replace the table with its
+  // unconfirmed status. Restore keyboard focus to the same confirmed cell,
+  // not a stale DOM node, without taking focus from another user action.
+  React.useLayoutEffect(()=>{
+    const pending=returnFocusRef.current;
+    if(!pending)return;
+    if(pending.period!==activePeriod||pending.teamId!==team.id){returnFocusRef.current=null;return;}
+    if(!draftReady||draftSaving||cellEdit||quickOpen)return;
+    const button=Array.from(paymentSectionRef.current?.querySelectorAll<HTMLButtonElement>('button[data-hnl-payment-cell-key]')??[])
+      .find(node=>node.dataset.hnlPaymentCellKey===pending.key&&!node.disabled);
+    if(!button)return;
+    const active=document.activeElement;
+    if(active&&active!==document.body&&active!==button&&!active.hasAttribute('data-hnl-payment-edit-input')){
+      returnFocusRef.current=null;return;
+    }
+    if(active!==button)button.focus({preventScroll:true});
+  },[activePeriod,team.id,draftReady,draftSaving,cellEdit,quickOpen]);
+  useEffect(()=>{
+    const release=(event:Event)=>{
+      const pending=returnFocusRef.current,target=event.target;
+      if(target instanceof HTMLElement&&!target.hasAttribute('data-hnl-payment-edit-input'))keyboardFocusEpoch.current++;
+      if(pending&&target instanceof HTMLElement&&target.closest('button[data-hnl-payment-cell-key]')?.getAttribute('data-hnl-payment-cell-key')!==pending.key)
+        returnFocusRef.current=null;
+    };
+    document.addEventListener('pointerdown',release,true);
+    document.addEventListener('focusin',release,true);
+    return ()=>{document.removeEventListener('pointerdown',release,true);document.removeEventListener('focusin',release,true);};
+  },[]);
   const [retry,setRetry] = useState(0);
   const [prices,setPrices] = useState<TeamPaymentRateSnapshot>();
   const [loading,setLoading] = useState(true);
@@ -151,7 +193,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
     onSave={saveQuick} saveLabel="Lưu bản nháp"/>;
   if(!draftReady)return <p role={draftError?'alert':'status'} className="text-[13px] text-slate-600">{draftError||'Đang đồng bộ Thanh toán…'}</p>;
   if(!report) return <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[13px] text-rose-800">Có hạng mục thiếu hoặc trùng mã. Kiểm tra dữ liệu trước khi xem hoặc tải bảng Thanh toán.</p>;
-  return <section data-hnl-team-payment-preview="true" aria-label="Xem trước bảng Thanh toán" className="min-w-0 space-y-2.5 text-[13px]">
+  return <section ref={paymentSectionRef} data-hnl-team-payment-preview="true" aria-label="Xem trước bảng Thanh toán" className="min-w-0 space-y-2.5 text-[13px]">
     <div data-hnl-payment-toolbar style={compactCellEditing?{display:'none'}:undefined} className="space-y-2.5 lg:flex lg:flex-nowrap lg:items-center lg:justify-between lg:gap-x-4 lg:gap-y-2 lg:space-y-0 lg:rounded-xl lg:border lg:border-indigo-100 lg:bg-indigo-50 lg:p-3">
     <div data-hnl-payment-heading className="flex min-w-0 flex-wrap items-start justify-between gap-2 rounded-xl border border-indigo-100 bg-indigo-50 p-3 text-slate-800 lg:flex-1 lg:flex-nowrap lg:items-center lg:gap-4 lg:border-0 lg:bg-transparent lg:p-0">
       <div className="min-w-0 lg:flex lg:items-center lg:gap-2.5">
@@ -211,7 +253,7 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
                     onChange={e=>setCellEdit({...cellEdit,raw:e.target.value,error:false})}
                     onBlur={()=>saveCell(true)}
                     onKeyDown={e=>{if(e.nativeEvent.isComposing)return;if(e.key==='Enter'){e.preventDefault();saveCell();} if(e.key==='Escape'){e.stopPropagation();setCellEdit(null);}}}/>
-                </div></> : editable ? <button type="button" data-hnl-payment-cell={columns[c]+(i+1)} disabled={Boolean(cellEdit)||draftSaving}
+                </div></> : editable ? <button type="button" data-hnl-payment-cell={columns[c]+(i+1)} data-hnl-payment-cell-key={editable.key} disabled={Boolean(cellEdit)||draftSaving}
                   aria-label={title+': '+(value===''?'Trống':cellText(value,c))}
                   title="Nhấp đúp để sửa" onDoubleClick={()=>beginCell(editable,value)}
                   onClick={e=>{if(e.detail===0||(e.nativeEvent as PointerEvent).pointerType==='touch')beginCell(editable,value);}}
