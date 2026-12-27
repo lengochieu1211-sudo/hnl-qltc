@@ -550,6 +550,9 @@ try{
   const redoTitle='Khôi phục thao tác (Ctrl + Y)';
   const systemUndo=page.getByTitle(undoTitle,{exact:true});
   const anyUndoEnabled=()=>systemUndo.evaluateAll(nodes=>nodes.some(el=>!el.disabled));
+  const waitPaymentHistoryReady=async(title)=>{
+    await page.waitForFunction(label=>[...document.querySelectorAll('button[title]')].some(el=>el.title===label&&!el.disabled)&&!document.querySelector('[data-hnl-payment-edit-input]'),title,{timeout:60000});
+  };
   pass('No undo or redo button anywhere inside team statistics',
     [await dialog.getByTitle(undoTitle,{exact:true}).count(),await dialog.getByTitle(redoTitle,{exact:true}).count()],[0,0]);
   pass('System undo controls remain rendered outside the dialog',await systemUndo.count()>0,true);
@@ -569,10 +572,13 @@ try{
   await awaitAdvance('250.000');
   pass('Confirmed advance changes preview and payment due',[await advanceCell.innerText(),await paymentCell.innerText()],['250.000','2.000.000']);
   pass('System undo is enabled after saving payment draft',await anyUndoEnabled(),true);
+  await waitPaymentHistoryReady(undoTitle);
   await advanceButton.focus();
+  assert.equal(await advanceButton.evaluate(el=>document.activeElement===el),true,'Payment history focus is on the confirmed button');
   await page.keyboard.press('Control+z');
   await awaitAdvance('0');
   pass('Ctrl+Z routes to payment draft with no mirrored button',await advanceCell.innerText(),'0');
+  await waitPaymentHistoryReady(redoTitle);
   await page.keyboard.press('Control+y');
   await awaitAdvance('250.000');
   pass('Ctrl+Y restores payment draft with no mirrored button',await advanceCell.innerText(),'250.000');
@@ -607,7 +613,9 @@ try{
   await editor.evaluate(el=>el.blur());
   await awaitAdvance('260,000');
   pass('Blur commits a valid payment input without extra buttons',await advanceCell.innerText(),'260,000');
+  await waitPaymentHistoryReady(undoTitle);
   await advanceButton.focus();
+  assert.equal(await advanceButton.evaluate(el=>document.activeElement===el),true,'Payment history focus is on the confirmed button');
   await page.keyboard.press('Control+z');
   await awaitAdvance('250,000');
   await page.evaluate(()=>{localStorage.setItem('app_number_format_preset','dot_comma');window.dispatchEvent(new Event('app_settings_changed'));});

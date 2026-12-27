@@ -4108,8 +4108,9 @@ function AuthenticatedApp() {
     cleanupAndCompressOldImages();
   }, []);
 
-  // Keyboard shortcut listener for Undo / Redo
-  useEffect(() => {
+  // Install the latest scoped keyboard handler before painting enabled history controls.
+  // A passive effect left a brief stale saving/editing closure after cloud confirmation.
+  React.useLayoutEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || isEditableTextTarget(e.target)) return;
 
@@ -4127,7 +4128,7 @@ function AuthenticatedApp() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [past, present, future, paymentHistoryActive, paymentHistoryScope, teamAdvanceDrafts, paymentSync.ready, paymentSync.saving]);
+  }, [past, present, future, paymentHistoryActive, paymentHistoryScope, teamAdvanceDrafts, paymentSync.ready, paymentSync.saving, paymentSync.change]);
 
   // Create the Cloud project automatically once a real Google account is connected.
   // Without this bootstrap, a new project can get stuck waiting for Cloud snapshots

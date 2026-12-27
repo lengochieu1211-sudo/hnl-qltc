@@ -476,7 +476,8 @@ export const CrewTab: React.FC<CrewTabProps> = ({
     const late=[50,120,240].map(ms=>window.setTimeout(align,ms));
     return ()=>{cancelAnimationFrame(frame); late.forEach(id=>window.clearTimeout(id));};
   },[paymentKeyboardFrame]);
-  useEffect(()=>{
+  // Publish payment history scope before paint so global shortcut cannot fall through.
+  React.useLayoutEffect(()=>{
     onPaymentHistoryScope?.(activeHistoryKey?{key:activeHistoryKey,editing:paymentCellEditing}:null);
     return ()=>onPaymentHistoryScope?.(null);
   },[activeHistoryKey,paymentCellEditing,onPaymentHistoryScope]);
