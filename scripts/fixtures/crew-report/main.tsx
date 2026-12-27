@@ -12,4 +12,4 @@ const projects: CrewReportProjectInput[]=[{
   ],
 }];
 createRoot(document.getElementById('root')!).render(<CrewReportShareModal isOpen onClose={()=>{}} projects={projects}
- initialStartDate="2026-10-14" initialEndDate="2026-10-14" maxDate="2026-10-14" title="BÁO CÁO QUÂN SỐ"/>);
+ initialStartDate="2026-10-14" initialEndDate="2026-10-14" maxDate="2026-10-14"/>);

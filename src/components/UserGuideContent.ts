@@ -63,7 +63,7 @@ export const guideGroups: GuideGroup[] = [
       ],{mobileImage:image('mobile'),mobileNote:'Không cần bật “Trang web cho máy tính”; nên dùng giao diện di động mặc định.'}),
       T("guide-search","Tìm thao tác trong sổ tay","Tìm theo tên nút hoặc chức năng đang dùng.",[
         "Chọn Máy tính (PC) hoặc Điện thoại để xem đường dẫn cho máy đang dùng.",
-        "Gõ tên nút, chẳng hạn «Xuất JSON», «Bảng chỉnh nhanh» hoặc «Chia sẻ báo cáo quân số».",
+        "Gõ tên nút, chẳng hạn «Xuất JSON», «Bảng chỉnh nhanh» hoặc «Bảng theo dõi nhân công».",
         "Mở chủ đề khớp ở mục lục. Làm từng bước, đọc phần Kiểm tra sau thao tác trước khi đóng."
       ],{desktopImage:image("guide-search-coverage-dev"), imageCaption:"Ảnh chụp ô tìm trong sổ tay và kết quả cho Bảng chỉnh nhanh.", pcEntry:"Cài đặt → Hướng dẫn sử dụng & Trợ giúp.",
         mobileEntry:"Thêm → Cài đặt → Hướng dẫn sử dụng & Trợ giúp.",
@@ -217,13 +217,13 @@ export const guideGroups: GuideGroup[] = [
       ],{desktopImage:image("crew-copy-coverage-dev"), imageCaption:"Ảnh chụp giao diện máy tính trên DEV với dữ liệu mẫu.", pcEntry:"Quân số → Sao chép quân số.",
         mobileEntry:"Quân số → Sao chép.",
         caution:"Nếu chọn sao chép đè cả ngày, bản ghi ngày đích có thể bị thay. Kiểm tra ngày đích trước."}),
-      T("crew-report","Xuất hoặc chia sẻ báo cáo quân số","Lọc đúng phạm vi và xem trước trước khi gửi.",[
+      T("crew-report","Xuất hoặc chia sẻ bảng theo dõi nhân công","Lọc đúng phạm vi và xem trước trước khi gửi.",[
         "Chọn Ngày hoặc Khoảng ngày, rồi kiểm tra công trình và đội được chọn.",
         "Mở bảng xem trước; đối chiếu ngày, đội, tên tầng và số người từng ca.",
         "Chọn Nội dung, Ảnh hoặc Excel. Nếu dùng Excel, chọn Tải Excel hoặc Chia sẻ Excel.",
         "Mở tệp đã tải để kiểm tra trước khi gửi."
-      ],{pcEntry:"Quân số → Chia sẻ báo cáo quân số.",
-        mobileEntry:"Quân số → Chia sẻ.",
+      ],{pcEntry:"Quân số → Bảng theo dõi nhân công.",
+        mobileEntry:"Quân số → Nhân công.",
         desktopImage:image('crew-share-1280x800'),
         mobileImage:image('crew-share-393x852'),
         verify:["Tệp mở được và đúng khoảng ngày, đúng đội.","Nếu chỉ sửa số liệu, dùng màn Quân số hoặc Quản lý dữ liệu, không sửa trong bảng xem trước báo cáo."]})

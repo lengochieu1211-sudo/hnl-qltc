@@ -777,11 +777,11 @@ assert(navSource.includes("'home' | 'warehouse'"), 'Navigation type must include
 assert(navSource.includes('forceDesktopRail') && navSource.includes("forceDesktopRail ? 'flex' : 'hidden lg:flex'") && navSource.includes("forceDesktopRail ? 'hidden' : 'lg:hidden'") && navSource.includes('bg-white text-slate-700'), 'Windows EXE must keep the desktop left rail at narrow widths while browser/mobile keeps responsive bottom navigation');
 assert(!navSource.includes('APP_VERSION') && !navSource.includes('HNL QLTC · Trang chủ'), 'Desktop rail must not duplicate the header logo or persistent version label');
 assert(navSource.includes("label: 'Trang chủ'"), 'Visible Home navigation label must be Vietnamese: Trang chủ');
-assert(homeDashboardUi.includes('Báo cáo quân số nhiều dự án'), 'Trang chủ must expose multi-project manpower reporting');
+assert(homeDashboardUi.includes('Bảng theo dõi nhân công nhiều dự án'), 'Trang chủ must expose multi-project manpower reporting');
 assert(homeDashboardUi.includes('fetchProjectCrewReportData'), 'Trang chủ must load only targeted manpower/team data for other projects');
 assert(appSource.includes('getVerifiedCachedHomeProjects') && appSource.includes('getCachedVerifiedProjectRole(project.id, identity)'), 'Trang chủ must render only identity-bound verified cached projects before realtime discovery');
 assert(homeDashboardUi.includes('crewReportSessionCache') && homeDashboardUi.includes('setReportProjects(activeProjectId ? [activeFallback, ...cachedRemoteProjects]'), 'Trang chủ must show active-project manpower immediately and reuse same-session remote manpower while refreshing');
-assert(homeDashboardUi.includes('Chia sẻ báo cáo quân số'), 'Trang chủ manpower report must expose the agreed share-report action');
+assert(homeDashboardUi.includes('Chia sẻ bảng theo dõi nhân công'), 'Trang chủ manpower report must expose the agreed share-report action');
 assert(homeDashboardUi.includes('buildCrewReportMatrices') && homeDashboardUi.includes('colSpan={4}') && homeDashboardUi.includes('Tổng QS/ngày') && homeDashboardUi.includes('TỔNG'), 'Trang chủ manpower report must render date rows, team column groups, daily totals and a final column-total row');
 assert(homeDashboardUi.includes('relative isolate max-h-[440px] overflow-auto overscroll-contain') && homeDashboardUi.includes('<tr className="h-8">') && homeDashboardUi.includes('sticky top-[31px]'), 'Trang chủ crew table sticky header must stay contained and overlap by 1px so no scroll seam can show through');
 assert(homeDashboardUi.includes('min-w-[118px] border-r border-slate-200 bg-slate-100 px-3 py-2 text-center align-middle">Ngày</th>'), 'Trang chủ crew report Ngày header must stay horizontally centered.');
@@ -796,7 +796,7 @@ assert(crewShareUi.includes('All cells in the TỔNG row must share the SAME blu
   'Crew share total and date-row backgrounds must remain uniform in PNG and preview');
 
 
-assert(crewUi.includes('Chia sẻ báo cáo quân số') && !crewUi.includes('1 ngày / nhiều ngày · nội dung / ảnh'), 'Crew screen must expose the concise consolidated share-report entry');
+assert(crewUi.includes('Chia sẻ bảng theo dõi nhân công') && !crewUi.includes('1 ngày / nhiều ngày · nội dung / ảnh'), 'Crew screen must expose the concise consolidated share-report entry');
 assert(crewUi.includes('<AddSourceMenu') && crewUi.includes('triggerLabel="Thêm đội"') && crewUi.includes('Lưu & thêm tiếp') && crewUi.includes('value="continue"'), 'Team Directory Add must use the shared Add Source menu and retain save-and-continue multi-entry flow');
 assert(warehouse.includes('Tạo phiếu') && warehouse.indexOf('Tạo phiếu') < warehouse.indexOf('Danh mục kho'), 'Warehouse PC primary Create Voucher action must precede Catalog and Norms');
 assert(

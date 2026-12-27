@@ -193,7 +193,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       console.warn('Multi-project crew report warning:', error);
       setReportProjects(activeProjectId ? [activeFallback] : []);
       setReportFailedProjects(projects.filter((project) => project.id !== activeProjectId).map((project) => project.name));
-      setReportError('Không tải được báo cáo quân số nhiều dự án. Dữ liệu dự án đang mở vẫn được giữ nguyên.');
+      setReportError('Không tải được bảng theo dõi nhân công nhiều dự án. Dữ liệu dự án đang mở vẫn được giữ nguyên.');
       setReportLoading(false);
     });
     return () => { cancelled = true; };
@@ -351,11 +351,11 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         <section className="rounded-3xl border border-slate-200 bg-white p-3.5 shadow-sm sm:p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <div className="flex items-center gap-2 text-sm font-black text-slate-900"><Users className="h-4.5 w-4.5 text-emerald-600" /> Báo cáo quân số nhiều dự án</div>
+              <div className="flex items-center gap-2 text-sm font-black text-slate-900"><Users className="h-4.5 w-4.5 text-emerald-600" /> Bảng theo dõi nhân công nhiều dự án</div>
               <p className="mt-0.5 text-[10px] text-slate-400">Tổng hợp quân số theo ngày và theo đội.</p>
             </div>
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => setShowReportShare(true)} disabled={filteredReportRows.length === 0 || reportLoading} className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-[10px] font-extrabold text-slate-700 hover:bg-slate-100 disabled:opacity-40"><FileText className="h-3.5 w-3.5" /> Chia sẻ báo cáo quân số</button>
+              <button type="button" onClick={() => setShowReportShare(true)} aria-label="Chia sẻ bảng theo dõi nhân công" title="Chia sẻ bảng theo dõi nhân công" disabled={filteredReportRows.length === 0 || reportLoading} className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-[10px] font-extrabold text-slate-700 hover:bg-slate-100 disabled:opacity-40"><FileText className="h-3.5 w-3.5" /> Chia sẻ <span className="hidden sm:inline">bảng theo dõi</span></button>
               <button type="button" onClick={onOpenCrew} className="min-h-9 rounded-xl border border-slate-200 bg-slate-50 px-3 text-[10px] font-extrabold text-slate-700 hover:bg-slate-100">Mở mục Quân số</button>
             </div>
           </div>
@@ -471,7 +471,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         initialEndDate={reportEndDate}
         maxDate={todayKey}
         rangeLocked
-        title="Báo cáo quân số"
+        title="Bảng theo dõi nhân công"
       />
     </div>
   );

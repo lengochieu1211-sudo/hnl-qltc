@@ -2487,7 +2487,7 @@ function AuthenticatedApp() {
       const now = Date.now();
       setLastUpdatedAt(now);
       localStorage.setItem(getKey('construction_updated_at', activeProjectIdRef.current), String(now));
-      const photoArea = eventDetail.entityType === 'defect' ? 'Defect' : eventDetail.entityType === 'crewRecord' ? 'Báo cáo quân số' : 'Hình ảnh';
+      const photoArea = eventDetail.entityType === 'defect' ? 'Defect' : eventDetail.entityType === 'crewRecord' ? 'Bảng theo dõi nhân công' : 'Hình ảnh';
       const photoVerb = eventDetail.operation === 'add' ? `Thêm ${Number(eventDetail.count || 1)} ảnh`
         : eventDetail.operation === 'delete' ? 'Xóa ảnh'
         : eventDetail.operation === 'edit' ? 'Chỉnh sửa ảnh'

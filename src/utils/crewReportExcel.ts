@@ -50,7 +50,7 @@ export async function buildCrewReportExcel(params: {
     const table: unknown[][] = [];
     // Keep exactly five metadata rows: row 9 stays the first data row,
     // preserving all existing MAX/SUM formulas, freeze panes and external exports.
-    table.push([(params.title || 'Báo cáo quân số').toLocaleUpperCase('vi-VN')]);
+    table.push([(params.title || 'Bảng theo dõi nhân công').toLocaleUpperCase('vi-VN')]);
     table.push(['Công trình: ' + (matrix.projectName || '—')]);
     table.push(['Địa điểm: ' + (matrix.projectLocation || '—')]);
     table.push(['Đơn vị thi công: ' + (matrix.contractorName || '—')]);
@@ -162,5 +162,5 @@ export async function buildCrewReportExcel(params: {
   const formatted=styleCrewReportXlsx(new Uint8Array(data),layouts);
   const blob=new Blob([formatted],{type:EXCEL_MIME});
   if(blob.size<=0)throw new Error('Báo cáo Excel rỗng (0 byte).');
-  return {workbook:wb,blob,fileName:'Bao-cao-quan-so-'+params.startDate+'-'+params.endDate+'.xlsx',mimeType:EXCEL_MIME};
+  return {workbook:wb,blob,fileName:'Bang-theo-doi-nhan-cong-'+params.startDate+'-'+params.endDate+'.xlsx',mimeType:EXCEL_MIME};
 }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import * as XLSX from 'xlsx';
 import {strFromU8, unzipSync} from 'fflate';
 import { buildCrewReportExcel } from '../src/utils/crewReportExcel';
-import type { CrewReportRow } from '../src/utils/crewReportUtils';
+import {buildCrewReportText,type CrewReportRow} from '../src/utils/crewReportUtils';
 
 const sample: CrewReportRow = {
   projectId:'p1',projectName:'Dự án quân số',projectLocation:'Địa điểm mẫu',contractorName:'Đơn vị An Phú',date:'2026-10-14',
@@ -16,13 +16,15 @@ const rows: CrewReportRow[] = [
   {...sample,date:'2026-10-15',teamKey:'B',teamName:'Đội B',reported:true,morning:3,afternoon:4,evening:0,dailyHeadcount:4},
 ];
 const result=await buildCrewReportExcel({rows,startDate:'2026-10-14',endDate:'2026-10-15',
-  includeSerial:false,includeDetails:true,title:'BÁO CÁO QUÂN SỐ'});
+  includeSerial:false,includeDetails:true});
+assert.equal(result.fileName,'Bang-theo-doi-nhan-cong-2026-10-14-2026-10-15.xlsx');
+assert.match(buildCrewReportText({rows,startDate:'2026-10-14',endDate:'2026-10-15'}),/Bảng theo dõi nhân công/);
 assert(result.blob.size>2000,'Excel file 0 bytes');
 const fileBytes=new Uint8Array(await result.blob.arrayBuffer());
 assert.equal(String.fromCharCode(...fileBytes.slice(0,2)),'PK','XLSX zip header');
 const wb=XLSX.read(fileBytes,{type:'array',cellFormula:true});
 const ws=wb.Sheets[wb.SheetNames[0]];
-assert.equal(ws['A1']?.v,'BÁO CÁO QUÂN SỐ','Title cell must precede the project metadata');
+assert.equal(ws['A1']?.v,'BẢNG THEO DÕI NHÂN CÔNG','Title cell must precede the project metadata');
 assert.equal(ws['A2']?.v,'Công trình: Dự án quân số');
 assert.equal(ws['A3']?.v,'Địa điểm: Địa điểm mẫu');
 assert.equal(ws['A4']?.v,'Đơn vị thi công: Đơn vị An Phú');
@@ -53,7 +55,7 @@ assert.match(styleXml,/<cellXfs count="12">/, 'Crew report must include zebra / 
 // The shared Crew Report screen now always exports the STT column; preserve
 // every computed value when that leading column shifts formula references.
 const serialResult=await buildCrewReportExcel({rows,startDate:'2026-10-14',endDate:'2026-10-15',
-  includeSerial:true,includeDetails:true,title:'BÁO CÁO QUÂN SỐ'});
+  includeSerial:true,includeDetails:true,title:'BẢNG THEO DÕI NHÂN CÔNG'});
 const serialBook=XLSX.read(new Uint8Array(await serialResult.blob.arrayBuffer()),{type:'array',cellFormula:true});
 const serialSheet=serialBook.Sheets[serialBook.SheetNames[0]];
 assert.equal(serialSheet['A8']?.v,'STT','Mandatory STT heading');
