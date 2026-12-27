@@ -97,18 +97,28 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
       returnFocusRef.current=null;return;
     }
     if(active!==button)button.focus({preventScroll:true});
-  },[activePeriod,team.id,draftReady,draftSaving,cellEdit,quickOpen]);
+  }); // Every commit: rate refreshes or reordered rows can also remount the focused cell.
   useEffect(()=>{
-    const release=(event:Event)=>{
-      const pending=returnFocusRef.current,target=event.target;
-      if(target instanceof HTMLElement&&!target.hasAttribute('data-hnl-payment-edit-input'))keyboardFocusEpoch.current++;
-      if(pending&&target instanceof HTMLElement&&target.closest('button[data-hnl-payment-cell-key]')?.getAttribute('data-hnl-payment-cell-key')!==pending.key)
-        returnFocusRef.current=null;
+    const clear=()=>{keyboardFocusEpoch.current++;returnFocusRef.current=null;};
+    const pointer=()=>clear();
+    const key=(event:KeyboardEvent)=>{if(event.key==='Tab'||event.key==='Escape')clear();};
+    const focused=(event:FocusEvent)=>{
+      const target=event.target;
+      // Removing/replacing a focused DOM node may send focus to body without
+      // any user intent to leave the payment cell. Do not cancel on that event.
+      if(!(target instanceof HTMLElement)||target===document.body||target===document.documentElement)return;
+      if(target.hasAttribute('data-hnl-payment-edit-input'))return;
+      const button=target.closest<HTMLButtonElement>('button[data-hnl-payment-cell-key]');
+      if(button&&paymentSectionRef.current?.contains(button)&&!button.disabled){
+        const cellKey=button.dataset.hnlPaymentCellKey;
+        if(cellKey)returnFocusRef.current={key:cellKey,period:activePeriod,teamId:team.id};
+      }else clear();
     };
-    document.addEventListener('pointerdown',release,true);
-    document.addEventListener('focusin',release,true);
-    return ()=>{document.removeEventListener('pointerdown',release,true);document.removeEventListener('focusin',release,true);};
-  },[]);
+    document.addEventListener('pointerdown',pointer,true);
+    document.addEventListener('keydown',key,true);
+    document.addEventListener('focusin',focused,true);
+    return ()=>{document.removeEventListener('pointerdown',pointer,true);document.removeEventListener('keydown',key,true);document.removeEventListener('focusin',focused,true);};
+  },[activePeriod,team.id]);
   const [retry,setRetry] = useState(0);
   const [prices,setPrices] = useState<TeamPaymentRateSnapshot>();
   const [loading,setLoading] = useState(true);
