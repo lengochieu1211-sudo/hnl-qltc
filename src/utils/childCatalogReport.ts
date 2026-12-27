@@ -53,7 +53,7 @@ export function createChildReportProjector(ctx:ChildReportContext = {}) {
   const validConfigs=new Map<string,boolean>();
   return (stage:Stage,parentId:string|undefined,sourceUnit:string):ChildReportFields=>{
     const fields:ChildReportFields={name:stage.name,displayUnit:sourceUnit,
-      weightNote:ctx.weightUnavailable?'Chưa xác nhận tỷ trọng':'Chưa cài tỷ trọng'};
+      weightNote:(ctx.weightUnavailable||!!ctx.projectId&&!ctx.progressWeights)?'Chưa xác nhận tỷ trọng':'Chưa cài tỷ trọng'};
     if(ctx.canViewChildRates===true)fields.rateNote=verified?'Chưa có đơn giá danh mục':'Chưa xác nhận đơn giá';
     if(!parentId){fields.weightNote='Chưa xác định hạng mục chính';return fields;}
     const items=grouped.get(parentId)||[];

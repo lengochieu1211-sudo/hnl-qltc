@@ -34,6 +34,7 @@ const noRates=createChildReportProjector({...ctx,canViewChildRates:false})(room.
 assert.equal(noRates.weightPercent,40);assert.equal(noRates.rate,undefined);assert.equal(noRates.rateNote,undefined);
 assert.equal(createChildReportProjector({...ctx,projectId:'P2'})(room.subItems![0],'P','m²').rate,undefined);
 assert.equal(createChildReportProjector({...ctx,weightUnavailable:true})(room.subItems![0],'P','m²').weightPercent,undefined);
+assert.equal(createChildReportProjector({...ctx,progressWeights:undefined})(room.subItems![0],'P','m²').weightNote,'Chưa xác nhận tỷ trọng');
 assert.equal(createChildReportProjector({...ctx,verifiedCatalog:{...verified,items:catalog.map(x=>({...x,revision:x.revision+1}))}})(room.subItems![0],'P','m²').rate,undefined);
 assert.equal(createChildReportProjector({...ctx,progressWeights:{catalog,configs:new Map([['P',{...cfg,basisPoints:{a:4000,b:5000}}]])}})(room.subItems![0],'P','m²').weightPercent,undefined);
 const args={projectName:'Test',inventory:[],materialNorms:[],workVolumes:[parent],roomProgressList:[room],defects:[],checklist:[],floorPlans:[floor],canViewFinancials:true,
