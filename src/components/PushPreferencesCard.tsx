@@ -32,7 +32,7 @@ export function PushPreferencesCard({projectId}:{projectId:string}) {
       setStatus(result==='enabled'?'Đã bật các mục đã chọn.':'Đã tắt thông báo hệ thống.');
     }catch(e){
       if(active.current!==key)return;
-      setStatus(String((e as Error)?.message||'').includes('PUSH_NATIVE_REQUIRED')?'APK/EXE cần bản hỗ trợ push riêng.': 'Chưa xác nhận được máy chủ. Kiểm tra kết nối và quyền thông báo rồi thử lại.');
+      setStatus(String((e as Error)?.message||'').includes('PUSH_PERMISSION_REQUESTED_RETRY')?'Đã yêu cầu quyền thông báo. Sau khi cấp quyền, bấm Lưu lại.':String((e as Error)?.message||'').includes('PUSH_NATIVE_REQUIRED')?'APK/EXE cần bản hỗ trợ push riêng.': 'Chưa xác nhận được máy chủ. Kiểm tra kết nối và quyền thông báo rồi thử lại.');
     }finally{if(active.current===key)setBusy(false);}
   };
   return <div className="space-y-3" data-hnl-push-preferences>

@@ -1,10 +1,11 @@
 import { APP_ENVIRONMENT,FIREBASE_EMULATOR_ENABLED,firebaseApp,getCurrentRealFirebaseUser } from './firebaseBase';
 import { normalizePushGroups,type PushGroup } from './pushPreferences';
 import {deliveryKey,setPushGrant,setPushIdentity} from './pushDeviceGrants';
+import {nativePushAvailable,nativePushRequest} from './nativePushBridge';
 const gateway=String(import.meta.env.VITE_HNL_PUSH_GATEWAY_URL||'').trim().replace(/\/$/,'');
 const vapid=String(import.meta.env.VITE_HNL_PUSH_VAPID_KEY||'').trim();
-export const pushTransportConfigured=()=>APP_ENVIRONMENT==='DEV'&&!FIREBASE_EMULATOR_ENABLED &&
-  /^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(gateway) && /^[A-Za-z0-9_-]{60,140}$/.test(vapid);
+export const pushGatewayConfigured=()=>APP_ENVIRONMENT==='DEV'&&!FIREBASE_EMULATOR_ENABLED && /^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(gateway);
+export const pushTransportConfigured=()=>pushGatewayConfigured() && (nativePushAvailable()||/^[A-Za-z0-9_-]{60,140}$/.test(vapid));
 const current=(uid:string)=>{let u=getCurrentRealFirebaseUser();if(!u||u.uid!==uid)throw Error('PUSH_ACCOUNT_CHANGED');return u;};
 const endpoint=async(uid:string,body:Record<string,unknown>)=>{
   const token=await current(uid).getIdToken();current(uid);
@@ -28,6 +29,7 @@ function isWebWrapper(){
 export async function applyWebPush(uid:string,projectId:string,raw:unknown,stillCurrent:()=>boolean):Promise<'enabled'|'disabled'> {
   const groups=normalizePushGroups(raw);
   current(uid);
+  if(nativePushAvailable())return applyNativePush(uid,projectId,groups,stillCurrent);
   if(groups.length>0){
     if(!pushTransportConfigured())throw Error('PUSH_NOT_CONFIGURED');
     if(isWebWrapper())throw Error('PUSH_NATIVE_REQUIRED');
@@ -63,4 +65,26 @@ export async function applyWebPush(uid:string,projectId:string,raw:unknown,still
 }
 export type {PushGroup};
 
-export function synchronizeWebPushIdentity(uid:string){return APP_ENVIRONMENT==='DEV' && !FIREBASE_EMULATOR_ENABLED && typeof indexedDB!=='undefined' ? setPushIdentity(uid).catch(()=>undefined):Promise.resolve();}
+async function applyNativePush(uid:string,projectId:string,groups:PushGroup[],stillCurrent:()=>boolean):Promise<'enabled'|'disabled'>{
+  if(!pushGatewayConfigured())throw Error('PUSH_NOT_CONFIGURED');
+  const identity=await nativePushRequest({op:'identity',uid});if(identity.status!=='OK'||!stillCurrent())throw Error('PUSH_ACCOUNT_CHANGED');
+  if(!groups.length){
+    const result=await nativePushRequest({op:'revoke',uid,projectId});
+    if(result.status!=='OK'||!result.data?.deviceId||!stillCurrent())throw Error('PUSH_NATIVE_REVOKE_PENDING');
+    await endpoint(uid,{deviceId:result.data.deviceId,projectId,groups:[],platform:'android'});
+    return 'disabled';
+  }
+  const prepared=await nativePushRequest({op:'prepare',uid,projectId,groups});
+  if(prepared.status==='PERMISSION_REQUESTED_RETRY')throw Error('PUSH_PERMISSION_REQUESTED_RETRY');
+  if(prepared.status!=='TOKEN_READY'||!prepared.data?.token||!prepared.data.deviceId||!prepared.data.nonce||!stillCurrent())throw Error('PUSH_NATIVE_NOT_READY');
+  await endpoint(uid,{deviceId:prepared.data.deviceId,projectId,groups,platform:'android',token:prepared.data.token});
+  if(!stillCurrent())throw Error('PUSH_ACCOUNT_CHANGED');
+  const ack=await nativePushRequest({op:'ack',uid,projectId,nonce:prepared.data.nonce,serverConfirmed:true});
+  if(ack.status!=='ACTIVE'||!stillCurrent())throw Error('PUSH_NATIVE_ACK_FAILED');
+  return 'enabled';
+}
+export async function synchronizeWebPushIdentity(uid:string){
+  if(APP_ENVIRONMENT!=='DEV'||FIREBASE_EMULATOR_ENABLED)return;
+  if(nativePushAvailable())await nativePushRequest(uid?{op:'identity',uid}:{op:'logout'}).catch(()=>undefined);
+  if(typeof indexedDB!=='undefined')await setPushIdentity(uid).catch(()=>undefined);
+}
