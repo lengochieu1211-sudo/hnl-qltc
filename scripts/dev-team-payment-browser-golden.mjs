@@ -575,11 +575,19 @@ try{
   await waitPaymentHistoryReady(undoTitle);
   // Keyboard confirmation must restore focus to the actual confirmed cell
   // even if the realtime observer briefly remounts the table.
-  await page.waitForFunction(()=>{
-    const button=document.querySelector('[data-hnl-payment-preview-kind="summaryInput"] [data-hnl-payment-preview-col="G"] button');
-    return button&&!button.disabled&&button===document.activeElement&&button.textContent.trim()==='250.000';
-  },undefined,{timeout:60000});
-  pass('Payment history focus is restored to the confirmed cell',await advanceButton.evaluate(el=>document.activeElement===el),true);
+  const confirmedFocus=async expected=>{
+    const handle=await page.waitForFunction(async value=>{
+      const find=()=>document.querySelector('[data-hnl-payment-preview-kind="summaryInput"] [data-hnl-payment-preview-col="G"] button');
+      const same=()=>{const button=find();return Boolean(button&&!button.disabled&&button===document.activeElement&&button.textContent.trim()===value);};
+      if(!same())return false;
+      // Require continuous confirmed focus through three paint frames, rather
+      // than checking a potentially detached element in a second protocol call.
+      for(let i=0;i<3;i++){await new Promise(resolve=>requestAnimationFrame(resolve));if(!same())return false;}
+      return true;
+    },expected,{timeout:60000});
+    try{return await handle.jsonValue();}finally{await handle.dispose();}
+  };
+  pass('Payment history focus is restored to the confirmed cell',await confirmedFocus('250.000'),true);
   await page.keyboard.press('Control+z');
   await awaitAdvance('0');
   pass('Ctrl+Z routes to payment draft with no mirrored button',await advanceCell.innerText(),'0');
@@ -619,8 +627,12 @@ try{
   await awaitAdvance('260,000');
   pass('Blur commits a valid payment input without extra buttons',await advanceCell.innerText(),'260,000');
   await waitPaymentHistoryReady(undoTitle);
-  await advanceButton.focus();
-  assert.equal(await advanceButton.evaluate(el=>document.activeElement===el),true,'Payment history focus is on the confirmed button');
+  // A real single click on the enabled result must not enter the editor.
+  // Playwright waits for the actionable button, unlike focus() on a node
+  // that can become disabled while the server observer updates.
+  await advanceButton.click();
+  pass('Payment history click retains confirmed focus',await confirmedFocus('260,000'),true);
+  pass('Payment history single click does not open editor',await editor.count(),0);
   await page.keyboard.press('Control+z');
   await awaitAdvance('250,000');
   await page.evaluate(()=>{localStorage.setItem('app_number_format_preset','dot_comma');window.dispatchEvent(new Event('app_settings_changed'));});
