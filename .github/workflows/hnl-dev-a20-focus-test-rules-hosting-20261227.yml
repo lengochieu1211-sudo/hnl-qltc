@@ -1,0 +1,330 @@
+name: Publish HNL QLTC DEV A18.4 A19 A20 Focus-certified (Rules + Hosting ONLY)
+on:
+  push:
+    branches: [dev]
+    paths:
+      - '.github/workflows/hnl-dev-a20-focus-test-rules-hosting-20261227.yml'
+
+permissions:
+  contents: read
+  actions: read
+  checks: read
+concurrency:
+  group: hnl-qltc-dev-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'lengochieu1211-sudo/hnl-qltc' && github.event.before == '36076770ff27738ea33eb84409c76734704b7b2e'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      APPROVED_SOURCE_SHA: 36076770ff27738ea33eb84409c76734704b7b2e
+      PRIOR_SOURCE_SHA: 1211bec55f3212cd1e660e1d2a634adb4c08f411
+      VITE_APP_ENV: DEV
+      VITE_RUNTIME_BACKEND: firebase-only
+      VITE_BINARY_STORAGE_PROVIDER: r2
+      VITE_R2_GATEWAY_URL: https://hnl-qltc-r2-gateway-dev.lengochieu1211.workers.dev
+      VITE_HNL_AI_ENABLED: 'true'
+      VITE_HNL_AI_GATEWAY_URL: https://hnl-qltc-ai-gateway-dev.lengochieu1211.workers.dev
+      VITE_ENABLE_LEGACY_DRIVE_READ: 'true'
+      VITE_ENABLE_LEGACY_DRIVE_WRITE: 'false'
+      VITE_ENABLE_LEGACY_LOCAL_BUSINESS_CACHE_WRITE: 'false'
+      VITE_FIRESTORE_DATABASE_ID: '(default)'
+      VITE_FIREBASE_FIRESTORE_DATABASE_ID: '(default)'
+      VITE_FIREBASE_AUTH_DOMAIN: hnl-qltc-dev.web.app
+      VITE_GIT_COMMIT: 36076770ff27738ea33eb84409c76734704b7b2e
+      VITE_BUILD_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Verify one-shot marker, exact source, narrow change allowlist
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dev
+          test "$GITHUB_EVENT_NAME" = push
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(jq -r .before "$GITHUB_EVENT_PATH")" = "$APPROVED_SOURCE_SHA"
+          test "$(git rev-parse HEAD^1)" = "$APPROVED_SOURCE_SHA"
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$GITHUB_SHA"
+          test "$(git rev-parse "$APPROVED_SOURCE_SHA^{tree}")" = 43335b7c0a3164d97a9c80b00c1f6bc394ec3049
+          printf '%s\n' .github/scripts/hnl-dev-a20-focus-test-rules-hosting-state.mjs .github/workflows/hnl-dev-a20-focus-test-rules-hosting-20261227.yml | LC_ALL=C sort > "$RUNNER_TEMP/expected-marker"
+          git diff --name-only "$APPROVED_SOURCE_SHA" HEAD | LC_ALL=C sort > "$RUNNER_TEMP/actual-marker"
+          cmp "$RUNNER_TEMP/expected-marker" "$RUNNER_TEMP/actual-marker"
+          cat <<'PATHS' | LC_ALL=C sort > "$RUNNER_TEMP/expected-paths"
+          .github/scripts/hnl-dev-a18-a19-rules-hosting-state.mjs
+          .github/scripts/hnl-dev-a20-rules-hosting-state.mjs
+          .github/workflows/hnl-dev-a18-a19-rules-hosting-20261227.yml
+          .github/workflows/hnl-dev-a18-concurrency-cross-project-qa-20261227.yml
+          .github/workflows/hnl-dev-a20-rules-hosting-20261227.yml
+          firestore.rules
+          scripts/a18-weight-concurrency-emulator.mjs
+          scripts/cross-project-catalog-copy-golden.ts
+          scripts/dev-team-payment-browser-golden.mjs
+          scripts/firebase-rules-behavior.mjs
+          scripts/fixtures/child-catalog-qa/rules-catalog.mjs
+          scripts/material-norm-import-delta-golden.mjs
+          scripts/quick-edit-excel-golden.ts
+          src/components/CatalogTemplatePickerModal.tsx
+          src/components/CrewTeamPaymentPreview.tsx
+          src/components/MaterialNormModal.tsx
+          src/components/WorkVolumeTab.tsx
+          src/lib/projectChildCatalogStore.ts
+          src/lib/projectChildProgressWeightStore.ts
+          src/lib/projectWorkCatalogCopyStore.ts
+          src/utils/crossProjectCatalogCopy.ts
+          PATHS
+          git diff --name-only "03b5100bb2c595bb67df18e87c32f4f6a6d67d2a" "$APPROVED_SOURCE_SHA" | LC_ALL=C sort > "$RUNNER_TEMP/actual-paths"
+          cmp "$RUNNER_TEMP/expected-paths" "$RUNNER_TEMP/actual-paths"
+          git diff --exit-code "03b5100bb2c595bb67df18e87c32f4f6a6d67d2a" "$APPROVED_SOURCE_SHA" -- storage.rules firebase.json firebase.prod.json .firebaserc package-lock.json .github/dev-release-approval.json cloudflare/
+          main="$(git ls-remote origin refs/heads/main | cut -f1)"
+          test "$main" = 363543076feebbfd8376d44a107717200bdb384b
+          echo "PRIOR_MAIN_SHA=$main" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/child-progress-weight-state"
+          echo "CATALOG_STATE=$RUNNER_TEMP/child-progress-weight-state" >> "$GITHUB_ENV"
+          git show "$PRIOR_SOURCE_SHA:firestore.rules" > "$RUNNER_TEMP/child-progress-weight-state/prior-source.rules"
+          cp .github/scripts/hnl-dev-a20-focus-test-rules-hosting-state.mjs "$RUNNER_TEMP/hnl-dev-a20-focus-test-rules-hosting-state.mjs"
+          git checkout --detach "$APPROVED_SOURCE_SHA"
+          test "$(git rev-parse HEAD)" = "$APPROVED_SOURCE_SHA"
+          # CI helper remains untracked and is never bundled into app source.
+          cp "$RUNNER_TEMP/hnl-dev-a20-focus-test-rules-hosting-state.mjs" .github/scripts/hnl-dev-a20-focus-test-rules-hosting-state.mjs
+          git diff --exit-code
+
+      - name: Require exact approved merged DEV Build and Rules certification
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          API="https://api.github.com/repos/$GITHUB_REPOSITORY/actions"
+          # The current canonical delta is exactly the test-only fix and two
+          # previous stopped deployment marker files. Verify unchanged app,
+          # rules, config and all runtime source from the previous canonical.
+          git diff --exit-code cdaf6ef6d612044120464124682289ccd7b2ef26 "$APPROVED_SOURCE_SHA" -- src/ firestore.rules storage.rules package.json package-lock.json firebase.json .firebaserc cloudflare/ desktop-wrapper/ android-wrapper/
+          printf '%s\n' .github/scripts/hnl-dev-a20-rules-hosting-state.mjs .github/workflows/hnl-dev-a20-rules-hosting-20261227.yml scripts/dev-team-payment-browser-golden.mjs | LC_ALL=C sort > "$RUNNER_TEMP/expected-test-delta"
+          git diff --name-only cdaf6ef6d612044120464124682289ccd7b2ef26 "$APPROVED_SOURCE_SHA" | LC_ALL=C sort > "$RUNNER_TEMP/actual-test-delta"
+          cmp "$RUNNER_TEMP/expected-test-delta" "$RUNNER_TEMP/actual-test-delta"
+          # These exact earlier canonical runs certify unchanged native and
+          # business/Rules code; all three workflows triggered by this exact
+          # test-only merge must independently succeed.
+          for run in 52066916573 52066916585 52066916545 52066916578 52066916517 52066916580 52066916558 52066916506; do
+            curl --fail --silent --show-error --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$API/runs/$run" | jq -e '.head_sha=="cdaf6ef6d612044120464124682289ccd7b2ef26" and .head_branch=="dev" and .event=="push" and .conclusion=="success"' >/dev/null
+          done
+          curl --fail --silent --show-error --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$API/runs/52060090842" | jq -e '.head_sha=="f073db5d670b0d8fda8c58ddc071082455478c84" and .head_branch=="dev" and .event=="push" and .conclusion=="success"' >/dev/null
+          for i in $(seq 1 150); do
+            pending=0
+            for run in 52068705350 52068705390 52068705325; do
+              state="$(curl --fail --silent --show-error --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$API/runs/$run" | node --input-type=module -e 'let s="";for await(const c of process.stdin)s+=c;const r=JSON.parse(s);if(r.head_sha!==process.env.APPROVED_SOURCE_SHA||r.head_branch!=="dev"||r.event!=="push")throw Error("wrong canonical SHA/event");process.stdout.write(r.status!=="completed"?"pending":r.conclusion);')"
+              echo "Canonical run $run for $APPROVED_SOURCE_SHA: $state"
+              case "$state" in success) ;; pending) pending=1 ;; *) exit 1 ;; esac
+            done
+            if [ "$pending" = 0 ]; then exit 0; fi
+            sleep 10
+          done
+          exit 1
+
+      - name: Read existing Firebase DEV SDK config (read only)
+        env:
+          FIREBASE_DEV_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_HNL_QLTC_DEV }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          creds="$RUNNER_TEMP/hnl-dev-progress-weight-sa.json"
+          node -e "const a=JSON.parse(process.env.FIREBASE_DEV_SA);if(a.type!=='service_account'||a.project_id!=='hnl-qltc-dev'||!a.private_key||!a.client_email)process.exit(1)"
+          (umask 077; printf '%s' "$FIREBASE_DEV_SA" > "$creds")
+          export GOOGLE_APPLICATION_CREDENTIALS="$creds"
+          trap 'rm -f "$creds" firebase-debug.log' EXIT
+          npx --yes firebase-tools@13.35.1 apps:list WEB --project hnl-qltc-dev --json > "$RUNNER_TEMP/dev-apps.json"
+          app_id="$(node -e "const j=require(process.env.RUNNER_TEMP+'/dev-apps.json');const a=Array.isArray(j.result)?j.result:[];process.stdout.write(String(a.find(x=>x.platform==='WEB')?.appId||''))")"
+          test -n "$app_id"
+          npx --yes firebase-tools@13.35.1 apps:sdkconfig WEB "$app_id" --project hnl-qltc-dev --json > "$RUNNER_TEMP/dev-sdk.json"
+          node - <<'NODE'
+          const fs=require('fs');const data=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/dev-sdk.json','utf8'));
+          const keys=['apiKey','appId','messagingSenderId','projectId','storageBucket','authDomain'];const vals={};
+          function walk(v){if(!v)return;if(typeof v==='string'){try{walk(JSON.parse(v))}catch{};for(const k of keys){const m=v.match(new RegExp(k+String.raw`\s*:\s*["']([^"']+)["']`));if(m&&!vals[k])vals[k]=m[1]};return}if(Array.isArray(v)){v.forEach(walk);return}if(typeof v==='object'){for(const [k,x] of Object.entries(v)){if(keys.includes(k)&&typeof x==='string'&&!vals[k])vals[k]=x;walk(x)}}}
+          walk(data);vals.authDomain='hnl-qltc-dev.web.app';
+          if(vals.projectId!=='hnl-qltc-dev'||keys.some(k=>!vals[k]))throw Error('Missing DEV web SDK fields');
+          const names={apiKey:'VITE_FIREBASE_API_KEY',appId:'VITE_FIREBASE_APP_ID',messagingSenderId:'VITE_FIREBASE_MESSAGING_SENDER_ID',projectId:'VITE_FIREBASE_PROJECT_ID',storageBucket:'VITE_FIREBASE_STORAGE_BUCKET',authDomain:'VITE_FIREBASE_AUTH_DOMAIN'};
+          for(const [k,name] of Object.entries(names))fs.appendFileSync(process.env.GITHUB_ENV,name+'='+vals[k]+'\n');
+          NODE
+
+      - name: Build exact DEV source and separate Rules/Hosting configs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$VITE_FIREBASE_PROJECT_ID" = hnl-qltc-dev
+          test "$(git rev-parse HEAD)" = "$APPROVED_SOURCE_SHA"
+          npm ci
+          npm run typecheck
+          npm run lint
+          npm run security:audit
+          node --import tsx scripts/child-progress-weight-golden.ts
+          node scripts/child-progress-weight-observer-golden.mjs
+          node --import tsx scripts/child-rate-expression-golden.mjs
+          node --import tsx scripts/project-child-catalog-golden.mjs
+          node --import tsx scripts/project-version-backup-golden.ts
+          node scripts/project-manager-json-authority-golden.mjs
+          node scripts/p219-restore-preflight-golden.mjs
+          node scripts/team-payment-sync-observer-golden.mjs
+          node --import tsx scripts/a13-a14-restore-preflight-golden.ts
+          node --import tsx scripts/quick-child-progress-weight-golden.ts
+          node --import tsx scripts/child-catalog-quick-excel-golden.ts
+          node --import tsx scripts/child-catalog-report-golden.ts
+          node --import tsx scripts/material-child-selection-golden.ts
+          node scripts/a18-weight-render-authority-golden.mjs
+          node --import tsx scripts/room-editor-category-resize-golden.ts
+          node --import tsx scripts/crew-report-excel-golden.ts
+          node --import tsx scripts/crew-report-structure-golden.ts
+          node --import tsx scripts/cross-project-catalog-copy-golden.ts
+          npm run build
+          rm -f dist/server.cjs dist/server.cjs.map
+          ! grep -R -q 'hnl-qltc-r2-gateway\.lengochieu1211\.workers\.dev' dist/assets
+          node --input-type=module - <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          import {createHash} from 'node:crypto';
+          const b=JSON.parse(fs.readFileSync('firebase.json','utf8'));
+          assert.equal(b.hosting.public,'dist');
+          assert.ok(Array.isArray(b.hosting.headers));
+          const headers=[...b.hosting.headers];
+          if(!headers.some(h=>h.source==='/warehouse-trial/**'))headers.push({source:'/warehouse-trial/**',headers:[{key:'Cache-Control',value:'no-store'},{key:'X-Content-Type-Options',value:'nosniff'}]});
+          fs.writeFileSync('hnl-progress-rules-only.json',JSON.stringify({firestore:{rules:'firestore.rules'}}));
+          fs.writeFileSync('hnl-progress-hosting-only.json',JSON.stringify({hosting:{...b.hosting,site:'hnl-qltc-dev',headers}}));
+          const html=fs.readFileSync('dist/index.html');
+          const entryPath=html.toString().match(/src="(\/assets\/[A-Za-z0-9_.-]+\.js)"/)?.[1];
+          assert.ok(entryPath);
+          const find=(text,ext='.js')=>{const x=fs.readdirSync('dist/assets').filter(x=>x.endsWith(ext)).find(x=>fs.readFileSync('dist/assets/'+x,'utf8').includes(text));assert.ok(x,'Missing asset marker '+text);return '/assets/'+x;};
+          const catalogPath=find('Tỷ trọng đang sửa:');
+          assert.ok(fs.readFileSync('dist'+catalogPath,'utf8').includes('Danh mục hạng mục con'));
+          assert.ok(fs.readFileSync('dist'+catalogPath,'utf8').includes('Tỷ trọng đang sửa:'));
+          assert.ok(fs.readFileSync('dist'+catalogPath,'utf8').includes('Tỷ trọng (%)'));
+          assert.ok(fs.readFileSync('dist'+catalogPath,'utf8').includes('Lưu vào danh mục để dùng cho các căn khác.'));
+          assert.ok(!fs.readFileSync('dist'+catalogPath,'utf8').includes('Đổi ĐVT có xác nhận, giữ nguyên số KL và khóa thanh toán đã lưu.'));
+          const tooltipPath=find('data-hnl-progress-equivalent-trigger');
+          assert.ok(fs.readFileSync('dist'+tooltipPath,'utf8').includes('data-hnl-progress-equivalent-tip'));
+          assert.ok(fs.readFileSync('dist'+tooltipPath,'utf8').includes('Tổng tiến độ theo giá trị'));
+          const displayPath=find('data-hnl-volume-summary-within');
+          for(const marker of ['data-hnl-volume-detail-total-progress','Chưa KH','Thành tiền (KL gốc)','Đã có giá:']) assert.ok(fs.readFileSync('dist'+displayPath,'utf8').includes(marker),marker);
+          assert.ok(!fs.readFileSync('dist'+displayPath,'utf8').includes('Giá trị đang tạm tính theo'));
+          assert.ok(!fs.readFileSync('dist'+displayPath,'utf8').includes('KL quy đổi:'));
+
+          const progressDisplayHelperName=fs.readdirSync('dist/assets').find(x=>/^workVolumeProgressDisplay-.*\.js$/.test(x)&&fs.readFileSync('dist/assets/'+x,'utf8').includes('KL gốc:'));
+          assert.ok(progressDisplayHelperName,'Missing original quantity tooltip helper');
+          const progressDisplayHelperPath='/assets/'+progressDisplayHelperName;
+          const crewPath=find('nhóm cần đối chiếu tỷ trọng');
+          const pdfPath=find('KL Thực Hiện (tiến độ)');
+          const excelPath=find('Tiến độ phần giao (%)');
+          const refreshBridgePath=find('hNLRequestSafeReloadV1');
+          const progressPath=find('data-hnl-child-progress-detail');
+          const layoutCssPath=find('--hnl-room-stage-contact-width','.css');
+          const jsonReviewPath=find('data-hnl-child-rate-restore-review');
+          const paymentSyncPath=find('Thanh toán chưa được máy chủ xác nhận');
+          const backupVersionPath=find('Tạo điểm phục hồi');
+          const restoreIdPath=find('ID dự án đã tồn tại trên Cloud');
+          const paymentIdPath=find('ID ô thanh toán không khớp.');
+          const weightReviewPath=find('data-hnl-weight-restore-review');
+          const auxReviewPath=find('data-hnl-aux-restore-review');
+          const catalogExcelPath=find('data-hnl-child-catalog-excel');
+          const childReportPath=find('data-hnl-child-catalog-report');
+          const manpowerModalPath=find('Tùy chọn xuất và chia sẻ bảng theo dõi nhân công');
+          const manpowerExcelPath=find('Không có dữ liệu quân số để xuất Excel.');
+          assert.ok(fs.readFileSync('dist'+manpowerExcelPath,'utf8').includes('Bang-theo-doi-nhan-cong-'));
+          assert.ok(fs.readFileSync('dist'+manpowerModalPath,'utf8').includes('Bang-theo-doi-nhan-cong-'));
+          const materialAuthorityPath=find('Chưa xác nhận danh mục hạng mục con từ máy chủ');
+          const reportScopePath=find('KL toàn căn:');
+          const membershipGuardPath=find('work_child_catalog_membership');
+          const copyScopePath=find('Một số định mức chưa lấy được; dữ liệu hiện tại được giữ nguyên');
+          const copyCatalogOptionPath=find('Lấy đơn giá (chính và con)');
+          const copyCatalogTransactionPath=find('Tỷ trọng nguồn chưa đủ 100%');
+          const paymentFocusPath=find('data-hnl-payment-cell-key');
+          const manpowerGuidePCPath='/user-guide/crew-share-1280x800.webp';
+          const manpowerGuideMobilePath='/user-guide/crew-share-393x852.webp';
+          const hash=p=>createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+          fs.writeFileSync('dist/hnl-dev-release.json',JSON.stringify({
+            schema:1,environment:'DEV',firebaseProjectId:'hnl-qltc-dev',gitCommit:process.env.APPROVED_SOURCE_SHA,
+            buildId:process.env.GITHUB_RUN_ID+'-'+process.env.GITHUB_RUN_ATTEMPT,
+            indexSha256:hash('dist/index.html'),entryPath,entrySha256:hash('dist'+entryPath),
+            catalogPath,catalogSha256:hash('dist'+catalogPath),refreshBridgePath,refreshBridgeSha256:hash('dist'+refreshBridgePath),
+            progressPath,progressSha256:hash('dist'+progressPath),layoutCssPath,layoutCssSha256:hash('dist'+layoutCssPath),tooltipPath,tooltipSha256:hash('dist'+tooltipPath),displayPath,displaySha256:hash('dist'+displayPath),crewPath,crewSha256:hash('dist'+crewPath),pdfPath,pdfSha256:hash('dist'+pdfPath),excelPath,excelSha256:hash('dist'+excelPath),progressDisplayHelperPath,progressDisplayHelperSha256:hash('dist'+progressDisplayHelperPath),jsonReviewPath,jsonReviewSha256:hash('dist'+jsonReviewPath),paymentSyncPath,paymentSyncSha256:hash('dist'+paymentSyncPath),backupVersionPath,backupVersionSha256:hash('dist'+backupVersionPath),restoreIdPath,restoreIdSha256:hash('dist'+restoreIdPath),paymentIdPath,paymentIdSha256:hash('dist'+paymentIdPath),weightReviewPath,weightReviewSha256:hash('dist'+weightReviewPath),auxReviewPath,auxReviewSha256:hash('dist'+auxReviewPath),catalogExcelPath,catalogExcelSha256:hash('dist'+catalogExcelPath),childReportPath,childReportSha256:hash('dist'+childReportPath),manpowerModalPath,manpowerModalSha256:hash('dist'+manpowerModalPath),manpowerExcelPath,manpowerExcelSha256:hash('dist'+manpowerExcelPath),manpowerGuidePCPath,manpowerGuidePCSha256:hash('dist'+manpowerGuidePCPath),manpowerGuideMobilePath,manpowerGuideMobileSha256:hash('dist'+manpowerGuideMobilePath),materialAuthorityPath,materialAuthoritySha256:hash('dist'+materialAuthorityPath),reportScopePath,reportScopeSha256:hash('dist'+reportScopePath),membershipGuardPath,membershipGuardSha256:hash('dist'+membershipGuardPath),copyScopePath,copyScopeSha256:hash('dist'+copyScopePath),copyCatalogOptionPath,copyCatalogOptionSha256:hash('dist'+copyCatalogOptionPath),copyCatalogTransactionPath,copyCatalogTransactionSha256:hash('dist'+copyCatalogTransactionPath),paymentFocusPath,paymentFocusSha256:hash('dist'+paymentFocusPath)
+          },null,2));
+          NODE
+
+      - name: Verify previous live DEV Rules and archive complete live Hosting
+        env:
+          FIREBASE_DEV_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_HNL_QLTC_DEV }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$GITHUB_SHA"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$PRIOR_MAIN_SHA"
+          node .github/scripts/hnl-dev-a20-focus-test-rules-hosting-state.mjs before "$CATALOG_STATE"
+          printf '%s\n' 'Prior source Rules and complete prior Hosting archive verified. No live writes attempted.' > "$CATALOG_STATE/phase.txt"
+
+      - name: Archive reversible pre-deploy evidence before live change
+        uses: actions/upload-artifact@v4
+        with:
+          name: HNL-DEV-A20-prior-rules-and-hosting-${{ github.run_id }}
+          path: ${{ runner.temp }}/child-progress-weight-state/
+          include-hidden-files: true
+          if-no-files-found: error
+
+      - name: Publish exactly DEV Rules first; verify; DEV Hosting second
+        env:
+          FIREBASE_DEV_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_HNL_QLTC_DEV }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          refs() {
+            test "$(git rev-parse HEAD)" = "$APPROVED_SOURCE_SHA"
+            test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$GITHUB_SHA"
+            test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$PRIOR_MAIN_SHA"
+          }
+          refs
+          node .github/scripts/hnl-dev-a20-focus-test-rules-hosting-state.mjs recheck "$CATALOG_STATE"
+          creds="$RUNNER_TEMP/progress-weight-dev-sa.json"
+          (umask 077; printf '%s' "$FIREBASE_DEV_SA" > "$creds")
+          export GOOGLE_APPLICATION_CREDENTIALS="$creds"
+          trap 'rm -f "$creds" firebase-debug.log' EXIT
+          refs
+          printf '%s\n' 'DEV Rules publish attempted; Hosting not attempted.' > "$CATALOG_STATE/phase.txt"
+          npx --yes firebase-tools@13.35.1 deploy --config hnl-progress-rules-only.json --only firestore:rules --project hnl-qltc-dev --non-interactive
+          ok=0
+          for i in $(seq 1 12); do
+            refs
+            if node .github/scripts/hnl-dev-a20-focus-test-rules-hosting-state.mjs rules "$CATALOG_STATE"; then ok=1; break; fi
+            sleep 5
+          done
+          test "$ok" = 1
+          for origin in https://hnl-qltc-dev.web.app https://hnl-qltc-dev.firebaseapp.com; do
+            curl --fail --silent --show-error --retry 3 "$origin/hnl-dev-release.json?before_progress_hosting=$GITHUB_SHA" | jq -e --arg prior "$PRIOR_SOURCE_SHA" '.gitCommit==$prior and .firebaseProjectId=="hnl-qltc-dev"' >/dev/null
+          done
+          printf '%s\n' 'DEV Rules verified; Hosting publish attempted.' > "$CATALOG_STATE/phase.txt"
+          refs
+          npx --yes firebase-tools@13.35.1 deploy --config hnl-progress-hosting-only.json --only hosting --project hnl-qltc-dev --non-interactive
+          ok=0
+          for i in $(seq 1 12); do
+            refs
+            if node .github/scripts/hnl-dev-a20-focus-test-rules-hosting-state.mjs after "$CATALOG_STATE"; then ok=1; break; fi
+            sleep 5
+          done
+          test "$ok" = 1
+          printf '%s\n' 'Both DEV Hosting aliases and candidate DEV Rules verified; PROD unchanged.' > "$CATALOG_STATE/phase.txt"
+
+      - name: Save readback and phase evidence (no credentials)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: HNL-DEV-A20-scoped-readback-${{ github.run_id }}
+          path: ${{ runner.temp }}/child-progress-weight-state/
+          include-hidden-files: true
+          if-no-files-found: warn
