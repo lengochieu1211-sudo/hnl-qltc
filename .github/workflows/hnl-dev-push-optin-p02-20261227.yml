@@ -38,6 +38,7 @@ jobs:
           node cloudflare/push-gateway/notification-policy.test.mjs
           node cloudflare/push-gateway/committed-change-policy.test.mjs
           node --experimental-strip-types scripts/push-p06-receipt-planner-golden.mjs
+          node cloudflare/push-gateway/atomic-outbox-dispatch.test.mjs
       - run: npm ci
       - run: npm run typecheck && npm run lint
       - run: node scripts/activity-notification-golden.mjs && node scripts/android-wrapper-golden.mjs

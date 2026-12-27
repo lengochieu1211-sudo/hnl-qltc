@@ -13,3 +13,19 @@ CREATE TABLE IF NOT EXISTS receipts (
  receipt_key TEXT PRIMARY KEY, event_id TEXT NOT NULL, uid TEXT NOT NULL, device_id TEXT NOT NULL,
  state TEXT NOT NULL, created_ms INTEGER NOT NULL
 );
+
+-- P07 candidate: separate immutable-receipt queue; not deployed.
+CREATE TABLE IF NOT EXISTS outbox_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS outbox_poll_cursor(project_id TEXT PRIMARY KEY,receipt_time TEXT NOT NULL,receipt_name TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS outbox_queue(
+ event_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, collection_name TEXT NOT NULL,
+ record_id TEXT NOT NULL, actor_uid TEXT NOT NULL, group_id TEXT NOT NULL, revision INTEGER NOT NULL,
+ created_ms INTEGER NOT NULL,state TEXT NOT NULL,cursor_uid TEXT NOT NULL DEFAULT '',
+ cursor_device TEXT NOT NULL DEFAULT '',lease_token TEXT,lease_until INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS outbox_queue_ready ON outbox_queue(state,lease_until,created_ms,event_id);
+CREATE TABLE IF NOT EXISTS outbox_delivery(
+ receipt_key TEXT PRIMARY KEY,event_id TEXT NOT NULL,uid TEXT NOT NULL,device_id TEXT NOT NULL,
+ state TEXT NOT NULL,attempts INTEGER NOT NULL,next_attempt_ms INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS outbox_delivery_retry ON outbox_delivery(state,next_attempt_ms,receipt_key);

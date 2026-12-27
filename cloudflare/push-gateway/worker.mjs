@@ -1,6 +1,6 @@
 // DEV-only push relay. Deploy only with a dedicated D1, explicit DEV project,
 // FCM + read-only Firestore service credentials (Worker secrets, never committed).
-import { makeEnvelope } from './notification-policy.mjs';
+import { runAtomicOutboxTick } from './atomic-outbox-dispatch.mjs';
 const B64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),c=>c.charCodeAt(0));
 const b64url=b=>btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const enc=new TextEncoder();
@@ -38,18 +38,19 @@ async function serviceToken(env) {
   const json=await res.json();if(!json.access_token)stop(503);
   tokenCache={project:env.FIREBASE_DEV_PROJECT_ID,value:json.access_token,until:Date.now()+Math.max(0,Math.min(3000,Number(json.expires_in)-60))*1000};return tokenCache.value;
 }
-async function readDocument(env,token,path) {
-  const url='https://firestore.googleapis.com/v1/projects/'+encodeURIComponent(env.FIREBASE_DEV_PROJECT_ID)+'/databases/'+encodeURIComponent(env.FIRESTORE_DATABASE_ID||'(default)')+'/documents/'+path.map(encodeURIComponent).join('/');
+async function readDocument(env,token,path,mask=[]) {
+  const base='https://firestore.googleapis.com/v1/projects/'+encodeURIComponent(env.FIREBASE_DEV_PROJECT_ID)+'/databases/'+encodeURIComponent(env.FIRESTORE_DATABASE_ID||'(default)')+'/documents/'+path.map(encodeURIComponent).join('/');
+  const url=mask.length?base+'?'+new URLSearchParams(mask.map(k=>['mask.fieldPaths',k])).toString():base;
   const r=await fetch(url,{headers:{Authorization:'Bearer '+token}});
   if(r.status===404)return null;if(!r.ok)stop(503);return await r.json();
 }
 const field=(doc,key)=>{const v=doc?.fields?.[key];if(v?.stringValue!==undefined)return v.stringValue;if(v?.booleanValue!==undefined)return v.booleanValue;if(v?.integerValue!==undefined)return Number(v.integerValue);return undefined;};
 async function getRole(env,token,project,user){
-  const root=await readDocument(env,token,['projects',project]);if(!root||field(root,'deleted')===true)return null;
+  const root=await readDocument(env,token,['projects',project],['deleted','ownerUid','ownerEmail']);if(!root||field(root,'deleted')===true)return null;
   if(field(root,'ownerUid')===user.uid||String(field(root,'ownerEmail')||'').toLowerCase()===user.email)return 'ADMIN';
   if(env.SUPER_ADMIN_EMAIL && user.email===env.SUPER_ADMIN_EMAIL.toLowerCase())return 'ADMIN';
-  const canonical=await readDocument(env,token,['projects',project,'members',user.email]);
-  const member=canonical??await readDocument(env,token,['projects',project,'members',user.uid]);
+  const canonical=await readDocument(env,token,['projects',project,'members',user.email],['role','active']);
+  const member=canonical??await readDocument(env,token,['projects',project,'members',user.uid],['role','active']);
   if(!member||field(member,'active')===false)return null;
   const role=field(member,'role');
   return ['ADMIN','EDITOR','ENGINEER','VIEWER'].includes(role)?role:null;
@@ -71,50 +72,49 @@ async function subscription(request,env,user,token) {
   ]);
   return {ok:true};
 }
-async function emit(request,env,user,token) {
-  const b=await request.json();
-  if(!safeId(b.projectId)||!safeId(b.recordId)||!allowedCollections.includes(b.collection)||!Number.isSafeInteger(b.revision)||b.revision<1)stop(400);
-  const role=await getRole(env,token,b.projectId,user);
-  if(!['ADMIN','EDITOR','ENGINEER'].includes(role))stop(403);
-  const record=await readDocument(env,token,['projects',b.projectId,b.collection,b.recordId]);
-  // Never trust actor, type, update time, revision or title from incoming request.
-  if(!record||field(record,'deleted')===true||field(record,'updatedByUid')!==user.uid||field(record,'revision')!==b.revision)return {ok:true,skipped:true};
-  const now=Date.now(),serverUpdateMs=Date.parse(record.updateTime);
-  if(!Number.isSafeInteger(serverUpdateMs)||now-serverUpdateMs>15*60000||serverUpdateMs>now+1000)return {ok:true,skipped:true};
-  const rows=(await env.DB.prepare('SELECT * FROM subscriptions WHERE project_id=? AND uid<>? ORDER BY device_id LIMIT 9').bind(b.projectId,user.uid).all()).results||[];
-  // Reject before sending if fanout exceeds the tested free-tier bound. A durable paged
-  // dispatch queue is required to support larger projects, not partial delivery.
-  if(rows.length>8)stop(503);
-  let sent=0;
-  for(const row of rows){
-    let selected=[];try{selected=JSON.parse(row.groups_json);}catch{continue;}
-    if(!selected.length)continue;
-    const recipient={uid:row.uid,email:row.email},memberRole=await getRole(env,token,b.projectId,recipient);
-    if(!memberRole)continue;
-    const time=Date.now();
-    const envelope=makeEnvelope({env:'DEV',firebaseProject:env.FIREBASE_DEV_PROJECT_ID,now:time,
-      doc:{confirmedByServer:true,projectId:b.projectId,collection:b.collection,recordId:b.recordId,serverUpdateMs,updateTime:record.updateTime,action:record.createTime===record.updateTime?'CREATE':'UPDATE',inventoryType:field(record,'type')},
-      actor:user,recipient,membership:{confirmedByServer:true,checkedAt:time,canonicalEmail:{uid:row.uid,projectId:b.projectId,active:true,role:memberRole}},
-      device:{active:true,uid:row.uid,deviceId:row.device_id,env:'DEV',firebaseProject:env.FIREBASE_DEV_PROJECT_ID,token:row.token,enabledGroups:selected}});
-    if(!envelope)continue;
-    const claim=await env.DB.prepare('INSERT OR IGNORE INTO receipts(receipt_key,event_id,uid,device_id,state,created_ms) VALUES(?,?,?,?,?,?)').bind(envelope.receiptKey,envelope.eventId,row.uid,row.device_id,'CLAIMED',time).run();
-    if(claim.meta?.changes!==1)continue;
-    await env.DB.prepare('INSERT OR IGNORE INTO events(event_id,project_id,collection_name,record_id,group_id,created_ms) VALUES(?,?,?,?,?,?)').bind(envelope.eventId,b.projectId,b.collection,b.recordId,envelope.data.group,time).run();
-    // A claimed receipt is never retried blindly on ambiguous delivery responses.
-    let state='UNKNOWN';
-    try{
+// Scheduled DEV transport. The only source is the private Rules-proven outbox.
+function scheduledIO(env){
+  const getToken=()=>serviceToken(env);
+  return {
+    async query(project,structuredQuery){
+      if(!safeId(project))stop(400);
+      const r=await fetch('https://firestore.googleapis.com/v1/projects/hnl-qltc-dev/databases/(default)/documents/projects/'+encodeURIComponent(project)+':runQuery',{
+        method:'POST',headers:{Authorization:'Bearer '+await getToken(),'Content-Type':'application/json'},body:JSON.stringify({structuredQuery})});
+      if(!r.ok)stop(503);
+      const result=await r.json();if(!Array.isArray(result))stop(503);
+      return result.filter(x=>x.document).map(x=>x.document);
+    },
+    async isMember(project,recipient){
+      return Boolean(await getRole(env,await getToken(),project,recipient));
+    },
+    async sourceActive(project,collection,recordId,revision){
+      if(!allowedCollections.includes(collection)||!safeId(project)||!safeId(recordId))return false;
+      const doc=await readDocument(env,await getToken(),['projects',project,collection,recordId],['id','revision','deleted','deletedAt']);
+      const deletedAt=doc?.fields?.deletedAt;
+      return Boolean(doc&&field(doc,'id')===recordId&&field(doc,'deleted')!==true&&(!deletedAt||Object.hasOwn(deletedAt,'nullValue'))&&Number.isSafeInteger(revision)&&Number(field(doc,'revision'))>=revision);
+    },
+    async send(platform,envelope){
       const message={token:envelope.token,data:envelope.data};
-      if(row.platform==='android')message.android={priority:'HIGH',ttl:'300s'};
-      if(row.platform==='web')message.webpush={headers:{TTL:'300',Urgency:'high'}};
-      const res=await fetch('https://fcm.googleapis.com/v1/projects/'+encodeURIComponent(env.FIREBASE_DEV_PROJECT_ID)+'/messages:send',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({message})});
-      if(res.ok){state='ACCEPTED';sent++;}
-      else {state='REJECTED'; if(res.status===404)await env.DB.prepare('DELETE FROM subscriptions WHERE uid=? AND project_id=? AND device_id=? AND token=?').bind(row.uid,row.project_id,row.device_id,row.token).run();}
-    }catch{}
-    await env.DB.prepare('UPDATE receipts SET state=? WHERE receipt_key=?').bind(state,envelope.receiptKey).run();
-  }
-  return {ok:true,accepted:sent,limited:false};
+      if(platform==='android')message.android={priority:'HIGH',ttl:'300s'};
+      else if(platform==='web')message.webpush={headers:{TTL:'300',Urgency:'high'}};
+      else return {status:400,code:'INVALID_PLATFORM'};
+      const response=await fetch('https://fcm.googleapis.com/v1/projects/hnl-qltc-dev/messages:send',{
+        method:'POST',headers:{Authorization:'Bearer '+await getToken(),'Content-Type':'application/json'},body:JSON.stringify({message})});
+      if(response.ok)return {accepted:true};
+      // Never delete a token for arbitrary HTTP 404; only documented UNREGISTERED.
+      const body=await response.json().catch(()=>null);
+      const detail=Array.isArray(body?.error?.details)?body.error.details.find(x=>typeof x?.errorCode==='string'):null;
+      const retry=response.headers.get('Retry-After');let retryMs=Number(retry)*1000;
+      if(!Number.isFinite(retryMs)&&retry)retryMs=Math.max(0,Date.parse(retry)-Date.now());
+      return {status:response.status,code:detail?.errorCode||body?.error?.status||'',retryMs};
+    }
+  };
 }
-export default {async fetch(request,env){
+export default {async scheduled(_controller,env){
+  if(!verifiedConfig(env)||env.PUSH_ATOMIC_OUTBOX!=='P05'||(env.FIRESTORE_DATABASE_ID||'(default)')!=='(default)')return;
+  try{const progress=await runAtomicOutboxTick(env,scheduledIO(env));console.log(JSON.stringify({message:'DEV push tick',...progress}));}
+  catch{console.warn(JSON.stringify({message:'DEV push tick incomplete'}));}
+},async fetch(request,env){
   const origin=request.headers.get('Origin');
   const cors={'Access-Control-Allow-Origin':env.ALLOWED_ORIGIN||'null','Vary':'Origin','Access-Control-Allow-Headers':'Authorization,Content-Type','Access-Control-Allow-Methods':'PUT,POST,OPTIONS','Cache-Control':'no-store'};
   const respond=(body,status=200)=>Response.json(body,{status,headers:cors});
@@ -135,7 +135,7 @@ export default {async fetch(request,env){
       if(!/^[a-f0-9]{64}$/.test(b.eventId||''))stop(400);
       const row=await env.DB.prepare('SELECT events.* FROM events JOIN receipts ON receipts.event_id=events.event_id WHERE events.event_id=? AND receipts.uid=? LIMIT 1').bind(b.eventId,user.uid).first();
       if(!row||!await getRole(env,token,row.project_id,user))stop(403);
-      const target=await readDocument(env,token,['projects',row.project_id,row.collection_name,row.record_id]);
+      const target=await readDocument(env,token,['projects',row.project_id,row.collection_name,row.record_id],['deleted']);
       if(!target||field(target,'deleted')===true)stop(404);
       return respond({ok:true,projectId:row.project_id,collection:row.collection_name,recordId:row.record_id,group:row.group_id});
     }
