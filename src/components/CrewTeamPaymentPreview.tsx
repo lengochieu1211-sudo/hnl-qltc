@@ -39,7 +39,8 @@ export function CrewTeamPaymentPreview({ team, teams, rooms, main, children, pro
   const quickBaselineRef=useRef<TeamAdvanceDraft|null>(null);
   if(quickOpen&&draftReady&&!quickBaselineRef.current)quickBaselineRef.current=advanceDraft;
   const cellEditing=Boolean(cellEdit);
-  useEffect(()=>{
+  // The parent history guard must track the editor before the next keypress.
+  React.useLayoutEffect(()=>{
     onEditingChange?.(cellEditing);
     return ()=>onEditingChange?.(false);
   },[cellEditing,onEditingChange]);

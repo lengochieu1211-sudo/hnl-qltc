@@ -4,6 +4,7 @@ import {validRateExpression,rateExpressionFields,sameRateValue,type RateExpressi
 import { validateChildCatalogEdit, type ProjectChildCatalogItem, type ProjectChildCatalogRate } from '../utils/projectChildCatalog';
 import { normalizeUnit } from '../utils/unitUtils';
 import {isValidWeightConfig,MAX_PROGRESS_STAGES,type ParentProgressWeightConfig} from '../utils/projectChildProgressWeights';
+import {quickWeightCatalogIdentity} from '../utils/quickChildProgressWeights';
 import {getCachedVerifiedProjectRole,getRememberedVerifiedAuthIdentity} from '../utils/offlineAccess';
 import {getAsyncItem,removeAsyncItem,setAsyncItem} from '../utils/asyncStorage';
 import {childDisplaySnapshotKey,makeChildDisplaySnapshot,resolveOfflineChildDisplay,type ChildDisplayIdentity} from '../utils/projectChildDisplaySnapshot';
@@ -109,15 +110,15 @@ export async function writeProjectChildCatalogRateBatch(projectId:string,uid:str
 
 // Quick-grid edits keep immutable identity and commit metadata + prices together.
 export type ChildCatalogQuickEdit={expected?:ProjectChildCatalogItem;next?:ProjectChildCatalogItem;rate?:({amount:number|null;expectedRevision:number}&RateExpression);legacyRate?:TeamRateEdit};
-export async function writeProjectChildCatalogQuickBatch(projectId:string,uid:string,edits:readonly ChildCatalogQuickEdit[],weightEdit?:{next:ParentProgressWeightConfig;expectedRevision:number}){
+export async function writeProjectChildCatalogQuickBatch(projectId:string,uid:string,edits:readonly ChildCatalogQuickEdit[],weightEdit?:{next:ParentProgressWeightConfig;expectedRevision:number;expectedCatalog?:readonly ProjectChildCatalogItem[]}){
  uidGuard(projectId,uid);
  const metadata=edits.filter(e=>e.next);
- if(edits.length<1||edits.length>8||(metadata.length>0&&edits.length>3))throw Error('Mỗi lượt tối đa 8 dòng giá hoặc 3 dòng khi đổi tên/đăng ký mục.');
+ if((!weightEdit&&edits.length<1)||edits.length>8||(metadata.length>0&&edits.length>3))throw Error('Mỗi lượt tối đa 8 dòng giá hoặc 3 dòng khi đổi tên/đăng ký mục.');
  const identities=edits.flatMap(e=>e.next||e.expected?[((e.next??e.expected) as ProjectChildCatalogItem).id]:[]);
  if(new Set(identities).size!==identities.length||edits.some(e=>e.rate&&(!e.expected|| !validRateExpression(e.rate.amount,e.rate.expression,e.rate.expressionPreset))))throw Error('Mục hoặc đơn giá không hợp lệ.');
  const siblings=(await readProjectChildCatalogList(projectId,uid));
  const weightSiblings=weightEdit?siblings.filter(row=>row.parentId===weightEdit.next.parentId&&!row.archived):[];
- if(weightEdit&&(!isValidWeightConfig(weightEdit.next,weightEdit.next.parentId,weightSiblings)||weightSiblings.length>MAX_PROGRESS_STAGES||weightEdit.next.revision!==weightEdit.expectedRevision+1||edits.some(e=>(e.next??e.expected)?.parentId!==weightEdit.next.parentId||!e.expected)))throw Error('Tỷ trọng hoặc danh mục vừa thay đổi. Chưa lưu dữ liệu.');
+ if(weightEdit&&((weightEdit.expectedCatalog&&quickWeightCatalogIdentity(weightEdit.expectedCatalog)!==quickWeightCatalogIdentity(weightSiblings))||!isValidWeightConfig(weightEdit.next,weightEdit.next.parentId,weightSiblings)||weightSiblings.length>MAX_PROGRESS_STAGES||weightEdit.next.revision!==weightEdit.expectedRevision+1||edits.some(e=>(e.next??e.expected)?.parentId!==weightEdit.next.parentId||!e.expected)))throw Error('Tỷ trọng hoặc danh mục vừa thay đổi. Chưa lưu dữ liệu.');
  // Reject alias swaps too, protecting historical names and existing claims.
  for(const {expected,next} of metadata){
   validateChildCatalogEdit(expected,next!,siblings);

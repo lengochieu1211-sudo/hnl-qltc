@@ -387,6 +387,83 @@ try{
   pass('Catalog pencil reopens formula written through Quick Edit',await priceInput().inputValue(),'=125.000+100');
   await rateSheet.getByRole('button',{name:'Hủy',exact:true}).click();
   await setProjectPrice('125000','125.000','=125.000+100');
+  // Exercise the actual project-bound Quick Edit entry point against Firestore.
+  // A one-child fixture must total 100%; the pure golden covers multi-child
+  // precision and complete-group checks without altering this payment fixture.
+  const rateBeforeWeight=await readRates(),weightDoc=docPath('work_child_progress_weights',category.id);
+  pass('No implicit progress weight created by price edits',await get(weightDoc),null);
+  await closeCatalog(rateSheet);
+  await page.getByRole('button',{name:'Quản lý dữ liệu',exact:true}).first().click();
+  await page.getByRole('menuitem',{name:'Bảng chỉnh nhanh',exact:true}).click();
+  const weightGrid=page.locator('[data-hnl-pc-v32-window="quick-grid"]');
+  await weightGrid.getByRole('button',{name:'Hạng mục con',exact:true}).click();
+  const weightCell=weightGrid.locator('[data-row-key="'+catalogId+'"][data-column-key="weight"]');
+  await weightCell.locator('input').waitFor({state:'visible',timeout:60000});
+  pass('Quick Edit shows new optional progress weight column',await weightCell.locator('input').inputValue(),'');
+  const fillWeight=async(value)=>{
+    await weightCell.dblclick();
+    const input=weightCell.locator('input');
+    await input.fill(value);
+    await input.press('Tab');
+  };
+  await fillWeight('99%');
+  const oldDialogs=dialogs.length;
+  await weightGrid.getByRole('button',{name:/^Lưu thay đổi/}).click();
+  for(let i=0;i<100&&dialogs.length===oldDialogs;i++)await wait(100);
+  pass('Partial group rejects save and retains the Excel-style draft',dialogs.slice(oldDialogs).some(x=>/tổng 100%/.test(x)),true);
+  pass('Partial weight did not create a document',await get(weightDoc),null);
+  pass('Rejected weight retained draft',await weightCell.locator('input').inputValue(),'99%');
+  // Workbook import is separate from report exports; use the actual toolbar
+  // download bytes with hidden identity metadata and re-upload to the same UI.
+  await weightGrid.getByRole('button',{name:'Bỏ thay đổi',exact:true}).click();
+  const excelControls=page.locator('[data-hnl-child-catalog-excel]');
+  await excelControls.waitFor();
+  const exportCatalogWorkbook=async(path)=>{
+    const downloaded=page.waitForEvent('download',{timeout:60000});
+    await excelControls.getByRole('button',{name:'Xuất Excel',exact:true}).click();
+    const download=await downloaded;await download.saveAs(path);
+    return XLSX.read(fs.readFileSync(path),{type:'buffer',cellFormula:true,cellStyles:true});
+  };
+  const importCatalogWorkbook=async(path,status)=>{
+    await excelControls.locator('input[type=file]').setInputFiles(path);
+    await excelControls.getByRole('status').filter({hasText:status}).waitFor({timeout:60000});
+  };
+  const templatePath=dir+'/catalog-quick-template-empty.xlsx';
+  const workbook=await exportCatalogWorkbook(templatePath);
+  const sheet=workbook.Sheets['Hạng mục con - Chỉnh sửa'];assert(sheet);
+  pass('Catalog Excel template contains the stable identity, price and weight columns',
+    [sheet.K1.v,sheet.J1.v,sheet.K2?.v??''],['Tỷ trọng (%)','Đơn giá hiện hành (VNĐ)','']);
+  await importCatalogWorkbook(templatePath,'Excel không có thay đổi.');
+  pass('Unchanged editable Excel template does not create a weight doc',await get(weightDoc),null);
+  const invalidPath=dir+'/catalog-quick-weight-invalid.xlsx';
+  sheet.K2={t:'n',v:99};fs.writeFileSync(invalidPath,XLSX.write(workbook,{bookType:'xlsx',type:'buffer'}));
+  await importCatalogWorkbook(invalidPath,'tổng 100%');
+  pass('Invalid editable Excel weight leaves catalog untouched',await get(weightDoc),null);
+  const validPath=dir+'/catalog-quick-weight-valid.xlsx';
+  sheet.K2={t:'n',v:100};fs.writeFileSync(validPath,XLSX.write(workbook,{bookType:'xlsx',type:'buffer'}));
+  await importCatalogWorkbook(validPath,'Đã cập nhật Excel qua kiểm tra danh mục.');
+  await weightCell.locator('input').waitFor({state:'visible',timeout:60000});
+  await page.waitForFunction(id=>document.querySelector('[data-row-key="'+id+'"][data-column-key="weight"] input')?.value==='100',catalogId,{timeout:60000});
+  const storedWeights=await fetch(root+'/'+weightDoc,{headers});
+  assert(storedWeights.ok);
+  const fields=(await storedWeights.json()).fields;
+  pass('Quick Edit saves only exact group percent to the catalog weight doc',
+    [decode(fields.parentId),decode(fields.revision),fields.childIds.arrayValue.values.map(decode),fields.basisPoints.arrayValue.values.map(decode)],
+    [category.id,1,[catalogId],[10000]]);
+  pass('Weight-only transaction preserves unit prices and all room sub-items',
+    [await readRates(),await rawRoomStages()],[rateBeforeWeight,roomStagesBefore]);
+  const confirmedPath=dir+'/catalog-quick-template-confirmed.xlsx';
+  const confirmed=await exportCatalogWorkbook(confirmedPath);
+  pass('Confirmed Excel export preserves exact 100% weight',Number(confirmed.Sheets['Hạng mục con - Chỉnh sửa'].K2.v),100);
+  await importCatalogWorkbook(confirmedPath,'Excel không có thay đổi.');
+  pass('Unchanged confirmed Excel import retains weight revision one',(await get(weightDoc))?.revision,1);
+  await weightGrid.getByRole('button',{name:'Đóng',exact:true}).click();
+  await weightGrid.waitFor({state:'hidden'});
+  rateSheet=await openCatalog();
+  await waitPrice('125.000');
+  await editRate();
+  pass('Single pencil sees the same confirmed weight written by Quick Edit',await rateSheet.getByLabel('Tỷ trọng Lắp khung',{exact:true}).inputValue(),'100');
+  await rateSheet.getByRole('button',{name:'Hủy',exact:true}).click();
   for(const width of [1440,393,320]){
    await page.setViewportSize({width,height:width>=1000?900:852});
    await editRate();
@@ -473,6 +550,9 @@ try{
   const redoTitle='Khôi phục thao tác (Ctrl + Y)';
   const systemUndo=page.getByTitle(undoTitle,{exact:true});
   const anyUndoEnabled=()=>systemUndo.evaluateAll(nodes=>nodes.some(el=>!el.disabled));
+  const waitPaymentHistoryReady=async(title)=>{
+    await page.waitForFunction(label=>[...document.querySelectorAll('button[title]')].some(el=>el.title===label&&!el.disabled)&&!document.querySelector('[data-hnl-payment-edit-input]'),title,{timeout:60000});
+  };
   pass('No undo or redo button anywhere inside team statistics',
     [await dialog.getByTitle(undoTitle,{exact:true}).count(),await dialog.getByTitle(redoTitle,{exact:true}).count()],[0,0]);
   pass('System undo controls remain rendered outside the dialog',await systemUndo.count()>0,true);
@@ -492,10 +572,13 @@ try{
   await awaitAdvance('250.000');
   pass('Confirmed advance changes preview and payment due',[await advanceCell.innerText(),await paymentCell.innerText()],['250.000','2.000.000']);
   pass('System undo is enabled after saving payment draft',await anyUndoEnabled(),true);
+  await waitPaymentHistoryReady(undoTitle);
   await advanceButton.focus();
+  assert.equal(await advanceButton.evaluate(el=>document.activeElement===el),true,'Payment history focus is on the confirmed button');
   await page.keyboard.press('Control+z');
   await awaitAdvance('0');
   pass('Ctrl+Z routes to payment draft with no mirrored button',await advanceCell.innerText(),'0');
+  await waitPaymentHistoryReady(redoTitle);
   await page.keyboard.press('Control+y');
   await awaitAdvance('250.000');
   pass('Ctrl+Y restores payment draft with no mirrored button',await advanceCell.innerText(),'250.000');
@@ -530,7 +613,9 @@ try{
   await editor.evaluate(el=>el.blur());
   await awaitAdvance('260,000');
   pass('Blur commits a valid payment input without extra buttons',await advanceCell.innerText(),'260,000');
+  await waitPaymentHistoryReady(undoTitle);
   await advanceButton.focus();
+  assert.equal(await advanceButton.evaluate(el=>document.activeElement===el),true,'Payment history focus is on the confirmed button');
   await page.keyboard.press('Control+z');
   await awaitAdvance('250,000');
   await page.evaluate(()=>{localStorage.setItem('app_number_format_preset','dot_comma');window.dispatchEvent(new Event('app_settings_changed'));});
@@ -612,15 +697,22 @@ try{
   if(testWebPayment){
    const grid=page.locator('[data-hnl-team-payment-preview-table]');
    const button=col=>grid.locator('[data-hnl-payment-cell="'+col+'"]');
-   const put=async (col,value)=>{
+   const put=async (col,value,expectedText)=>{
+    await button(col).click({trial:true});
     await button(col).dblclick();
     await page.locator('[data-hnl-payment-edit-input]').fill(value);
     await page.locator('[data-hnl-payment-edit-input]').press('Enter');
     await page.locator('[data-hnl-payment-edit-input]').waitFor({state:'hidden'});
+    // The editor may disappear temporarily during server re-confirmation.
+    // Verify the actual committed cell, not just absence of an editor.
+    await page.waitForFunction(({col,expectedText})=>{
+     const b=document.querySelector('[data-hnl-payment-cell="'+col+'"]');
+     return b&&!b.disabled&&b.textContent.trim()===expectedText;
+    },{col,expectedText},{timeout:60000});
     await button(col).click({trial:true});
    };
    const rowExtra=find('PHÁT SINH KHÁC')+1;
-   await put('F'+active,'130.000');
+   await put('F'+active,'130.000','130.000');
    pass('Item percentage is read-only in the preview',await button('H'+active).count(),0);
 
    pass('Payment preview has no duplicate quick edit button',await page.locator('[data-hnl-team-payment-preview]').getByRole('button',{name:'Bảng chỉnh nhanh',exact:true}).count(),0);
@@ -657,11 +749,16 @@ try{
    await page.keyboard.press('Control+z');
    await button('H'+(active+1)).filter({hasText:'90%'}).click({trial:true});
    pass('Quick payment batch undoes together',[(await button('H'+(active+1)).innerText()).trim(),(await button('D'+(active+1)).innerText()).trim()],['90%','']);
+   // Wait for real redo confirmation before opening an additional-payment cell.
+   await page.waitForFunction(()=>[...document.querySelectorAll('button[title]')].some(el=>el.title==='Khôi phục thao tác (Ctrl + Y)'&&!el.disabled),null,{timeout:60000});
    await page.keyboard.press('Control+y');
-   await put('B'+rowExtra,'=TÊN THỬ');
-   await put('C'+rowExtra,'m²');
-   await put('D'+rowExtra,'2');
-   await put('F'+rowExtra,'10.000');
+   await button('H'+(active+1)).filter({hasText:'80%'}).click({trial:true});
+   await button('D'+(active+1)).filter({hasText:'1,5'}).click({trial:true});
+   pass('Quick payment redo batch restores both confirmed cells',[(await button('H'+(active+1)).innerText()).trim(),(await button('D'+(active+1)).innerText()).trim()],['80%','1,5']);
+   await put('B'+rowExtra,'=TÊN THỬ','=TÊN THỬ');
+   await put('C'+rowExtra,'m²','m²');
+   await put('D'+rowExtra,'2','2');
+   await put('F'+rowExtra,'10.000','10.000');
    const testFile=page.waitForEvent('download',{timeout:60000});
    await page.locator('[data-hnl-team-statistics-excel]').click();
    const d=await testFile;await d.saveAs(dir+'/payment-edited.xlsx');

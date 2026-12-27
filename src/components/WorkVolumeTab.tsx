@@ -94,6 +94,7 @@ interface WorkVolumeTabProps {
   isActive?: boolean;
   quickEditEnabled?: boolean;
   workVolumes: WorkVolume[];
+  loadChildReportCatalog?:()=>Promise<import('../utils/projectChildCatalog').ChildCatalogBackupProject>;
   progressWeights?:ProjectProgressWeightContext;
   weightUnavailable?:boolean;
   floorPlans?: FloorPlan[];
@@ -127,7 +128,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
   isActive = true,
   quickEditEnabled = true,
   workVolumes,
-  progressWeights,weightUnavailable=false,
+  progressWeights,weightUnavailable=false,loadChildReportCatalog,
   floorPlans = [],
   roomProgressList = [],
   teams = [],
@@ -218,6 +219,8 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
   </button>;
   const effectiveRole = userRole || getCurrentUserRole();
   const hasFinancialAccess = canViewFinancials(effectiveRole);
+  const volumeExcelScope=JSON.stringify([currentProjectId,getCurrentRealFirebaseUser()?.uid||'',effectiveRole]);
+  const volumeExcelScopeRef=useRef(volumeExcelScope);volumeExcelScopeRef.current=volumeExcelScope;
   const hasStructureManageAccess = canManageWorkVolumeStructure(effectiveRole);
 
   // Select physical floor IDs, never a name that may be shared by multiple Khu/Khối.
@@ -1224,7 +1227,23 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
               fillMobile
               triggerLabel="Quản lý dữ liệu"
               onQuickEdit={quickEditEnabled ? (() => setShowQuickEdit(true)) : undefined}
-              onExportEdit={() => import('../utils/excelExport').then(({ exportWorkVolumesTemplate }) => exportWorkVolumesTemplate(workVolumes, projectName, hasFinancialAccess))}
+              onExportEdit={async()=>{
+                try{
+                  const {exportWorkVolumesTemplate}=await import('../utils/excelExport');
+                  let verifiedCatalog:import('../utils/projectChildCatalog').ChildCatalogBackupProject|undefined;
+                  if(hasFinancialAccess&&loadChildReportCatalog){
+                    try{verifiedCatalog=await loadChildReportCatalog();}
+                    catch(error){if(error instanceof DOMException&&error.name==='AbortError')throw error;}
+                  }
+                  if(volumeExcelScopeRef.current!==volumeExcelScope||volumeExcelScope!==JSON.stringify([currentProjectId,getCurrentRealFirebaseUser()?.uid||'',effectiveRole]))return;
+                  await exportWorkVolumesTemplate(workVolumes,projectName,hasFinancialAccess,{
+                    projectId:currentProjectId,progressWeights,weightUnavailable,verifiedCatalog,canViewChildRates:hasFinancialAccess,
+                  });
+                }catch(error){
+                  if(error instanceof DOMException&&error.name==='AbortError')return;
+                  alert('Chưa xuất danh mục hạng mục con: '+(error instanceof Error?error.message:String(error)));
+                }
+              }}
               onImportFile={hasStructureManageAccess ? handleImportExcelWorkVolumes : undefined}
               onDownloadTemplate={() => import('../utils/excelExport').then(({ exportWorkVolumesTemplate }) => exportWorkVolumesTemplate([], projectName, hasFinancialAccess))}
               exportLabel="Xuất hạng mục để chỉnh sửa"

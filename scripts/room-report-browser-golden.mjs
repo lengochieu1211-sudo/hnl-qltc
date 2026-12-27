@@ -10,13 +10,13 @@ const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','1
 let browser;
 try {
  let ready=false;for(let i=0;i<120;i++){try{if((await fetch(url)).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}assert(ready);
- browser=await chromium.launch();
+ browser=await chromium.launch(process.env.HNL_CHROMIUM_EXECUTABLE?{executablePath:process.env.HNL_CHROMIUM_EXECUTABLE}:{});
  const results=[];
- for(const [width,height,android] of [[1366,768,false],[393,852,true]]){
+ for(const [width,height,android,viewer] of [[1366,768,false,false],[393,852,true,false],[393,852,true,true]]){
   const ctx=await browser.newContext({viewport:{width,height},locale:'vi-VN'});
   await ctx.route('**/*',r=>{const u=new URL(r.request().url());return u.origin===origin||['data:','blob:'].includes(u.protocol)?r.continue():r.abort();});
   await ctx.addInitScript((android)=>{window.print=()=>{};if(android)window.AndroidExport={saveHtmlPdf:(name,base64)=>{window.__fixturePdfHtml=new TextDecoder().decode(Uint8Array.from(atob(base64),c=>c.charCodeAt(0)));}};},android);
-  const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(url);
+  const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(url+'?catalog=1'+(viewer?'&viewer=1':''));
   const button=page.locator('[data-hnl-report-format="pdf"]');await button.waitFor();await button.scrollIntoViewIfNeeded();
   let report;
   if(android){await button.click();await page.waitForFunction(()=>Boolean(window.__fixturePdfHtml));const html=await page.evaluate(()=>window.__fixturePdfHtml);report=await ctx.newPage();await report.setContent(html);}
@@ -34,18 +34,26 @@ try {
    for(const [name,value] of [['Ty trần','20 bộ'],['Tấm 0','0 cái'],['Len viền','12 m'],['Tên <kiểm tra>','5 m²']]){
      const row=children.filter({hasText:name});assert.equal(await row.count(),1);assert.match(await row.innerText(),new RegExp(value));}
    assert.equal(await children.filter({hasText:'Hạng mục đã xóa'}).count(),0);
+   assert.match(await children.filter({hasText:'Ty trần'}).innerText(),/Tỷ trọng danh mục: 33[.,]33%/);
+   assert.match(await children.filter({hasText:'Chưa nhập KL'}).innerText(),/Tỷ trọng danh mục: 60%/);
+   if(viewer)assert.doesNotMatch(await children.first().innerText(),/Đơn giá danh mục/);
+   else {
+     assert.match(await children.filter({hasText:'Ty trần'}).innerText(),/Đơn giá danh mục: 13[.,]?000(?:[.,]00)? VNĐ\/bộ/);
+     assert.match(await children.filter({hasText:'Tấm 0'}).innerText(),/Đơn giá danh mục: 0(?:[.,]00)? VNĐ\/cái/);
+   }
    assert.match(await table.innerText(),/Trần đổi tên: 42 m²/);assert.doesNotMatch(await table.innerText(),/999/);
   }
   const workChildren=report.locator('[data-hnl-report-work-volume-children]');
   assert.equal(await workChildren.count(),2);
   const mainChildren=workChildren.filter({hasText:'Ty trần'});assert.match(await mainChildren.innerText(),/20 bộ/);assert.match(await mainChildren.innerText(),/0 cái/);assert.doesNotMatch(await mainChildren.innerText(),/Len viền/);
   assert.match(await workChildren.filter({hasText:'Len viền'}).innerText(),/12 m/);
-  await report.locator('[data-hnl-report-work-volume-details]').first().screenshot({path:dir+'/'+width+'-work-volume-detail.png'});
-  await report.locator('[data-hnl-report-room-legend]').screenshot({path:dir+'/'+width+'-legend.png'});
-  await report.locator('[data-hnl-report-room-progress]').screenshot({path:dir+'/'+width+'-progress.png'});
-  await report.pdf({path:dir+'/'+width+'-report.pdf',preferCSSPageSize:true,printBackground:true});
-  assert(fs.statSync(dir+'/'+width+'-report.pdf').size>1000);
-  assert.deepEqual(errors,[]);results.push({width,androidBridge:android,sharpRect:true,sharpPolygon:true,subRows:5,pdfBytes:fs.statSync(dir+'/'+width+'-report.pdf').size});
+  const suffix=width+(viewer?'-viewer':'');
+  await report.locator('[data-hnl-report-work-volume-details]').first().screenshot({path:dir+'/'+suffix+'-work-volume-detail.png'});
+  await report.locator('[data-hnl-report-room-legend]').screenshot({path:dir+'/'+suffix+'-legend.png'});
+  await report.locator('[data-hnl-report-room-progress]').screenshot({path:dir+'/'+suffix+'-progress.png'});
+  await report.pdf({path:dir+'/'+suffix+'-report.pdf',preferCSSPageSize:true,printBackground:true});
+  assert(fs.statSync(dir+'/'+suffix+'-report.pdf').size>1000);
+  assert.deepEqual(errors,[]);results.push({width,androidBridge:android,viewer,sharpRect:true,sharpPolygon:true,subRows:5,pdfBytes:fs.statSync(dir+'/'+suffix+'-report.pdf').size});
   await ctx.close();
  }
  fs.writeFileSync(dir+'/report.json',JSON.stringify({status:'PASS',results},null,2));console.log('ROOM REPORT BROWSER PASS',results);

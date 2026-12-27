@@ -25,3 +25,26 @@ for(const marker of ['', 'Theo chính','Theo hạng mục chính']){
  const unchanged=rows.map(row=>({...row,...(row.__subItemId?{'Đơn vị':'Theo hạng mục chính'}:{})}));
  assert.equal(applyRoomExcelQuantityRows(inherited,inherited,unchanged,f,[c]),inherited,'equivalent inherited selectors do not become unit edits');
 }
+
+// Linked catalog stage: unchanged Excel round-trip (including legacy inherited
+// unit aliases) must preserve the original source fields and formula.
+import {assertLinkedRoomChildExcelIdentity,assertRoomLinkedChildParentsUnchanged,resolveRoomLinkedChildParent} from '../src/utils/roomChildExcelIdentity';
+const linked={...a,subItems:a.subItems!.map(s=>({...s,childCatalogId:'child-C1',workCategoryId:undefined,category:undefined,volumeUnit:undefined,progressWeight:55}))};
+assert.equal(resolveRoomLinkedChildParent(linked,linked.subItems[0],[c]),'C1');
+const linkArgs={room:linked,stage:linked.subItems[0],workVolumes:[c],requestedParentId:'C1',requestedName:'Khung',requestedCategory:'Trần',rawUnit:'Theo chính',legacyWeight:55,weightProvided:true};
+assert.doesNotThrow(()=>assertLinkedRoomChildExcelIdentity(linkArgs));
+assert.doesNotThrow(()=>assertLinkedRoomChildExcelIdentity({...linkArgs,rawUnit:''}));
+assert.doesNotThrow(()=>assertLinkedRoomChildExcelIdentity({...linkArgs,requestedParentId:undefined}));
+assert.throws(()=>assertLinkedRoomChildExcelIdentity({...linkArgs,requestedParentId:'OTHER'}),/đã liên kết/);
+assert.throws(()=>assertLinkedRoomChildExcelIdentity({...linkArgs,rawUnit:'m'}),/đã liên kết/);
+assert.throws(()=>assertLinkedRoomChildExcelIdentity({...linkArgs,legacyWeight:40}),/đã liên kết/);
+assert.throws(()=>assertLinkedRoomChildExcelIdentity({...linkArgs,requestedName:'Khác'}),/đã liên kết/);
+assert.doesNotThrow(()=>assertRoomLinkedChildParentsUnchanged(linked,linked,[c]));
+const linkedWb=XLSX.utils.book_new();appendRoomQuantityExcelSheet(XLSX,linkedWb,[linked],[c],[f]);
+const linkedRead=XLSX.read(XLSX.write(linkedWb,{type:'array',bookType:'xlsx'}),{type:'array',cellFormula:true});
+const linkedRows=readRoomExcelQuantityRows(XLSX,linkedRead.Sheets[ROOM_QUANTITY_SHEET]);
+assert.equal(applyRoomExcelQuantityRows(linked,linked,linkedRows,f,[c]),linked);
+assert.throws(()=>applyRoomExcelQuantityRows(linked,linked,linkedRows.map(row=>row.__subItemId?{...row,'Đơn vị':'m'}:row),f,[c]),/ĐVT hạng mục con đã liên kết/);
+const other={...c,id:'C2',workCategoryId:'C2',title:'Vách'};
+assert.throws(()=>assertRoomLinkedChildParentsUnchanged(linked,{...linked,workCategory:'Vách',workCategoryId:'C2'},[c,other]),/liên kết/);
+console.log('LINKED CHILD XLSX ROUNDTRIP PASS: inherited raw unit, canonical parent, exact identity, legacy weight, reject source unit/parent changes');

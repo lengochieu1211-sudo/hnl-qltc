@@ -9,6 +9,15 @@ on:
       - 'scripts/room-report-*'
       - 'scripts/fixtures/room-report/**'
       - '.github/workflows/dev-room-report-browser.yml'
+  push:
+    branches: [dev]
+    paths:
+      - 'src/components/ExportPdfModal.tsx'
+      - 'src/utils/childCatalogReport.ts'
+      - 'src/utils/excelExport.ts'
+      - 'scripts/room-report-*'
+      - 'scripts/fixtures/room-report/**'
+      - '.github/workflows/dev-room-report-browser.yml'
 permissions:
   contents: read
 jobs:
@@ -23,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:

@@ -1,3 +1,4 @@
+import {getCurrentRealFirebaseUser} from '../lib/firebase';
 import type {TeamPaymentRateSnapshot} from '../utils/teamPaymentForm';
 import { teamRateVietnamDate } from '../utils/projectTeamRates';
 import { isAdvancePeriod, type TeamAdvanceDraft } from '../utils/teamPaymentAdvance';
@@ -121,6 +122,7 @@ export interface CrewVoucherOrigin {
 export type CrewVoucherReturnRequest = CrewVoucherOrigin & { token: number };
 
 interface CrewTabProps {
+  loadChildReportCatalog?:()=>Promise<import('../utils/projectChildCatalog').ChildCatalogBackupProject>;
   progressWeights?: ProjectProgressWeightContext;
   weightUnavailable?: boolean;
   isActive?: boolean;
@@ -265,7 +267,7 @@ const getCrewLogFloorLabel = (log: CrewRecord, floorPlans: FloorPlan[]) => {
 
 const LazyCrewTeamPaymentPreview = React.lazy(() => import('./CrewTeamPaymentPreview').then(m => ({default:m.CrewTeamPaymentPreview})));
 export const CrewTab: React.FC<CrewTabProps> = ({
-  progressWeights, weightUnavailable=false,
+  progressWeights, weightUnavailable=false,loadChildReportCatalog,
   isActive = true,
   quickEditEnabled = true,
   projectId = 'default-project',
@@ -420,6 +422,8 @@ export const CrewTab: React.FC<CrewTabProps> = ({
   const [detailModalTab, setDetailModalTab] = useState<CrewVoucherOrigin['tab'] | 'payment'>('rooms');
   const [paymentCellEditing,setPaymentCellEditing]=useState(false);
   const canReadTeamPayment = roleResolved && userRole === 'ADMIN' && Boolean(loadTeamPaymentRates);
+  const teamExcelScope=JSON.stringify([projectId,currentUserUid,userRole,roleResolved]);
+  const teamExcelScopeRef=useRef(teamExcelScope);teamExcelScopeRef.current=teamExcelScope;
   const paymentDraftKey = (teamId:string) => canReadTeamPayment && projectId && currentUserUid ? JSON.stringify([projectId,currentUserUid,teamId]) : '';
   useEffect(() => {
     if (!canReadTeamPayment && detailModalTab === 'payment') setDetailModalTab('rooms');
@@ -472,7 +476,8 @@ export const CrewTab: React.FC<CrewTabProps> = ({
     const late=[50,120,240].map(ms=>window.setTimeout(align,ms));
     return ()=>{cancelAnimationFrame(frame); late.forEach(id=>window.clearTimeout(id));};
   },[paymentKeyboardFrame]);
-  useEffect(()=>{
+  // Publish payment history scope before paint so global shortcut cannot fall through.
+  React.useLayoutEffect(()=>{
     onPaymentHistoryScope?.(activeHistoryKey?{key:activeHistoryKey,editing:paymentCellEditing}:null);
     return ()=>onPaymentHistoryScope?.(null);
   },[activeHistoryKey,paymentCellEditing,onPaymentHistoryScope]);
@@ -1780,11 +1785,22 @@ export const CrewTab: React.FC<CrewTabProps> = ({
       }
     }
     const currentProjName = projectName || 'Công Trình';
+    let verifiedCatalog:import('../utils/projectChildCatalog').ChildCatalogBackupProject|undefined;
+    if(roleResolved&&userRole==='ADMIN'&&loadChildReportCatalog){
+      try {verifiedCatalog=await loadChildReportCatalog();}
+      catch(error){
+        if(error instanceof DOMException&&error.name==='AbortError')return;
+        if(!await confirmAsync('Chưa xác nhận được đơn giá danh mục. Xuất báo cáo với đơn giá danh mục để trống?',{
+          title:'Không đọc được đơn giá danh mục',confirmLabel:'Xuất không có giá',cancelLabel:'Hủy',
+        }))return;
+      }
+    }
     try {
       // Read the live saved payment cells after any rate fetch or confirmation,
       // immediately before generating the workbook.
       const draft=draftKey&&verifyTeamPaymentForExport?await verifyTeamPaymentForExport(draftKey):undefined;
       const paymentAdvance=draft?{period:draft.period,amount:draft.amounts[draft.period]}:undefined;
+      if(teamExcelScopeRef.current!==teamExcelScope||currentUserUid&&(getCurrentRealFirebaseUser()?.uid||'')!==currentUserUid)return;
       await exportTeamStatisticsToExcel({
       teams,
       roomProgressList: structureScopedRooms || [],
@@ -1798,6 +1814,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
       paymentAdvance,
       paymentCellValues:draft?.cells?.[draft.period],
       progressWeights,weightUnavailable,
+      childReportContext:{projectId,progressWeights,weightUnavailable,verifiedCatalog,canViewChildRates:roleResolved&&userRole==='ADMIN'},
       workVolumes,
       inventory: structureScopedInventory,
       equipmentInventory: inventory,

@@ -14,6 +14,7 @@ import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useLanguage } from '../context/LanguageContext';
 import { assertSafeExcelImportFile,readExcelFormulaByHeaders } from '../utils/excelImportUtils';
+import {assertLinkedRoomChildExcelIdentity,assertRoomLinkedChildParentsUnchanged,resolveRoomLinkedChildParent,sameRoomChildExcelUnit} from '../utils/roomChildExcelIdentity';
 import { ROOM_QUANTITY_SHEET,appendRoomQuantityExcelSheet,readRoomExcelQuantityRows,applyRoomExcelQuantityRows } from '../utils/roomQuantityExcel';
 import { 
   MapPin, 
@@ -368,6 +369,9 @@ const TeamSelectorInput: React.FC<TeamSelectorInputProps> = ({
 
 
 interface FloorPlanDefectTabProps {
+  progressWeights?:import('../utils/workVolumeComputation').ProjectProgressWeightContext;
+  weightUnavailable?:boolean;
+  loadChildReportCatalog?:()=>Promise<import('../utils/projectChildCatalog').ChildCatalogBackupProject>;
   projectId?: string;
   floorPlans: FloorPlan[];
   structureConfig: ProjectStructureConfig;
@@ -700,6 +704,7 @@ function OperationalViewRows({details,columns,label,children}:{details:boolean;c
 }
 
 export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
+  progressWeights,weightUnavailable=false,loadChildReportCatalog,
   projectId,
   floorPlans,
   structureConfig,
@@ -788,6 +793,8 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
   };
 
   const normalizedUserRole: UserRole = userRole === 'ADMIN' || userRole === 'EDITOR' ? userRole : 'VIEWER';
+  const roomExcelScope=JSON.stringify([currentProjectId,getCurrentRealFirebaseUser()?.uid||'',normalizedUserRole,roleResolved]);
+  const roomExcelScopeRef=useRef(roomExcelScope);roomExcelScopeRef.current=roomExcelScope;
   const canManageStructure = roleResolved && canManageFloorPlanStructure(normalizedUserRole);
   const canEditDefects = roleResolved && canEditDefectData(normalizedUserRole);
   const canDeleteDefects = roleResolved && canDeleteBusinessData(normalizedUserRole);
@@ -2648,10 +2655,9 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
         'Tên Căn / Phòng': room.roomName,
         '__subItemId': subItem.id || '',
         'Hạng Mục Thi Công': subItem.category || room.workCategory || '',
-        '__workCategoryId': resolveExcelCategoryId(
-          subItem.workCategoryId || room.workCategoryId,
-          subItem.category || room.workCategory
-        ),
+        '__workCategoryId': subItem.childCatalogId
+          ?resolveRoomLinkedChildParent(room,subItem,workVolumes)||subItem.workCategoryId||''
+          :resolveExcelCategoryId(subItem.workCategoryId || room.workCategoryId,subItem.category || room.workCategory),
         'Công Đoạn / Nội Dung': subItem.name,
         'Trạng Thái Thi Công': subItem.status,
         'Nghiệm Thu Hạng Mục': subItem.inspectionStatus || 'Chưa nghiệm thu',
@@ -2673,6 +2679,24 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
     subItemSheet['!rows'] = [{ hpt: 24 }];
     XLSX.utils.book_append_sheet(wb, subItemSheet, 'Hang_Muc_Thi_Cong');
     appendRoomQuantityExcelSheet(XLSX,wb,roomsToExport,workVolumes,floorPlans);
+    if(roomsToExport.length){
+      try {
+        const {appendRoomChildReportExcelSheet}=await import('../utils/excelExport');
+        const canViewChildRates=roleResolved&&normalizedUserRole==='ADMIN';
+        let verifiedCatalog:import('../utils/projectChildCatalog').ChildCatalogBackupProject|undefined;
+        if(canViewChildRates&&loadChildReportCatalog){
+          try{verifiedCatalog=await loadChildReportCatalog();}
+          catch(error){if(error instanceof DOMException&&error.name==='AbortError')throw error;}
+        }
+        if(roomExcelScopeRef.current!==roomExcelScope||roomExcelScope!==JSON.stringify([currentProjectId,getCurrentRealFirebaseUser()?.uid||'',normalizedUserRole,roleResolved]))
+          throw new DOMException('Dự án hoặc quyền truy cập đã đổi','AbortError');
+        appendRoomChildReportExcelSheet(wb,roomsToExport,workVolumes,floorPlans,{projectId:currentProjectId,progressWeights,weightUnavailable,verifiedCatalog,canViewChildRates});
+      }catch(error){
+        if(error instanceof DOMException&&error.name==='AbortError')return;
+        alert('Chưa xuất danh mục hạng mục con: '+(error instanceof Error?error.message:String(error)));
+        return;
+      }
+    }
 
     const teamHeaders = ['__teamId', 'Tên Đội', 'Đội Trưởng', 'Điện Thoại', 'Ghi Chú'];
     const teamData = teams.map((team) => ({
@@ -2719,7 +2743,8 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
       ['7', 'Sheet Kiem_Tra liệt kê lỗi logic nghiệm thu và các hạng mục chưa gán đội. CẢNH BÁO không chặn nhập; LỖI nghiệm thu sẽ được tự chuẩn hóa khi Nhập Excel.'],
       ['8', 'Quy tắc bắt buộc: chỉ được Đạt nghiệm thu khi Trạng Thái Thi Công = Đã hoàn thành.'],
       ['9','Khoi_Luong_HNL: giữ nguyên các ID. Nhập số hoặc công thức HNL S/L/P/KL; đơn vị chính theo danh mục, con ghi Theo chính hoặc đơn vị riêng. Nếu nhập số tay hãy xóa công thức HNL.'],
-      ['10','Phòng/hạng mục mới: nhập và lưu trước bằng hai sheet cũ, sau đó xuất lại để có ID trước khi sửa công thức. Không dùng công thức Excel tham chiếu ô/hàm ngoài phép toán số.']
+      ['10','Phòng/hạng mục mới: nhập và lưu trước bằng hai sheet cũ, sau đó xuất lại để có ID trước khi sửa công thức. Không dùng công thức Excel tham chiếu ô/hàm ngoài phép toán số.'],
+      ['11','Chi tiết mục con (chỉ xem): tỷ trọng và đơn giá danh mục không nhập lại từ báo cáo. Sửa danh mục/tỷ trọng bằng Bảng chỉnh nhanh Khối lượng hoặc danh mục gốc. Trọng Số Tiến Độ cũ chỉ giữ nguyên cho công đoạn đã liên kết.']
     ]);
     guideSheet['!cols'] = [{ wch: 8 }, { wch: 100 }];
     guideSheet['!rows'] = [{ hpt: 26 }];
@@ -3147,13 +3172,19 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                   const rawUnit = String(detailRow['Đơn Vị'] ?? detailRow['volumeUnit'] ?? '').trim();
                   const subLegacy=legacyQuantity(rawVolume,existingSubItem?.workVolume,detailSheetName?readExcelFormulaByHeaders(workbook.Sheets[detailSheetName],XLSX.utils,Number(detailRow.__rowNum__),['Khối Lượng','workVolume']):undefined);
                   if(existingSubItem){
-                    const unitDirty=Boolean(rawUnit)&&unitKey(rawUnit)!==unitKey(existingSubItem.volumeUnit);
+                    const unitDirty=Boolean(rawUnit)&&!sameRoomChildExcelUnit(rawUnit,existingSubItem.volumeUnit);
                     if(subLegacy.dirty||unitDirty){
                       if(quantitySheet)throw Error('Sửa khối lượng/đơn vị tại Khoi_Luong_HNL, không sửa cột đối chiếu Hang_Muc_Thi_Cong.');
                       legacyEdits.push({category:existingSubItem.category||existingRoomObj.workCategory||'',stageId:existingSubItem.id,raw:subLegacy.raw,volumeDirty:subLegacy.dirty,unit:rawUnit,unitDirty});
                     }
                   }else if(typeof subLegacy.raw==='string')throw Error('Lưu hạng mục con mới và xuất lại trước khi nhập công thức.');
                   const rawWeight = detailRow['Trọng Số Tiến Độ'] ?? detailRow['progressWeight'];
+                  if(existingSubItem?.childCatalogId)assertLinkedRoomChildExcelIdentity({
+                    room:existingRoomObj!,stage:existingSubItem,workVolumes,requestedParentId:categoryLink.id,
+                    requestedCategory:String(detailRow['Hạng Mục Thi Công']??detailRow['category']??''),
+                    requestedName:itemName,rawUnit,legacyWeight:hasExcelValue(rawWeight)?parseExcelNumber(rawWeight):undefined,
+                    weightProvided:hasExcelValue(rawWeight),
+                  });
 
                   const normalizedStatus = validAcceptance.includes(rawStatus)
                     ? rawStatus as RoomSubItem['status']
@@ -3176,8 +3207,8 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                     ...(existingSubItem || {}),
                     id: existingSubItem?.id || rawSubItemId || createEntityId('sub-custom'),
                     name: itemName,
-                    category: categoryLink.name || existingSubItem?.category,
-                    workCategoryId: categoryLink.id || (categoryLink.name ? undefined : existingSubItem?.workCategoryId),
+                    category: existingSubItem?.childCatalogId?existingSubItem.category:categoryLink.name || existingSubItem?.category,
+                    workCategoryId: existingSubItem?.childCatalogId?existingSubItem.workCategoryId:categoryLink.id || (categoryLink.name ? undefined : existingSubItem?.workCategoryId),
                     status: normalizedStatus,
                     inspectionStatus: normalizedInspection,
                     targetDate: rawTargetDate || existingSubItem?.targetDate,
@@ -3185,7 +3216,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
                     teamId: resolvedTeamId,
                     workVolume: existingSubItem ? existingSubItem.workVolume : typeof subLegacy.raw==='number'?subLegacy.raw:undefined,
                     volumeUnit: existingSubItem ? existingSubItem.volumeUnit : rawUnit || undefined,
-                    progressWeight: hasExcelValue(rawWeight) ? parseExcelNumber(rawWeight) : existingSubItem?.progressWeight,
+                    progressWeight: existingSubItem?.childCatalogId?existingSubItem.progressWeight:hasExcelValue(rawWeight) ? parseExcelNumber(rawWeight) : existingSubItem?.progressWeight,
                   };
                 })
                 .filter((subItem: RoomSubItem | null): subItem is RoomSubItem => Boolean(subItem))
@@ -3247,6 +3278,7 @@ export const FloorPlanDefectTab: React.FC<FloorPlanDefectTabProps> = ({
             }else if(legacyEdits.length){
               candidate=applyRoomGridQuantities(candidate,targetFloor,workVolumes,legacyEdits);
             }
+            assertRoomLinkedChildParentsUnchanged(existingRoomObj,candidate,workVolumes);
           }
           preparedRooms.push(candidate);
         });

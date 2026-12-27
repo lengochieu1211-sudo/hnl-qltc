@@ -21,7 +21,9 @@ assert(!report.includes('exportHtmlPdfFileOnAndroid') && !android.includes('publ
   'Never pretend direct PDF saving is supported through inaccessible hidden print callbacks');
 assert(report.includes('Tải HTML (.html)')
   && report.includes('Lưu Excel vào Tải xuống/QLTC')
-  && report.includes('saveTextFileToDownloads(getReportHtml()')
+  && report.includes('saveTextFileToDownloads(getReportHtml(await getChildReportContext())')
+  && report.includes('const htmlContent = getReportHtml(await getChildReportContext())')
+  && report.includes('await handlePrintHTML(printWindow, true)')
   && report.includes("await handleExportExcel(isAndroidExportBridgeAvailable() ? 'downloads' : 'picker')")
   && report.includes("handleExportExcel('picker')"),
   'Both HTML and Excel need direct QLTC download actions on APK, without changing report data');

@@ -1,0 +1,76 @@
+name: HNL QLTC DEV child catalog Excel and report QA
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - .github/workflows/hnl-dev-child-catalog-excel-report-20261227.yml
+      - src/App.tsx
+      - src/components/ProjectChildRateQuickGrid.tsx
+      - src/components/ExportPdfModal.tsx
+      - src/components/WorkVolumeTab.tsx
+      - src/components/FloorPlanDefectTab.tsx
+      - src/components/CrewTabBase.tsx
+      - src/lib/projectChildCatalogStore.ts
+      - src/utils/childCatalogQuickExcel.ts
+      - src/utils/quickChildProgressWeights.ts
+      - src/utils/childCatalogReport.ts
+      - src/utils/excelExport.ts
+      - src/utils/roomQuantityExcel.ts
+      - scripts/child-catalog-quick-excel-golden.ts
+      - scripts/quick-child-progress-weight-golden.ts
+      - scripts/child-catalog-report-golden.ts
+      - scripts/room-quantity-xlsx-golden.ts
+      - src/utils/roomChildExcelIdentity.ts
+  push:
+    branches: [dev]
+    paths:
+      - .github/workflows/hnl-dev-child-catalog-excel-report-20261227.yml
+      - src/App.tsx
+      - src/components/ProjectChildRateQuickGrid.tsx
+      - src/components/ExportPdfModal.tsx
+      - src/components/WorkVolumeTab.tsx
+      - src/components/FloorPlanDefectTab.tsx
+      - src/components/CrewTabBase.tsx
+      - src/lib/projectChildCatalogStore.ts
+      - src/utils/childCatalogQuickExcel.ts
+      - src/utils/quickChildProgressWeights.ts
+      - src/utils/childCatalogReport.ts
+      - src/utils/excelExport.ts
+      - src/utils/roomQuantityExcel.ts
+      - scripts/child-catalog-quick-excel-golden.ts
+      - scripts/quick-child-progress-weight-golden.ts
+      - scripts/child-catalog-report-golden.ts
+      - scripts/room-quantity-xlsx-golden.ts
+      - src/utils/roomChildExcelIdentity.ts
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck && npm run lint
+      - name: Weight, report and editable workbook round trip; no cloud business writes
+        run: |
+          node --import tsx scripts/quick-child-progress-weight-golden.ts
+          node --import tsx scripts/child-catalog-quick-excel-golden.ts
+          node --import tsx scripts/child-catalog-report-golden.ts
+          node --import tsx scripts/child-progress-weight-golden.ts
+          node --import tsx scripts/room-excel-roundtrip-golden.ts
+          node --import tsx scripts/room-quantity-xlsx-golden.ts
+          node --import tsx scripts/room-report-details-golden.ts
+          npm run test:excel-security
+          npm run test:crew-report-structure
+          node --import tsx scripts/team-payment-excel-golden.ts
+          node --import tsx scripts/project-child-catalog-payment-golden.mjs
+          node --import tsx scripts/material-child-selection-golden.ts
+      - run: npm run build
