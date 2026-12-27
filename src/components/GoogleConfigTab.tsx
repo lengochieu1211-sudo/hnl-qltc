@@ -798,7 +798,6 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
               className="w-full border border-slate-200 rounded-xl p-2.5 font-semibold text-slate-800 focus:ring-2 focus:ring-indigo-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
               placeholder="Ví dụ: Long Thành, Đồng Nai"
             />
-            <p className="mt-1 text-[9.5px] text-slate-400">Tự chèn vào báo cáo/ảnh liên quan; để trống thì không hiển thị dòng địa điểm.</p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
