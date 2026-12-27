@@ -42,7 +42,7 @@ const fragment=`
 const candidate=rules.replaceAll(gate,gate+" && collectionName != 'push_events'")
   .replace('allow read: if isMember(projectId);\n          allow delete: if canAdminOperate(projectId);\n          allow create, update: if false;',
     "allow read: if collectionName != 'push_events' && isMember(projectId);\n          allow delete: if collectionName != 'push_events' && canAdminOperate(projectId);\n          allow create, update: if false;")
-  .replace(marker,fragment+marker);
+  .replace(marker,()=>fragment+marker);
 if(candidate===rules||!candidate.includes("allow read: if collectionName != 'push_events' && isMember(projectId);"))throw Error('P04_GENERATOR_GUARD');
 fs.writeFileSync('firestore.push-p04.generated.rules',candidate);
 fs.writeFileSync('firebase.push-p04.generated.json',JSON.stringify({firestore:{rules:'firestore.push-p04.generated.rules'},emulators:{auth:{host:'127.0.0.1',port:9099},firestore:{host:'127.0.0.1',port:8080},ui:{enabled:false},singleProjectMode:true}}));
