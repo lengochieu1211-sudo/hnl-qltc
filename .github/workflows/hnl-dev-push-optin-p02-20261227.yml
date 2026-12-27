@@ -1,0 +1,75 @@
+name: HNL QLTC DEV push opt-in P02
+on:
+  push:
+    branches: [qa/hnl-dev-push-optin-p02-20261227]
+  pull_request:
+    branches: [dev]
+    paths:
+      - src/components/PushPreferencesCard.tsx
+      - src/lib/pushPreferences.ts
+      - src/lib/pushDeviceGrants.ts
+      - src/lib/webPushTransport.ts
+      - public/hnl-push/sw.js
+      - cloudflare/push-gateway/**
+      - .github/workflows/hnl-dev-push-optin-p02-20261227.yml
+permissions:
+  contents: read
+jobs:
+  source-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      VITE_APP_ENV: DEV
+      VITE_USE_FIREBASE_EMULATORS: 'true'
+      VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+      VITE_RUNTIME_BACKEND: firebase-only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: |
+          node --experimental-strip-types scripts/push-preferences-golden.mjs
+          node scripts/push-service-worker-golden.mjs
+          node scripts/push-gateway-boundary-golden.mjs
+          node cloudflare/push-gateway/notification-policy.test.mjs
+      - run: npm ci
+      - run: npm run typecheck && npm run lint
+      - run: node scripts/activity-notification-golden.mjs && node scripts/android-wrapper-golden.mjs
+      - run: npm run build
+  dev-config-readonly:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qa/hnl-dev-push-optin-p02-20261227'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Read DEV app registrations only (no sends, no config changes)
+        env:
+          FIREBASE_DEV_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_HNL_QLTC_DEV }}
+        run: |
+          node --input-type=module <<'JS'
+          import {google} from 'googleapis';
+          const sa=JSON.parse(process.env.FIREBASE_DEV_SA||'{}');
+          if(sa.type!=='service_account'||sa.project_id!=='hnl-qltc-dev')throw Error('REFUSE_WRONG_PROJECT');
+          const a=new google.auth.GoogleAuth({credentials:sa,scopes:['https://www.googleapis.com/auth/cloud-platform.read-only']});
+          const c=await a.getClient();
+          const f=google.firebase({version:'v1beta1',auth:c});
+          try{
+            const r=await f.projects.androidApps.list({parent:'projects/hnl-qltc-dev'});
+            console.log('Android DEV registered packages:',(r.data.apps||[]).map(x=>x.packageName).join(',')||'(none)');
+          }catch(e){console.log('Android DEV list unavailable; status=',e?.response?.status||'unknown');}
+          try{
+            const r=await f.projects.webApps.list({parent:'projects/hnl-qltc-dev'});
+            console.log('Web DEV app count:',(r.data.apps||[]).length);
+          }catch(e){console.log('Web DEV list unavailable; status=',e?.response?.status||'unknown');}
+          JS

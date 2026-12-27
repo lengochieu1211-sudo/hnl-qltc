@@ -36,6 +36,7 @@ import {
   Plus,
   Layers3,
   BookOpen,
+  Bell,
 } from 'lucide-react';
 import { GoogleAuthStatus, FloorPlan } from '../types';
 import { ConflictMergeModal } from './ConflictMergeModal';
@@ -52,6 +53,8 @@ import { getFloorPlanImageCacheSnapshot, getFloorPlanImageOutboxSnapshot } from 
 import { getProjectPhotoDiagnosticSnapshot } from '../utils/photoStorage';
 import { HealthCenterPanel } from '../healthCenter/HealthCenterPanel';
 import { SettingsAccordionCard } from './SettingsAccordionCard';
+import { PushPreferencesCard } from './PushPreferencesCard';
+import { APP_ENVIRONMENT } from '../lib/firebaseBase';
 import type { LibraryRow } from '../utils/projectPhotoLibrary';
 import type { PhotoTrashPurgeRequest } from './ProjectPhotoLibrary';
 const LazyProjectPhotoLibrary = React.lazy(() => import('./ProjectPhotoLibrary').then(m => ({ default: m.ProjectPhotoLibrary })));
@@ -1013,6 +1016,12 @@ export const GoogleConfigTab: React.FC<GoogleConfigTabProps> = ({
       >
         <CatalogTemplateManager onDirtyChange={setCatalogDraftDirty} />
       </SettingsAccordionCard>
+
+      {/* Optional system push: distinct from existing in-app notifications. DEV only until verified. */}
+      {APP_ENVIRONMENT === 'DEV' && <SettingsAccordionCard id="system-push-preferences" icon={Bell}
+        title="Thông báo hệ thống" description="Chọn các mục muốn nhận thông báo nổi trên thiết bị." lazy unmountOnClose>
+        <PushPreferencesCard projectId={activeProjectId || ''}/>
+      </SettingsAccordionCard>}
 
       {/* APP FORMATTING PREFERENCES CARD */}
       <div className="hnl-pc-v3-section-band" data-hnl-v3-section="03" aria-label="Tùy chọn ứng dụng">

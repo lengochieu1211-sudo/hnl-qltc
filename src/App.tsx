@@ -187,6 +187,7 @@ import { MultiProjectOverview } from './components/MultiProjectOverview';
 import { HomeDashboard } from './components/HomeDashboard';
 import { DueDateToastNotifier } from './components/DueDateToastNotifier';
 import { NotificationCenterModal } from './components/NotificationCenterModal';
+import { synchronizeWebPushIdentity } from './lib/webPushTransport';
 import { SuperAdminCenter, SuperAdminUiSettings } from './components/SuperAdminCenter';
 import { normalizeFestivalEffectMode } from './utils/festivalEffectMode';
 import { BottomNav, TabType } from './components/BottomNav';
@@ -2972,6 +2973,7 @@ function AuthenticatedApp() {
     const refreshCloudUser = () => {
       const user = getCurrentRealFirebaseUser();
       setCloudUserKey(user ? `${user.uid}:${user.email || ''}` : '');
+      void synchronizeWebPushIdentity(user?.uid || '');
     };
     refreshCloudUser();
     return onAuthUserChanged(refreshCloudUser);
