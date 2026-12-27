@@ -3,7 +3,6 @@
 // Use --expect-fixed only after a separately reviewed membership-version fix.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import vm from 'node:vm';
 import ts from 'typescript';
 import {createHash,webcrypto} from 'node:crypto';
 import {initializeApp,deleteApp} from 'firebase/app';
@@ -52,7 +51,7 @@ const list=async(actor,parentId)=>(
 function loadStore(rel,modules){
   const exports={};
   const code=ts.transpileModule(fs.readFileSync(new URL(rel,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-  vm.runInNewContext(code,{exports,require:name=>{if(!modules[name])throw Error('unexpected import '+name);return modules[name];},navigator:{onLine:true},crypto:webcrypto,TextEncoder,console});
+  new Function('exports','require','navigator','crypto','TextEncoder','console',code)(exports,name=>{if(!modules[name])throw Error('unexpected import '+name);return modules[name];},{onLine:true},webcrypto,TextEncoder,console);
   return exports;
 }
 async function scenario(owner,other,parentId,quick=false){
