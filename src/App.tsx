@@ -6817,7 +6817,7 @@ function AuthenticatedApp() {
         });
         await updateWarehouseTransactionAtomic(activeProjectIdRef.current, newId, next);
       } else {
-        await commitWarehouseTransactionAtomic(activeProjectIdRef.current, normalized);
+        await commitWarehouseTransactionAtomic(activeProjectIdRef.current, normalized,'USER_CREATE');
       }
       return;
     }
@@ -7888,7 +7888,7 @@ function AuthenticatedApp() {
     setDataCloudStatus({ phase: 'syncing', message: 'Đang kiểm tra phiên bản và xác nhận Cách 2 trên Firestore...' });
     try {
       let saved: RoomProgressItem | null = null;
-      await queueCloudSave(async () => { saved = await commitDirectHighlightCas(projectId, request); });
+      await queueCloudSave(async () => { saved = await commitDirectHighlightCas(projectId, request,'USER_UPDATE'); });
       if (!saved || activeProjectIdRef.current !== projectId) throw new Error('Dự án đã chuyển trong lúc lưu. Hãy mở lại để xác minh.');
       const acknowledged = saved as RoomProgressItem;
       const updateAcknowledgedRoom = (rows: RoomProgressItem[]): RoomProgressItem[] => rows.map((r) =>
@@ -8276,7 +8276,7 @@ function AuthenticatedApp() {
       crewAutoTeamCloudEpochRef.current+=1;
       try { await queueCloudSave(async () => {
         if (switchingProjectRef.current || activeProjectIdRef.current !== projectId) throw new Error('Dự án đã chuyển. Chưa lưu.');
-        acknowledged = await commitNewCrewTeamAndLog(projectId,team,first.record,original);
+        acknowledged = await commitNewCrewTeamAndLog(projectId,team,first.record,original,editing?undefined:'USER_CREATE');
         const saved = acknowledged;
         if (activeProjectIdRef.current !== projectId || switchingProjectRef.current) return;
         const upsert = <T extends {id:string;revision?:number;updatedAt?:number}>(rows:T[], item:T):T[] => {

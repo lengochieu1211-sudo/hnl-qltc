@@ -37,6 +37,7 @@ jobs:
           node scripts/push-gateway-boundary-golden.mjs
           node cloudflare/push-gateway/notification-policy.test.mjs
           node cloudflare/push-gateway/committed-change-policy.test.mjs
+          node --experimental-strip-types scripts/push-p06-receipt-planner-golden.mjs
       - run: npm ci
       - run: npm run typecheck && npm run lint
       - run: node scripts/activity-notification-golden.mjs && node scripts/android-wrapper-golden.mjs
@@ -159,4 +160,4 @@ jobs:
         run: |
           trap 'rm -f firestore.push-p05.generated.rules firebase.push-p05.generated.json' EXIT
           node scripts/push-p05-generate-test-rules.mjs
-          npx -y firebase-tools@14.12.0 emulators:exec --config firebase.push-p05.generated.json --project demo-hnl-qltc-push-p05 --only auth,firestore "node scripts/push-p05-emulator-golden.mjs"
+          npx -y firebase-tools@14.12.0 emulators:exec --config firebase.push-p05.generated.json --project demo-hnl-qltc-push-p05 --only auth,firestore "node --experimental-strip-types scripts/push-p05-emulator-golden.mjs"

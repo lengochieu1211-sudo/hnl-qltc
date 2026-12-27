@@ -7,6 +7,7 @@ import type { TrashSettings } from './trash';
 import { DEFAULT_TRASH_SETTINGS } from './trash';
 import { createWarehouseTrashMetadata, isWarehouseVoucherRecoverable, matchesWarehouseTrashTarget, type WarehouseTrashTarget, type WarehouseTrashMetadata } from '../utils/warehouseTrashPolicy';
 import { TRUSTED_WAREHOUSE_DEMO_MODE, trustedVoucherDemo } from './warehouseTrustedDemoGateway';
+import { appendAtomicPushReceipts } from './pushReceiptWriter';
 
 export { getWarehouseMaterialKey } from '../utils/warehouseLedgerMath';
 
@@ -77,6 +78,7 @@ function signedDelta(item: Pick<InventoryItem, 'type' | 'quantity'>): number {
 export async function commitWarehouseTransactionAtomic(
   projectId: string,
   item: InventoryItem,
+  notificationIntent?: 'USER_CREATE',
 ): Promise<WarehouseCommitResult> {
   if (!projectId || !item.id) throw new Error('Thiếu projectId/transactionId.');
   if (TRUSTED_WAREHOUSE_DEMO_MODE) {
@@ -112,7 +114,7 @@ export async function commitWarehouseTransactionAtomic(
     }
 
     const now = Date.now();
-    tx.set(transactionRef, sanitizeWarehouseWritePayload({
+    const newLedgerPayload = sanitizeWarehouseWritePayload({
       ...item,
       id: item.id,
       materialKey,
@@ -125,7 +127,9 @@ export async function commitWarehouseTransactionAtomic(
       deletedAt: null,
       deletedByUid: null,
       deletedBy: null,
-    }), { merge: true });
+    });
+    tx.set(transactionRef,newLedgerPayload,{merge:true});
+    appendAtomicPushReceipts(db,tx,projectId,'inventory',user.uid,notificationIntent,null,newLedgerPayload);
 
     tx.set(balanceRef, sanitizeWarehouseWritePayload({
       id: materialKey,

@@ -55,6 +55,7 @@ import { validateEmptyRoomCategoryDetach, type EmptyRoomCategoryDetachRequest } 
 import { validateRoomMainCategoryChange, type RoomMainCategoryChangeRequest } from '../utils/roomMainCategoryChange';
 import { crewAutoTeamId, normalizeTeamDirectoryName } from '../utils/teamDirectoryIntegrity';
 import { commitCrewAutoTeamPair } from './crewAutoTeamCloud';
+import { appendAtomicPushReceipts } from './pushReceiptWriter';
 import type { DirectHighlightCommitRequest } from '../utils/floorHighlightDirectShapes';
 import { canApplyDirectHighlightShapes, canApplyDirectHighlightQuantity, withDirectHighlightShapes, withDirectHighlightQuantity, verifyDirectHighlightMeasurement, isDirectPrimaryCategory } from '../utils/floorHighlightDirectShapes';
 import { floorMetricSourceKey } from '../utils/highlightMetricGeometry';
@@ -2265,7 +2266,7 @@ export function subscribeProjectSharedSettings(projectId: string, onUpdate: (set
  * Firestore transaction. On conflict/offline/rule rejection nothing is written.
  * No Firestore paths, schema, accepted fields, legacy geometry or IDs are changed.
  */
-export async function commitDirectHighlightCas(projectId: string, request: DirectHighlightCommitRequest): Promise<RoomProgressItem> {
+export async function commitDirectHighlightCas(projectId: string, request: DirectHighlightCommitRequest, notificationIntent?:'USER_UPDATE'): Promise<RoomProgressItem> {
   const user = getCurrentRealFirebaseUser();
   if (!projectId || !user) throw new Error('Cần đăng nhập và kết nối Firestore để xác nhận Highlight Cách 2.');
   if (typeof navigator !== 'undefined' && !navigator.onLine) throw new Error('Đang offline. Bản nháp được giữ; hãy kết nối lại trước khi xác nhận.');
@@ -2322,6 +2323,7 @@ export async function commitDirectHighlightCas(projectId: string, request: Direc
       else fields.subItems = changed.subItems;
     }
     transaction.update(roomRef, sanitizePayloadForCloud(fields));
+    appendAtomicPushReceipts(db,transaction,projectId,'rooms',user.uid,notificationIntent,current,{...current,...fields});
     return { ...changed, ...fields } as RoomProgressItem;
   }, { maxAttempts: 3 });
 }
@@ -2472,7 +2474,7 @@ export async function commitEmptyRoomCategoryDetach(projectId: string, request: 
 /** Create a new team and the form's crew record as one acknowledged transaction.
  * Directory name scan is authoritative; deterministic ID serializes two concurrent
  * automatic creates. Manual directory creation remains a separate existing flow. */
-export async function commitNewCrewTeamAndLog(projectId:string, team:TeamInfo, record:CrewRecord, original?:CrewRecord) {
+export async function commitNewCrewTeamAndLog(projectId:string, team:TeamInfo, record:CrewRecord, original?:CrewRecord, notificationIntent?:'USER_CREATE') {
   const user=getCurrentRealFirebaseUser();
   if (!projectId || !user || (typeof navigator!=='undefined' && !navigator.onLine)) throw new Error('Cần kết nối Firestore để tạo đội mới.');
   const role=await fetchProjectUserRoleFromCloud(projectId,user);
@@ -2486,7 +2488,7 @@ export async function commitNewCrewTeamAndLog(projectId:string, team:TeamInfo, r
   const metadata={updatedAt:now,updatedByUid:user.uid,updatedByEmail:normalizeEmail(user.email),updatedByDeviceId:getDeviceId(),updatedByDeviceName:getDeviceName(),deleted:false,deletedAt:null,deletedByUid:null,deletedBy:null};
   const teamPayload=sanitizePayloadForCloud({...team,...metadata,revision:1,createdAt:now,createdByUid:user.uid}) as TeamInfo;
   const recordPayload=sanitizeSubcollectionItemForCloud('crew_records',{...record,...metadata,revision:Math.max(0,Number(original?.revision||0))+1,updatedAt:Math.max(now,Number(original?.updatedAt||0)+1),createdAt:original?.createdAt||record.createdAt||now,...(!original?{createdByUid:user.uid}:{})}) as CrewRecord;
-  const saved=await commitCrewAutoTeamPair(db,projectId,teamPayload,recordPayload,original);
+  const saved=await commitCrewAutoTeamPair(db,projectId,teamPayload,recordPayload,original,notificationIntent);
   // Audit is best-effort only after the pair is durably acknowledged; no second data write.
   void Promise.all([saveProjectAuditLog(projectId,{module:'teams',action:'CREATE',recordId:saved.team.id,description:'Tạo đội tự động từ ghi nhận quân số',actorRole:'ADMIN'}),saveProjectAuditLog(projectId,{module:'crew_records',action:original?'UPDATE':'CREATE',recordId:saved.record.id,description:'Lưu quân số và liên kết đội mới',actorRole:'ADMIN'})]).catch(err=>console.warn('Crew auto-team audit warning',err));
   return saved;

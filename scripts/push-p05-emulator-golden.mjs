@@ -1,5 +1,6 @@
 // Test-only P05 extended receipt witnesses; synthetic local emulator.
 import assert from 'node:assert/strict';
+import {planAtomicPushReceipts} from '../src/lib/pushReceiptPlan.ts';
 import {initializeApp,deleteApp} from 'firebase/app';
 import {getAuth,connectAuthEmulator,createUserWithEmailAndPassword} from 'firebase/auth';
 import {getFirestore,connectFirestoreEmulator,doc,getDocFromServer,setDoc,writeBatch,serverTimestamp,terminate} from 'firebase/firestore';
@@ -58,5 +59,22 @@ await allowed('defect resolve',()=>patch('defects','d-1',2,{status:'Đã khắc 
 await allowed('checklist create',()=>make('checklist','k-1',{status:'pending',title:'fixture'},[group('checklist')]));
 await allowed('checklist complete',()=>patch('checklist','k-1',2,{status:'passed'},[group('checklist')]));
 await denied('inventory correction must not produce another new-stock alert',()=>patch('inventory','i1',2,{quantity:2},[group('warehouse_in')]));
+const plannerBefore={id:'r-planner',...meta,...room};
+await allowed('actual client planner creates room and exact opaque receipt atomically',async()=>{
+  const planned=planAtomicPushReceipts({firebaseProject:'hnl-qltc-dev',collectionName:'rooms',actorUid:uid,intent:'USER_CREATE',before:null,after:plannerBefore});
+  assert.equal(planned.length,1);
+  const batch=writeBatch(db);batch.set(ref('rooms','r-planner'),plannerBefore);
+  for(const {eventId,...payload} of planned)batch.set(ref('push_events',eventId),{...payload,createdAt:serverTimestamp()});
+  await batch.commit();
+});
+await allowed('actual client planner writes both group receipts for mixed room edit',async()=>{
+  const before=(await getDocFromServer(ref('rooms','r-planner'))).data();
+  const updates={x:before.x+1,frameStatus:'Đang làm',revision:2,updatedAt:Date.now()+5000,updatedByUid:uid};
+  const planned=planAtomicPushReceipts({firebaseProject:'hnl-qltc-dev',collectionName:'rooms',actorUid:uid,intent:'USER_UPDATE',before,after:{...before,...updates}});
+  assert.deepEqual(planned.map(r=>r.group),['floorplan','acceptance']);
+  const batch=writeBatch(db);batch.update(ref('rooms','r-planner'),updates);
+  for(const {eventId,...payload} of planned)batch.set(ref('push_events',eventId),{...payload,createdAt:serverTimestamp()});
+  await batch.commit();
+});
 console.log(n+' P05 real emulator proof tests PASS (no live service)');
 }finally{await terminate(db).catch(()=>{});await deleteApp(app);}
