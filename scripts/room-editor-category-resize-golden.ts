@@ -97,6 +97,7 @@ assert.match(modal,/materialPreviewActive \? buildMaterialAliasMap\(materialNorm
 assert.doesNotMatch(modal,/const stockMap = React\.useMemo/);
 assert.match(modal,/if \(isAutoIssuing \|\| !materialPreviewActive \|\| !roomMaterialNeedResult\) return;/);
 assert.match(modal,/if \(roomMaterialNeedResult\.failClosed\)/);
-assert.match(modal,/\[materialPreviewActive, roomItem, floorId, floorName, roomName, workCategory, categoryVolumes, subItems, workVolume, volumeUnit, assignedTeam, materialNorms, inventory, workVolumes, teams\]/);
+assert.match(modal,/\[materialPreviewActive, roomItem, floorId, floorName, roomName, workCategory, categoryVolumes, subItems, workVolume, volumeUnit, assignedTeam, materialNorms, inventory, workVolumes, teams,\s*liveCatalogRows\]/);
 assert.match(modal,/computeMaterialNeeds\(\{[\s\S]*?workVolumes, teams,[\s\S]*?scope: \{ roomId: draftRoom.id \}/);
+assert.match(modal,/computeMaterialNeeds\(\{[\s\S]*?materialChildCatalog:liveCatalogRows/);
 console.log('PASS hidden material preview skips full material/stock calculation; current inputs, team ownership and issue guard retained.');
