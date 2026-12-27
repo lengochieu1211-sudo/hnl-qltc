@@ -1,6 +1,6 @@
 import React from 'react';
 import type {JsonRestoreReview} from '../lib/projectJsonRestorePlan';
-import {formatVND} from '../utils/numberUtils';
+import {formatVND,formatAdaptiveDecimal} from '../utils/numberUtils';
 type RateValue=NonNullable<NonNullable<JsonRestoreReview['rates']>['rows'][number]['live']>;
 const priceLabel=(rate:RateValue|undefined)=>!rate?'Chưa có':rate.amount===null?'Ngừng áp giá':formatVND(rate.amount);
 const actions:Record<string,string>={protected:'Giữ nguyên',add:'Bổ sung',skip:'Bỏ qua (lưu trữ)', 'no-rate':'Không có giá'};
@@ -8,7 +8,7 @@ function RateCell({rate}:{rate:RateValue|undefined}){
  return <>{priceLabel(rate)}{rate?.expression&&<small className="block max-w-44 break-all text-[11px] text-slate-500">{rate.expression}</small>}</>;
 }
 export function ChildRateRestoreReview({review}:{review:JsonRestoreReview}){
- const rate=review.rates,payment=review.payment;
+ const rate=review.rates,payment=review.payment,aux=review.auxiliary;
  return <section className="mt-3 rounded-lg border border-slate-200 bg-white p-3 space-y-2" data-hnl-child-rate-restore-review={review.projectId}>
    {rate&&<>
     <h4 className="text-[13px] font-semibold text-slate-800">Đối chiếu đơn giá hạng mục con</h4>
@@ -33,6 +33,22 @@ export function ChildRateRestoreReview({review}:{review:JsonRestoreReview}){
      </table>
     </div>:<p className="text-xs text-slate-500">Không có hạng mục hoặc đơn giá cần đối chiếu.</p>}
    </>}
+   {Boolean(rate?.weights.length)&&rate&&<div className="space-y-1" data-hnl-weight-restore-review>
+    <h4 className="text-[13px] font-semibold text-slate-800">Đối chiếu tỷ trọng</h4>
+    {rate.weights.map(row=><div key={row.parentId} className="rounded border border-slate-200 p-2 text-xs space-y-1" data-hnl-weight-restore-parent={row.parentId}>
+      <div className="flex flex-wrap justify-between gap-1"><span className="font-medium break-words">{row.parentName}</span><span>{row.status==='protected'?'Giữ nguyên':row.status==='add'?'Bổ sung':'Bỏ qua (không khớp danh mục)'}</span></div>
+      <div className="grid grid-cols-2 gap-2">
+       <div className="min-w-0"><span className="text-slate-500">Trong JSON</span>{row.saved?.stages.map(s=><div key={s.id} className="break-words">{s.name}: {formatAdaptiveDecimal(s.bp/100)}%</div>)||<div>—</div>}</div>
+       <div className="min-w-0"><span className="text-slate-500">Hiện hành</span>{row.live?.stages.map(s=><div key={s.id} className="break-words">{s.name}: {formatAdaptiveDecimal(s.bp/100)}%</div>)||<div>—</div>}</div>
+      </div>
+    </div>)}
+   </div>}
+   {aux&&<div data-hnl-aux-restore-review className="space-y-1 text-xs text-slate-700">
+    <h4 className="text-[13px] font-semibold text-slate-800">Đối chiếu kho và đặt hàng</h4>
+    <p>Thiết bị: bổ sung {aux.equipmentAdd.length} · giữ nguyên {aux.equipmentProtected} · bỏ qua {aux.equipmentArchived}</p>
+    {aux.equipmentAdd.length>0&&<div className="max-h-24 overflow-auto text-slate-600">{aux.equipmentAdd.map(row=><div key={row.id} className="break-words">{row.name} · {row.unit}</div>)}</div>}
+    <p>Đặt hàng: bổ sung {aux.orderAdd.length} · giữ nguyên {aux.orderProtected}</p>
+   </div>}
    {payment&&<p className="text-xs text-slate-700">Thanh toán: bổ sung {payment.addCount} ô · giữ nguyên {payment.protectedCount} ô. Đã kiểm tra ID đội cần phục hồi.</p>}
  </section>;
 }

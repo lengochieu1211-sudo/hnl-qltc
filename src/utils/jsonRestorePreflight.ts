@@ -1,3 +1,4 @@
+import {isValidWeightConfig,type ParentProgressWeightConfig} from './projectChildProgressWeights.ts';
 import type { PaymentBackupCell } from '../lib/teamPaymentDraftStore';
 import { planMissingChildCatalogRestore, type ChildCatalogBackupProject, type ProjectChildCatalogRate } from './projectChildCatalog.ts';
 
@@ -31,6 +32,21 @@ export function assertPaymentRestoreTeams(plan:ReturnType<typeof planMissingPaym
  if(plan.missingTeams.length)throw Error('Không thể phục hồi thanh toán: thiếu đội thi công ID '+plan.missingTeams.join(', ')+'. Chưa ghi các ô thanh toán còn thiếu; hãy đối chiếu đội trong bản sao.');
 }
 
+/** One plan drives preview and the eventual missing-only weight write. */
+export function planMissingProgressWeightRestore(saved:ChildCatalogBackupProject,live:ChildCatalogBackupProject,
+ activeParents:ReadonlySet<string>, additions:ReturnType<typeof planMissingChildCatalogRestore>['additions']){
+ const items=[...live.items,...additions];
+ const itemNames=new Map(items.map(i=>[i.id,i.name]));
+ const oldByParent=new Map((live.progressWeights||[]).map(row=>[row.parentId,row]));
+ const savedByParent=new Map((saved.progressWeights||[]).map(row=>[row.parentId,row]));
+ const stable=(cfg:ParentProgressWeightConfig|undefined)=>cfg?{revision:cfg.revision,stages:Object.entries(cfg.basisPoints).sort(([a],[b])=>a.localeCompare(b)).map(([id,bp])=>({id,name:itemNames.get(id)||id,bp}))}:undefined;
+ return [...new Set([...savedByParent.keys(),...oldByParent.keys()])].sort().map(parentId=>{
+  const incoming=savedByParent.get(parentId),current=oldByParent.get(parentId);
+  const status=current?'protected':incoming&&activeParents.has(parentId)&&isValidWeightConfig(incoming,parentId,items)?'add':'skip';
+  return {parentId,status,saved:stable(incoming),live:stable(current),config:incoming};
+ });
+}
+
 /** Preserve explicit zero, stop pricing (null), and absent price (undefined). */
 export function describeChildRateRestore(saved:ChildCatalogBackupProject,live:ChildCatalogBackupProject,
  activeParents:ReadonlySet<string>,parentNames:ReadonlyMap<string,string>){
@@ -51,5 +67,6 @@ export function describeChildRateRestore(saved:ChildCatalogBackupProject,live:Ch
     unit:item?.unit||oldRate?.unit||newRate?.unit||'',savedName:savedItems.get(id)?.name,liveDisplayUnit:liveItems.get(id)?.displayUnit,saved:value(newRate),live:value(oldRate),status,
     savedItemRevision:savedItems.get(id)?.revision,liveItemRevision:liveItems.get(id)?.revision};
  }).sort((a,b)=>a.parentId.localeCompare(b.parentId)||a.id.localeCompare(b.id));
- return {rows,addCount:plan.rates.length,protectedCount:rows.filter(r=>r.status==='protected').length,skippedCount:rows.filter(r=>r.status==='skip').length};
+ const weights=planMissingProgressWeightRestore(saved,live,activeParents,plan.additions).map(({config:_config,...row})=>({...row,parentName:parentNames.get(row.parentId)||row.parentId}));
+ return {rows,weights,addCount:plan.rates.length,protectedCount:rows.filter(r=>r.status==='protected').length,skippedCount:rows.filter(r=>r.status==='skip').length};
 }

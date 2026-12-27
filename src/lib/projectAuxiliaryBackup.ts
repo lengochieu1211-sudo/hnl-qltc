@@ -3,7 +3,7 @@ import {db,getCurrentRealFirebaseUser,fetchProjectUserRoleFromCloud} from './fir
 import {readPaymentBackup,restoreMissingPaymentBackup,validatePaymentBackup,type PaymentBackupCell} from './teamPaymentDraftStore';
 import {cloudOrderRecord,loadPendingOrderChanges,type CloudOrderEntry} from '../utils/warehouseOrderSyncCore';
 import {equipmentCatalogId,saveEquipmentCatalogBatch,type EquipmentCatalogRecord} from './equipmentCatalog';
-import {planMissingEquipmentOrder} from '../utils/equipmentRestoreOrder';
+import {planEquipmentRestore} from '../utils/equipmentRestorePreflight';
 
 export const AUX_BACKUP_KEY='projectAuxiliaryBackup';
 export type AuxiliaryBackup={projectId:string;payment:PaymentBackupCell[];orders:CloudOrderEntry[];equipment:EquipmentCatalogRecord[]};
@@ -66,9 +66,39 @@ export async function exportAuxiliaryBackup(projectId:string,uid:string):Promise
     const rec=cloudOrderRecord(row.data(),row.id,projectId);if(!rec)throw Error('ID dòng đặt hàng không hợp lệ.');return rec;
   }),projectId),equipment:checkedEquipment(equipment.docs.map(row=>({...row.data(),id:row.id})),projectId)};
 }
+/** Read-only preflight before restoring any selected project's primary data.
+ * Re-run just before auxiliary writes to catch changes since the review. */
+export async function prepareAuxiliaryRestore(backup:AuxiliaryBackup,projectId:string,uid:string,rootExists:boolean,incomingInventory:unknown=[]){
+ if(backup.projectId!==projectId||getCurrentRealFirebaseUser()?.uid!==uid)throw Error('Phiên hoặc ID dự án đã đổi.');
+ if(rootExists)await assertAdmin(projectId,uid);
+ if(backup.orders.length&&Object.keys(loadPendingOrderChanges(projectId,uid)).length)throw Error('Bản nháp đặt hàng còn thay đổi chưa đồng bộ. Đồng bộ trước khi phục hồi.');
+ const read=async(name:string)=>{
+  if(!rootExists)return [];
+  const q=await getDocsFromServer(collection(db,'projects',projectId,name));
+  if(q.metadata.fromCache||q.metadata.hasPendingWrites)throw Error('Dữ liệu '+name+' chưa được máy chủ xác nhận.');
+  return q.docs.map(row=>({...row.data(),id:row.id}));
+ };
+ const [equipment,ledger,balances,orders]=await Promise.all([
+  backup.equipment.length?read('equipment_catalog'):Promise.resolve([]),
+  backup.equipment.length?read('inventory'):Promise.resolve([]),
+  backup.equipment.length?read('inventory_balances'):Promise.resolve([]),
+  backup.orders.length?read('warehouse_order_drafts'):Promise.resolve([]),
+ ]);
+ const plan=planEquipmentRestore(backup.equipment,equipment as EquipmentCatalogRecord[],
+  [...ledger,...(Array.isArray(incomingInventory)?incomingInventory:[])],balances);
+ const orderIds=new Set(orders.map(row=>row.id));
+ const missingOrders=backup.orders.filter(row=>!orderIds.has(encodeURIComponent(row.itemKey)));
+ if(rootExists)await assertAdmin(projectId,uid);
+ if(getCurrentRealFirebaseUser()?.uid!==uid)throw Error('Phiên đăng nhập đã đổi.');
+ // Include exact IDs/ranks in the review signature, not just totals.
+ return {plan,review:{equipmentAdd:plan.missing.map(row=>({id:row.id,name:row.displayName||row.name,unit:row.unit,order:row.restoreOrder})),
+  equipmentProtected:plan.protectedCount,equipmentArchived:plan.skippedArchived,
+  orderAdd:missingOrders.map(row=>row.itemKey).sort(),orderProtected:backup.orders.length-missingOrders.length}};
+}
 export async function restoreAuxiliaryBackup(backup:AuxiliaryBackup,projectId:string,uid:string){
   if(backup.projectId!==projectId)throw Error('Không phục hồi dữ liệu thanh toán/đặt hàng sang dự án khác.');
   await assertAdmin(projectId,uid);
+  const preflight=await prepareAuxiliaryRestore(backup,projectId,uid,true);
   const payment=await restoreMissingPaymentBackup(projectId,uid,backup.payment);
   let orders=0;
   for(let offset=0;offset<backup.orders.length;offset+=100){
@@ -83,17 +113,11 @@ export async function restoreAuxiliaryBackup(backup:AuxiliaryBackup,projectId:st
       return count;
     });
   }
-  const existing=await getDocsFromServer(collection(db,'projects',projectId,'equipment_catalog'));
-  const ids=new Set(existing.docs.map(row=>row.id));
-  const missing=backup.equipment.filter(r=>!ids.has(r.id)&&r.deletedAt==null&&r.trashDiscardedAt==null);
-  const skippedArchived=backup.equipment.filter(r=>!ids.has(r.id)&&(r.deletedAt!=null||r.trashDiscardedAt!=null)).length;
-  // Keep existing ranks. Restore original ranks when possible, shift collisions
-  // in the original missing-row order; never reorder an existing record.
-  const plan=planMissingEquipmentOrder(missing,existing.docs.map(row=>({...row.data(),id:row.id})));
+  const {missing:plan,skippedArchived}=preflight.plan;
   for(let i=0;i<plan.length;i+=50){
     await assertAdmin(projectId,uid);
     await saveEquipmentCatalogBatch(projectId,plan.slice(i,i+50).map(({revision:_revision,order:_order,...r})=>r));
   }
 
-  return {payment,orders,equipment:missing.length,skippedArchived};
+  return {payment,orders,equipment:plan.length,skippedArchived};
 }

@@ -49,6 +49,7 @@ jobs:
       - run: npm run typecheck && npm run lint
       - run: |
           node --import tsx scripts/project-version-backup-golden.ts
+          node --import tsx scripts/a13-a14-restore-preflight-golden.ts
           node scripts/project-manager-json-authority-golden.mjs
           node --import tsx scripts/backup-cloud-authority-golden.ts
           node --import tsx scripts/json-project-scope-audit-golden.ts

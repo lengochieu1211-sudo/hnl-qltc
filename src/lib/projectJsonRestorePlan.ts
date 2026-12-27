@@ -3,7 +3,7 @@ import type { User } from 'firebase/auth';
 import { db,fetchProjectFromCloud,fetchProjectUserRoleFromCloud,getCloudPayload,getCurrentRealFirebaseUser } from './firebase';
 import {readChildCatalogBackup} from './projectChildCatalogStore';
 import {readPaymentBackup} from './teamPaymentDraftStore';
-import {readAuxiliaryBackup} from './projectAuxiliaryBackup';
+import {readAuxiliaryBackup,prepareAuxiliaryRestore} from './projectAuxiliaryBackup';
 import {readChildCatalogBackupProject,type ChildCatalogBackupProject} from '../utils/projectChildCatalog';
 import {assertPaymentRestoreTeams,describeChildRateRestore,planMissingPaymentRows,projectedActiveRestoreRows} from '../utils/jsonRestorePreflight';
 import {normalizeImportedData,smartMergeProjectData,type ProjectImportCandidate} from '../utils/dataNormalizer';
@@ -92,6 +92,7 @@ export async function prepareJsonRestoreProject(selection:Selection,raw:any,acto
  const finalLinks=linkedChildCatalogRefs(effectivePayload);
  let rates:ReturnType<typeof describeChildRateRestore>|undefined;
  let payment: {addCount:number;protectedCount:number;teamIds:string[]} | undefined;
+ let auxiliary:Awaited<ReturnType<typeof prepareAuxiliaryRestore>>['review']|undefined;
  if(savedChildCatalog||finalLinks.length){
   const empty:ChildCatalogBackupProject={projectId,items:[],rates:[]};
   const [parentRows,live]=root.exists()?await Promise.all([serverRows(projectId,'work_volumes'),readChildCatalogBackup(projectId,actor.uid)]):[[],empty] as const;
@@ -111,13 +112,14 @@ export async function prepareJsonRestoreProject(selection:Selection,raw:any,acto
   assertPaymentRestoreTeams(plan);
   payment={addCount:plan.missing.length,protectedCount:plan.protectedCount,teamIds:[...new Set(plan.missing.map(row=>row.teamId))].sort()};
  }
+ if(auxBackup&&(auxBackup.orders.length||auxBackup.equipment.length))auxiliary=(await prepareAuxiliaryRestore(auxBackup,projectId,actor.uid,root.exists(),resume?[]:effectivePayload.inventory)).review;
  identity(actor);
  if(root.exists()){
   const role=await fetchProjectUserRoleFromCloud(projectId,actor);
   if(role.verification!=='verified'||!role.allowed||role.role!=='ADMIN')throw Error('Cần xác minh lại quyền ADMIN.');
  }
  identity(actor);
- const review=(rates||payment)?{projectId,candidateName:displayName,action,rates,payment}:undefined;
+ const review=(rates||payment||auxiliary)?{projectId,candidateName:displayName,action,rates,payment,auxiliary}:undefined;
  return {payload,displayName,savedChildCatalog,auxBackup,review};
 }
 export type JsonRestoreReview=NonNullable<Awaited<ReturnType<typeof prepareJsonRestoreProject>>['review']>;
