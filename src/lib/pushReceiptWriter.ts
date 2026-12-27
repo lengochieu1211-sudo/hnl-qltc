@@ -15,6 +15,11 @@ export function appendAtomicPushReceipts(
 ):number {
   if(!isAtomicPushOutboxEnabled(db)||!intent||!projectId)return 0;
   const planned=planAtomicPushReceipts({firebaseProject:db.app.options.projectId,collectionName,actorUid,intent,before,after});
-  for(const {eventId,...data} of planned)tx.set(doc(db,'projects',projectId,'push_events',eventId),{...data,createdAt:serverTimestamp()});
+  for(const {eventId,...data} of planned){
+    const ref=doc(db,'projects',projectId,'push_events',eventId),payload={...data,createdAt:serverTimestamp()};
+    // Firebase generic overloads of Transaction.set and WriteBatch.set differ in their
+    // return types; narrow explicitly rather than casting or disabling type checks.
+    if('get' in tx)tx.set(ref,payload);else tx.set(ref,payload);
+  }
   return planned.length;
 }
