@@ -1258,7 +1258,7 @@ service cloud.firestore {
           return d.keys().hasAll(fields) && d.keys().hasOnly(fields.concat(['expression','expressionPreset'])) && validRateExpression(d)
             && d.revision is int && (d.amount == null || (d.amount is int && d.amount >= 0 && d.amount <= 1000000000000))
             && d.updatedAt == request.time && d.updatedByUid == request.auth.uid
-            && exists(child) && !get(child).data.archived && d.parentId == get(child).data.parentId && d.unit == get(child).data.unit;
+            // Validate the post-transaction child, including atomic creation with its own claims.\n            && existsAfter(child) && !getAfter(child).data.archived && d.parentId == getAfter(child).data.parentId && d.unit == getAfter(child).data.unit;
         }
         allow get, list: if canAdminOperate(projectId);
         allow create: if canAdminOperate(projectId) && validChildRate() && request.resource.data.revision == 1;

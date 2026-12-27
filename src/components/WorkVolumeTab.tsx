@@ -1654,9 +1654,32 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
         currentItems={workVolumes.filter((item) => !item.deletedAt)}
         kind="workVolumes"
         title="Lấy Hạng mục thi công từ công trình/mẫu"
-        onImport={async (rows) => {
+        allowWorkCatalogCopy={catalogAdminEnabled&&hasStructureManageAccess&&hasFinancialAccess&&Boolean(currentProjectId)}
+        onImport={async (rows,options) => {
           if (!hasStructureManageAccess || !onImportWorkVolumes) throw Error('Không có quyền thêm hạng mục.');
-          const {rows: imported,skipped}=planWorkVolumeCopies(rows.map(row=>row.item as WorkVolume),workVolumes,()=>createEntityId('work-template'),Date.now());
+          const liveRows=rows.filter(row=>!row.sourceProjectId.startsWith('template:'));
+          const templateRows=rows.filter(row=>row.sourceProjectId.startsWith('template:'));
+          if(catalogAdminEnabled&&currentProjectId&&liveRows.length&&templateRows.length)throw Error('Hãy lấy từ công trình và mẫu đã lưu thành hai lượt riêng.');
+          if(catalogAdminEnabled&&currentProjectId&&liveRows.length){
+            const uid=getCurrentRealFirebaseUser()?.uid;
+            if(!uid||!hasFinancialAccess)throw Error('Chỉ ADMIN được sao chép danh mục con.');
+            const {copyProjectWorkCatalog}=await import('../lib/projectWorkCatalogCopyStore');
+            const results:string[]=[];
+            let copied=0,failed=0;
+            for(const row of liveRows){
+              if(volumeExcelScopeRef.current!==volumeExcelScope)throw Error('Phiên hoặc công trình đã thay đổi; đã lưu '+copied+' hạng mục trước đó.');
+              try{
+                const outcome=await copyProjectWorkCatalog(row.sourceProjectId,currentProjectId,row.item as WorkVolume,uid,options?.copyRates===true);
+                if(outcome==='copied')copied++;
+                else results.push(row.item.title+': đã có, bỏ qua.');
+              }catch(error){failed++;results.push(row.item.title+': '+(error instanceof Error?error.message:'Chưa sao chép.'));}
+            }
+            if(copied)onCatalogRatesChanged?.();
+            if(failed)throw Error('Đã sao chép '+copied+' hạng mục; '+failed+' mục chưa sao chép. Có thể thử lại, mục đã có sẽ bỏ qua.\n'+results.join('\n'));
+            if(results.length)alert(results.join('\n'));
+          } 
+          const remaining=catalogAdminEnabled&&currentProjectId?templateRows:rows;
+          const {rows: imported,skipped}=planWorkVolumeCopies(remaining.map(row=>row.item as WorkVolume),workVolumes,()=>createEntityId('work-template'),Date.now());
           if (skipped.length) alert('Đã bỏ qua hạng mục trùng hoặc không hợp lệ:\n'+skipped.join('\n'));
           if (imported.length && onImportWorkVolumes(imported)===false) throw Error('Danh mục hạng mục chưa được cập nhật.');
         }}
