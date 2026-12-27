@@ -1037,6 +1037,14 @@ try{
     await saveProjectChildProgressWeights(sourceId,uid,{parentId:work.id,revision:1,basisPoints:{[children[0].id]:4000,[children[1].id]:6000}},0,children);
    }
   },{sourceId,titles,uid});
+  // Source fixture's main financials must exist explicitly in the V6
+  // Admin-only collection; saveProjectToCloud may skip initial prices for
+  // a newly discovered project. Seed only synthetic loopback fixture data.
+  for(let i=0;i<titles.length;i++){
+   const sourceRatePath='projects/'+sourceId+'/work_volume_financials/a20-source-'+i;
+   await seed(sourceRatePath,{id:'a20-source-'+i,unitPrice:88000,deleted:false,updatedAt:Date.now(),updatedByUid:uid});
+   pass('A20 source main financial fixture confirmed '+i,(await get(sourceRatePath))?.unitPrice,88000);
+  }
   await page.setViewportSize({width:1440,height:900});
   await navigateVolume();
   const openSource=async title=>{
