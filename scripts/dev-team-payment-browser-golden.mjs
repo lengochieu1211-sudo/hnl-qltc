@@ -1051,6 +1051,22 @@ try{
    await seed(sourceRatePath,{id:'a20-source-'+i,unitPrice:88000,deleted:false,updatedAt:Date.now(),updatedByUid:uid});
    pass('A20 source main financial fixture confirmed '+i,(await get(sourceRatePath))?.unitPrice,88000);
   }
+  // Ensure the synthetic project's discovery-only user index is present.
+  // The source root and membership are still checked by the real app;
+  // update only the test fixture index key, preserving the existing target.
+  const userIndexUrl=root+'/users/'+uid+'?updateMask.fieldPaths='+encodeURIComponent('projects.'+'`'+sourceId+'`');
+  const indexResp=await fetch(userIndexUrl,{method:'PATCH',headers,body:JSON.stringify({fields:{projects:{mapValue:{fields:{[sourceId]:{mapValue:{fields:{id:encode(sourceId),name:encode('QA A20 nguồn'),role:encode('ADMIN'),updatedAt:encode(Date.now())}}}}}}}})});
+  assert(indexResp.ok,'A20 source discovery fixture '+await indexResp.text());
+  let discoverable=false;
+  for(let i=0;i<20&&!discoverable;i++){
+    discoverable=await page.evaluate(async id=>{
+      const {auth,FIREBASE_EMULATOR_ENABLED,fetchCurrentUserProjectsFromCloud}=await import('/src/lib/firebaseBase.ts');
+      if(!FIREBASE_EMULATOR_ENABLED||auth.app.options.projectId!=='demo-hnl-qltc-dev')throw Error('NOT_EMULATOR');
+      return (await fetchCurrentUserProjectsFromCloud()).some(row=>row.id===id&&row.role==='ADMIN');
+    },sourceId);
+    if(!discoverable)await wait(250);
+  }
+  pass('A20 source is discoverable by actual verified project API',discoverable,true);
   await page.setViewportSize({width:1440,height:900});
   await navigateVolume();
   const openSource=async title=>{
