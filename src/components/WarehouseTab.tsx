@@ -92,6 +92,7 @@ interface WarehouseTabProps {
   isActive?: boolean;
   quickEditEnabled?: boolean;
   currentProjectId?: string;
+  materialChildCatalog?: readonly import('../utils/projectChildCatalog').ProjectChildCatalogItem[];
   availableProjects?: Array<{ id: string; name: string; role?: string }>;
   orderSync:WarehouseOrderSync;
   projectName?: string;
@@ -234,6 +235,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
   isActive = true,
   quickEditEnabled = true,
   currentProjectId = '',
+  materialChildCatalog,
   availableProjects = [],
   orderSync,
   projectName = '',
@@ -646,6 +648,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
       inventory,
       workVolumes: workVolumes || [],
       teams,
+      materialChildCatalog,
       scope: {
         floorIds: effectiveMaterialNeedFloorIds.length > 0 ? effectiveMaterialNeedFloorIds : undefined,
         roomIds: materialNeedRoomIds.length > 0 ? materialNeedRoomIds : undefined,
@@ -653,7 +656,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
         workCategoryIds: materialNeedWorkCategoryIds.length > 0 ? materialNeedWorkCategoryIds : undefined,
       },
     });
-  }, [isMaterialNeedExpanded, roomProgressList, materialNorms, inventory, workVolumes, teams, materialNeedGroupFloorIdSet, effectiveMaterialNeedFloorIds, materialNeedRoomIds, materialNeedTeamIds, materialNeedWorkCategoryIds]);
+  }, [isMaterialNeedExpanded, roomProgressList, materialNorms, inventory, workVolumes, teams, materialChildCatalog, materialNeedGroupFloorIdSet, effectiveMaterialNeedFloorIds, materialNeedRoomIds, materialNeedTeamIds, materialNeedWorkCategoryIds]);
 
   const materialNeedLines = useMemo(() => {
     const query = displaySearchTokens(materialNeedSearchTerm);

@@ -3,6 +3,7 @@ import { getSubItemGroupWeight } from './teamUtils';
 import {calculateWeightedRoomProgress,type ParentProgressWeightConfig,type RoomWeightedProgress} from './projectChildProgressWeights';
 import type {ProjectChildCatalogItem} from './projectChildCatalog';
 import { confirmedProgressPercent } from './progressPercent';
+import { matchesWorkVolumeTeamFilter } from './workVolumeTeamScope';
 export type ProjectProgressWeightContext={catalog:readonly ProjectChildCatalogItem[];configs:ReadonlyMap<string,ParentProgressWeightConfig>};
 /** Display-only progress; never use this value to calculate money or physical quantities. */
 export function getWorkVolumeDisplayProgress(planned:number,actual:number) {
@@ -130,16 +131,7 @@ export function computeWorkVolumeDetailBreakdown(
 
   const activeRooms = rooms.filter((room) => room.deletedAt === undefined || room.deletedAt === null);
   const rows: WorkVolumeRoomDetail[] = [];
-  const originalTeamFilter = typeof teamFilter === 'function' ? undefined : teamFilter;
-  const normalizedTeamName = String(originalTeamFilter?.name || '').trim().toLocaleLowerCase('vi-VN');
-  const normalizedLeaderName = String(originalTeamFilter?.leader || '').trim().toLocaleLowerCase('vi-VN');
-  const matchesTeam = (teamId?: string, teamName?: string): boolean => {
-    if (typeof teamFilter === 'function') return teamFilter(teamId, teamName);
-    if (!originalTeamFilter?.id && !normalizedTeamName && !normalizedLeaderName) return true;
-    if (originalTeamFilter?.id && teamId === originalTeamFilter.id) return true;
-    const normalized = String(teamName || '').trim().toLocaleLowerCase('vi-VN');
-    return Boolean(normalized && (normalized === normalizedTeamName || normalized === normalizedLeaderName));
-  };
+  const matchesTeam = (teamId?:string,teamName?:string)=>matchesWorkVolumeTeamFilter(teamFilter,teamId,teamName);
 
   activeRooms.forEach((room) => {
     const floorName = roomFloorName(room, floorPlans);
@@ -188,14 +180,11 @@ export function computeWorkVolumeDetailBreakdown(
       }
     }
 
-    const teamIds = Array.from(new Set([
-      room.teamId,
-      ...categorySubItems.map((sub) => sub.teamId),
-    ].map((value) => String(value || '').trim()).filter(Boolean)));
-    const teamNames = Array.from(new Set([
-      room.assignedTeam,
-      ...categorySubItems.map((sub) => sub.assignedTeam),
-    ].map((value) => String(value || '').trim()).filter(Boolean)));
+    // Preserve existing assignment math; disclose only teams matching the
+    // selected report scope in the human-readable identity fields.
+    const scopeTeams=[room,...categorySubItems].filter(entry=>matchesTeam(entry.teamId,entry.assignedTeam));
+    const teamIds = Array.from(new Set(scopeTeams.map(entry=>String(entry.teamId||'').trim()).filter(Boolean)));
+    const teamNames = Array.from(new Set(scopeTeams.map(entry=>String(entry.assignedTeam||'').trim()).filter(Boolean)));
 
     const roundedAssigned = Math.round(scopedAssignedVolume * 100) / 100;
     const roundedActual = Math.round(actualVolume * 100) / 100;

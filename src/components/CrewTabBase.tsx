@@ -124,6 +124,7 @@ export type CrewVoucherReturnRequest = CrewVoucherOrigin & { token: number };
 interface CrewTabProps {
   loadChildReportCatalog?:()=>Promise<import('../utils/projectChildCatalog').ChildCatalogBackupProject>;
   progressWeights?: ProjectProgressWeightContext;
+  materialChildCatalog?: readonly import('../utils/projectChildCatalog').ProjectChildCatalogItem[];
   weightUnavailable?: boolean;
   isActive?: boolean;
   quickEditEnabled?: boolean;
@@ -268,6 +269,7 @@ const getCrewLogFloorLabel = (log: CrewRecord, floorPlans: FloorPlan[]) => {
 const LazyCrewTeamPaymentPreview = React.lazy(() => import('./CrewTeamPaymentPreview').then(m => ({default:m.CrewTeamPaymentPreview})));
 export const CrewTab: React.FC<CrewTabProps> = ({
   progressWeights, weightUnavailable=false,loadChildReportCatalog,
+  materialChildCatalog,
   isActive = true,
   quickEditEnabled = true,
   projectId = 'default-project',
@@ -424,6 +426,7 @@ export const CrewTab: React.FC<CrewTabProps> = ({
   const canReadTeamPayment = roleResolved && userRole === 'ADMIN' && Boolean(loadTeamPaymentRates);
   const teamExcelScope=JSON.stringify([projectId,currentUserUid,userRole,roleResolved]);
   const teamExcelScopeRef=useRef(teamExcelScope);teamExcelScopeRef.current=teamExcelScope;
+  const teamReportWeightsRef=useRef({progressWeights,weightUnavailable});teamReportWeightsRef.current={progressWeights,weightUnavailable};
   const paymentDraftKey = (teamId:string) => canReadTeamPayment && projectId && currentUserUid ? JSON.stringify([projectId,currentUserUid,teamId]) : '';
   useEffect(() => {
     if (!canReadTeamPayment && detailModalTab === 'payment') setDetailModalTab('rooms');
@@ -1434,8 +1437,9 @@ export const CrewTab: React.FC<CrewTabProps> = ({
       inventory: structureScopedInventory,
       materialNorms,
       workVolumes,
+      materialChildCatalog,
     });
-  }, [selectedTeamForDetail, allTeamStatsMap, structureScopedRooms, teams, structureScopedInventory, materialNorms, workVolumes]);
+  }, [selectedTeamForDetail, allTeamStatsMap, structureScopedRooms, teams, structureScopedInventory, materialNorms, workVolumes, materialChildCatalog]);
 
   const teamEquipmentMaster = useProjectEquipmentLabels(projectId, isActive && roleResolved);
   const teamDisplayNames = useMemo(() => createWarehouseDisplayNames([], teamEquipmentMaster), [teamEquipmentMaster]);
@@ -1813,13 +1817,14 @@ export const CrewTab: React.FC<CrewTabProps> = ({
       paymentExportDate,
       paymentAdvance,
       paymentCellValues:draft?.cells?.[draft.period],
-      progressWeights,weightUnavailable,
-      childReportContext:{projectId,progressWeights,weightUnavailable,verifiedCatalog,canViewChildRates:roleResolved&&userRole==='ADMIN'},
+      ...teamReportWeightsRef.current,
+      childReportContext:{projectId,...teamReportWeightsRef.current,verifiedCatalog,canViewChildRates:roleResolved&&userRole==='ADMIN'},
       workVolumes,
       inventory: structureScopedInventory,
       equipmentInventory: inventory,
       equipmentMaster: teamEquipmentMaster,
       materialNorms,
+      materialChildCatalog,
     }); } catch(error) { alert(error instanceof Error ? error.message : String(error)); }
   };
 

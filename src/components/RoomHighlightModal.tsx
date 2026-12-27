@@ -1,7 +1,8 @@
 import "../styles/childCatalogCompact.css";
 import { getCurrentRealFirebaseUser } from '../lib/firebase';
-import { readProjectChildCatalog, observeProjectChildDisplay, getProjectChildDisplayUid, writeProjectChildCatalogQuickBatch } from '../lib/projectChildCatalogStore';
+import { readProjectChildCatalog, readProjectChildCatalogList, observeProjectChildDisplay, getProjectChildDisplayUid, writeProjectChildCatalogQuickBatch } from '../lib/projectChildCatalogStore';
 import { createProjectChildDisplayResolver } from '../utils/projectChildDisplay';
+import { materialChildSelection } from '../utils/materialChildSelection';
 import { linkStageToCatalog, type ProjectChildCatalogItem } from '../utils/projectChildCatalog';
 import { getCurrentProjectChildInventory } from '../utils/projectChildCatalogInventory';
 import { isNewRoomPreset, roomPresetChoices, planRoomPresetCatalogRegistration } from '../utils/roomPresetCatalog';
@@ -296,7 +297,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     try{
       unsubscribe=observeProjectChildDisplay(catalogProjectId,catalogUid,(rows,source)=>{
         if(active&&catalogScopeRef.current===catalogScope)setLiveCatalogDisplay({scope:catalogScope,rows,source});
-      },()=>{if(active&&catalogScopeRef.current===catalogScope){setLiveCatalogDisplay(undefined);setCatalogByParent({});}});
+      },()=>{if(active&&catalogScopeRef.current===catalogScope){setLiveCatalogDisplay(undefined);setCatalogByParent({});}},()=>{if(active&&catalogScopeRef.current===catalogScope)setLiveCatalogDisplay(undefined);});
     }catch{setLiveCatalogDisplay(undefined);}
     return()=>{active=false;unsubscribe?.();};
   },[catalogScope]);
@@ -1207,9 +1208,10 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
       materialNorms,
       inventory,
       workVolumes, teams,
+      materialChildCatalog:liveCatalogRows,
       scope: { roomId: draftRoom.id },
     });
-  }, [materialPreviewActive, roomItem, floorId, floorName, roomName, workCategory, categoryVolumes, subItems, workVolume, volumeUnit, assignedTeam, materialNorms, inventory, workVolumes, teams]);
+  }, [materialPreviewActive, roomItem, floorId, floorName, roomName, workCategory, categoryVolumes, subItems, workVolume, volumeUnit, assignedTeam, materialNorms, inventory, workVolumes, teams,liveCatalogRows]);
 
   const roomMaterialEstimates = React.useMemo(() => (roomMaterialNeedResult?.lines ?? []).map((line) => {
     const issued = currentRoomAutoIssuedMap[line.materialKey] || { total: line.rawAlreadyIssued, stableRecordQty: 0 };
@@ -1286,6 +1288,26 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     // same provenance validator resolves it uniquely and consistently.
     const plannedIssues: Array<{ item: any; sourceNormId: string; sourceWorkCategoryId: string; sourceTeamId?: string }> = [];
     const preflightErrors: string[] = [];
+    // A same-scope verified catalog can have changed since preview. Re-read
+    // before planning any OUT if at least one line uses an explicit subset.
+    let confirmedIssueCatalog=liveCatalogRows;
+    const requiresCatalog=needsIssue.some(item=>item.normDetails.some(detail=>{
+      const norm=materialNorms.find(n=>n.id===detail.normId);
+      return materialChildSelection(norm?.workCategoryChildCatalogIdsById,detail.workCategoryId).mode==='subset';
+    }));
+    if(requiresCatalog){
+      if(!catalogProjectId||!catalogUid||catalogOffline){alert('Chưa xác nhận danh mục hạng mục con. Không xuất tự động.');return;}
+      setIsAutoIssuing(true);
+      try{
+        confirmedIssueCatalog=await readProjectChildCatalogList(catalogProjectId,catalogUid);
+        if(catalogScopeRef.current!==catalogScope||getProjectChildDisplayUid(catalogProjectId)!==catalogUid||!navigator.onLine)
+          throw Error('Dự án, căn phòng hoặc phiên đã thay đổi.');
+      }catch(error){
+        setIsAutoIssuing(false);
+        alert('Không xuất tự động: '+(error instanceof Error?error.message:String(error)));
+        return;
+      }
+    }
     for (const item of needsIssue as any[]) {
       const normIds = Array.from(new Set((item.sourceNormIds || []).filter(Boolean))) as string[];
       const categoryIds = Array.from(new Set((item.normDetails || []).map((detail: any) => detail.workCategoryId).filter(Boolean))) as string[];
@@ -1327,8 +1349,8 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
       }
       const norm=materialNorms.find(n=>n.id===normIds[0]);
       if(!norm){preflightErrors.push(`${item.materialName}: thiếu định mức nguồn.`);continue;}
-      const owner=resolveMaterialAutoIssueOwner(draftRoom,norm,categoryIds[0],workVolumes,teams);
-      const savedOwner=resolveMaterialAutoIssueOwner(roomItem,norm,categoryIds[0],workVolumes,teams);
+      const owner=resolveMaterialAutoIssueOwner(draftRoom,norm,categoryIds[0],workVolumes,teams,confirmedIssueCatalog);
+      const savedOwner=resolveMaterialAutoIssueOwner(roomItem,norm,categoryIds[0],workVolumes,teams,confirmedIssueCatalog);
       if(owner!==savedOwner){preflightErrors.push(`${item.materialName}: đội nhận đã đổi trong bản nháp. Lưu căn/phòng trước khi xuất.`);continue;}
       const hasAssignedTeam=Boolean(draftRoom.teamId||draftRoom.assignedTeam||(draftRoom.subItems||[]).some(s=>s.teamId||s.assignedTeam));
       if(!owner&&(hasAssignedTeam||Object.keys(norm.workCategoryChildCatalogIdsById||{}).length)){
@@ -1343,6 +1365,7 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
     }
 
     if (preflightErrors.length > 0 || plannedIssues.length !== needsIssue.length) {
+      setIsAutoIssuing(false);
       alert(`Không tạo phiếu xuất nào vì preflight chưa đạt:\n• ${preflightErrors.join('\n• ')}`);
       return;
     }
@@ -1379,6 +1402,8 @@ export const RoomHighlightModal: React.FC<RoomHighlightModalProps> = ({
         issuedCount++;
       }
       alert(`Đã cập nhật ${issuedCount} phiếu xuất tự động theo phần vật tư còn thiếu cho [${roomName || 'Căn / Phòng'}].`);
+    } catch(error) {
+      alert('Dừng xuất tự động. Đã xác nhận '+issuedCount+' phiếu trước lỗi; kiểm tra lịch sử kho trước khi thử lại. '+(error instanceof Error?error.message:String(error)));
     } finally {
       setIsAutoIssuing(false);
     }

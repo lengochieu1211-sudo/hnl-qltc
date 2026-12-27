@@ -221,6 +221,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
   const hasFinancialAccess = canViewFinancials(effectiveRole);
   const volumeExcelScope=JSON.stringify([currentProjectId,getCurrentRealFirebaseUser()?.uid||'',effectiveRole]);
   const volumeExcelScopeRef=useRef(volumeExcelScope);volumeExcelScopeRef.current=volumeExcelScope;
+  const volumeReportWeightsRef=useRef({progressWeights,weightUnavailable});volumeReportWeightsRef.current={progressWeights,weightUnavailable};
   const hasStructureManageAccess = canManageWorkVolumeStructure(effectiveRole);
 
   // Select physical floor IDs, never a name that may be shared by multiple Khu/Khối.
@@ -1237,7 +1238,7 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
                   }
                   if(volumeExcelScopeRef.current!==volumeExcelScope||volumeExcelScope!==JSON.stringify([currentProjectId,getCurrentRealFirebaseUser()?.uid||'',effectiveRole]))return;
                   await exportWorkVolumesTemplate(workVolumes,projectName,hasFinancialAccess,{
-                    projectId:currentProjectId,progressWeights,weightUnavailable,verifiedCatalog,canViewChildRates:hasFinancialAccess,
+                    projectId:currentProjectId,...volumeReportWeightsRef.current,verifiedCatalog,canViewChildRates:hasFinancialAccess,
                   });
                 }catch(error){
                   if(error instanceof DOMException&&error.name==='AbortError')return;

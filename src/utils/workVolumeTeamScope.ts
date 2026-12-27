@@ -3,6 +3,17 @@ import { normalizeLinkText } from './linkageIntegrity';
 export type WorkVolumeTeamPredicate = (id?: string, name?: string) => boolean;
 export type WorkVolumeTeamFilter = { id?: string; name?: string; leader?: string } | WorkVolumeTeamPredicate;
 
+/** Shared report predicate. An explicit persisted ID cannot be reassigned
+ * to another selected ID just because the display names coincide. */
+export function matchesWorkVolumeTeamFilter(filter:WorkVolumeTeamFilter|undefined,id?:string,name?:string):boolean {
+  if(!filter)return true;
+  if(typeof filter==='function')return filter(id,name);
+  const selected=String(filter.id||'').trim(),actual=String(id||'').trim();
+  if(selected&&actual)return selected===actual;
+  const names=[filter.name,filter.leader].map(normalizeLinkText).filter(Boolean);
+  if(!selected&&!names.length)return true;
+  return names.includes(normalizeLinkText(name))&&!!normalizeLinkText(name);
+}
 /** Known IDs win; legacy names are usable only when they resolve to one team. */
 export function buildWorkVolumeTeamScope(
   teams: readonly { id: string; name?: string; leader?: string }[],

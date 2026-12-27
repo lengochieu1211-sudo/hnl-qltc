@@ -3,7 +3,7 @@ import * as XLSX from 'xlsx';
 import type {WorkVolume,RoomProgressItem,FloorPlan} from '../src/types';
 import type {ProjectChildCatalogItem,ChildCatalogBackupProject} from '../src/utils/projectChildCatalog';
 import {buildWeightConfig} from '../src/utils/projectChildProgressWeights';
-import {createChildReportProjector,type ChildReportContext} from '../src/utils/childCatalogReport';
+import {createChildReportProjector,type ChildReportContext,resolveReportProgressWeights} from '../src/utils/childCatalogReport';
 import {exportAllToExcelBase64,exportAllToExcel,exportTeamStatisticsToExcel,exportWorkVolumesTemplate} from '../src/utils/excelExport';
 
 const parent:WorkVolume={id:'P',workCategoryId:'P',title:'Trần',floor:'F1',floorId:'F1',category:'Trần',unit:'m²',planned:100,actual:50,unitPrice:1000,status:'Đang thi công'};
@@ -60,6 +60,52 @@ const book=read(exportAllToExcelBase64(args));checkChild(book);
 const main=rows(book,'Khối Lượng Thi Công')[0];assert.equal(main['Thành Tiền (VNĐ)'],50_000);assert.equal(main['KL quy đổi tiến độ'],40);
 const scoped=read(exportAllToExcelBase64({...args,workVolumeTeamFilter:(id?:string)=>id==='A'}));
 assert.equal(rows(scoped,childName).length,1);assert.equal(rows(scoped,childName)[0].__subItemId,'S1');
+// A18.2: whole-room physical quantities are not used as editable team
+// allocations; even a second room sharing a misleading team label is excluded.
+const secondRoom={...room,id:'B-only',roomName:'Chỉ đội B',subItems:[{...room.subItems![1],assignedTeam:'Đội A'}]};
+const scopeArgs={...args,roomProgressList:[room,secondRoom],workVolumeTeamFilter:{id:'A',name:'Đội A'}};
+const assertScoped=(scopedBook:XLSX.WorkBook)=>{
+ assert.equal(rows(scopedBook,childName).length,1);assert.equal(rows(scopedBook,childName)[0].__subItemId,'S1');
+ const summary=rows(scopedBook,'Tien Do Can Ho');
+ assert.equal(summary.length,1);
+ assert.match(String(summary[0]['Chi Tiết Hạng Mục Con']),/Khung/);
+ assert.doesNotMatch(String(summary[0]['Chi Tiết Hạng Mục Con']),/Tấm/);
+ assert.ok('Nghiệm Thu (toàn căn)' in summary[0]);
+ assert(!scopedBook.SheetNames.includes('Khoi_Luong_HNL'),'scoped report cannot include editable all-room rows');
+};
+assertScoped(read(exportAllToExcelBase64(scopeArgs)));
+assertScoped(scoped);
+assert.ok(book.SheetNames.includes('Khoi_Luong_HNL'),'all-scope editable import contract remains intact');
+assert.equal(rows(book,'Khoi_Luong_HNL').length,3);
+assert.match(String(rows(book,'Tien Do Can Ho')[0]['Chi Tiết Hạng Mục Con']),/Tấm/);
+
+// A18.3: rev1 viewer/observer stale, server has rev2; even equal revisions
+// with different basis points must fail closed. Preserve the original amount.
+const rev2={parentId:'P',revision:2,basisPoints:{a:7000,b:3000}};
+const staleContext={...ctx,verifiedCatalog:{...verified,progressWeights:[rev2]}};
+const cases=[staleContext,{...ctx,verifiedCatalog:{...verified,progressWeights:[{...rev2,revision:cfg.revision}]}},
+  {...ctx,verifiedCatalog:{...verified,progressWeights:undefined}},
+  {...ctx,weightUnavailable:true},{...ctx,verifiedCatalog:undefined}];
+const assertUnconfirmed=(unconfirmed:XLSX.WorkBook)=>{
+ const summary=rows(unconfirmed,'Khối Lượng Thi Công')[0];
+ assert.equal(summary['KL quy đổi tiến độ'],undefined);
+ assert.match(String(summary['Ghi chú tỷ trọng']),/Chưa xác nhận/);
+ assert.equal(summary['Thành Tiền (VNĐ)'],50_000);
+ assert.equal(rows(unconfirmed,childName)[0]['Tỷ trọng danh mục (%) (chỉ xem)'],'');
+ assert.match(String(rows(unconfirmed,childName)[0]['Đối chiếu tỷ trọng']),/Chưa xác nhận/);
+};
+for(const context of cases){
+ assert.equal(resolveReportProgressWeights(context).weightUnavailable,true);
+ assertUnconfirmed(read(exportAllToExcelBase64({...args,childReportContext:context})));
+}
+assertUnconfirmed(read(exportAllToExcelBase64({...args,weightUnavailable:true})));
+const viewerPending=read(exportAllToExcelBase64({...args,canViewFinancials:false,childReportContext:{...ctx,canViewChildRates:false,verifiedCatalog:undefined,weightUnavailable:true}}));
+assert.equal(rows(viewerPending,'Khối Lượng Thi Công')[0]['KL quy đổi tiến độ'],undefined);
+assert.equal(rows(viewerPending,childName)[0]['Tỷ trọng danh mục (%) (chỉ xem)'],'');
+const latestContext={...staleContext,progressWeights:{catalog,configs:new Map([['P',rev2]])}};
+const newBook=read(exportAllToExcelBase64({...args,progressWeights:latestContext.progressWeights,childReportContext:latestContext}));
+assert.equal(rows(newBook,'Khối Lượng Thi Công')[0]['KL quy đổi tiến độ'],70);
+assert.equal(rows(newBook,childName)[0]['Tỷ trọng danh mục (%) (chỉ xem)'],70);
 const viewer=read(exportAllToExcelBase64({...args,canViewFinancials:false}));
 assert(!Object.keys(rows(viewer,childName)[0]).some(key=>key.includes('Đơn giá')||key.includes('đơn giá')));
 const offline=read(exportAllToExcelBase64({...args,childReportContext:{...ctx,verifiedCatalog:undefined,weightUnavailable:true}}));
@@ -76,10 +122,15 @@ try{
    blob=undefined;await fn();assert.ok(blob);return XLSX.read(await (blob as Blob).arrayBuffer(),{type:'array',cellFormula:true});
  };
  const direct=await capture(()=>exportAllToExcel(args,'downloads'));checkChild(direct);
+ assertScoped(await capture(()=>exportAllToExcel(scopeArgs,'downloads')));
+ assertUnconfirmed(await capture(()=>exportAllToExcel({...args,childReportContext:staleContext},'downloads')));
  const teamArgs={teams:[{id:'A',name:'Đội A',leader:'',defaultCount:0},{id:'B',name:'Đội B',leader:'',defaultCount:0}],roomProgressList:[room],workVolumes:[parent],defects:[],crewRecords:[],floorPlans:[floor],projectName:'Test',progressWeights:weights,inventory:[],materialNorms:[],paymentExportDate:'2026-12-26'};
  const team=await capture(()=>exportTeamStatisticsToExcel({...teamArgs,childReportContext:ctx}));checkChild(team,teamName);
  const current=await capture(()=>exportTeamStatisticsToExcel({...teamArgs,selectedTeamName:'Đội A',childReportContext:ctx}));
  assert.equal(rows(current,teamName).length,1);
+ const staleTeam=await capture(()=>exportTeamStatisticsToExcel({...teamArgs,selectedTeamName:'Đội A',childReportContext:staleContext}));
+ assert.match(String(rows(staleTeam,staleTeam.SheetNames[0]).find(r=>r['THÔNG TIN BÁO CÁO']==='Cơ sở tiến độ')?.['GIÁ TRỊ']),/chưa xác nhận/);
+ assert.equal(rows(staleTeam,teamName)[0]['Tỷ trọng danh mục (%) (chỉ xem)'],'');
  const legacy=await capture(()=>exportTeamStatisticsToExcel({...teamArgs,selectedTeamName:'Đội A'}));
  for(const name of current.SheetNames.filter(name=>/thanh.toán/i.test(name)||name==='06-Vật tư đối chiếu')){
    assert.deepEqual(current.Sheets[name],legacy.Sheets[name],name+' unchanged');
@@ -93,4 +144,5 @@ try{
  if(oldDoc)Object.defineProperty(globalThis,'document',oldDoc);else Reflect.deleteProperty(globalThis,'document');
 }
 assert.equal(JSON.stringify({room,parent,catalog,verified}),original);
+console.log('A18.2/A18.3: actual direct/Base64 team-scoped import omission and stale weights, latest confirmed revision and Viewer pending fallback PASS');
 console.log('CHILD CATALOG REPORT GOLDEN PASS: actual project XLSX (direct+base64), team XLSX (single/all), direct volume template, exact IDs & scope, Admin-only prices, zero/unknown, literal formulas, payment/kho unchanged');
