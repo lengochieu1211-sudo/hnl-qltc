@@ -1,0 +1,86 @@
+name: DEV A18.4 concurrent catalog and cross-project copy QA
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'firestore.rules'
+      - 'src/lib/projectChildCatalogStore.ts'
+      - 'src/lib/projectChildProgressWeightStore.ts'
+      - 'src/utils/crossProjectCatalogCopy.ts'
+      - 'scripts/a18-weight-concurrency-emulator.mjs'
+      - 'scripts/cross-project-catalog-copy-golden.ts'
+      - '.github/workflows/hnl-dev-a18-concurrency-cross-project-qa-20261227.yml'
+  push:
+    branches: [dev]
+    paths:
+      - 'firestore.rules'
+      - 'src/lib/projectChildCatalogStore.ts'
+      - 'src/lib/projectChildProgressWeightStore.ts'
+      - 'src/utils/crossProjectCatalogCopy.ts'
+      - 'scripts/a18-weight-concurrency-emulator.mjs'
+      - 'scripts/cross-project-catalog-copy-golden.ts'
+      - '.github/workflows/hnl-dev-a18-concurrency-cross-project-qa-20261227.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic-regressions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - name: Typecheck and cross-project catalog regression
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/a18-qa
+          npm run typecheck 2>&1 | tee /tmp/a18-qa/typecheck.log
+          node --import tsx scripts/cross-project-catalog-copy-golden.ts 2>&1 | tee /tmp/a18-qa/copy.log
+          npm run test:material-norm-import-delta
+          node --import tsx scripts/material-child-selection-golden.ts
+          node --import tsx scripts/quick-child-progress-weight-golden.ts
+          node scripts/a18-weight-render-authority-golden.mjs
+      - name: Actual two-admin and stale-client regression on synthetic Firebase
+        env:
+          GCLOUD_PROJECT: demo-hnl-qltc-a18weight
+          FIREBASE_PROJECT_ID: demo-hnl-qltc-a18weight
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
+          FIREBASE_AUTH_EMULATOR_HOST: 127.0.0.1:9099
+        run: |
+          set -o pipefail
+          npx --yes firebase-tools@13.35.1 emulators:exec --config firebase.rules-ci.json --only auth,firestore --project demo-hnl-qltc-a18weight "node --import tsx scripts/a18-weight-concurrency-emulator.mjs --expect-fixed" 2>&1 | tee /tmp/a18-qa/weight-race.log
+      - name: Dedicated catalog Rules access and batch constraints
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/catalog-test-deps" node_modules/@firebase/rules-unit-testing
+          pkg="$(npm pack @firebase/rules-unit-testing@5.0.0 --silent --pack-destination "$RUNNER_TEMP/catalog-test-deps")"
+          tar -xzf "$RUNNER_TEMP/catalog-test-deps/$pkg" -C node_modules/@firebase/rules-unit-testing --strip-components=1
+          curl --fail --location --retry 2 --max-time 90 'https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.19.8.jar' --output "$RUNNER_TEMP/firestore-catalog.jar"
+          printf '%s  %s\n' 9b43a6daa590678de9b7df6d68260395 "$RUNNER_TEMP/firestore-catalog.jar" | md5sum --check --strict -
+          java -jar "$RUNNER_TEMP/firestore-catalog.jar" --host 127.0.0.1 --port 4814 --project_id demo-hnl-child-rules >/tmp/a18-qa/catalog-emulator.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:4814/ >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          FIRESTORE_EMULATOR_HOST=127.0.0.1:4814 node scripts/fixtures/child-catalog-qa/rules-catalog.mjs 2>&1 | tee /tmp/a18-qa/catalog-rules.log
+      - name: Canonical Firebase Rules behavior
+        run: |
+          set -o pipefail
+          npm run test:rules 2>&1 | tee /tmp/a18-qa/rules.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a18-concurrency-cross-project-synthetic-evidence
+          path: /tmp/a18-qa/
+          if-no-files-found: warn

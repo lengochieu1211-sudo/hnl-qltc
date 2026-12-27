@@ -1,4 +1,4 @@
-import { collection, doc, getDocsFromServer, onSnapshot, query, runTransaction, serverTimestamp, where } from 'firebase/firestore';
+import { collection, doc, getDocFromServer, getDocsFromServer, onSnapshot, query, runTransaction, serverTimestamp, where, type Transaction, type DocumentSnapshot } from 'firebase/firestore';
 import { db, getCurrentRealFirebaseUser, onAuthUserChanged } from './firebase';
 import {validRateExpression,rateExpressionFields,sameRateValue,type RateExpression} from '../utils/childRateExpression';
 import { validateChildCatalogEdit, type ProjectChildCatalogItem, type ProjectChildCatalogRate } from '../utils/projectChildCatalog';
@@ -10,6 +10,30 @@ import {getAsyncItem,removeAsyncItem,setAsyncItem} from '../utils/asyncStorage';
 import {childDisplaySnapshotKey,makeChildDisplaySnapshot,resolveOfflineChildDisplay,type ChildDisplayIdentity} from '../utils/projectChildDisplaySnapshot';
 import {prepareTeamRateEdits,checkPreparedTeamRateEdits,writePreparedTeamRateEdits,type TeamRateEdit} from './projectTeamRateStore';
 const CAT='work_child_catalog', RATE='work_child_catalog_rates', REG='work_child_catalog_registry';
+// Parent-scoped serialization point for catalog metadata and progress-weight
+// saves. A missing legacy document is version 0; never reset or remove it.
+export const childCatalogMembershipRef=(projectId:string,parentId:string)=>doc(db,'projects',projectId,'work_child_catalog_membership',parentId);
+export function childCatalogMembershipVersion(snapshot:DocumentSnapshot,parentId:string):number {
+  if(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites)throw Error('Danh mục chưa được máy chủ xác nhận.');
+  if(!snapshot.exists())return 0;
+  const d=snapshot.data();
+  if(d.parentId!==parentId||!Number.isSafeInteger(d.version)||d.version<1||d.version>=Number.MAX_SAFE_INTEGER)throw Error('Phiên bản danh mục không hợp lệ.');
+  return d.version;
+}
+export async function readChildCatalogMembershipVersion(projectId:string,uid:string,parentId:string){
+  uidGuard(projectId,uid);
+  const version=childCatalogMembershipVersion(await getDocFromServer(childCatalogMembershipRef(projectId,parentId)),parentId);
+  uidGuard(projectId,uid);
+  return version;
+}
+export async function checkChildCatalogMembershipVersion(tx:Transaction,projectId:string,parentId:string,expected:number){
+  const ref=childCatalogMembershipRef(projectId,parentId);
+  if(childCatalogMembershipVersion(await tx.get(ref),parentId)!==expected)throw Error('Danh mục vừa thay đổi. Chưa lưu dữ liệu; hãy tải lại.');
+  return ref;
+}
+function bumpMembership(tx:Transaction,ref:ReturnType<typeof childCatalogMembershipRef>,version:number,uid:string){
+  tx.set(ref,{parentId:ref.id,version:version+1,updatedAt:serverTimestamp(),updatedByUid:uid});
+}
 function uidGuard(projectId:string, uid:string) {
   if (!projectId || projectId.includes('/') || !uid || getCurrentRealFirebaseUser()?.uid!==uid)
     throw Error('Phiên hoặc dự án đã thay đổi. Hãy mở lại danh mục.');
@@ -30,6 +54,7 @@ export async function readProjectChildCatalog(projectId:string,uid:string,parent
   uidGuard(projectId,uid);
   const rows=await getDocsFromServer(query(collection(db,'projects',projectId,CAT),where('parentId','==',parentId)));
   uidGuard(projectId,uid);
+  if(rows.metadata.fromCache||rows.metadata.hasPendingWrites)throw Error('Danh mục hạng mục con chưa được máy chủ xác nhận.');
   return rows.docs.map(row=>catalogMetadata(row.id,row.data()));
 }
 export async function readProjectChildCatalogRates(projectId:string,uid:string,parentId:string) {
@@ -47,6 +72,7 @@ export async function writeProjectChildCatalog(projectId:string,uid:string,next:
   uidGuard(projectId,uid);
   // Read historical aliases too: an older client may have released its origin
   // claim before this version. Transaction reservations also protect concurrent writes.
+  const membershipVersion=await readChildCatalogMembershipVersion(projectId,uid,next.parentId);
   const siblings=await readProjectChildCatalog(projectId,uid,next.parentId);
   validateChildCatalogEdit(expected,next,siblings);
   if(expected&&expected.unit!==next.unit)throw Error('Không đổi ĐVT đã lưu.');
@@ -60,6 +86,7 @@ export async function writeProjectChildCatalog(projectId:string,uid:string,next:
   const child=doc(db,'projects',projectId,CAT,next.id);
   await runTransaction(db,async tx=>{
     uidGuard(projectId,uid);
+    const membership=await checkChildCatalogMembershipVersion(tx,projectId,next.parentId,membershipVersion);
     const current=await tx.get(child);
     const claims=await Promise.all(keys.map(async key=>{
       const ref=doc(db,'projects',projectId,REG,key);
@@ -77,6 +104,7 @@ export async function writeProjectChildCatalog(projectId:string,uid:string,next:
         tx.delete(ref);
       }
     }
+    bumpMembership(tx,membership,membershipVersion,uid);
     tx.set(child,{parentId:next.parentId,name:next.name.trim(),originName:next.originName.trim(),unit:next.unit.trim(),archived:next.archived,
       ...(next.legacyDisplayApproved!==undefined?{legacyDisplayApproved:next.legacyDisplayApproved}:{}),
       ...(next.displayUnit&&display?{displayUnit:next.displayUnit.trim(),displayClaim:display}:{}),
@@ -116,6 +144,9 @@ export async function writeProjectChildCatalogQuickBatch(projectId:string,uid:st
  if((!weightEdit&&edits.length<1)||edits.length>8||(metadata.length>0&&edits.length>3))throw Error('Mỗi lượt tối đa 8 dòng giá hoặc 3 dòng khi đổi tên/đăng ký mục.');
  const identities=edits.flatMap(e=>e.next||e.expected?[((e.next??e.expected) as ProjectChildCatalogItem).id]:[]);
  if(new Set(identities).size!==identities.length||edits.some(e=>e.rate&&(!e.expected|| !validRateExpression(e.rate.amount,e.rate.expression,e.rate.expressionPreset))))throw Error('Mục hoặc đơn giá không hợp lệ.');
+ const changedParents=new Set(metadata.map(e=>e.next!.parentId));
+ const guardParents=new Set([...changedParents,...(weightEdit?[weightEdit.next.parentId]:[])]);
+ const membershipVersions=new Map(await Promise.all([...guardParents].map(async parent=>[parent,await readChildCatalogMembershipVersion(projectId,uid,parent)] as const)));
  const siblings=(await readProjectChildCatalogList(projectId,uid));
  const weightSiblings=weightEdit?siblings.filter(row=>row.parentId===weightEdit.next.parentId&&!row.archived):[];
  if(weightEdit&&((weightEdit.expectedCatalog&&quickWeightCatalogIdentity(weightEdit.expectedCatalog)!==quickWeightCatalogIdentity(weightSiblings))||!isValidWeightConfig(weightEdit.next,weightEdit.next.parentId,weightSiblings)||weightSiblings.length>MAX_PROGRESS_STAGES||weightEdit.next.revision!==weightEdit.expectedRevision+1||edits.some(e=>(e.next??e.expected)?.parentId!==weightEdit.next.parentId||!e.expected)))throw Error('Tỷ trọng hoặc danh mục vừa thay đổi. Chưa lưu dữ liệu.');
@@ -138,6 +169,7 @@ export async function writeProjectChildCatalogQuickBatch(projectId:string,uid:st
  const preparedLegacy=legacy.length?await prepareTeamRateEdits(projectId,legacy):[];
  await runTransaction(db,async tx=>{
   uidGuard(projectId,uid);
+  const membershipRefs=new Map(await Promise.all([...membershipVersions].map(async ([parent,version])=>[parent,await checkChildCatalogMembershipVersion(tx,projectId,parent,version)] as const)));
   const records=await Promise.all(prepared.map(async p=>{
    const {e,item,keys}=p;
    const child=item?doc(db,'projects',projectId,CAT,item.id):undefined;
@@ -169,10 +201,11 @@ export async function writeProjectChildCatalogQuickBatch(projectId:string,uid:st
    }
    if(e.rate&&rate&&item)tx.set(rate,{parentId:item.parentId,unit:item.unit,amount:e.rate.amount,...rateExpressionFields(e.rate),revision:e.rate.expectedRevision+1,updatedAt:serverTimestamp(),updatedByUid:uid});
   }
+  for(const parent of changedParents)bumpMembership(tx,membershipRefs.get(parent)!,membershipVersions.get(parent)!,uid);
   writePreparedTeamRateEdits(tx,uid,preparedLegacy);
   if(weightRef&&weightEdit){
     const {next}=weightEdit,childIds=Object.keys(next.basisPoints).sort();
-    tx.set(weightRef,{parentId:next.parentId,revision:next.revision,childIds,basisPoints:childIds.map(id=>next.basisPoints[id]),updatedAt:serverTimestamp(),updatedByUid:uid});
+    tx.set(weightRef,{parentId:next.parentId,revision:next.revision,membershipVersion:membershipVersions.get(next.parentId)!+(changedParents.has(next.parentId)?1:0),childIds,basisPoints:childIds.map(id=>next.basisPoints[id]),updatedAt:serverTimestamp(),updatedByUid:uid});
   }
  });
 }

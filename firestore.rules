@@ -1096,6 +1096,41 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // Metadata writes advance exactly one parent-local membership version in
+      // the same commit. Legacy parents start at 0; no backfill or financial data.
+      function catalogMembershipPath(parentId) {
+        return /databases/$(database)/documents/projects/$(projectId)/work_child_catalog_membership/$(parentId);
+      }
+      function catalogMembershipBefore(parentId) {
+        let path = catalogMembershipPath(parentId);
+        return exists(path) ? get(path).data.version : 0;
+      }
+      function catalogMembershipAfter(parentId) {
+        let path = catalogMembershipPath(parentId);
+        return existsAfter(path) ? getAfter(path).data.version : 0;
+      }
+      function catalogMembershipAdvanced(parentId) {
+        return catalogMembershipAfter(parentId) == catalogMembershipBefore(parentId) + 1;
+      }
+      match /work_child_catalog_membership/{parentId} {
+        function validMembership() {
+          let d = request.resource.data;
+          return d.keys().hasAll(['parentId','version','updatedAt','updatedByUid'])
+            && d.keys().hasOnly(['parentId','version','updatedAt','updatedByUid'])
+            && d.parentId == parentId && parentId.size() > 0 && parentId.size() <= 160
+            && parentId.matches('[^/]+') && !(parentId in ['.','..','__proto__','prototype','constructor'])
+            && d.version is int && d.version > 0 && d.version < 9007199254740991
+            && d.updatedAt == request.time && d.updatedByUid == request.auth.uid;
+        }
+        allow get: if canAdminOperate(projectId);
+        allow list: if false;
+        allow create: if canAdminOperate(projectId) && validMembership() && request.resource.data.version == 1;
+        allow update: if canAdminOperate(projectId) && validMembership()
+          && request.resource.data.parentId == resource.data.parentId
+          && request.resource.data.version == resource.data.version + 1;
+        allow delete: if false;
+      }
+
       // Project child work catalog: strict public metadata and separate Admin-only prices.
       match /work_child_catalog/{childId} {
         function validCatalogChild() {
@@ -1123,13 +1158,15 @@ service cloud.firestore {
         }
         allow get, list: if isMember(projectId);
         allow create: if canAdminOperate(projectId) && validCatalogChild()
-          && request.resource.data.revision == 1 && !request.resource.data.archived;
+          && request.resource.data.revision == 1 && !request.resource.data.archived
+          && catalogMembershipAdvanced(request.resource.data.parentId);
         allow update: if canAdminOperate(projectId) && validCatalogChild() && !resource.data.archived
           && request.resource.data.parentId == resource.data.parentId && request.resource.data.unit == resource.data.unit
           && request.resource.data.originName == resource.data.originName
           && (!('displayUnit' in resource.data) || 'displayUnit' in request.resource.data)
           && (!('originClaim' in resource.data) || request.resource.data.originClaim == resource.data.originClaim)
-          && request.resource.data.revision == resource.data.revision + 1;
+          && request.resource.data.revision == resource.data.revision + 1
+          && catalogMembershipAdvanced(request.resource.data.parentId);
         allow delete: if false;
       }
       match /work_child_catalog_registry/{claimId} {
@@ -1188,9 +1225,11 @@ service cloud.firestore {
           let d = request.resource.data;
           let ids = d.childIds;
           let bps = d.basisPoints;
-          return d.keys().hasOnly(['parentId','revision','childIds','basisPoints','updatedAt','updatedByUid'])
+          return d.keys().hasOnly(['parentId','revision','membershipVersion','childIds','basisPoints','updatedAt','updatedByUid'])
             && d.parentId == parentId && parentId.size() > 0 && parentId.size() <= 160
-            && d.revision is int && ids is list && bps is list
+            && d.revision is int && d.membershipVersion is int && d.membershipVersion >= 0
+            && d.membershipVersion == catalogMembershipAfter(parentId)
+            && ids is list && bps is list
             && ids.size() > 0 && ids.size() <= 8
             && ids.size() == bps.size() && ids.toSet().size() == ids.size()
             && d.updatedAt == request.time && d.updatedByUid == request.auth.uid
@@ -1351,7 +1390,7 @@ service cloud.firestore {
       }
 
       match /{collectionName}/{recordId} {
-        allow read: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && !(collectionName in ['members', 'memberContacts', 'conversations', 'inventory_balances', 'work_volume_financials', 'team_payment_rates', 'work_child_catalog', 'work_child_catalog_rates', 'work_child_catalog_registry', 'work_child_progress_weights', 'team_payment_cells', 'equipment_catalog', 'warehouse_incoming']) && collectionName != 'warehouse_order_drafts'
+        allow read: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && !(collectionName in ['members', 'memberContacts', 'conversations', 'inventory_balances', 'work_volume_financials', 'team_payment_rates', 'work_child_catalog', 'work_child_catalog_rates', 'work_child_catalog_registry', 'work_child_catalog_membership', 'work_child_progress_weights', 'team_payment_cells', 'equipment_catalog', 'warehouse_incoming']) && collectionName != 'warehouse_order_drafts'
           && isMember(projectId)
           && (collectionName != 'trash' || canAdminOperate(projectId))
           && (collectionName != 'work_volumes' || !('unitPrice' in resource.data) || isAdmin(projectId));
@@ -1363,7 +1402,7 @@ service cloud.firestore {
         allow create: if (collectionName != 'inventory'
             || !('warehouseTransferId' in request.resource.data)
             || request.resource.data.get('sourceType', '') != 'project-transfer-in')
-          && collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && !(collectionName in ['members', 'memberContacts', 'conversations', 'inventory_balances', 'work_volume_financials', 'team_payment_rates', 'work_child_catalog', 'work_child_catalog_rates', 'work_child_catalog_registry', 'work_child_progress_weights', 'team_payment_cells', 'equipment_catalog', 'warehouse_incoming']) && collectionName != 'warehouse_order_drafts'
+          && collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && !(collectionName in ['members', 'memberContacts', 'conversations', 'inventory_balances', 'work_volume_financials', 'team_payment_rates', 'work_child_catalog', 'work_child_catalog_rates', 'work_child_catalog_registry', 'work_child_catalog_membership', 'work_child_progress_weights', 'team_payment_cells', 'equipment_catalog', 'warehouse_incoming']) && collectionName != 'warehouse_order_drafts'
           && !isLegacyReadOnlyCollection(collectionName)
           && (collectionName != 'floor_plans' || floorGroupIsNotDeleting(projectId))
           && (collectionName != 'work_volumes' || !('unitPrice' in request.resource.data))
@@ -1378,7 +1417,7 @@ service cloud.firestore {
             ))
           )
           && (!isCoreBusinessCollection(collectionName) || coreCreateLifecycleIsValid(recordId));
-        allow update: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && !(collectionName in ['members', 'memberContacts', 'conversations', 'inventory_balances', 'work_volume_financials', 'team_payment_rates', 'work_child_catalog', 'work_child_catalog_rates', 'work_child_catalog_registry', 'work_child_progress_weights', 'team_payment_cells', 'equipment_catalog', 'warehouse_incoming']) && collectionName != 'warehouse_order_drafts'
+        allow update: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && !(collectionName in ['members', 'memberContacts', 'conversations', 'inventory_balances', 'work_volume_financials', 'team_payment_rates', 'work_child_catalog', 'work_child_catalog_rates', 'work_child_catalog_registry', 'work_child_catalog_membership', 'work_child_progress_weights', 'team_payment_cells', 'equipment_catalog', 'warehouse_incoming']) && collectionName != 'warehouse_order_drafts'
           && !isLegacyReadOnlyCollection(collectionName)
           && (collectionName != 'inventory' || !('warehouseTransferId' in resource.data))
           && (collectionName != 'floor_plans' || floorGroupIsNotDeleting(projectId))
@@ -1394,7 +1433,7 @@ service cloud.firestore {
             ))
           )
           && (!isCoreBusinessCollection(collectionName) || (coreIdentityUpdateIsValid(recordId) && lifecycleUpdateIsMonotonic()));
-        allow delete: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && !(collectionName in ['members', 'memberContacts', 'conversations', 'inventory_balances', 'work_volume_financials', 'team_payment_rates', 'work_child_catalog', 'work_child_catalog_rates', 'work_child_catalog_registry', 'work_child_progress_weights', 'team_payment_cells', 'equipment_catalog', 'warehouse_incoming']) && collectionName != 'warehouse_order_drafts'
+        allow delete: if collectionName != 'activityLogs' && collectionName != 'notificationReads' && collectionName != 'presence' && !(collectionName in ['members', 'memberContacts', 'conversations', 'inventory_balances', 'work_volume_financials', 'team_payment_rates', 'work_child_catalog', 'work_child_catalog_rates', 'work_child_catalog_registry', 'work_child_catalog_membership', 'work_child_progress_weights', 'team_payment_cells', 'equipment_catalog', 'warehouse_incoming']) && collectionName != 'warehouse_order_drafts'
           && canAdminOperate(projectId)
           && (collectionName != 'inventory' || !('warehouseTransferId' in resource.data))
           && !isCoreBusinessCollection(collectionName);

@@ -44,6 +44,7 @@ import { getTodayDateString, addDaysToDateString, formatDateVN, calculateDiffDay
 import { getCurrentUserRole, canViewFinancials, canManageWorkVolumeStructure, UserRole } from '../utils/securityUtils';
 import { normalizeUnit, unitKey } from '../utils/unitUtils';
 import { createEntityId } from '../utils/idUtils';
+import { planWorkVolumeCopies } from '../utils/crossProjectCatalogCopy';
 import { canonicalWorkCategoryId, validateWorkVolumeCatalog } from '../utils/linkageIntegrity';
 import { buildWorkVolumeSelectedTeamMatcher, computeWorkVolumeDetailBreakdown } from '../utils/workVolumeComputation';
 import type {ProjectProgressWeightContext} from '../utils/workVolumeComputation';
@@ -1654,36 +1655,10 @@ export const WorkVolumeTab: React.FC<WorkVolumeTabProps> = ({
         kind="workVolumes"
         title="Lấy Hạng mục thi công từ công trình/mẫu"
         onImport={async (rows) => {
-          if (!hasStructureManageAccess || !onImportWorkVolumes) return;
-          const existingKeys = new Set(workVolumes.map((item) => `${item.title.trim().toLocaleLowerCase('vi-VN')}|${normalizeUnit(item.unit) || item.unit}`));
-          const imported: WorkVolume[] = [];
-          for (const row of rows) {
-            const source = row.item as WorkVolume;
-            const key = `${String(source.title || '').trim().toLocaleLowerCase('vi-VN')}|${normalizeUnit(source.unit) || source.unit}`;
-            if (!source.title || existingKeys.has(key)) continue;
-            // A copied catalog item is independent from the source project. Source floor IDs
-            // are never valid in the target project. Keep it global until the target project
-            // explicitly narrows the scope or links it from a Room/FloorPlan.
-            const targetFloorIds: string[] = [];
-            const id = createEntityId('work-template');
-            imported.push({
-              ...source,
-              id,
-              workCategoryId: id,
-              floorId: undefined,
-              floorIds: targetFloorIds,
-              floor: GLOBAL_WORK_SCOPE_LABEL,
-              planned: 0,
-              actual: 0,
-              unitPrice: 0,
-              status: 'Chưa thi công',
-              dueDate: undefined,
-              createdAt: Date.now(),
-              updatedAt: Date.now(),
-            } as WorkVolume);
-            existingKeys.add(key);
-          }
-          if (imported.length) onImportWorkVolumes(imported);
+          if (!hasStructureManageAccess || !onImportWorkVolumes) throw Error('Không có quyền thêm hạng mục.');
+          const {rows: imported,skipped}=planWorkVolumeCopies(rows.map(row=>row.item as WorkVolume),workVolumes,()=>createEntityId('work-template'),Date.now());
+          if (skipped.length) alert('Đã bỏ qua hạng mục trùng hoặc không hợp lệ:\n'+skipped.join('\n'));
+          if (imported.length && onImportWorkVolumes(imported)===false) throw Error('Danh mục hạng mục chưa được cập nhật.');
         }}
       />
       </React.Suspense>}
