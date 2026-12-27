@@ -1,0 +1,33 @@
+name: DEV location helper trim QA
+on:
+  push:
+    branches: [fix/dev-location-helper-20261227]
+    paths: [.github/workflows/hnl-dev-location-helper-qa-20261227.yml]
+permissions:
+  contents: read
+jobs:
+  qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Verify exact one-line UI change
+        run: |
+          git show 7a0fb37e014beb2993a53675b19e87b338a723ae:src/components/GoogleConfigTab.tsx > /tmp/location-before.tsx
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';import assert from 'node:assert/strict';
+          const old=fs.readFileSync('/tmp/location-before.tsx','utf8');
+          const line='            <p className="mt-1 text-[9.5px] text-slate-400">Tự chèn vào báo cáo/ảnh liên quan; để trống thì không hiển thị dòng địa điểm.</p>\n';
+          assert.equal(old.split(line).length,2);
+          assert.equal(fs.readFileSync('src/components/GoogleConfigTab.tsx','utf8'),old.replace(line,''));
+          console.log('PASS exact delete only, all location input/report logic preserved');
+          JS
+      - run: npm ci
+      - run: npm run typecheck && npm run lint && npm run build
