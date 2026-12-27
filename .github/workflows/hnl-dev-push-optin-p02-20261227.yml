@@ -36,6 +36,7 @@ jobs:
           node scripts/push-service-worker-golden.mjs
           node scripts/push-gateway-boundary-golden.mjs
           node cloudflare/push-gateway/notification-policy.test.mjs
+          node cloudflare/push-gateway/committed-change-policy.test.mjs
       - run: npm ci
       - run: npm run typecheck && npm run lint
       - run: node scripts/activity-notification-golden.mjs && node scripts/android-wrapper-golden.mjs

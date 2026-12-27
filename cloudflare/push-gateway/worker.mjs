@@ -126,7 +126,10 @@ export default {async fetch(request,env){
     const user=await verifyUser(request.headers.get('Authorization'),env),token=await serviceToken(env);
     const path=new URL(request.url).pathname;
     if(path==='/v1/device/subscription'&&request.method==='PUT')return respond(await subscription(request,env,user,token));
-    if(path==='/v1/business-event'&&request.method==='POST')return respond(await emit(request,env,user,token));
+    // P03 classification requires a trusted atomic outbox. A current record alone
+    // cannot prove before-state, user origin or geometry vs acceptance. Deliberately
+    // refuse raw client emits even if someone provisions the subscription gateway.
+    if(path==='/v1/business-event'&&request.method==='POST')return respond({ok:false},503);
     if(path==='/v1/event/resolve'&&request.method==='POST'){
       const b=await request.json();
       if(!/^[a-f0-9]{64}$/.test(b.eventId||''))stop(400);
