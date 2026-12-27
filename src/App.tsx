@@ -188,6 +188,7 @@ import { HomeDashboard } from './components/HomeDashboard';
 import { DueDateToastNotifier } from './components/DueDateToastNotifier';
 import { NotificationCenterModal } from './components/NotificationCenterModal';
 import { synchronizeWebPushIdentity } from './lib/webPushTransport';
+import { PushIntentRegistry } from './lib/pushIntentRegistry';
 import { SuperAdminCenter, SuperAdminUiSettings } from './components/SuperAdminCenter';
 import { normalizeFestivalEffectMode } from './utils/festivalEffectMode';
 import { BottomNav, TabType } from './components/BottomNav';
@@ -3595,7 +3596,8 @@ function AuthenticatedApp() {
   const p21BlockedNoticeRef = React.useRef(false);
   const p21LocalGates = { roomSidecarDemo: ROOM_SIDECAR_DEMO_MODE, trustedWarehouseDemo: TRUSTED_WAREHOUSE_DEMO_MODE };
   // Helper to push state changes to history (max 30 steps) and stamp item updatedAt
-  const updateAppData = (updater: (prev: AppData) => AppData) => {
+  const pushIntentRegistryRef=React.useRef(new PushIntentRegistry());
+  const updateAppData = (updater: (prev: AppData) => AppData, pushCollection?:keyof AppData) => {
     if (FIREBASE_ONLY_RUNTIME && businessDataSource === 'legacy-migration-fallback') {
       console.warn('[Firebase-only] Legacy local cache is read-only. Import/validate it online before editing.');
       alert('Dữ liệu đang hiển thị từ bộ nhớ legacy chỉ để cứu dữ liệu. Hãy kết nối mạng và Import/Khôi phục vào Firestore trước khi chỉnh sửa.');
@@ -3606,6 +3608,8 @@ function AuthenticatedApp() {
       return;
     }
     const mutationActor = getCurrentRealFirebaseUser() || getRememberedVerifiedAuthIdentity();
+    const pushActor = pushCollection&&import.meta.env.VITE_HNL_PUSH_ENABLE_ATOMIC_OUTBOX==='true'?getCurrentRealFirebaseUser():null;
+    const pushScopeProject=activeProjectIdRef.current;
     setPresent((prev) => {
       const rawNext = updater(prev);
       if (rawNext === prev) return prev;
@@ -3717,10 +3721,15 @@ function AuthenticatedApp() {
             if (!prevItem || prevItem !== item) {
               const previousRevision = Number(prevItem?.revision || 0);
               const incomingRevision = Number((item as any)?.revision || 0);
+              const stampedRevision=Math.max(previousRevision,incomingRevision,0)+1;
+              if(pushActor&&pushCollection===col&&pushScopeProject===activeProjectIdRef.current&&getCurrentRealFirebaseUser()?.uid===pushActor.uid){
+                const cloudName=STATE_KEY_TO_CLOUD_NAME[col as keyof typeof STATE_KEY_TO_CLOUD_NAME];
+                if(cloudName)pushIntentRegistryRef.current.remember({projectId:pushScopeProject,actorUid:pushActor.uid,collection:cloudName,recordId:String(item.id),revision:stampedRevision,intent:prevItem?'USER_UPDATE':'USER_CREATE'},now);
+              }
               return {
                 ...item,
                 updatedAt: now,
-                revision: Math.max(previousRevision, incomingRevision, 0) + 1,
+                revision: stampedRevision,
                 ...(mutationActor?.uid ? { updatedByUid: mutationActor.uid } : {}),
                 ...(!prevItem && mutationActor?.uid ? { createdByUid: mutationActor.uid } : {}),
                 deleted: false,
@@ -5667,6 +5676,8 @@ function AuthenticatedApp() {
           if (hasChanges || metadataChanged || !lastSyncedPresentRef.current) {
             // Save metadata and only changed records
             const snapshotForSave = present;
+            const pushActor=getCurrentRealFirebaseUser();
+            const pushIntentSnapshot=pushActor?pushIntentRegistryRef.current.collect(activeId,pushActor.uid,addedOrModified):undefined;
 
             if (canQueueOfflineFirestoreWrite) {
               const enqueue=()=>queueProjectDiffsToFirestoreOffline(activeId, projectName, contractorName, inspectorName, projectLocation, {
@@ -5675,6 +5686,7 @@ function AuthenticatedApp() {
               }, {
                 touchProjectMetadata: currentUserRole === 'ADMIN' && (metadataChanged || !lastSyncedPresentRef.current),
                 allowFinancialWrites: currentUserRole === 'ADMIN',
+                pushIntentScope:pushIntentSnapshot,
               });
               let queued:ReturnType<typeof enqueue>;
               if(hasRoomRecoveryDiff({addedOrModified,deletedIds})){
@@ -5742,6 +5754,7 @@ function AuthenticatedApp() {
                 allowFinancialWrites: currentUserRole === 'ADMIN',
                 rootTouchIntervalMs: 60000,
                 auditDetailLimit: 20,
+                pushIntentScope:pushIntentSnapshot,
               });
               // A single FIFO queue prevents an older request finishing after a newer one.
               if (!switchingProjectRef.current && activeProjectIdRef.current === activeId) {
@@ -7169,7 +7182,7 @@ function AuthenticatedApp() {
         ...prev,
         floorPlans: nextPlans.map((fp, idx) => ({ ...fp, order: idx })),
       };
-    });
+    },'floorPlans');
   };
 
   const handleUpdateFloorPlan = (id: string, updates: Partial<FloorPlan>, expectedPreviewToken?: string) => {
@@ -7209,7 +7222,7 @@ function AuthenticatedApp() {
         return !recalculated || room.floorId!==id ? room : {...recalculated,updatedAt:Math.max(Date.now(),room.updatedAt+1)};
       }):prev.roomProgressList;
       return {...prev,floorPlans,roomProgressList};
-    });
+    },'floorPlans');
   };
 
   /** Map drag/redraw and calibration share one reviewed calculation pipeline.
@@ -7774,7 +7787,7 @@ function AuthenticatedApp() {
         ...prev,
         defects: [newDefect, ...prev.defects],
       };
-    });
+    },'defects');
   };
 
   const handleUpdateDefectStatus = (id: string, status: DefectStatus) => {
@@ -7793,7 +7806,7 @@ function AuthenticatedApp() {
             }
           : d
       ),
-    }));
+    }),'defects');
   };
 
   const handleCommitPositionLocks = async (kind: PositionLockKind, entries: PositionLockEntry[], locked: boolean): Promise<void> => {
@@ -7825,7 +7838,7 @@ function AuthenticatedApp() {
     updateAppData((prev) => ({
       ...prev,
       defects: prev.defects.map((d) => (d.id === updatedDefect.id ? updatedDefect : d)),
-    }));
+    }),'defects');
   };
 
   const handleDeleteDefect = (id: string) => {
@@ -7997,7 +8010,7 @@ function AuthenticatedApp() {
         ...prev,
         roomProgressList: [{ ...roomFields, id: newId, createdAt: updatedAt, updatedAt }, ...prev.roomProgressList],
       };
-    });
+    },'roomProgressList');
   };
 
   const handleBatchSaveRooms = (rooms: RoomProgressItem[]) => {
@@ -8176,7 +8189,7 @@ function AuthenticatedApp() {
         }
         return item;
       }),
-    }));
+    }),'checklist');
   };
 
   const handleAddChecklistItem = (item: Omit<ChecklistItem, 'id'>) => {
@@ -8185,7 +8198,7 @@ function AuthenticatedApp() {
     updateAppData((prev) => ({
       ...prev,
       checklist: [...prev.checklist, { ...item, id: newId }],
-    }));
+    }),'checklist');
   };
 
   const handleUpdateChecklistItem = (updatedItem: ChecklistItem) => {
@@ -8196,7 +8209,7 @@ function AuthenticatedApp() {
     updateAppData((prev) => ({
       ...prev,
       checklist: prev.checklist.map((item) => (item.id === normalizedItem.id ? normalizedItem : item)),
-    }));
+    }),'checklist');
   };
 
   const handleDeleteChecklistItem = (id: string) => {
@@ -8228,7 +8241,7 @@ function AuthenticatedApp() {
         createdAt: Number(record.createdAt || Date.now()),
         ...(actorUid && !record.createdByUid ? { createdByUid: actorUid } : {}),
       }],
-    }));
+    }),'crewRecords');
   };
 
   // Form-only save. New ADMIN team creation is server-acknowledged and atomic;
@@ -8307,7 +8320,7 @@ function AuthenticatedApp() {
       if (latest.ok === false) { window.setTimeout(()=>alert(latest.error),0); return prev; }
       if (latest.teams !== prev.teams) { window.setTimeout(()=>alert('Danh mục đội đã đổi. Chưa lưu; hãy mở lại biểu mẫu.'),0); return prev; }
       return {...prev,crewRecords:editing ? prev.crewRecords.map(r=>r.id===record.id ? latest.record : r) : [...prev.crewRecords,latest.record]};
-    });
+    },editing?undefined:'crewRecords');
     return true; // Local-first existing-team save; not a server acknowledgement.
   };
 

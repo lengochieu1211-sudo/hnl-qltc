@@ -55,7 +55,8 @@ import { validateEmptyRoomCategoryDetach, type EmptyRoomCategoryDetachRequest } 
 import { validateRoomMainCategoryChange, type RoomMainCategoryChangeRequest } from '../utils/roomMainCategoryChange';
 import { crewAutoTeamId, normalizeTeamDirectoryName } from '../utils/teamDirectoryIntegrity';
 import { commitCrewAutoTeamPair } from './crewAutoTeamCloud';
-import { appendAtomicPushReceipts } from './pushReceiptWriter';
+import { appendAtomicPushReceipts,isAtomicPushOutboxEnabled,isOfflineCreatePushOutboxEnabled } from './pushReceiptWriter';
+import { lookupPushIntent,projectAfterMerge,type PushIntentScope } from './pushIntentRegistry';
 import type { DirectHighlightCommitRequest } from '../utils/floorHighlightDirectShapes';
 import { canApplyDirectHighlightShapes, canApplyDirectHighlightQuantity, withDirectHighlightShapes, withDirectHighlightQuantity, verifyDirectHighlightMeasurement, isDirectPrimaryCategory } from '../utils/floorHighlightDirectShapes';
 import { floorMetricSourceKey } from '../utils/highlightMetricGeometry';
@@ -3039,7 +3040,7 @@ export function queueProjectDiffsToFirestoreOffline(
     addedOrModified: { [subcollection: string]: any[] };
     deletedIds: { [subcollection: string]: Array<string | { id: string; deletedAt?: number; revision?: number }> };
   },
-  options: { touchProjectMetadata?: boolean; allowFinancialWrites?: boolean } = {},
+  options: { touchProjectMetadata?: boolean; allowFinancialWrites?: boolean; pushIntentScope?:PushIntentScope } = {},
 ): { queuedRecords: number; commitPromises: Promise<void>[] } {
   if (!projectId) return { queuedRecords: 0, commitPromises: [] };
   // Fail before enqueueing ANY batch (including unrelated collections).
@@ -3109,10 +3110,19 @@ export function queueProjectDiffsToFirestoreOffline(
         updatedByDeviceId: getDeviceId(),
         updatedByDeviceName: getDeviceName(),
       };
+      // Offline receipt use is separately gated OFF until reconnect/error recovery is certified.
+      // An explicit new row can be proven without trusting a cached before-state.
+      const actor=getCurrentRealFirebaseUser();
+      const offlineIntent=actor&&lookupPushIntent(options.pushIntentScope,projectId,actor.uid,subName,String(item.id),businessPayload.revision);
+      const offlineCreate=Boolean(actor&&businessPayload.updatedByUid===actor.uid&&offlineIntent==='USER_CREATE'&&businessPayload.revision===1&&isOfflineCreatePushOutboxEnabled(db));
+      if(offlineCreate)flush();
       batch.set(docRef, businessPayload, businessRecordMergeOptions(subName, businessPayload));
       operationCount++;
       queuedRecords++;
-      if (operationCount >= 400) flush();
+      if(offlineCreate&&actor){
+        operationCount+=appendAtomicPushReceipts(db,batch,projectId,subName,actor.uid,'USER_CREATE',null,businessPayload);
+        flush(); // do not combine extra Rules reads with other business rows.
+      }else if (operationCount >= 400) flush();
     }
   }
 
@@ -3164,7 +3174,7 @@ export async function saveProjectDiffsToCloud(
     addedOrModified: { [subcollection: string]: any[] };
     deletedIds: { [subcollection: string]: Array<string | { id: string; deletedAt?: number; revision?: number }> };
   },
-  options: { touchProjectMetadata?: boolean; allowRootMetadataWrite?: boolean; allowFinancialWrites?: boolean; rootTouchIntervalMs?: number; auditDetailLimit?: number } = {}
+  options: { touchProjectMetadata?: boolean; allowRootMetadataWrite?: boolean; allowFinancialWrites?: boolean; rootTouchIntervalMs?: number; auditDetailLimit?: number; pushIntentScope?:PushIntentScope } = {}
 ): Promise<void> {
   try {
     // Fail before root-metadata writes or the first partial 400-record commit.
@@ -3300,6 +3310,30 @@ export async function saveProjectDiffsToCloud(
           updatedByDeviceId: getDeviceId(),
           updatedByDeviceName: getDeviceName()
         };
+        const pushActor=getCurrentRealFirebaseUser();
+        const pushIntent=pushActor&&lookupPushIntent(options.pushIntentScope,projectId,pushActor.uid,subName,String(item.id),incomingRevision);
+        if(pushActor&&pushIntent&&businessPayload.updatedByUid===pushActor.uid&&isAtomicPushOutboxEnabled(db)){
+          // Existing normal writer is unchanged when the DEV feature flag is off.
+          // For an explicit user edit, read exact before-state inside the same transaction.
+          if(operationCount>0){await batch.commit();batch=writeBatch(db);operationCount=0;}
+          try{
+            await runTransaction(db,async tx=>{
+              if(getCurrentRealFirebaseUser()?.uid!==pushActor.uid)throw Error('PUSH_ACTOR_CHANGED_BEFORE_COMMIT');
+              const snapshot=await tx.get(docRef);
+              const prior=snapshot.exists()?snapshot.data():null;
+              const projected=projectAfterMerge(prior,businessPayload,subName==='rooms'?roomCategoryMergePaths(businessPayload):undefined);
+              tx.set(docRef,businessPayload,businessRecordMergeOptions(subName,businessPayload));
+              appendAtomicPushReceipts(db,tx,projectId,subName,pushActor.uid,pushIntent,prior,projected);
+            },{maxAttempts:3});
+            continue;
+          }catch(err){
+            // An explicit Rules denial means the entire atomic attempt was rejected.
+            // Preserve the original business-only Rules path; never retry an ambiguous
+            // network/commit outcome or attempt to bypass the business permission check.
+            if(String((err as {code?:string})?.code||'')!=='permission-denied'||getCurrentRealFirebaseUser()?.uid!==pushActor.uid)throw err;
+            console.warn('[DEV push] Atomic receipt denied; trying unchanged business-only path.');
+          }
+        }
         batch.set(docRef, businessPayload, businessRecordMergeOptions(subName, businessPayload));
         operationCount++;
 

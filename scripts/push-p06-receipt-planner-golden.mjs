@@ -45,6 +45,6 @@ check('restore origin silent',plan({...base,collectionName:'crew_records',intent
 check('wrong DEV no event',plan({...base,firebaseProject:'other-dev',collectionName:'crew_records',intent:'USER_CREATE',before:null,after:row}),[]);
 check('private properties excluded',Object.keys(create('crew_records',{private:'value',teamName:'secret'})[0]).sort(),['actorUid','collectionName','eventId','group','recordId','revision'].sort());
 const writer=fs.readFileSync('src/lib/pushReceiptWriter.ts','utf8'),app=fs.readFileSync('src/App.tsx','utf8');
-assert.ok(writer.includes("env?.VITE_HNL_PUSH_ENABLE_ATOMIC_OUTBOX!=='true'")&&writer.includes("db.app.options.projectId!=='hnl-qltc-dev'")&&writer.includes('serverTimestamp()'));
+assert.ok(writer.includes("env?.VITE_HNL_PUSH_ENABLE_ATOMIC_OUTBOX==='true'")&&writer.includes("db.app.options.projectId==='hnl-qltc-dev'")&&writer.includes('serverTimestamp()'));
 assert.ok(app.includes("commitWarehouseTransactionAtomic(activeProjectIdRef.current, normalized,'USER_CREATE')")&&app.includes("commitWarehouseTransactionAtomic(scope.projectId, item)")&&app.includes("commitNewCrewTeamAndLog(projectId,team,first.record,original,editing?undefined:'USER_CREATE')"));
 console.log(n+' P06 receipt planner tests PASS; exact direct call gates checked; no provider sends');
