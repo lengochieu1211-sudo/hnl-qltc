@@ -26,6 +26,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Set up Android SDK (pinned v4.0.4)
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: 'platform-tools'
       - run: npm ci
       - name: Read exact registered DEV Android client configuration
         env:
@@ -58,7 +62,7 @@ jobs:
           sh test.sh
           gradle --no-daemon :app:assembleDebug
           A=app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$A" | head -1 | grep "name='com.qlct.app.dev'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$A" | grep "^package: name='com.qlct.app.dev'"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$A"
           mkdir -p ../../runtime-evidence/hnl-android-push
           sha256sum "$A" > ../../runtime-evidence/hnl-android-push/build-sha256.txt
