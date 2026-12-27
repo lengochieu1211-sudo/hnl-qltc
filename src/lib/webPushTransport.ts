@@ -88,3 +88,14 @@ export async function synchronizeWebPushIdentity(uid:string){
   if(nativePushAvailable())await nativePushRequest(uid?{op:'identity',uid}:{op:'logout'}).catch(()=>undefined);
   if(typeof indexedDB!=='undefined')await setPushIdentity(uid).catch(()=>undefined);
 }
+
+/** Read-only lookup; real auth and exact DEV origin only. No routing from unchecked data. */
+export async function resolvePushEvent(uid:string,eventId:string,signal:AbortSignal):Promise<unknown>{
+  if(!pushGatewayConfigured()||location.origin!=='https://hnl-qltc-dev.web.app'||!/^[a-f0-9]{64}$/.test(eventId))throw Error('PUSH_UNAVAILABLE');
+  const token=await current(uid).getIdToken(true);current(uid);
+  if(signal.aborted)throw Error('PUSH_CANCELLED');
+  const response=await fetch(gateway+'/v1/event/resolve',{method:'POST',credentials:'omit',cache:'no-store',signal,
+    headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({eventId})});
+  if(!response.ok)throw Error('PUSH_RESOLVE_'+response.status);
+  const result=await response.json();current(uid);return result;
+}

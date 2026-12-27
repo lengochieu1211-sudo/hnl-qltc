@@ -34,7 +34,18 @@ try{
     await page.locator('[data-hnl-settings-sheet-trigger="system-push-preferences"]:visible').click({timeout:60000});
     const panel=page.locator('[data-hnl-push-preferences]:visible');await panel.waitFor({timeout:60000});return panel;
   }
-  await switchTo(pid);let panel=await openCard();assert.equal(await panel.locator('input[type=checkbox]').count(),7);assert.equal(await panel.locator('input:checked').count(),0);pass(width+' fresh all off');
+  await switchTo(pid);
+  // Emulator must never resolve or navigate a system click even with a valid opaque ID.
+  await page.goto(web+'/?hnlPushEvent='+'a'.repeat(64));
+  await page.locator('[data-hnl-nav-tab]:visible').first().waitFor({timeout:60000});
+  assert.equal(await page.locator('[data-hnl-push-event-opener]').count(),0);
+  const branch=await page.evaluate(async()=>{
+    const {parsePushTarget,consumePushEvent}=await import('/src/lib/pushEventRoute.ts');
+    return {route:parsePushTarget({ok:true,group:'warehouse_in',collection:'inventory',projectId:'qa',recordId:'r'}),rejected:parsePushTarget({ok:true,group:'defect',collection:'inventory',projectId:'qa',recordId:'r'}),malformed:consumePushEvent(new URL(location.origin+'/?hnlPushEvent=javascript%3Aalert'))};
+  });
+  assert.deepEqual(branch,{route:{projectId:'qa',tab:'warehouse'},rejected:null,malformed:{eventId:null,cleaned:'/'}});
+  pass(width+' system click emulator fail-closed and actual browser route mapping');
+  let panel=await openCard();assert.equal(await panel.locator('input[type=checkbox]').count(),7);assert.equal(await panel.locator('input:checked').count(),0);pass(width+' fresh all off');
   await panel.getByText('Bảng theo dõi nhân công',{exact:true}).click();await panel.getByText('Xuất kho (vật tư, thiết bị)',{exact:true}).click();assert.equal(await panel.locator('input:checked').count(),2);
   await panel.getByRole('button',{name:'Lưu',exact:true}).click();await panel.getByRole('status').getByText(/chưa kết nối máy chủ thông báo/i).waitFor();assert.equal(await page.evaluate(()=>window.__pushPermissionCalls),0);pass(width+' two groups selected, no OS permission requested, draft only');
   await page.screenshot({path:dir+'/'+width+'-selected.png'});await switchTo(pid);panel=await openCard();assert.equal(await panel.locator('input:checked').count(),2);pass(width+' saved per-project choice');

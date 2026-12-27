@@ -7,6 +7,9 @@ const enc=new TextEncoder();
 const groups=['crew','warehouse_in','warehouse_out','acceptance','floorplan','defect','checklist'];
 const allowedCollections=['crew_records','inventory','rooms','floor_plans','defects','checklist'];
 const safeId=x=>typeof x==='string'&&/^[A-Za-z0-9._:-]{1,150}$/.test(x)&&x!=='.'&&x!=='..';
+const resolveGroups={crew:'crew_records',warehouse_in:'inventory',warehouse_out:'inventory',acceptance:'rooms',floorplan:'floor_plans',defect:'defects',checklist:'checklist'};
+const absent=(value)=>!value||Object.hasOwn(value,'nullValue');
+const notArchived=doc=>absent(doc?.fields?.archivedAt)||field(doc,'archivedAt')===0;
 const stop=(status)=>{throw Object.assign(Error('PUSH_GATEWAY'),{status});};
 let keyCache,tokenCache;
 async function verifyUser(header,env) {
@@ -46,7 +49,7 @@ async function readDocument(env,token,path,mask=[]) {
 }
 const field=(doc,key)=>{const v=doc?.fields?.[key];if(v?.stringValue!==undefined)return v.stringValue;if(v?.booleanValue!==undefined)return v.booleanValue;if(v?.integerValue!==undefined)return Number(v.integerValue);return undefined;};
 async function getRole(env,token,project,user){
-  const root=await readDocument(env,token,['projects',project],['deleted','ownerUid','ownerEmail']);if(!root||field(root,'deleted')===true)return null;
+  const root=await readDocument(env,token,['projects',project],['deleted','deletedAt','archivedAt','ownerUid','ownerEmail']);if(!root||field(root,'deleted')===true||!absent(root.fields?.deletedAt)||!notArchived(root))return null;
   if(field(root,'ownerUid')===user.uid||String(field(root,'ownerEmail')||'').toLowerCase()===user.email)return 'ADMIN';
   if(env.SUPER_ADMIN_EMAIL && user.email===env.SUPER_ADMIN_EMAIL.toLowerCase())return 'ADMIN';
   const canonical=await readDocument(env,token,['projects',project,'members',user.email],['role','active']);
@@ -133,10 +136,10 @@ export default {async scheduled(_controller,env){
     if(path==='/v1/event/resolve'&&request.method==='POST'){
       const b=await request.json();
       if(!/^[a-f0-9]{64}$/.test(b.eventId||''))stop(400);
-      const row=await env.DB.prepare('SELECT events.* FROM events JOIN receipts ON receipts.event_id=events.event_id WHERE events.event_id=? AND receipts.uid=? LIMIT 1').bind(b.eventId,user.uid).first();
-      if(!row||!await getRole(env,token,row.project_id,user))stop(403);
-      const target=await readDocument(env,token,['projects',row.project_id,row.collection_name,row.record_id],['deleted']);
-      if(!target||field(target,'deleted')===true)stop(404);
+      const row=await env.DB.prepare('SELECT events.* FROM events JOIN receipts ON receipts.event_id=events.event_id WHERE events.event_id=? AND receipts.uid=? AND receipts.state=\'ACCEPTED\' LIMIT 1').bind(b.eventId,user.uid).first();
+      if(!row||!safeId(row.project_id)||!safeId(row.record_id)||!Object.hasOwn(resolveGroups,row.group_id)||resolveGroups[row.group_id]!==row.collection_name||!await getRole(env,token,row.project_id,user))stop(403);
+      const target=await readDocument(env,token,['projects',row.project_id,row.collection_name,row.record_id],['id','deleted','deletedAt','archivedAt']);
+      if(!target||field(target,'id')!==row.record_id||field(target,'deleted')===true||!absent(target.fields?.deletedAt)||!notArchived(target))stop(404);
       return respond({ok:true,projectId:row.project_id,collection:row.collection_name,recordId:row.record_id,group:row.group_id});
     }
     return respond({ok:false},404);

@@ -18,18 +18,20 @@ final class DevPushBridge {
     private String pendingEvent="",nonce="",pendingUid="",pendingProject="",pendingToken="";
     private Set<String> pendingGroups=Collections.emptySet();
     private long generation;
+    private JavaScriptReplyProxy clickHint;
     DevPushBridge(Activity a,WebView view){
         activity=a;store=new PushStore(a);
         if(!"com.qlct.app.dev".equals(a.getPackageName())||!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))return;
         WebViewCompat.addWebMessageListener(view,"HnlAndroidPush",Collections.singleton(ORIGIN),(v,message,source,main,reply)->{
             if(!main||!sameOrigin(source.toString())||!sameOrigin(v.getUrl()))return;
+            clickHint=reply;
             try{String raw=message.getData();if(raw==null||raw.length()>16000)return;receive(new JSONObject(raw),reply);}
             catch(Exception e){respond(reply,"","ERROR",null);}
         });
     }
     private static boolean sameOrigin(String url){if(url==null)return false;Uri u=Uri.parse(url);return "https".equals(u.getScheme())&&"hnl-qltc-dev.web.app".equals(u.getHost())&&(u.getPort()==-1||u.getPort()==443)&&u.getUserInfo()==null;}
     private void reset(){generation++;nonce="";pendingUid="";pendingProject="";pendingToken="";pendingGroups=Collections.emptySet();}
-    void intent(Intent i){if(i==null)return;String id=i.getStringExtra("hnlPushEventId");if(PushGate.digest(id)&&("com.qlct.app.PUSH_OPEN."+id).equals(i.getAction()))pendingEvent=id;}
+    void intent(Intent i){if(i==null)return;String id=i.getStringExtra("hnlPushEventId");if(PushGate.digest(id)&&("com.qlct.app.PUSH_OPEN."+id).equals(i.getAction())){pendingEvent=id;if(clickHint!=null)respond(clickHint,"","EVENT_AVAILABLE",null);}}
     private void receive(JSONObject m,JavaScriptReplyProxy r)throws Exception {
         String req=m.optString("requestId"),op=m.optString("op"),uid=m.optString("uid"),project=m.optString("projectId");
         if(!PushGate.id(req)){return;}

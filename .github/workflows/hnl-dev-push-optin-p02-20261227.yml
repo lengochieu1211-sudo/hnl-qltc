@@ -40,6 +40,7 @@ jobs:
           node --experimental-strip-types scripts/push-p06-receipt-planner-golden.mjs
           node --experimental-strip-types scripts/push-p08-intent-registry-golden.mjs
           node --experimental-strip-types scripts/push-p09-direct-receipts-golden.mjs
+          node --experimental-strip-types scripts/push-p10-event-route-golden.mjs
           node scripts/floor-image-scope-audit-golden.mjs
           node scripts/warehouse-transfer-amend-golden.mjs
           node --experimental-strip-types scripts/dev-warehouse-transfer-replay-pure-golden.mjs

@@ -187,6 +187,7 @@ import { MultiProjectOverview } from './components/MultiProjectOverview';
 import { HomeDashboard } from './components/HomeDashboard';
 import { DueDateToastNotifier } from './components/DueDateToastNotifier';
 import { NotificationCenterModal } from './components/NotificationCenterModal';
+import { PushEventOpener } from './components/PushEventOpener';
 import { synchronizeWebPushIdentity } from './lib/webPushTransport';
 import { PushIntentRegistry } from './lib/pushIntentRegistry';
 import { SuperAdminCenter, SuperAdminUiSettings } from './components/SuperAdminCenter';
@@ -8770,6 +8771,19 @@ function AuthenticatedApp() {
           onOpenNotificationCenter={() => setIsNotificationCenterOpen(true)}
           userRole={currentUserRole}
         />
+
+        <PushEventOpener uid={cloudUserKey.split(':')[0]||''}
+          getScope={()=>({
+            uid:getCurrentRealFirebaseUser()?.uid||'',projectId:activeProjectIdRef.current,tab:String(navigationTargetRef.current||activeTabRef.current),
+            checklistVisible:showChecklistModule,
+            problem: isAppLocked||isSecurityModalOpen||isProjectManagerOpen||isExportPdfOpen||isNotificationCenterOpen||!!pendingFileRestorePrompt
+              || !!document.querySelector('[role="dialog"], [aria-modal="true"], [data-hnl-native-refresh-unsaved="true"]')
+              || !!document.activeElement?.matches('input, textarea, select, [contenteditable="true"]')
+              ? 'Hãy lưu hoặc đóng biểu mẫu trước khi mở thông báo.'
+              : projectRoleSource!=='cloud' ? 'Chưa xác minh quyền truy cập công trường.'
+              : desktopRefreshProblem(refreshState()),
+          })}
+          onNavigate={tab=>navigateFromLink(tab)} />
 
         {pendingFileRestorePrompt && (
           <div className="bg-amber-50 border-b border-amber-200 px-4 py-3 text-xs text-amber-900 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-xs animate-in fade-in">

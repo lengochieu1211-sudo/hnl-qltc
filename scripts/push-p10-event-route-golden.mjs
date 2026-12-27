@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {parsePushTarget,consumePushEvent,pushEventId} from '../src/lib/pushEventRoute.ts';
+const id='a'.repeat(64);
+const groups=[['crew','crew_records','crew'],['warehouse_in','inventory','warehouse'],['warehouse_out','inventory','warehouse'],['acceptance','rooms','floorplan'],['floorplan','floor_plans','floorplan'],['defect','defects','floorplan'],['checklist','checklist','checklist']];
+for(const [group,collection,tab] of groups)assert.deepEqual(parsePushTarget({ok:true,projectId:'qa',recordId:'record',group,collection}),{projectId:'qa',tab});
+for(const input of [null,{ok:false},{ok:true,projectId:'qa',recordId:'record',group:'defect',collection:'rooms'},{ok:true,projectId:'../proj',recordId:'r',group:'crew',collection:'crew_records'},{ok:true,projectId:'qa',recordId:'../../r',group:'crew',collection:'crew_records'},{ok:true,projectId:'qa',recordId:'r',group:'superadmin',collection:'crew_records'}])assert.equal(parsePushTarget(input),null);
+assert.equal(pushEventId(id),true);assert.equal(pushEventId('javascript:alert(1)'),false);
+assert.deepEqual(consumePushEvent(new URL('https://hnl-qltc-dev.web.app/?app=android&hnlPushEvent='+id+'#a')),{eventId:id,cleaned:'/?app=android#a'});
+assert.deepEqual(consumePushEvent(new URL('https://hnl-qltc-dev.web.app/?hnlPushEvent='+id+'&hnlPushEvent='+id)),{eventId:null,cleaned:'/'});
+assert.deepEqual(consumePushEvent(new URL('https://hnl-qltc-dev.web.app/?hnlPushEvent=javascript%3Aalert')), {eventId:null,cleaned:'/'});
+const app=fs.readFileSync('src/components/PushEventOpener.tsx','utf8'),worker=fs.readFileSync('cloudflare/push-gateway/worker.mjs','utf8');
+assert(app.includes('before.problem')&&app.includes('after.problem')&&app.includes('after.projectId!==before.projectId')&&app.includes('result.projectId!==after.projectId')&&app.includes('getCurrentRealFirebaseUser()?.uid!==uid'));
+assert(app.includes('parsePushTarget(await resolvePushEvent')&&!app.includes('switchProject(')&&!app.includes('localStorage'));
+assert(worker.includes('receipts.uid=?')&&worker.includes('ACCEPTED')&&worker.includes('getRole(env,token,row.project_id,user)')&&worker.includes("field(target,'id')!==row.record_id")&&worker.includes('!notArchived(target)'));
+console.log('P10 deep-link route and boundary golden PASS');

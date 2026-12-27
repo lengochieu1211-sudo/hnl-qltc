@@ -10,6 +10,7 @@ export function nativePushRequest(body:Record<string,unknown>):Promise<BridgeRep
     attached=b;b.onmessage=(event)=>{
       let result:BridgeReply;try{result=JSON.parse(String(event.data));}catch{return;}
       if(!result||typeof result.requestId!=='string'||typeof result.status!=='string')return;
+      if(result.requestId===''&&result.status==='EVENT_AVAILABLE'){window.dispatchEvent(new Event('hnl-android-push-event'));return;}
       const waiter=pending.get(result.requestId);if(!waiter)return;
       pending.delete(result.requestId);window.clearTimeout(waiter.timer);waiter.resolve(result);
     };
