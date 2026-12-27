@@ -113,6 +113,7 @@ export function applyRoomExcelQuantityRows(room:RoomProgressItem,before:RoomProg
    const inherited=(value:string)=>!value.trim()||isInheritedChildUnit(value);
    const unitDirty=Boolean(stage)&&!(inherited(unit)&&inherited(oldUnit))&&!areSameUnit(unit||'Theo chính',oldUnit);
    if(!stage&&!areSameUnit(unit,oldUnit))throw Error('Đơn vị chính lấy từ danh mục; không đổi bằng Excel.');
+   if(stage?.childCatalogId&&unitDirty)throw Error('ĐVT hạng mục con đã liên kết danh mục; chỉ đổi trong Khối lượng, không đổi ĐVT gốc bằng Excel.');
    const volumeDirty=Boolean(textChanged||numericChanged);
    if(!volumeDirty&&!unitDirty)continue;
    if(!group.writable||!currentGroup.writable||isRoomQuantityLocked(before,stage))throw Error(group.reason||'Khối lượng đã khóa hoặc đã chốt.');

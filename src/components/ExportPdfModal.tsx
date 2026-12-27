@@ -1,3 +1,7 @@
+import {createChildReportProjector,type ChildReportContext} from '../utils/childCatalogReport';
+import type {ChildCatalogBackupProject} from '../utils/projectChildCatalog';
+import {getCurrentRealFirebaseUser} from '../lib/firebase';
+import type {RoomSubItem} from '../types';
 import { getCrewTaskDescription } from '../utils/crewTaskDescription';
 import { downloadOrShareFile } from '../utils/downloadUtils';
 import React, { useState, useEffect, useMemo } from 'react';
@@ -8,7 +12,7 @@ import { formatDateDDMMYYYY, formatDateTime, formatFloorName, parseLegacyTimesta
 import { getCrewShiftCounts } from '../utils/crewUtils';
 import { getRoomColorStyle } from '../utils/colorPalette';
 import { getDefectOverdueInfo, getDefectShortCode } from '../utils/defectUtils';
-import { formatDecimal, useFormatSettings } from '../utils/numberUtils';
+import { formatDecimal, useFormatSettings, getNumberFormatPreset } from '../utils/numberUtils';
 import { getProjectPhotosWithBinary } from '../utils/photoStorage';
 import { computeDefectLabelPositions, computeRoomLabelPositions } from '../utils/pdfMapUtils';
 import { canViewFinancials, getCurrentUserRole, UserRole } from '../utils/securityUtils';
@@ -62,6 +66,7 @@ interface ExportPdfModalProps {
   materialNorms?: MaterialNorm[];
   workVolumes?: WorkVolume[];
   progressWeights?:ProjectProgressWeightContext;
+  loadChildReportCatalog?:()=>Promise<ChildCatalogBackupProject>;
   weightUnavailable?:boolean;
   defects: DefectItem[];
   checklist: ChecklistItem[];
@@ -85,7 +90,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
   inventory = [],
   materialNorms = [],
   workVolumes = [],
-  progressWeights,weightUnavailable=false,
+  progressWeights,weightUnavailable=false,loadChildReportCatalog,
   defects = [],
   checklist = [],
   floorPlans = [],
@@ -96,6 +101,18 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
 }) => {
   const effectiveRole = userRole || getCurrentUserRole();
   const hasFinancialAccess = canViewFinancials(effectiveRole);
+  const reportScope=JSON.stringify([activeProjectId,getCurrentRealFirebaseUser()?.uid||'',effectiveRole]);
+  const reportScopeRef=React.useRef(reportScope);reportScopeRef.current=reportScope;
+  const getChildReportContext=async():Promise<ChildReportContext>=>{
+    let verifiedCatalog:ChildCatalogBackupProject|undefined;
+    if(hasFinancialAccess&&loadChildReportCatalog&&(includeWorkVolumes||includeFloorPlan)){
+      try{verifiedCatalog=await loadChildReportCatalog();}
+      catch(error){if(error instanceof DOMException&&error.name==='AbortError')throw error;}
+    }
+    if(reportScopeRef.current!==reportScope||reportScope!==JSON.stringify([activeProjectId,getCurrentRealFirebaseUser()?.uid||'',effectiveRole]))
+      throw new DOMException('Dự án hoặc quyền truy cập đã đổi','AbortError');
+    return{projectId:activeProjectId,progressWeights,weightUnavailable,verifiedCatalog,canViewChildRates:hasFinancialAccess};
+  };
   const stockSummary = calculateStockSummary(inventory, materialNorms);
   const normalizedStructureConfig = useMemo(() => normalizeStructureGroupConfig(structureConfig), [structureConfig]);
   const [selectedStructureGroupIds, setSelectedStructureGroupIds] = useState<string[]>(['all']);
@@ -699,7 +716,13 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
   ].filter(Boolean);
   const reportScopeLabel = reportScopeParts.length > 0 ? reportScopeParts.join(' · ') : 'Toàn bộ công trình';
 
-  const getWorkVolumeDetailHtml = (): string => {
+  const childReportText=(fields:ReturnType<ReturnType<typeof createChildReportProjector>>,unit:string):string=>{
+    const labels=[fields.weightPercent===undefined?fields.weightNote:'Tỷ trọng danh mục: '+new Intl.NumberFormat(getNumberFormatPreset()==='comma_dot'?'en-US':'vi-VN',{minimumFractionDigits:0,maximumFractionDigits:2,useGrouping:false}).format(fields.weightPercent)+'%'];
+    if(fields.displayUnit&&fields.displayUnit!==unit)labels.push('ĐVT danh mục: '+fields.displayUnit);
+    if(hasFinancialAccess)labels.push(fields.rate!==undefined?'Đơn giá danh mục: '+formatDecimal(fields.rate)+' VNĐ/'+fields.rateUnit:fields.rateNote||'Chưa xác nhận đơn giá');
+    return labels.filter(Boolean).map(escapeHtml).join(' · ');
+  };
+  const getWorkVolumeDetailHtml = (projectChild:ReturnType<typeof createChildReportProjector>): string => {
     if (!includeWorkVolumeDetails) return '';
     const detailed = workVolumeReportItems.filter(({ detail }) => detail.rows.length > 0);
     if (detailed.length === 0) return '';
@@ -730,7 +753,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
           </tr>
           ${children.length > 0 ? `<tr data-hnl-report-work-volume-children="true" style="font-size:8.8px;">
             <td colspan="${normalizedStructureConfig.enabled ? 8 : 7}" style="padding-left:14px;color:#334155;">
-              <strong>Hạng mục con:</strong> ${children.map(child => `${h(child.sub.name)}: <strong>${h(formatRoomReportQuantity(child))}</strong>`).join(' · ')}
+              <strong>Hạng mục con:</strong> ${children.map(child => {const fields=projectChild(child.sub,child.categoryId,child.unit);return `${h(fields.name)}: <strong>${h(formatRoomReportQuantity(child))}</strong><br><small>${childReportText(fields,child.unit)}</small>`;}).join('<br>')}
             </td>
           </tr>` : ''}
         `;
@@ -771,8 +794,13 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
   };
 
   // High-fidelity HTML Report Generator
-  const getReportHtml = (): string => {
+  const getReportHtml = (context:ChildReportContext): string => {
     const h = escapeHtml;
+    const projectChild=createChildReportProjector(context);
+    const reportChildQuantity=(sub:RoomSubItem,categoryId:string|undefined,value:number|undefined,unit:string)=>{
+      const fields=projectChild(sub,categoryId,unit);
+      return `<strong>${h(formatRoomReportQuantity({value,unit}))}</strong><br><small data-hnl-child-catalog-report="true">${childReportText(fields,unit)}</small>`;
+    };
     const areaText = reportScopeLabel;
 
     // Target floor plans to include
@@ -977,7 +1005,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
               `}).join('')}
             </tbody>
           </table>
-          ${getWorkVolumeDetailHtml()}
+          ${getWorkVolumeDetailHtml(projectChild)}
         ` : `
           <div class="section-title">📊 KHỐI LƯỢNG THI CÔNG &amp; SẢN LƯỢNG</div>
           <p style="color: #64748b; font-style: italic; margin-bottom: 16px;">Không có dữ liệu khối lượng thi công.</p>
@@ -1129,12 +1157,12 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
                                     <td style="padding: 4px;"><span class="badge ${r.inspectionStatus === 'Đạt nghiệm thu' ? 'badge-passed' : r.inspectionStatus === 'Chưa đạt (Cần sửa)' ? 'badge-defect' : 'badge-pending'}">${r.inspectionStatus}</span></td>
                                     <td style="padding: 4px; word-break: normal; overflow-wrap: break-word;">${h(assignedTeams.length > 0 ? assignedTeams.join(', ') : '—')}<br/><span style="font-size: 8px; color: #64748b;">${h(r.inspectorName || displayInspector)}</span></td>
                                   </tr>
-                                  ${details.subs.map(({ sub, category, value, unit }) => `
+                                  ${details.subs.filter(({sub})=>!workVolumeTeamScope||workVolumeTeamScope(sub.teamId,sub.assignedTeam)).map(({ sub, category, categoryId, value, unit }) => `
                                     <tr data-hnl-report-room-child="true" style="font-size: 8.5px;">
                                       <td style="text-align:center;color:#64748b;">↳</td>
-                                      <td style="padding-left:10px;color:#334155;">${h(sub.name)}</td>
+                                      <td style="padding-left:10px;color:#334155;">${h(projectChild(sub,categoryId,unit).name)}</td>
                                       <td>${h(category)}</td>
-                                      <td><strong>${h(formatRoomReportQuantity({value,unit}))}</strong></td>
+                                      <td>${reportChildQuantity(sub,categoryId,value,unit)}</td>
                                       <td><span class="badge ${sub.inspectionStatus === 'Đạt nghiệm thu' ? 'badge-passed' : sub.inspectionStatus === 'Chưa đạt (Cần sửa)' ? 'badge-defect' : 'badge-pending'}">${h(sub.inspectionStatus || 'Chưa nghiệm thu')}</span></td>
                                       <td>${h(sub.assignedTeam || r.assignedTeam || '—')}</td>
                                     </tr>
@@ -1262,7 +1290,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
               ${sortedRooms.map(r => {
                 const fp = effectiveFloorPlans.find(f => f.id === r.floorId);
                 const details = roomReportDetails(r);
-                const reportSubItems = details.subs;
+                const reportSubItems = details.subs.filter(({sub})=>!workVolumeTeamScope||workVolumeTeamScope(sub.teamId,sub.assignedTeam));
                 const hasSubs = reportSubItems.length > 0;
                 const { categoryNames } = details;
                 const volumeText = roomReportVolumeHtml(details);
@@ -1282,12 +1310,12 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
                   </tr>
                 `;
 
-                const subRows = hasSubs ? reportSubItems.map(({sub, category, value, unit}) => `
+                const subRows = hasSubs ? reportSubItems.map(({sub, category, categoryId, value, unit}) => `
                   <tr data-hnl-report-room-child="true" style="background-color: #ffffff; font-size: 8.5px;">
-                    <td style="padding-left: 16px; color: #334155; word-break: normal; overflow-wrap: break-word;">↳ ${h(sub.name)}</td>
+                    <td style="padding-left: 16px; color: #334155; word-break: normal; overflow-wrap: break-word;">↳ ${h(projectChild(sub,categoryId,unit).name)}</td>
                     <td style="color: #64748b;">${h(formatFloorName(fp?.floorName))}</td>
                     <td style="color: #334155; word-break: normal; overflow-wrap: break-word;">${h(category)}</td>
-                    <td>${value !== undefined ? `<strong>${h(formatRoomReportQuantity({value,unit}))}</strong>` : (typeof sub.progressWeight === 'number' ? `Tỷ trọng: ${formatDecimal(sub.progressWeight)}%` : '—')}</td>
+                    <td>${reportChildQuantity(sub,categoryId,value,unit)}</td>
                     <td><span class="badge ${sub.status === 'Đã hoàn thành' ? 'badge-passed' : sub.status === 'Đang làm' ? 'badge-pending' : ''}">${sub.status}</span></td>
                     <td><span class="badge ${sub.inspectionStatus === 'Đạt nghiệm thu' ? 'badge-passed' : sub.inspectionStatus === 'Chưa đạt (Cần sửa)' ? 'badge-defect' : 'badge-pending'}">${sub.inspectionStatus || 'Chưa nghiệm thu'}</span></td>
                     <td style="color: #475569;">${h(sub.assignedTeam || r.assignedTeam || '—')}</td>
@@ -1554,7 +1582,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
       return;
     }
     try {
-      const htmlContent = getReportHtml();
+      const htmlContent = getReportHtml(await getChildReportContext());
       const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
       const safeProjectName = (projectName || 'Du_An').replace(/[^a-zA-Z0-9_-\s]/g, '').trim().replace(/\s+/g, '_');
       const dateStr = toLocalDateInputValue(new Date());
@@ -1575,20 +1603,20 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
       setAndroidReportBusy(true);
       const safeName = (projectName || 'Du_An').replace(/[^a-zA-Z0-9_-\s]/g,'').trim().replace(/\s+/g,'_');
       const fileName='Bao_Cao_Tong_Hop_'+safeName+'_'+toLocalDateInputValue(new Date())+'.html';
-      await saveTextFileToDownloads(getReportHtml(),fileName,'text/html;charset=utf-8');
+      await saveTextFileToDownloads(getReportHtml(await getChildReportContext()),fileName,'text/html;charset=utf-8');
     } catch(e) {
       alert('Không lưu được HTML vào QLTC: '+(e instanceof Error?e.message:String(e)));
     } finally { setAndroidReportBusy(false); }
   };
 
   // High-fidelity HTML Print / Save as PDF with FULL Unicode Vietnamese support (Có dấu 100%)
-  const handlePrintHTML = (readyPrintWindow: Window | null = null, preflightPassed = false) => {
+  const handlePrintHTML = async (readyPrintWindow: Window | null = null, preflightPassed = false) => {
     if (!preflightPassed && !ensureReportPhotosReady()) return;
     if (!preflightPassed && includeFloorPlan && isResolvingFloorPlansForExport) {
       alert('Đang tải ảnh mặt bằng từ Cloud để xuất PDF. Vui lòng chờ hoàn tất.');
       return;
     }
-    const htmlContent = getReportHtml();
+    const htmlContent = getReportHtml(await getChildReportContext());
     const androidSafeProjectName = (projectName || 'Du_An').replace(/[^a-zA-Z0-9_-\s]/g, '').trim().replace(/\s+/g, '_');
     const androidDateStr = toLocalDateInputValue(new Date());
     if (saveHtmlPdf(htmlContent, `Bao_Cao_Tong_Hop_${androidSafeProjectName}_${androidDateStr}.pdf`)) {
@@ -1709,10 +1737,10 @@ Báo cáo từ Hệ Thống Quản Lý Thi Công & Nghiệm Thu
     }
   };
 
-  const handleCopyHtmlReport = () => {
+  const handleCopyHtmlReport = async () => {
     if (!ensureReportPhotosReady()) return;
     try {
-      const htmlContent = getReportHtml();
+      const htmlContent = getReportHtml(await getChildReportContext());
       navigator.clipboard.writeText(htmlContent).then(() => {
         setCopiedHtmlReport(true);
         setTimeout(() => setCopiedHtmlReport(false), 3000);
@@ -1725,6 +1753,7 @@ Báo cáo từ Hệ Thống Quản Lý Thi Công & Nghiệm Thu
 
   const handleExportExcel = async (destination: 'picker' | 'downloads' = 'picker') => {
     const { exportAllToExcel } = await import('../utils/excelExport');
+    const childReportContext=await getChildReportContext();
     await exportAllToExcel({
       projectName,
       projectLocation: displayProjectLocation,
@@ -1739,7 +1768,7 @@ Báo cáo từ Hệ Thống Quản Lý Thi Công & Nghiệm Thu
       structureConfig: normalizedStructureConfig,
       workVolumeTeamFilter: workVolumeTeamScope,
       workVolumeLocationScoped:hasScopedLocationFilter,
-      progressWeights,weightUnavailable,
+      progressWeights,weightUnavailable,childReportContext,
       includeWorkVolumeDetails,
       crewRecords: filteredCrew,
       canViewFinancials: hasFinancialAccess,
@@ -1797,7 +1826,7 @@ Báo cáo từ Hệ Thống Quản Lý Thi Công & Nghiệm Thu
     try {
       await waitForReportPaint();
       if (format === 'pdf') {
-        handlePrintHTML(printWindow, true);
+        await handlePrintHTML(printWindow, true);
         setReportExportMessage(isAndroidExportBridgeAvailable()
           ? 'Đã mở màn hình in PDF. Hãy chọn nơi lưu; nếu Tải xuống tạo file 0 byte, chọn thư mục khác và kiểm tra file đã lưu.'
           : 'Đã mở bản xem trước để in hoặc lưu PDF.');
@@ -1833,6 +1862,7 @@ Báo cáo từ Hệ Thống Quản Lý Thi Công & Nghiệm Thu
       }
 
       const { exportAllToExcelBase64 } = await import('../utils/excelExport');
+      const childReportContext=await getChildReportContext();
       const base64 = exportAllToExcelBase64({
         projectName,
         projectLocation: displayProjectLocation,
@@ -1847,7 +1877,7 @@ Báo cáo từ Hệ Thống Quản Lý Thi Công & Nghiệm Thu
       structureConfig: normalizedStructureConfig,
         workVolumeTeamFilter: workVolumeTeamScope,
         workVolumeLocationScoped:hasScopedLocationFilter,
-        progressWeights,weightUnavailable,
+        progressWeights,weightUnavailable,childReportContext,
         includeWorkVolumeDetails,
         crewRecords: filteredCrew,
         canViewFinancials: hasFinancialAccess,
@@ -1903,7 +1933,7 @@ Báo cáo từ Hệ Thống Quản Lý Thi Công & Nghiệm Thu
         throw new Error('Tải PDF lên Google Drive cần máy chủ backend. Bản Firebase Hosting hiện chạy tĩnh; hãy tải tệp trực tiếp về máy.');
       }
 
-      const htmlContent = getReportHtml();
+      const htmlContent = getReportHtml(await getChildReportContext());
       const base64 = window.btoa(unescape(encodeURIComponent(htmlContent)));
 
       const cleanProjectName = (projectName || 'Du_An').replace(/[^a-zA-Z0-9_-\s]/g, '').trim().replace(/\s+/g, '_');

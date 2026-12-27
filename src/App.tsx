@@ -8646,6 +8646,16 @@ function AuthenticatedApp() {
         onClose={()=>undefined} />
     </React.Suspense>
   ) : undefined;
+  // Report rates use a separate, read-only exact-project catalog snapshot;
+  // payment overrides and aggregate progress remain independent.
+  const loadChildReportCatalog = teamRateScope ? async () => {
+    const stillActive=()=>teamRateAccessRef.current===teamRateScope&&activeProjectIdRef.current===activeProjectId&&getCurrentRealFirebaseUser()?.uid===teamRateUid;
+    if(!stillActive())throw new DOMException('Dự án hoặc quyền truy cập đã đổi','AbortError');
+    const {readChildCatalogBackup}=await import('./lib/projectChildCatalogStore');
+    const catalog=await readChildCatalogBackup(activeProjectId,teamRateUid);
+    if(!stillActive()||catalog.projectId!==activeProjectId)throw new DOMException('Dự án hoặc quyền truy cập đã đổi','AbortError');
+    return catalog;
+  } : undefined;
   const loadTeamPaymentRates = teamRateScope ? async () => {
     const scopeStillActive = () => teamRateAccessRef.current === teamRateScope
       && activeProjectIdRef.current === activeProjectId && getCurrentRealFirebaseUser()?.uid === teamRateUid;
@@ -9003,6 +9013,7 @@ function AuthenticatedApp() {
               style={{ display: visibleTab === 'volume' ? 'contents' : 'none' }}
             >
             <WorkVolumeTab
+              loadChildReportCatalog={loadChildReportCatalog}
               progressWeights={parentProgressWeights} weightUnavailable={parentWeightUnavailable}
               isActive={visibleTab === 'volume'}
               quickEditEnabled={allowPcQuickEdit}
@@ -9049,6 +9060,8 @@ function AuthenticatedApp() {
               style={{ display: visibleTab === 'floorplan' ? 'contents' : 'none' }}
             >
             <FloorPlanDefectTab
+              progressWeights={parentProgressWeights} weightUnavailable={parentWeightUnavailable}
+              loadChildReportCatalog={loadChildReportCatalog}
               projectId={activeProjectId}
               floorPlans={floorPlans}
               structureConfig={structureConfig}
@@ -9147,6 +9160,7 @@ function AuthenticatedApp() {
               style={{ display: visibleTab === 'crew' ? 'contents' : 'none' }}
             >
             <CrewTab
+              loadChildReportCatalog={loadChildReportCatalog}
               progressWeights={parentProgressWeights} weightUnavailable={parentWeightUnavailable}
               isActive={visibleTab === 'crew'}
               quickEditEnabled={allowPcQuickEdit}
@@ -9521,6 +9535,7 @@ function AuthenticatedApp() {
         {isExportPdfOpen && (
           <React.Suspense fallback={<div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/55"><div className="rounded-2xl bg-white px-4 py-3 text-sm font-bold text-slate-700 shadow-xl"><RefreshCw className="mr-2 inline h-4 w-4 animate-spin" />Đang mở xuất PDF...</div></div>}>
             <ExportPdfModal
+              loadChildReportCatalog={loadChildReportCatalog}
               progressWeights={parentProgressWeights} weightUnavailable={parentWeightUnavailable}
               isOpen={true}
               onClose={() => setIsExportPdfOpen(false)}

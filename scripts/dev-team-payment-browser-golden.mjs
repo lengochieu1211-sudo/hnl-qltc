@@ -387,6 +387,83 @@ try{
   pass('Catalog pencil reopens formula written through Quick Edit',await priceInput().inputValue(),'=125.000+100');
   await rateSheet.getByRole('button',{name:'Hủy',exact:true}).click();
   await setProjectPrice('125000','125.000','=125.000+100');
+  // Exercise the actual project-bound Quick Edit entry point against Firestore.
+  // A one-child fixture must total 100%; the pure golden covers multi-child
+  // precision and complete-group checks without altering this payment fixture.
+  const rateBeforeWeight=await readRates(),weightDoc=docPath('work_child_progress_weights',category.id);
+  pass('No implicit progress weight created by price edits',await get(weightDoc),null);
+  await closeCatalog(rateSheet);
+  await page.getByRole('button',{name:'Quản lý dữ liệu',exact:true}).first().click();
+  await page.getByRole('menuitem',{name:'Bảng chỉnh nhanh',exact:true}).click();
+  const weightGrid=page.locator('[data-hnl-pc-v32-window="quick-grid"]');
+  await weightGrid.getByRole('button',{name:'Hạng mục con',exact:true}).click();
+  const weightCell=weightGrid.locator('[data-row-key="'+catalogId+'"][data-column-key="weight"]');
+  await weightCell.locator('input').waitFor({state:'visible',timeout:60000});
+  pass('Quick Edit shows new optional progress weight column',await weightCell.locator('input').inputValue(),'');
+  const fillWeight=async(value)=>{
+    await weightCell.dblclick();
+    const input=weightCell.locator('input');
+    await input.fill(value);
+    await input.press('Tab');
+  };
+  await fillWeight('99%');
+  const oldDialogs=dialogs.length;
+  await weightGrid.getByRole('button',{name:/^Lưu thay đổi/}).click();
+  for(let i=0;i<100&&dialogs.length===oldDialogs;i++)await wait(100);
+  pass('Partial group rejects save and retains the Excel-style draft',dialogs.slice(oldDialogs).some(x=>/tổng 100%/.test(x)),true);
+  pass('Partial weight did not create a document',await get(weightDoc),null);
+  pass('Rejected weight retained draft',await weightCell.locator('input').inputValue(),'99%');
+  // Workbook import is separate from report exports; use the actual toolbar
+  // download bytes with hidden identity metadata and re-upload to the same UI.
+  await weightGrid.getByRole('button',{name:'Bỏ thay đổi',exact:true}).click();
+  const excelControls=page.locator('[data-hnl-child-catalog-excel]');
+  await excelControls.waitFor();
+  const exportCatalogWorkbook=async(path)=>{
+    const downloaded=page.waitForEvent('download',{timeout:60000});
+    await excelControls.getByRole('button',{name:'Xuất Excel',exact:true}).click();
+    const download=await downloaded;await download.saveAs(path);
+    return XLSX.read(fs.readFileSync(path),{type:'buffer',cellFormula:true,cellStyles:true});
+  };
+  const importCatalogWorkbook=async(path,status)=>{
+    await excelControls.locator('input[type=file]').setInputFiles(path);
+    await excelControls.getByRole('status').filter({hasText:status}).waitFor({timeout:60000});
+  };
+  const templatePath=dir+'/catalog-quick-template-empty.xlsx';
+  const workbook=await exportCatalogWorkbook(templatePath);
+  const sheet=workbook.Sheets['Hạng mục con - Chỉnh sửa'];assert(sheet);
+  pass('Catalog Excel template contains the stable identity, price and weight columns',
+    [sheet.K1.v,sheet.J1.v,sheet.K2?.v??''],['Tỷ trọng (%)','Đơn giá hiện hành (VNĐ)','']);
+  await importCatalogWorkbook(templatePath,'Excel không có thay đổi.');
+  pass('Unchanged editable Excel template does not create a weight doc',await get(weightDoc),null);
+  const invalidPath=dir+'/catalog-quick-weight-invalid.xlsx';
+  sheet.K2={t:'n',v:99};fs.writeFileSync(invalidPath,XLSX.write(workbook,{bookType:'xlsx',type:'buffer'}));
+  await importCatalogWorkbook(invalidPath,'tổng 100%');
+  pass('Invalid editable Excel weight leaves catalog untouched',await get(weightDoc),null);
+  const validPath=dir+'/catalog-quick-weight-valid.xlsx';
+  sheet.K2={t:'n',v:100};fs.writeFileSync(validPath,XLSX.write(workbook,{bookType:'xlsx',type:'buffer'}));
+  await importCatalogWorkbook(validPath,'Đã cập nhật Excel qua kiểm tra danh mục.');
+  await weightCell.locator('input').waitFor({state:'visible',timeout:60000});
+  await page.waitForFunction(id=>document.querySelector('[data-row-key="'+id+'"][data-column-key="weight"] input')?.value==='100',catalogId,{timeout:60000});
+  const storedWeights=await fetch(root+'/'+weightDoc,{headers});
+  assert(storedWeights.ok);
+  const fields=(await storedWeights.json()).fields;
+  pass('Quick Edit saves only exact group percent to the catalog weight doc',
+    [decode(fields.parentId),decode(fields.revision),fields.childIds.arrayValue.values.map(decode),fields.basisPoints.arrayValue.values.map(decode)],
+    [category.id,1,[catalogId],[10000]]);
+  pass('Weight-only transaction preserves unit prices and all room sub-items',
+    [await readRates(),await rawRoomStages()],[rateBeforeWeight,roomStagesBefore]);
+  const confirmedPath=dir+'/catalog-quick-template-confirmed.xlsx';
+  const confirmed=await exportCatalogWorkbook(confirmedPath);
+  pass('Confirmed Excel export preserves exact 100% weight',Number(confirmed.Sheets['Hạng mục con - Chỉnh sửa'].K2.v),100);
+  await importCatalogWorkbook(confirmedPath,'Excel không có thay đổi.');
+  pass('Unchanged confirmed Excel import retains weight revision one',(await get(weightDoc))?.revision,1);
+  await weightGrid.getByRole('button',{name:'Đóng',exact:true}).click();
+  await weightGrid.waitFor({state:'hidden'});
+  rateSheet=await openCatalog();
+  await waitPrice('125.000');
+  await editRate();
+  pass('Single pencil sees the same confirmed weight written by Quick Edit',await rateSheet.getByLabel('Tỷ trọng Lắp khung',{exact:true}).inputValue(),'100');
+  await rateSheet.getByRole('button',{name:'Hủy',exact:true}).click();
   for(const width of [1440,393,320]){
    await page.setViewportSize({width,height:width>=1000?900:852});
    await editRate();
