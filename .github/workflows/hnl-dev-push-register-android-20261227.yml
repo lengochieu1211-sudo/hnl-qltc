@@ -1,0 +1,51 @@
+name: HNL QLTC DEV exact Android registration
+on:
+  push:
+    branches: [qa/hnl-dev-push-optin-p02-20261227]
+    paths: [.github/workflows/hnl-dev-push-register-android-20261227.yml]
+permissions:
+  contents: read
+jobs:
+  register-dev:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Register existing DEV wrapper package idempotently
+        env:
+          FIREBASE_DEV_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_HNL_QLTC_DEV }}
+        run: |
+          node --input-type=module <<'JS'
+          import {google} from 'googleapis';
+          import fs from 'node:fs';
+          const sa=JSON.parse(process.env.FIREBASE_DEV_SA||'{}');
+          const project='hnl-qltc-dev', packageName='com.qlct.app.dev';
+          if(sa.type!=='service_account'||sa.project_id!==project||packageName==='com.qlct.app')throw Error('REFUSE_WRONG_PROJECT');
+          if(!fs.readFileSync('.github/workflows/android-apk-dev.yml','utf8').includes('DEV_ANDROID_PACKAGE: '+packageName))throw Error('REFUSE_WRONG_PACKAGE');
+          const auth=new google.auth.GoogleAuth({credentials:sa,scopes:['https://www.googleapis.com/auth/cloud-platform']});
+          const f=google.firebase({version:'v1beta1',auth:await auth.getClient()});
+          const parent='projects/'+project;
+          const apps=async()=>{
+            let pageToken;const all=[];
+            do {const r=await f.projects.androidApps.list({parent,pageToken});all.push(...(r.data.apps||[]));pageToken=r.data.nextPageToken;}while(pageToken);
+            return all.filter(a=>a.packageName===packageName);
+          };
+          let matches=await apps();
+          if(matches.length>1)throw Error('DUPLICATE_DEV_PACKAGE');
+          if(matches.length===0){
+            try{await f.projects.androidApps.create({parent,requestBody:{packageName,displayName:'HNL QLTC DEV Android'}});}
+            catch(err){if(err?.response?.status!==409){console.log('Registration denied or failed, status=',err?.response?.status||'unknown');process.exit(1);}}
+            for(let i=0;i<20;i++){matches=await apps();if(matches.length)break;await new Promise(r=>setTimeout(r,3000));}
+          }
+          if(matches.length!==1||!matches[0].appId)throw Error('DEV_REGISTRATION_NOT_VERIFIED');
+          console.log('Verified existing Firebase DEV Android package:',matches[0].packageName);
+          console.log('Android app ID:',matches[0].appId);
+          console.log('No FCM messages sent, no billing or IAM modifications.');
+          JS

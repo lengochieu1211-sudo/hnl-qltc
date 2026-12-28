@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {PUSH_GROUPS,normalizePushGroups,pushScopeKey,readPushGroups,writePushGroups} from '../src/lib/pushPreferences.ts';
+const store=new Map();const storage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)};
+let n=0;const test=(name,fn)=>{fn();console.log('PASS '+name);n++;};
+let a=pushScopeKey('DEV','dev-firebase','A','site1'),b=pushScopeKey('DEV','dev-firebase','B','site1'),c=pushScopeKey('DEV','dev-firebase','A','site2');
+test('fresh install all off',()=>assert.deepEqual(readPushGroups(storage,a),[]));
+test('no implicit all for invalid or empty',()=>{for(const x of [null,{},true,'all',[],['all']])assert.deepEqual(normalizePushGroups(x),[]);});
+test('one group only',()=>{writePushGroups(storage,a,['crew']);assert.deepEqual(readPushGroups(storage,a),['crew']);});
+test('more groups explicit and distinct',()=>{writePushGroups(storage,a,['warehouse_out','floorplan','crew','crew','UNKNOWN']);assert.deepEqual(readPushGroups(storage,a),['crew','warehouse_out','floorplan']);});
+test('different user default off',()=>assert.deepEqual(readPushGroups(storage,b),[]));
+test('different project default off',()=>assert.deepEqual(readPushGroups(storage,c),[]));
+test('prod or missing credentials no key',()=>{assert.equal(pushScopeKey('PROD','dev-firebase','A','site1'),'');assert.equal(pushScopeKey('DEV','dev-firebase','','site1'),'');});
+test('invalid JSON defaults off',()=>{storage.setItem(b,'not-json');assert.deepEqual(readPushGroups(storage,b),[]);});
+test('turn all off persists [] not all',()=>{writePushGroups(storage,a,[]);assert.deepEqual(readPushGroups(storage,a),[]);});
+test('7 exact groups, separate stock',()=>{assert.equal(PUSH_GROUPS.length,7);assert.deepEqual(normalizePushGroups(['warehouse_in']),['warehouse_in']);});
+test('all checked requires explicit input',()=>assert.deepEqual(normalizePushGroups(PUSH_GROUPS.map(g=>g[0])),PUSH_GROUPS.map(g=>g[0])));
+console.log(n+' push preference assertions PASS');

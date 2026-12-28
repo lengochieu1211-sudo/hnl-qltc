@@ -227,7 +227,9 @@ assert(config.includes('description="Đồng bộ dữ liệu · R2/ảnh · sao
 assert(config.includes('id="sync-backup-card"'), 'Sync Center needs a stable Settings navigation id');
 assert(config.includes('id="system-sync-card"'), 'Health Center needs a stable navigation id');
 assert(config.includes('id="trash-recovery-card"'), 'Trash/history card needs a stable navigation id');
-assert((config.match(/<SettingsAccordionCard/g) || []).length === 8, 'Settings must render eight cards including the scoped photo library and user guide through the shared feature-sheet component');
+assert((config.match(/<SettingsAccordionCard/g) || []).length === 9, 'Settings must retain the eight original cards plus the DEV-only system push card');
+assert(/\{APP_ENVIRONMENT === 'DEV' && <SettingsAccordionCard id="system-push-preferences"[\s\S]*?<PushPreferencesCard projectId=\{activeProjectId \|\| ''\}\/>\s*<\/SettingsAccordionCard>\}/.test(config),'System push uses the shared settings sheet, scoped to DEV, with active project');
+for(const id of ['sync-backup-card','project-photo-library','system-sync-card','catalog-template-manager-card','formatting-settings-card','image-quality-card','trash-recovery-card','user-guide-center-card'])assert(config.includes('id="'+id+'"'),'Original settings card retained '+id);
 assert(config.includes('id="project-photo-library"') && config.includes('photoLibraryAccessUid && activeProjectId') && config.includes('lazy unmountOnClose'), 'Photo library must be scoped and lazy');
 assert(config.includes('id="user-guide-center-card"') && config.includes('title="Hướng dẫn sử dụng & Trợ giúp"'), 'Settings must keep the read-only guide entry');
 assert(config.indexOf('id="user-guide-center-card"') > config.indexOf('id="trash-recovery-card"'), 'Settings must place the user guide after Trash as the final section for PC and mobile');

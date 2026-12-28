@@ -1,0 +1,77 @@
+name: HNL QLTC Android FCM DEV candidate
+on:
+  push:
+    branches: [qa/hnl-dev-push-optin-p02-20261227]
+    paths:
+      - android-wrapper/push-dev/**
+      - .github/workflows/hnl-dev-android-fcm-candidate-20261227.yml
+permissions:
+  contents: read
+jobs:
+  android-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Set up Android SDK (pinned v4.0.4)
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: 'platform-tools'
+      - run: npm ci
+      - name: Read exact registered DEV Android client configuration
+        env:
+          FIREBASE_DEV_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_HNL_QLTC_DEV }}
+        run: |
+          umask 077
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import {google} from 'googleapis';
+          const sa=JSON.parse(process.env.FIREBASE_DEV_SA||'{}');
+          if(sa.type!=='service_account'||sa.project_id!=='hnl-qltc-dev')throw Error('REFUSE_WRONG_PROJECT');
+          const auth=new google.auth.GoogleAuth({credentials:sa,scopes:['https://www.googleapis.com/auth/cloud-platform.read-only']});
+          const f=google.firebase({version:'v1beta1',auth:await auth.getClient()});
+          const res=await f.projects.androidApps.getConfig({name:'projects/hnl-qltc-dev/androidApps/1:1036808734475:android:9a87131f06a8745d93840e/config'});
+          if(!res.data.configFileContents)throw Error('DEV_CONFIG_UNAVAILABLE');
+          const data=JSON.parse(Buffer.from(res.data.configFileContents,'base64').toString('utf8'));
+          if(data.project_info.project_id!=='hnl-qltc-dev')throw Error('WRONG_CONFIG');
+          data.client=(data.client||[]).filter(c=>c.client_info?.android_client_info?.package_name==='com.qlct.app.dev'&&c.client_info?.mobilesdk_app_id==='1:1036808734475:android:9a87131f06a8745d93840e');
+          if(data.client.length!==1)throw Error('WRONG_CLIENT');
+          fs.writeFileSync(process.env.RUNNER_TEMP+'/dev-google-services.json',JSON.stringify(data),{mode:0o600});
+          console.log('DEV SDK config matches registered identity; contents not printed.');
+          JS
+      - name: Stage and compile independent DEV debug candidate
+        run: |
+          set -euo pipefail
+          python -m pip install --user Pillow
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          cd android-wrapper/push-dev
+          python prepare.py "$RUNNER_TEMP/dev-google-services.json"
+          sh test.sh
+          gradle --no-daemon :app:assembleDebug
+          A=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$A" | grep "^package: name='com.qlct.app.dev'"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$A"
+          mkdir -p ../../runtime-evidence/hnl-android-push
+          sha256sum "$A" > ../../runtime-evidence/hnl-android-push/build-sha256.txt
+          echo 'Independent debug compile verified. No push sent, no release, no real-device runtime.'
+      - name: Remove temporary SDK configuration
+        if: always()
+        run: rm -f "$RUNNER_TEMP/dev-google-services.json" android-wrapper/push-dev/app/google-services.json
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: android-push-dev-build-evidence
+          path: runtime-evidence/hnl-android-push/

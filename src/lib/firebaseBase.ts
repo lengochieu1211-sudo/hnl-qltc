@@ -55,6 +55,8 @@ import { validateEmptyRoomCategoryDetach, type EmptyRoomCategoryDetachRequest } 
 import { validateRoomMainCategoryChange, type RoomMainCategoryChangeRequest } from '../utils/roomMainCategoryChange';
 import { crewAutoTeamId, normalizeTeamDirectoryName } from '../utils/teamDirectoryIntegrity';
 import { commitCrewAutoTeamPair } from './crewAutoTeamCloud';
+import { appendAtomicPushReceipts,isAtomicPushOutboxEnabled,isOfflineCreatePushOutboxEnabled,runWithOptionalPush } from './pushReceiptWriter';
+import { lookupPushIntent,projectAfterMerge,type PushIntentScope } from './pushIntentRegistry';
 import type { DirectHighlightCommitRequest } from '../utils/floorHighlightDirectShapes';
 import { canApplyDirectHighlightShapes, canApplyDirectHighlightQuantity, withDirectHighlightShapes, withDirectHighlightQuantity, verifyDirectHighlightMeasurement, isDirectPrimaryCategory } from '../utils/floorHighlightDirectShapes';
 import { floorMetricSourceKey } from '../utils/highlightMetricGeometry';
@@ -2265,7 +2267,7 @@ export function subscribeProjectSharedSettings(projectId: string, onUpdate: (set
  * Firestore transaction. On conflict/offline/rule rejection nothing is written.
  * No Firestore paths, schema, accepted fields, legacy geometry or IDs are changed.
  */
-export async function commitDirectHighlightCas(projectId: string, request: DirectHighlightCommitRequest): Promise<RoomProgressItem> {
+export async function commitDirectHighlightCas(projectId: string, request: DirectHighlightCommitRequest, notificationIntent?:'USER_UPDATE'): Promise<RoomProgressItem> {
   const user = getCurrentRealFirebaseUser();
   if (!projectId || !user) throw new Error('Cần đăng nhập và kết nối Firestore để xác nhận Highlight Cách 2.');
   if (typeof navigator !== 'undefined' && !navigator.onLine) throw new Error('Đang offline. Bản nháp được giữ; hãy kết nối lại trước khi xác nhận.');
@@ -2277,7 +2279,7 @@ export async function commitDirectHighlightCas(projectId: string, request: Direc
   const roomRef = doc(db, 'projects', projectId, 'rooms', request.roomId);
   const quantityRequest = 'measuredQuantity' in request ? request : null;
   const floorRef = quantityRequest ? doc(db, 'projects', projectId, 'floor_plans', quantityRequest.floorId) : null;
-  return runTransaction(db, async (transaction): Promise<RoomProgressItem> => {
+  return runWithOptionalPush(db,notificationIntent,()=>getCurrentRealFirebaseUser()?.uid===user.uid,allowedIntent=>runTransaction(db, async (transaction): Promise<RoomProgressItem> => {
     const roomSnap = await transaction.get(roomRef);
     // Reads precede writes in a Firestore transaction, including the floor calibration.
     const floorSnap = floorRef ? await transaction.get(floorRef) : null;
@@ -2322,14 +2324,15 @@ export async function commitDirectHighlightCas(projectId: string, request: Direc
       else fields.subItems = changed.subItems;
     }
     transaction.update(roomRef, sanitizePayloadForCloud(fields));
+    appendAtomicPushReceipts(db,transaction,projectId,'rooms',user.uid,allowedIntent,current,{...current,...fields});
     return { ...changed, ...fields } as RoomProgressItem;
-  }, { maxAttempts: 3 });
+  }, { maxAttempts: 3 }));
 }
 
 /** Confirmed accepted quantity correction: the geometry/calibration, quantities
  * and append-only activity receipts commit together or not at all. No payment
  * records, room identities, status, units or unrelated fields are rewritten. */
-export async function commitRoomQuantityAdjustment(projectId:string,request:QuantityAdjustmentRequest):Promise<{rooms:RoomProgressItem[];floor?:FloorPlan}>{
+export async function commitRoomQuantityAdjustment(projectId:string,request:QuantityAdjustmentRequest,notificationIntent?:'USER_UPDATE'):Promise<{rooms:RoomProgressItem[];floor?:FloorPlan}>{
   const user=getCurrentRealFirebaseUser();
   if(!user||!user.email||user.isAnonymous||!projectId||projectId!==request.projectId||
      (typeof navigator!=='undefined'&&!navigator.onLine)||[projectId,request.floorId].some(id=>!id||id.includes('/')))throw Error('Cần ADMIN đã đăng nhập và có mạng.');
@@ -2348,7 +2351,7 @@ export async function commitRoomQuantityAdjustment(projectId:string,request:Quan
   const roomRefs=roomIds.map(id=>doc(parent('rooms'),id));
   const catalogRefs=catalogIds.map(id=>doc(parent('work_volumes'),id));
   const receiptRefs=new Map(roomIds.map(id=>[id,doc(parent('activityLogs'))]));
-  return runTransaction(db,async tx=>{
+  return runWithOptionalPush(db,notificationIntent,()=>getCurrentRealFirebaseUser()?.uid===user.uid,allowedIntent=>runTransaction(db,async tx=>{
     const [floorSnap,roomReads,catalogReads]=await Promise.all([tx.get(floorRef),Promise.all(roomRefs.map(r=>tx.get(r))),Promise.all(catalogRefs.map(r=>tx.get(r)))]);
     if(!floorSnap.exists()||floorSnap.data().deleted===true||roomReads.some(r=>!r.exists()||r.data()?.deleted===true)||catalogReads.some(r=>!r.exists()||r.data()?.deleted===true))throw Error('Mặt bằng hoặc danh mục đã thay đổi. Chưa lưu.');
     const floor={...floorSnap.data(),id:floorSnap.id} as FloorPlan;
@@ -2365,6 +2368,7 @@ export async function commitRoomQuantityAdjustment(projectId:string,request:Quan
     if(input.kind==='calibration'){
       const fields={highlightMetricCalibration:input.calibration,revision:Math.max(0,Number(floor.revision||0))+1,updatedAt:Math.max(now,Number(floor.updatedAt||0)+1),...actor};
       tx.update(floorRef,sanitizePayloadForCloud(fields));savedFloor={...floor,...fields};
+      if(plan.changedRooms.size<=3)appendAtomicPushReceipts(db,tx,projectId,'floor_plans',user.uid,allowedIntent,floor,{...floor,...fields});
     }
     const savedRooms:RoomProgressItem[]=[];
     for(const [i,room] of rooms.entries()){
@@ -2376,6 +2380,7 @@ export async function commitRoomQuantityAdjustment(projectId:string,request:Quan
       if(next.quantityFormulaSettings!==room.quantityFormulaSettings)fields.quantityFormulaSettings=next.quantityFormulaSettings;
       if(next.subItems!==room.subItems)fields.subItems=next.subItems;
       tx.update(roomRefs[i],sanitizePayloadForCloud(fields));
+      if(input.kind==='geometry'&&plan.changedRooms.size<=3)appendAtomicPushReceipts(db,tx,projectId,'rooms',user.uid,allowedIntent,room,{...room,...fields});
       savedRooms.push({...next,...fields} as RoomProgressItem);
       const rows=plan.changes.filter(c=>c.roomId===room.id);
       const correction=input.acceptedRoomIds.includes(room.id);
@@ -2387,7 +2392,7 @@ export async function commitRoomQuantityAdjustment(projectId:string,request:Quan
       tx.set(ref,sanitizePayloadForCloud({id:ref.id,projectId,userUid:user.uid,userEmail:normalizeEmail(user.email),userName:user.displayName||'',actorRole:'ADMIN',deviceId:getDeviceId(),deviceName:getDeviceName(),...getClientAuditContext(),module:'rooms',action:'UPDATE',recordId:room.id,description,details:description,beforeData,afterData,clientTimestamp:now,timestamp:now,createdAt:now,syncStatus:'SYNCED'}));
     }
     return {rooms:savedRooms,floor:savedFloor};
-  },{maxAttempts:3});
+  },{maxAttempts:3}));
 }
 
 /** Explicit category correction for a bounded set of unstarted rooms. Replace
@@ -2472,7 +2477,7 @@ export async function commitEmptyRoomCategoryDetach(projectId: string, request: 
 /** Create a new team and the form's crew record as one acknowledged transaction.
  * Directory name scan is authoritative; deterministic ID serializes two concurrent
  * automatic creates. Manual directory creation remains a separate existing flow. */
-export async function commitNewCrewTeamAndLog(projectId:string, team:TeamInfo, record:CrewRecord, original?:CrewRecord) {
+export async function commitNewCrewTeamAndLog(projectId:string, team:TeamInfo, record:CrewRecord, original?:CrewRecord, notificationIntent?:'USER_CREATE') {
   const user=getCurrentRealFirebaseUser();
   if (!projectId || !user || (typeof navigator!=='undefined' && !navigator.onLine)) throw new Error('Cần kết nối Firestore để tạo đội mới.');
   const role=await fetchProjectUserRoleFromCloud(projectId,user);
@@ -2486,7 +2491,7 @@ export async function commitNewCrewTeamAndLog(projectId:string, team:TeamInfo, r
   const metadata={updatedAt:now,updatedByUid:user.uid,updatedByEmail:normalizeEmail(user.email),updatedByDeviceId:getDeviceId(),updatedByDeviceName:getDeviceName(),deleted:false,deletedAt:null,deletedByUid:null,deletedBy:null};
   const teamPayload=sanitizePayloadForCloud({...team,...metadata,revision:1,createdAt:now,createdByUid:user.uid}) as TeamInfo;
   const recordPayload=sanitizeSubcollectionItemForCloud('crew_records',{...record,...metadata,revision:Math.max(0,Number(original?.revision||0))+1,updatedAt:Math.max(now,Number(original?.updatedAt||0)+1),createdAt:original?.createdAt||record.createdAt||now,...(!original?{createdByUid:user.uid}:{})}) as CrewRecord;
-  const saved=await commitCrewAutoTeamPair(db,projectId,teamPayload,recordPayload,original);
+  const saved=await commitCrewAutoTeamPair(db,projectId,teamPayload,recordPayload,original,notificationIntent,()=>getCurrentRealFirebaseUser()?.uid===user.uid);
   // Audit is best-effort only after the pair is durably acknowledged; no second data write.
   void Promise.all([saveProjectAuditLog(projectId,{module:'teams',action:'CREATE',recordId:saved.team.id,description:'Tạo đội tự động từ ghi nhận quân số',actorRole:'ADMIN'}),saveProjectAuditLog(projectId,{module:'crew_records',action:original?'UPDATE':'CREATE',recordId:saved.record.id,description:'Lưu quân số và liên kết đội mới',actorRole:'ADMIN'})]).catch(err=>console.warn('Crew auto-team audit warning',err));
   return saved;
@@ -3037,7 +3042,7 @@ export function queueProjectDiffsToFirestoreOffline(
     addedOrModified: { [subcollection: string]: any[] };
     deletedIds: { [subcollection: string]: Array<string | { id: string; deletedAt?: number; revision?: number }> };
   },
-  options: { touchProjectMetadata?: boolean; allowFinancialWrites?: boolean } = {},
+  options: { touchProjectMetadata?: boolean; allowFinancialWrites?: boolean; pushIntentScope?:PushIntentScope } = {},
 ): { queuedRecords: number; commitPromises: Promise<void>[] } {
   if (!projectId) return { queuedRecords: 0, commitPromises: [] };
   // Fail before enqueueing ANY batch (including unrelated collections).
@@ -3107,10 +3112,19 @@ export function queueProjectDiffsToFirestoreOffline(
         updatedByDeviceId: getDeviceId(),
         updatedByDeviceName: getDeviceName(),
       };
+      // Offline receipt use is separately gated OFF until reconnect/error recovery is certified.
+      // An explicit new row can be proven without trusting a cached before-state.
+      const actor=getCurrentRealFirebaseUser();
+      const offlineIntent=actor&&lookupPushIntent(options.pushIntentScope,projectId,actor.uid,subName,String(item.id),businessPayload.revision);
+      const offlineCreate=Boolean(actor&&businessPayload.updatedByUid===actor.uid&&offlineIntent==='USER_CREATE'&&businessPayload.revision===1&&isOfflineCreatePushOutboxEnabled(db));
+      if(offlineCreate)flush();
       batch.set(docRef, businessPayload, businessRecordMergeOptions(subName, businessPayload));
       operationCount++;
       queuedRecords++;
-      if (operationCount >= 400) flush();
+      if(offlineCreate&&actor){
+        operationCount+=appendAtomicPushReceipts(db,batch,projectId,subName,actor.uid,'USER_CREATE',null,businessPayload);
+        flush(); // do not combine extra Rules reads with other business rows.
+      }else if (operationCount >= 400) flush();
     }
   }
 
@@ -3162,7 +3176,7 @@ export async function saveProjectDiffsToCloud(
     addedOrModified: { [subcollection: string]: any[] };
     deletedIds: { [subcollection: string]: Array<string | { id: string; deletedAt?: number; revision?: number }> };
   },
-  options: { touchProjectMetadata?: boolean; allowRootMetadataWrite?: boolean; allowFinancialWrites?: boolean; rootTouchIntervalMs?: number; auditDetailLimit?: number } = {}
+  options: { touchProjectMetadata?: boolean; allowRootMetadataWrite?: boolean; allowFinancialWrites?: boolean; rootTouchIntervalMs?: number; auditDetailLimit?: number; pushIntentScope?:PushIntentScope } = {}
 ): Promise<void> {
   try {
     // Fail before root-metadata writes or the first partial 400-record commit.
@@ -3298,6 +3312,30 @@ export async function saveProjectDiffsToCloud(
           updatedByDeviceId: getDeviceId(),
           updatedByDeviceName: getDeviceName()
         };
+        const pushActor=getCurrentRealFirebaseUser();
+        const pushIntent=pushActor&&lookupPushIntent(options.pushIntentScope,projectId,pushActor.uid,subName,String(item.id),incomingRevision);
+        if(pushActor&&pushIntent&&businessPayload.updatedByUid===pushActor.uid&&isAtomicPushOutboxEnabled(db)){
+          // Existing normal writer is unchanged when the DEV feature flag is off.
+          // For an explicit user edit, read exact before-state inside the same transaction.
+          if(operationCount>0){await batch.commit();batch=writeBatch(db);operationCount=0;}
+          try{
+            await runTransaction(db,async tx=>{
+              if(getCurrentRealFirebaseUser()?.uid!==pushActor.uid)throw Error('PUSH_ACTOR_CHANGED_BEFORE_COMMIT');
+              const snapshot=await tx.get(docRef);
+              const prior=snapshot.exists()?snapshot.data():null;
+              const projected=projectAfterMerge(prior,businessPayload,subName==='rooms'?roomCategoryMergePaths(businessPayload):undefined);
+              tx.set(docRef,businessPayload,businessRecordMergeOptions(subName,businessPayload));
+              appendAtomicPushReceipts(db,tx,projectId,subName,pushActor.uid,pushIntent,prior,projected);
+            },{maxAttempts:3});
+            continue;
+          }catch(err){
+            // An explicit Rules denial means the entire atomic attempt was rejected.
+            // Preserve the original business-only Rules path; never retry an ambiguous
+            // network/commit outcome or attempt to bypass the business permission check.
+            if(String((err as {code?:string})?.code||'')!=='permission-denied'||getCurrentRealFirebaseUser()?.uid!==pushActor.uid)throw err;
+            console.warn('[DEV push] Atomic receipt denied; trying unchanged business-only path.');
+          }
+        }
         batch.set(docRef, businessPayload, businessRecordMergeOptions(subName, businessPayload));
         operationCount++;
 

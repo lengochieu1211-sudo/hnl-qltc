@@ -2407,7 +2407,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
     inventorySaveInFlightRef.current = true;
     try {
       if (type === 'out' && issuePurpose === 'project-transfer') {
-        await createWarehouseProjectTransferAtomic(currentProjectId, destinationProjectId, { ...payload, id: savedVoucherId });
+        await createWarehouseProjectTransferAtomic(currentProjectId, destinationProjectId, { ...payload, id: savedVoucherId },'USER_CREATE');
       } else if (editingInventory && onUpdateInventory) {
         await onUpdateInventory(editingInventory.id, payload);
       } else {
@@ -3258,7 +3258,7 @@ export const WarehouseTab: React.FC<WarehouseTabProps> = ({
                     }
                     await receiveWarehouseProjectTransferAtomic(currentProjectId, row.id, {
                       materialName: chosen.name, unit: chosen.unit, materialId: chosen.materialId,
-                    }, String(defaultHandler || ''));
+                    }, String(defaultHandler || ''),'USER_CREATE');
                     setIncomingMapping(prev => { const next = { ...prev }; delete next[row.id]; return next; });
                   } catch (error) {
                     alert('Không thể nhận điều chuyển: ' + (error instanceof Error ? error.message : String(error)));

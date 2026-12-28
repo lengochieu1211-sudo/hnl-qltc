@@ -1,0 +1,5 @@
+/generated/
+/.gradle/
+/app/build/
+/app/google-services.json
+/local.properties

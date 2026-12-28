@@ -18,6 +18,8 @@ import { LEGACY_DRIVE_READ_FALLBACK } from '../config/runtimeArchitecture';
 import { BINARY_STORAGE_PROVIDER, downloadBinaryBlob, uploadFloorPlanBinaryToCloud } from './binaryStorage';
 import { compressImageToBlob } from '../utils/imageCompressor';
 import { classifyFloorPlanBulkTarget } from '../utils/floorPlanBulkSafety';
+import { appendAtomicPushReceipts,isAtomicPushOutboxEnabled,runWithOptionalPush } from './pushReceiptWriter.ts';
+import { projectAfterMerge } from './pushIntentRegistry';
 
 const FLOOR_PLAN_OUTBOX_PREFIX = 'floor_plan_image_outbox_v1';
 const FLOOR_PLAN_CACHE_PREFIX = 'floor_plan_image_cache_v1';
@@ -37,6 +39,7 @@ interface FloorPlanImageOutboxRecord {
   createdByUid: string;
   createdAt: number;
   blob: Blob;
+  notificationIntent?:'USER_UPDATE';
 }
 
 export interface FloorPlanImageOutboxDiagnosticRow {
@@ -437,17 +440,25 @@ async function writeFloorPlanOutboxBlob(
   revision: number,
   blob: Blob,
   uid: string,
+  notificationIntent?:'USER_UPDATE',
 ): Promise<void> {
   if (!projectId || !floorPlanId || !uid || !blob || blob.size <= 0) {
     throw new Error('FLOOR_PLAN_OUTBOX_INVALID');
   }
+  const resolvedRevision=Number(revision||Date.now());
+  const outboxKey=floorPlanOutboxKey(projectId,floorPlanId,resolvedRevision,uid);
+  const enabled=isAtomicPushOutboxEnabled(db);
+  const prior=enabled?await localforage.getItem<FloorPlanImageOutboxRecord>(outboxKey).catch(()=>null):null;
+  const marked=enabled&&(notificationIntent==='USER_UPDATE'||(
+    prior?.notificationIntent==='USER_UPDATE'&&prior.projectId===projectId&&prior.floorPlanId===floorPlanId&&prior.createdByUid===uid&&prior.revision===resolvedRevision));
   const record: FloorPlanImageOutboxRecord = {
     projectId,
     floorPlanId,
-    revision: Number(revision || Date.now()),
+    revision: resolvedRevision,
     createdByUid: uid,
     createdAt: Date.now(),
     blob,
+    ...(marked?{notificationIntent:'USER_UPDATE' as const}:{}),
   };
   await localforage.setItem(floorPlanOutboxKey(projectId, floorPlanId, record.revision, uid), record);
 }
@@ -458,12 +469,13 @@ export async function stageFloorPlanImageOutbox(
   floorPlanId: string,
   revision: number,
   imageUrl: string,
+  notificationIntent?:'USER_UPDATE',
 ): Promise<{ bytes: number; mimeType: string }> {
   const user = getCurrentRealFirebaseUser();
   if (!user || user.isAnonymous || !user.uid) throw new Error('FLOOR_PLAN_OUTBOX_AUTH_UNAVAILABLE');
   const blob = await sourceToBlob(imageUrl);
   if (!blob || blob.size <= 0) throw new Error('FLOOR_PLAN_OUTBOX_BINARY_UNREADABLE');
-  await writeFloorPlanOutboxBlob(projectId, floorPlanId, revision, blob, user.uid);
+  await writeFloorPlanOutboxBlob(projectId, floorPlanId, revision, blob, user.uid,notificationIntent);
   return { bytes: blob.size, mimeType: blob.type || 'image/jpeg' };
 }
 
@@ -596,10 +608,9 @@ export async function syncFloorPlanImageToCloud(projectId: string, plan: FloorPl
       await writeFloorPlanOutboxBlob(projectId, plan.id, revision, blob, user.uid);
     }
   }
-  if (!blob || blob.size <= 0) {
-    const outbox = await getFloorPlanOutboxRecord(projectId, plan.id, revision, user.uid);
-    blob = outbox?.blob || null;
-  }
+  const stagedOutbox=(!blob||blob.size<=0||isAtomicPushOutboxEnabled(db))?await getFloorPlanOutboxRecord(projectId,plan.id,revision,user.uid):null;
+  if (!blob || blob.size <= 0) blob=stagedOutbox?.blob||null;
+  const notificationIntent=stagedOutbox?.notificationIntent==='USER_UPDATE'?'USER_UPDATE':undefined;
   if (!blob || blob.size <= 0) throw new Error(`FLOOR_PLAN_BINARY_MISSING:${plan.floorName || plan.id}:${revision}`);
 
   // Firebase-only deliberately makes getCurrentUserRole() return VIEWER, so upload
@@ -655,7 +666,7 @@ export async function syncFloorPlanImageToCloud(projectId: string, plan: FloorPl
   };
   const floorDocRef = doc(db, 'projects', projectId, 'floor_plans', plan.id);
   let publishedMetadata: Partial<FloorPlan> & Record<string, any> = metadata;
-  await runTransaction(db, async (transaction) => {
+  await runWithOptionalPush(db,notificationIntent,()=>getCurrentRealFirebaseUser()?.uid===user.uid,allowedIntent=>runTransaction(db, async (transaction) => {
     const existing = await transaction.get(floorDocRef);
     const existingData = existing.exists() ? existing.data() : {};
     const existingFloorName = String(existingData?.floorName || '').trim();
@@ -700,8 +711,10 @@ export async function syncFloorPlanImageToCloud(projectId: string, plan: FloorPl
       identityPatch.uploadedAt = plan.uploadedAt;
     }
 
-    transaction.set(floorDocRef, { ...publishedMetadata, ...identityPatch }, { merge: true });
-  });
+    const patch={...publishedMetadata,...identityPatch};
+    transaction.set(floorDocRef, patch, { merge: true });
+    if(existing.exists())appendAtomicPushReceipts(db,transaction,projectId,'floor_plans',user.uid,allowedIntent,existingData,projectAfterMerge(existingData,patch));
+  }));
   // The uploader should be offline-ready immediately after a successful atomic publish;
   // cache failure must never turn a successful Cloud upload into a failed business write.
   await cacheFloorPlanBlob(projectId, { ...plan, ...publishedMetadata } as FloorPlan, revision, blob).catch((err) => {

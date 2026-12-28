@@ -1,0 +1,171 @@
+name: HNL QLTC DEV push opt-in P02
+on:
+  push:
+    branches: [qa/hnl-dev-push-optin-p02-20261227]
+  pull_request:
+    branches: [dev]
+    paths:
+      - src/components/PushPreferencesCard.tsx
+      - src/lib/pushPreferences.ts
+      - src/lib/pushDeviceGrants.ts
+      - src/lib/webPushTransport.ts
+      - public/hnl-push/sw.js
+      - cloudflare/push-gateway/**
+      - .github/workflows/hnl-dev-push-optin-p02-20261227.yml
+permissions:
+  contents: read
+jobs:
+  source-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      VITE_APP_ENV: DEV
+      VITE_USE_FIREBASE_EMULATORS: 'true'
+      VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+      VITE_RUNTIME_BACKEND: firebase-only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: |
+          node --experimental-strip-types scripts/push-preferences-golden.mjs
+          node scripts/push-service-worker-golden.mjs
+          node scripts/push-gateway-boundary-golden.mjs
+          node cloudflare/push-gateway/notification-policy.test.mjs
+          node cloudflare/push-gateway/committed-change-policy.test.mjs
+          node --experimental-strip-types scripts/push-p06-receipt-planner-golden.mjs
+          node --experimental-strip-types scripts/push-p08-intent-registry-golden.mjs
+          node --experimental-strip-types scripts/push-p09-direct-receipts-golden.mjs
+          node --experimental-strip-types scripts/push-p10-event-route-golden.mjs
+          node scripts/floor-image-scope-audit-golden.mjs
+          node scripts/warehouse-transfer-amend-golden.mjs
+          node --experimental-strip-types scripts/dev-warehouse-transfer-replay-pure-golden.mjs
+          node cloudflare/push-gateway/atomic-outbox-dispatch.test.mjs
+      - run: npm ci
+      - run: node --import tsx scripts/push-transport-node-import-golden.mjs
+      - run: npm run typecheck && npm run lint
+      - run: node scripts/activity-notification-golden.mjs && node scripts/android-wrapper-golden.mjs
+      - run: npm run build
+  dev-config-readonly:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qa/hnl-dev-push-optin-p02-20261227'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Read DEV app registrations only (no sends, no config changes)
+        env:
+          FIREBASE_DEV_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_HNL_QLTC_DEV }}
+        run: |
+          node --input-type=module <<'JS'
+          import {google} from 'googleapis';
+          const sa=JSON.parse(process.env.FIREBASE_DEV_SA||'{}');
+          if(sa.type!=='service_account'||sa.project_id!=='hnl-qltc-dev')throw Error('REFUSE_WRONG_PROJECT');
+          const a=new google.auth.GoogleAuth({credentials:sa,scopes:['https://www.googleapis.com/auth/cloud-platform.read-only']});
+          const c=await a.getClient();
+          const f=google.firebase({version:'v1beta1',auth:c});
+          try{
+            const r=await f.projects.androidApps.list({parent:'projects/hnl-qltc-dev'});
+            console.log('Android DEV registered packages:',(r.data.apps||[]).map(x=>x.packageName).join(',')||'(none)');
+          }catch(e){console.log('Android DEV list unavailable; status=',e?.response?.status||'unknown');}
+          try{
+            const r=await f.projects.webApps.list({parent:'projects/hnl-qltc-dev'});
+            console.log('Web DEV app count:',(r.data.apps||[]).length);
+          }catch(e){console.log('Web DEV list unavailable; status=',e?.response?.status||'unknown');}
+          // Only test permissions on the existing DEV identity. No IAM change, key creation or send.
+          const iamPermissions=['iam.serviceAccounts.create','iam.serviceAccountKeys.create','iam.roles.create','resourcemanager.projects.setIamPolicy','cloudmessaging.messages.create','datastore.entities.get','datastore.entities.list'];
+          try{
+            const i=google.cloudresourcemanager({version:'v1',auth:c});
+            const r=await i.projects.testIamPermissions({resource:'hnl-qltc-dev',requestBody:{permissions:iamPermissions}});
+            for(const permission of iamPermissions)console.log('DEV permission',permission,(r.data.permissions||[]).includes(permission)?'available':'not available');
+          }catch(e){console.log('DEV permission check unavailable; status=',e?.response?.status||'unknown');}
+          JS
+  browser-ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DEV_AUTO_TEST_ENV: isolated-emulator
+      VITE_APP_ENV: DEV
+      VITE_USE_FIREBASE_EMULATORS: 'true'
+      VITE_FIREBASE_EMULATOR_PROJECT_ID: demo-hnl-qltc-dev
+      VITE_RUNTIME_BACKEND: firebase-only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: npx -y firebase-tools@14.12.0 emulators:exec --project demo-hnl-qltc-dev --only auth,firestore "node scripts/dev-push-preference-browser-golden.mjs"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: push-settings-browser-evidence
+          path: runtime-evidence/dev-push-preference/
+          if-no-files-found: warn
+
+  p04-outbox-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - name: Test candidate atomic receipts in isolated local emulators only
+        env:
+          GCLOUD_PROJECT: demo-hnl-qltc-push-p04
+        run: |
+          trap 'rm -f firestore.push-p04.generated.rules firebase.push-p04.generated.json' EXIT
+          node scripts/push-p04-generate-test-rules.mjs
+          npx -y firebase-tools@14.12.0 emulators:exec --config firebase.push-p04.generated.json --project demo-hnl-qltc-push-p04 --only auth,firestore "node scripts/push-p04-emulator-golden.mjs"
+
+  p05-outbox-witness-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - name: Test exact before-after witness Rules in isolated emulators
+        env:
+          GCLOUD_PROJECT: demo-hnl-qltc-push-p05
+        run: |
+          trap 'rm -f firestore.push-p05.generated.rules firebase.push-p05.generated.json' EXIT
+          node scripts/push-p05-generate-test-rules.mjs
+          npx -y firebase-tools@14.12.0 emulators:exec --config firebase.push-p05.generated.json --project demo-hnl-qltc-push-p05 --only auth,firestore "node --experimental-strip-types scripts/push-p05-emulator-golden.mjs"

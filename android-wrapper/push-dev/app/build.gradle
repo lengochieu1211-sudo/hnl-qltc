@@ -1,0 +1,28 @@
+plugins {
+    id 'com.android.application'
+    id 'com.google.gms.google-services'
+}
+android {
+    namespace 'com.qlct.app'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.qlct.app.dev'
+        minSdk 23
+        targetSdk 35
+        versionCode 1
+        versionName 'push-dev-candidate'
+    }
+    // TEST only. No release signing, no publishing, and no PROD variant.
+    variantFilter { variant -> if (variant.buildType.name != 'debug') variant.ignore = true }
+    sourceSets.main {
+        manifest.srcFile '../generated/AndroidManifest.xml'
+        java.srcDirs = ['../generated/java']
+        res.srcDirs = ['../generated/res']
+        assets.srcDirs = ['../generated/assets']
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+}
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'com.google.firebase:firebase-messaging:24.1.0'
+}
