@@ -88,7 +88,7 @@ assert.match(crewSource,/await onSaveCrewLogWithTeam\(\{\.\.\.recordData,teamId:
 assert.match(crewSource,/value=\{t.id\}>\{t.name\}/);
 const appSource=(await import('node:fs')).readFileSync('src/App.tsx','utf8');
 assert.match(appSource,/const allowCreate = canManageTeams\(currentUserRole\)/);
-assert.match(appSource,/commitNewCrewTeamAndLog\(projectId,team,first.record,original\)/);
+assert.match(appSource,/acknowledged = await commitNewCrewTeamAndLog\(projectId,team,first\.record,original,editing\?undefined:'USER_CREATE'\);/,'Auto-team and crew record must await the same atomic cloud write; only a newly created record may alert');
 assert.match(appSource,/firestorePendingWriteCountRef.current > 0/);
 assert.match(crewSource,/\[isActive, editingRecord, showAddLogModal, floorPlans, normalizedStructureConfig\]/);
 const crewWrapper=(await import('node:fs')).readFileSync('src/components/CrewTab.tsx','utf8');
