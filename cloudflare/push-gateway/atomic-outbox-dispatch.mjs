@@ -99,6 +99,9 @@ async function attempt(env,io,event,row,now,retry=false){
   if(!await io.isMember(event.project_id,{uid:row.uid,email:row.email}))return 'SKIPPED';
   const current=await q(env,'SELECT * FROM subscriptions WHERE uid=? AND project_id=? AND device_id=?',row.uid,row.project_id,row.device_id).first();
   if(!current||current.updated_ms!==row.updated_ms||current.token!==row.token||current.groups_json!==row.groups_json)return 'SKIPPED';
+  // Revalidate target immediately before claiming EACH delivery, including retries.
+  // A target may have been deleted or archived after a previous transient failure.
+  if(!await io.sourceActive(event.project_id,event.collection_name,event.record_id,event.revision))return 'SKIPPED';
   const key=envelope.receiptKey;
   const statement=retry
     ? q(env,"UPDATE outbox_delivery SET state='CLAIMED',attempts=attempts+1 WHERE receipt_key=? AND state='RETRY' AND next_attempt_ms<=? AND attempts<3",key,now)
@@ -119,7 +122,7 @@ async function attempt(env,io,event,row,now,retry=false){
   return outcome.state;
 }
 async function retryOne(env,io,now){
-  const r=await q(env,"SELECT d.*,e.project_id,e.group_id,e.actor_uid,e.created_ms FROM outbox_delivery d JOIN outbox_queue e ON e.event_id=d.event_id WHERE d.state='RETRY' AND d.next_attempt_ms<=? ORDER BY d.next_attempt_ms,d.receipt_key LIMIT 1",now).first();
+  const r=await q(env,"SELECT d.*,e.project_id,e.group_id,e.actor_uid,e.created_ms,e.collection_name,e.record_id,e.revision FROM outbox_delivery d JOIN outbox_queue e ON e.event_id=d.event_id WHERE d.state='RETRY' AND d.next_attempt_ms<=? ORDER BY d.next_attempt_ms,d.receipt_key LIMIT 1",now).first();
   if(!r)return 0;
   const row=await q(env,'SELECT * FROM subscriptions WHERE uid=? AND project_id=? AND device_id=?',r.uid,r.project_id,r.device_id).first();
   const result=row?await attempt(env,io,r,row,now,true):'SKIPPED';

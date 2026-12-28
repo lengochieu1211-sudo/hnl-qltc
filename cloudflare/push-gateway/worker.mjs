@@ -8,8 +8,9 @@ const groups=['crew','warehouse_in','warehouse_out','acceptance','floorplan','de
 const allowedCollections=['crew_records','inventory','rooms','floor_plans','defects','checklist'];
 const safeId=x=>typeof x==='string'&&/^[A-Za-z0-9._:-]{1,150}$/.test(x)&&x!=='.'&&x!=='..';
 const resolveGroups={crew:'crew_records',warehouse_in:'inventory',warehouse_out:'inventory',acceptance:'rooms',floorplan:'floor_plans',defect:'defects',checklist:'checklist'};
+export function groupCollectionAllowed(group,collection){return Object.hasOwn(resolveGroups,group)&&(resolveGroups[group]===collection||(group==='floorplan'&&collection==='rooms'));}
 const absent=(value)=>!value||Object.hasOwn(value,'nullValue');
-const notArchived=doc=>absent(doc?.fields?.archivedAt)||field(doc,'archivedAt')===0;
+export const notArchived=doc=>absent(doc?.fields?.archivedAt)||field(doc,'archivedAt')===0;
 const stop=(status)=>{throw Object.assign(Error('PUSH_GATEWAY'),{status});};
 let keyCache,tokenCache;
 async function verifyUser(header,env) {
@@ -92,9 +93,8 @@ function scheduledIO(env){
     },
     async sourceActive(project,collection,recordId,revision){
       if(!allowedCollections.includes(collection)||!safeId(project)||!safeId(recordId))return false;
-      const doc=await readDocument(env,await getToken(),['projects',project,collection,recordId],['id','revision','deleted','deletedAt']);
-      const deletedAt=doc?.fields?.deletedAt;
-      return Boolean(doc&&field(doc,'id')===recordId&&field(doc,'deleted')!==true&&(!deletedAt||Object.hasOwn(deletedAt,'nullValue'))&&Number.isSafeInteger(revision)&&Number(field(doc,'revision'))>=revision);
+      const doc=await readDocument(env,await getToken(),['projects',project,collection,recordId],['id','revision','deleted','deletedAt','archivedAt']);
+      return Boolean(doc&&field(doc,'id')===recordId&&field(doc,'deleted')!==true&&absent(doc.fields?.deletedAt)&&notArchived(doc)&&Number.isSafeInteger(revision)&&Number(field(doc,'revision'))>=revision);
     },
     async send(platform,envelope){
       const message={token:envelope.token,data:envelope.data};
@@ -137,7 +137,7 @@ export default {async scheduled(_controller,env){
       const b=await request.json();
       if(!/^[a-f0-9]{64}$/.test(b.eventId||''))stop(400);
       const row=await env.DB.prepare('SELECT events.* FROM events JOIN receipts ON receipts.event_id=events.event_id WHERE events.event_id=? AND receipts.uid=? AND receipts.state=\'ACCEPTED\' LIMIT 1').bind(b.eventId,user.uid).first();
-      if(!row||!safeId(row.project_id)||!safeId(row.record_id)||!Object.hasOwn(resolveGroups,row.group_id)||resolveGroups[row.group_id]!==row.collection_name||!await getRole(env,token,row.project_id,user))stop(403);
+      if(!row||!safeId(row.project_id)||!safeId(row.record_id)||!groupCollectionAllowed(row.group_id,row.collection_name)||!await getRole(env,token,row.project_id,user))stop(403);
       const target=await readDocument(env,token,['projects',row.project_id,row.collection_name,row.record_id],['id','deleted','deletedAt','archivedAt']);
       if(!target||field(target,'id')!==row.record_id||field(target,'deleted')===true||!absent(target.fields?.deletedAt)||!notArchived(target))stop(404);
       return respond({ok:true,projectId:row.project_id,collection:row.collection_name,recordId:row.record_id,group:row.group_id});

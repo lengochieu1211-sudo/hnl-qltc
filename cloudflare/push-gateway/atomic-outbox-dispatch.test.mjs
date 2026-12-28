@@ -78,5 +78,38 @@ for(let i=0;i<4;i++)await runAtomicOutboxTick(env,io,()=>now);
 check('replayed Firestore query no duplicate provider calls',calls.length,prev);
 check('all queues completed',db.prepare("SELECT count(*) n FROM outbox_queue WHERE state='READY'").get().n,0);
 check('membership checks before each delivery',membershipReads>=calls.length,true);
-console.log(n+' P07 durable outbox queue tests PASS (SQLite/fake provider; no actual send)');
+// Isolate retry regression: the source is valid for the first attempt, then archived/deleted.
+db.exec('DELETE FROM outbox_delivery; DELETE FROM receipts; DELETE FROM events; DELETE FROM outbox_queue; DELETE FROM outbox_poll_cursor; DELETE FROM outbox_meta; DELETE FROM subscriptions;');
+created=now-1000;
+const deletedAfterRetry=document('siteR','rooms','gone','floorplan',2,created);
+add('retry-target',['floorplan'],'siteR',created-100);
+let activeTarget=true,targetCalls=0,sourceReads=0;
+const regressionIO={
+  query:async(p,q)=>p==='siteR'&&!q.startAt?[deletedAfterRetry]:[],
+  isMember:async()=>true,
+  sourceActive:async(p,c,r,rev)=>{sourceReads++;assert.deepEqual([p,c,r,rev],['siteR','rooms','gone',2]);return activeTarget;},
+  send:async()=>{targetCalls++;activeTarget=false;return {status:503,code:'UNAVAILABLE'};}
+};
+await runAtomicOutboxTick(env,regressionIO,()=>now);
+check('transient failure first attempts valid target',targetCalls,1);
+check('retry queued',db.prepare("SELECT state FROM outbox_delivery").get().state,'RETRY');
+now+=61000;
+await runAtomicOutboxTick(env,regressionIO,()=>now);
+check('archived/deleted target is not retried',targetCalls,1);
+check('stale target retry marked skipped',db.prepare("SELECT state FROM outbox_delivery").get().state,'SKIPPED');
+check('stale target receipt marked skipped',db.prepare("SELECT state FROM receipts").get().state,'SKIPPED');
+check('retry receives full target provenance and rechecks source',sourceReads>=3,true);
+// A deletion during delivery of a page must not notify the next recipient.
+db.exec('DELETE FROM outbox_delivery; DELETE FROM receipts; DELETE FROM events; DELETE FROM outbox_queue; DELETE FROM outbox_poll_cursor; DELETE FROM outbox_meta; DELETE FROM subscriptions;');
+created=now-1000;
+const midPage=document('siteP','rooms','page','floorplan',2,created);
+add('page-a',['floorplan'],'siteP',created-100);add('page-b',['floorplan'],'siteP',created-100);
+let pageActive=true,pageSends=0;
+await runAtomicOutboxTick(env,{
+  query:async()=>[midPage],isMember:async()=>true,
+  sourceActive:async()=>pageActive,
+  send:async()=>{pageSends++;pageActive=false;return {accepted:true};}
+},()=>now);
+check('target removal during page prevents next send',pageSends,1);
+console.log(n+' P11 durable outbox queue tests PASS (SQLite/fake provider; no actual send)');
 db.close();

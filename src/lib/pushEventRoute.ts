@@ -9,7 +9,7 @@ export function parsePushTarget(raw:unknown):{projectId:string;tab:PushRouteTab}
   if(!raw||typeof raw!=='object')return null;
   const r=raw as Record<string,unknown>;
   if(r.ok!==true||!safeId(r.projectId)||!safeId(r.recordId)||typeof r.group!=='string'||!Object.hasOwn(targets,r.group))return null;
-  const spec=targets[r.group as keyof typeof targets];if(r.collection!==spec[0])return null;
+  const spec=targets[r.group as keyof typeof targets];if(r.collection!==spec[0]&&!(r.group==='floorplan'&&r.collection==='rooms'))return null;
   return {projectId:r.projectId,tab:spec[1]};
 }
 export function consumePushEvent(url:URL):{eventId:string|null;cleaned:string|null}{
