@@ -23,13 +23,17 @@ self.addEventListener('push',event=>{
   // Do not expose names, project IDs or values on a locked screen.
   event.waitUntil((async()=>{if(!await canDisplay(data))return;await self.registration.showNotification('HNL QLTC', {
     body:'Có cập nhật mới: '+labels[data.group],tag:'hnl-push-'+data.eventId,renotify:false,
-    icon:'/hnl-logo-original-192.png',data:{eventId:data.eventId}
+    icon:'/hnl-logo-original-192.png',data:{eventId:data.eventId,deliveryKey:data.deliveryKey,group:data.group}
   });})());
 });
 self.addEventListener('notificationclick',event=>{
   event.notification.close();
-  const eventId=event.notification.data?.eventId;
-  if(!/^[a-f0-9]{64}$/.test(eventId||''))return;
-  const target=new URL('/',self.location.origin);target.searchParams.set('hnlPushEvent',eventId);
-  event.waitUntil(self.clients.openWindow(target.href));
+  const data=event.notification.data;
+  if(!data||!/^[a-f0-9]{64}$/.test(data.eventId||'')||!/^[a-f0-9]{64}$/.test(data.deliveryKey||'')||!Object.prototype.hasOwnProperty.call(labels,data.group))return;
+  event.waitUntil((async()=>{
+    // A previously displayed notification cannot cross logout or opt-out.
+    if(!await canDisplay(data))return;
+    const target=new URL('/',self.location.origin);target.searchParams.set('hnlPushEvent',data.eventId);
+    await self.clients.openWindow(target.href);
+  })());
 });

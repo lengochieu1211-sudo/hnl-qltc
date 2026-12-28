@@ -15,5 +15,9 @@ await test('other account suppressed',async()=>{store.set('activeUid','b');await
 await test('logout suppressed',async()=>{store.set('activeUid','');await push(data);assert.equal(visible.length,1)});
 await test('all off suppressed',async()=>{store.set('activeUid','a');store.set(deliveryKey,{uid:'a',groups:[]});await push(data);assert.equal(visible.length,1)});
 await test('wrong env or malformed ID ignored',async()=>{await push({...data,environment:'PROD'});await push({...data,eventId:'../x'});assert.equal(visible.length,1)});
-await test('click only opaque ID same origin',async()=>{let pending;handlers.notificationclick({notification:{data:{eventId},close(){}},waitUntil:p=>pending=p});await pending;assert.equal(opened[0],'https://hnl-qltc-dev.web.app/?hnlPushEvent='+eventId);});
+async function click(data){let pending;handlers.notificationclick({notification:{data,close(){}},waitUntil:p=>pending=p});await pending;}
+await test('old notification click after local off is rejected',async()=>{await click({eventId,deliveryKey,group:'crew'});assert.equal(opened.length,0);});
+await test('old notification click after account switch is rejected',async()=>{store.set(deliveryKey,{uid:'a',groups:['crew']});store.set('activeUid','b');await click({eventId,deliveryKey,group:'crew'});assert.equal(opened.length,0);});
+await test('click only opaque ID same origin with active local grant',async()=>{store.set('activeUid','a');await click({eventId,deliveryKey,group:'crew'});assert.equal(opened[0],'https://hnl-qltc-dev.web.app/?hnlPushEvent='+eventId);});
+await test('legacy click missing scope fails closed',async()=>{await click({eventId});assert.equal(opened.length,1);});
 console.log(n+' worker tests PASS');

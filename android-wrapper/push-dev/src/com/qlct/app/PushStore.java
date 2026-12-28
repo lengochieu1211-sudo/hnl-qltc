@@ -10,10 +10,11 @@ final class PushStore {
     PushStore(Context c){this.c=c.getApplicationContext();p=this.c.getSharedPreferences("hnl_push_dev_v1",Context.MODE_PRIVATE);}
     String device(){synchronized(LOCK){String d=p.getString("device","");if(!PushGate.id(d)){d=UUID.randomUUID().toString();if(!p.edit().putString("device",d).commit())throw new IllegalStateException("Cannot store device");}return d;}}
     String uid(){return p.getString("uid","");}
-    void identity(String uid){synchronized(LOCK){if(!uid.equals(uid())){clear();if(PushGate.id(uid))p.edit().putString("uid",uid).commit();}}}
-    void clear(){synchronized(LOCK){String d=p.getString("device","");p.edit().clear().putString("device",d).commit();cancelAll();}}
-    void invalidate(){synchronized(LOCK){String u=uid();clear();if(PushGate.id(u))p.edit().putString("uid",u).commit();}}
-    void revoke(String project){synchronized(LOCK){if(!PushGate.id(uid())||!PushGate.id(project))return;String key=PushGate.key(uid(),project,device());p.edit().remove("group:"+key).remove("uid:"+key).commit();cancelAll();}}
+    private void resetGrants(String uid){String d=p.getString("device","");SharedPreferences.Editor e=p.edit().clear().putString("device",d);if(PushGate.id(uid))e.putString("uid",uid);if(!e.commit())throw new IllegalStateException("Cannot reset local grants");cancelAll();}
+    void identity(String uid){synchronized(LOCK){if(uid.isEmpty()||!uid.equals(uid()))resetGrants(uid);}}
+    void clear(){synchronized(LOCK){resetGrants("");}}
+    void invalidate(){synchronized(LOCK){resetGrants(uid());}}
+    void revoke(String project){synchronized(LOCK){if(!PushGate.id(uid())||!PushGate.id(project))return;String key=PushGate.key(uid(),project,device());if(!p.edit().remove("group:"+key).remove("uid:"+key).commit())throw new IllegalStateException("Cannot revoke local grant");cancelAll();}}
     boolean grant(String uid,String project,Set<String> groups){synchronized(LOCK){if(!uid.equals(uid())||groups.isEmpty()||!PushGate.GROUPS.containsAll(groups))return false;String k=PushGate.key(uid,project,device());return p.edit().putString("uid:"+k,uid).putStringSet("group:"+k,new HashSet<>(groups)).commit();}}
     boolean allow(String env,String event,String group,String key){return PushGate.permits(env,event,group,key,uid(),p.getString("uid:"+key,""),p.getStringSet("group:"+key,Collections.emptySet()));}
     boolean seen(String event){return p.contains("seen:"+event);}

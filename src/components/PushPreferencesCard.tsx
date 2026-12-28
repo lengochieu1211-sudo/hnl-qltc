@@ -1,7 +1,7 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {PUSH_GROUPS,pushScopeKey,readPushGroups,writePushGroups,normalizePushGroups,type PushGroup} from '../lib/pushPreferences';
 import {firebaseApp,APP_ENVIRONMENT,onAuthUserChanged,getCurrentRealFirebaseUser} from '../lib/firebaseBase';
-import {applyWebPush,pushTransportConfigured} from '../lib/webPushTransport';
+import {applyWebPush,pushTransportConfigured,suppressLocalPush} from '../lib/webPushTransport';
 export function PushPreferencesCard({projectId}:{projectId:string}) {
   const [uid,setUid]=useState(()=>getCurrentRealFirebaseUser()?.uid||'');
   useEffect(()=>onAuthUserChanged(()=>setUid(getCurrentRealFirebaseUser()?.uid||'')),[]);
@@ -25,13 +25,16 @@ export function PushPreferencesCard({projectId}:{projectId:string}) {
     setBusy(true);setStatus('');
     try{
       // No gateway: save only a draft preference and explicitly state not yet receiving push.
-      if(!configured){writePushGroups(localStorage,key,selected);setSaved(selected);setStatus('Đã lưu lựa chọn; chưa kết nối máy chủ thông báo.');return;}
+      if(!configured){await suppressLocalPush(uid,projectId,()=>active.current===key && getCurrentRealFirebaseUser()?.uid===uid);if(active.current!==key)return;writePushGroups(localStorage,key,selected);setSaved(selected);setStatus('Đã lưu lựa chọn; chưa kết nối máy chủ thông báo.');return;}
       const result=await applyWebPush(uid,projectId,selected,()=>active.current===key && getCurrentRealFirebaseUser()?.uid===uid);
       if(active.current!==key)return;
       writePushGroups(localStorage,key,selected);setSaved(selected);
       setStatus(result==='enabled'?'Đã bật các mục đã chọn.':'Đã tắt thông báo hệ thống.');
     }catch(e){
       if(active.current!==key)return;
+      if(String((e as Error)?.message||'')==='PUSH_LOCAL_OFF_REMOTE_PENDING'){
+        writePushGroups(localStorage,key,[]);setSelection([]);setSaved([]);setStatus('Đã tắt trên thiết bị; máy chủ chưa xác nhận. Bấm Lưu lại khi có mạng.');return;
+      }
       setStatus(String((e as Error)?.message||'').includes('PUSH_PERMISSION_REQUESTED_RETRY')?'Đã yêu cầu quyền thông báo. Sau khi cấp quyền, bấm Lưu lại.':String((e as Error)?.message||'').includes('PUSH_NATIVE_REQUIRED')?'APK/EXE cần bản hỗ trợ push riêng.': 'Chưa xác nhận được máy chủ. Kiểm tra kết nối và quyền thông báo rồi thử lại.');
     }finally{if(active.current===key)setBusy(false);}
   };

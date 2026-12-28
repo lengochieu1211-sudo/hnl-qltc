@@ -42,12 +42,12 @@ export async function applyWebPush(uid:string,projectId:string,raw:unknown,still
   if(!stillCurrent())throw Error('PUSH_ACCOUNT_CHANGED');
   // Reducing settings must locally suppress first (even if endpoint is offline).
   // Preserve new opt-ins only after server acknowledgement.
-  await setPushGrant(key,uid,[]);
+  await setPushGrant(key,uid,[],stillCurrent);
   if(!pushTransportConfigured())throw Error('PUSH_NOT_CONFIGURED');
   if(!stillCurrent())throw Error('PUSH_ACCOUNT_CHANGED');
   // Turning OFF does not request OS permission, acquire a token or start a foreground service.
   if(groups.length===0){
-    await endpoint(uid,{deviceId,projectId,groups:[],platform:'web'});
+    try{await endpoint(uid,{deviceId,projectId,groups:[],platform:'web'});}catch{throw Error('PUSH_LOCAL_OFF_REMOTE_PENDING');}
     return 'disabled';
   }
   if(!stillCurrent())throw Error('PUSH_ACCOUNT_CHANGED');
@@ -58,9 +58,8 @@ export async function applyWebPush(uid:string,projectId:string,raw:unknown,still
   if(!token||!stillCurrent())throw Error('PUSH_ACCOUNT_CHANGED');
   await endpoint(uid,{deviceId,projectId,groups,token,platform:'web'});
   if(!stillCurrent())throw Error('PUSH_ACCOUNT_CHANGED');
-  await setPushIdentity(uid);
-  if(!stillCurrent())throw Error('PUSH_ACCOUNT_CHANGED');
-  await setPushGrant(key,uid,groups);
+  // The auth observer owns identity. Never restore a prior identity from a delayed save.
+  await setPushGrant(key,uid,groups,stillCurrent);
   return 'enabled';
 }
 export type {PushGroup};
@@ -71,7 +70,7 @@ async function applyNativePush(uid:string,projectId:string,groups:PushGroup[],st
   if(!groups.length){
     const result=await nativePushRequest({op:'revoke',uid,projectId});
     if(result.status!=='OK'||!result.data?.deviceId||!stillCurrent())throw Error('PUSH_NATIVE_REVOKE_PENDING');
-    await endpoint(uid,{deviceId:result.data.deviceId,projectId,groups:[],platform:'android'});
+    try{await endpoint(uid,{deviceId:result.data.deviceId,projectId,groups:[],platform:'android'});}catch{throw Error('PUSH_LOCAL_OFF_REMOTE_PENDING');}
     return 'disabled';
   }
   const prepared=await nativePushRequest({op:'prepare',uid,projectId,groups});
@@ -83,10 +82,31 @@ async function applyNativePush(uid:string,projectId:string,groups:PushGroup[],st
   if(ack.status!=='ACTIVE'||!stillCurrent())throw Error('PUSH_NATIVE_ACK_FAILED');
   return 'enabled';
 }
+/** A draft save without a server must not leave a previous local grant alive.
+ * Only existing device IDs are used; no token/permission is requested. */
+export async function suppressLocalPush(uid:string,projectId:string,stillCurrent:()=>boolean){
+  if(APP_ENVIRONMENT!=='DEV'||FIREBASE_EMULATOR_ENABLED)return;
+  current(uid);if(!stillCurrent())throw Error('PUSH_ACCOUNT_CHANGED');
+  if(nativePushAvailable()){
+    const identity=await nativePushRequest({op:'identity',uid});
+    if(identity.status!=='OK'||!stillCurrent())throw Error('PUSH_ACCOUNT_CHANGED');
+    const result=await nativePushRequest({op:'revoke',uid,projectId});
+    if(result.status!=='OK'||!stillCurrent())throw Error('PUSH_NATIVE_REVOKE_PENDING');
+    return;
+  }
+  const id=localStorage.getItem(deviceKey);
+  if(!id)return;
+  const key=await deliveryKey(uid,projectId,id);
+  await setPushGrant(key,uid,[],stillCurrent);
+}
 export async function synchronizeWebPushIdentity(uid:string){
   if(APP_ENVIRONMENT!=='DEV'||FIREBASE_EMULATOR_ENABLED)return;
-  if(nativePushAvailable())await nativePushRequest(uid?{op:'identity',uid}:{op:'logout'}).catch(()=>undefined);
-  if(typeof indexedDB!=='undefined')await setPushIdentity(uid).catch(()=>undefined);
+  const stillCurrent=()=> (getCurrentRealFirebaseUser()?.uid||'')===uid;
+  if(!stillCurrent())return;
+  const localUid=pushGatewayConfigured()?uid:'';
+  if(typeof indexedDB!=='undefined')await setPushIdentity(localUid,stillCurrent).catch(()=>undefined);
+  // Removing gateway configuration clears all local grants, without fetching a token.
+  if(stillCurrent()&&nativePushAvailable())await nativePushRequest(!pushGatewayConfigured()?{op:'identity',uid:''}:uid?{op:'identity',uid}:{op:'logout'}).catch(()=>undefined);
 }
 
 /** Read-only lookup; real auth and exact DEV origin only. No routing from unchecked data. */

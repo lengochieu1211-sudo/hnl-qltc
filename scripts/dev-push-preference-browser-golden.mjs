@@ -45,6 +45,33 @@ try{
   });
   assert.deepEqual(branch,{route:{projectId:'qa',tab:'warehouse'},rejected:null,malformed:{eventId:null,cleaned:'/'}});
   pass(width+' system click emulator fail-closed and actual browser route mapping');
+  // Exercise the real browser IndexedDB transaction used by the service worker.
+  const grants=await page.evaluate(async()=>{
+    const {setPushIdentity,setPushGrant}=await import('/src/lib/pushDeviceGrants.ts');
+    const keyA='a'.repeat(64),keyB='b'.repeat(64);
+    const read=key=>new Promise((resolve,reject)=>{const r=indexedDB.open('hnl-push-grants-v1',1);r.onerror=()=>reject(r.error);r.onsuccess=()=>{const db=r.result,tx=db.transaction('grants','readonly'),g=tx.objectStore('grants').get(key);tx.oncomplete=()=>{db.close();resolve(g.result??null);};tx.onabort=()=>{db.close();reject(tx.error);};};});
+    await setPushIdentity('fixture-A');
+    await setPushGrant(keyA,'fixture-A',['crew']);
+    await setPushGrant(keyB,'fixture-A',['warehouse_in']);
+    await setPushIdentity('fixture-A'); // duplicate auth observer must not discard active grants.
+    const sameUser=(await read(keyA))?.groups?.[0]==='crew';
+    await setPushGrant(keyA,'fixture-A',[]);
+    const localOff=(await read(keyA))===null&&(await read(keyB))?.groups?.[0]==='warehouse_in';
+    await setPushIdentity('fixture-B');
+    const switched=(await read(keyB))===null;
+    let staleBlocked=false;try{await setPushGrant(keyA,'fixture-A',['crew']);}catch{staleBlocked=true;}
+    let staleIdentityBlocked=false;try{await setPushIdentity('fixture-A',()=>false);}catch{staleIdentityBlocked=true;}
+    const identityStayed=(await read('activeUid'))==='fixture-B';
+    await setPushIdentity('fixture-A');
+    const noResurrection=(await read(keyA))===null&&(await read(keyB))===null;
+    await setPushGrant(keyA,'fixture-A',['crew']);
+    await setPushIdentity('');
+    const logout=(await read(keyA))===null&&(await read('activeUid'))==='';
+    return {sameUser,localOff,switched,staleBlocked,staleIdentityBlocked,identityStayed,noResurrection,logout};
+  });
+  assert.deepEqual(grants,{sameUser:true,localOff:true,switched:true,staleBlocked:true,staleIdentityBlocked:true,identityStayed:true,noResurrection:true,logout:true});
+  pass(width+' real IndexedDB opt-out, stale identity/ack and logout invalidation');
+
   let panel=await openCard();assert.equal(await panel.locator('input[type=checkbox]').count(),7);assert.equal(await panel.locator('input:checked').count(),0);pass(width+' fresh all off');
   await panel.getByText('Bảng theo dõi nhân công',{exact:true}).click();await panel.getByText('Xuất kho (vật tư, thiết bị)',{exact:true}).click();assert.equal(await panel.locator('input:checked').count(),2);
   await panel.getByRole('button',{name:'Lưu',exact:true}).click();await panel.getByRole('status').getByText(/chưa kết nối máy chủ thông báo/i).waitFor();assert.equal(await page.evaluate(()=>window.__pushPermissionCalls),0);pass(width+' two groups selected, no OS permission requested, draft only');
