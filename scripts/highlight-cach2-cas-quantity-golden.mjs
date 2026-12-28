@@ -88,7 +88,7 @@ for(const expected of ["data-hnl-cach2-confirm-area-quantity", "data-hnl-cach2-c
 for(const expected of ["runTransaction(db, async", "await transaction.get(roomRef)", "await transaction.get(floorRef)", "transaction.update(roomRef", "canApplyDirectHighlightQuantity(current, request)", "floorMetricSourceKey(latestFloor)", "fetchProjectUserRoleFromCloud(projectId, user)"]){
   assert.ok(backend.includes(expected),`server CAS ${expected}`);
 }
-assert.ok(app.includes('await commitDirectHighlightCas(projectId, request)'), 'on-save waits for Firestore ack');
+assert.ok(app.includes("await queueCloudSave(async () => { saved = await commitDirectHighlightCas(projectId, request,'USER_UPDATE'); });"), 'on-save waits for Firestore ack');
 assert.ok(backend.includes('canApplyDirectHighlightQuantity(current, request)'), 'server transaction repeats shared auto source guard');
 assert.ok(app.includes('Number(localDirtyRevisionRef.current.roomProgressList || 0) > 0'), 'queued general autosave must settle');
 assert.ok(!ui.includes('setCategoryVolumes('),'drawing never silently modifies state');

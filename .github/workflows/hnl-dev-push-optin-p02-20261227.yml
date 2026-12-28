@@ -46,6 +46,7 @@ jobs:
           node --experimental-strip-types scripts/dev-warehouse-transfer-replay-pure-golden.mjs
           node cloudflare/push-gateway/atomic-outbox-dispatch.test.mjs
       - run: npm ci
+      - run: node --import tsx scripts/push-transport-node-import-golden.mjs
       - run: npm run typecheck && npm run lint
       - run: node scripts/activity-notification-golden.mjs && node scripts/android-wrapper-golden.mjs
       - run: npm run build

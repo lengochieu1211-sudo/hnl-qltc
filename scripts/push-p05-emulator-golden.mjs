@@ -1,6 +1,6 @@
 // Test-only P05 extended receipt witnesses; synthetic local emulator.
 import assert from 'node:assert/strict';
-import {planAtomicPushReceipts} from '../src/lib/pushReceiptPlan.ts';
+import {planAtomicPushReceipts,runReceiptFallback} from '../src/lib/pushReceiptPlan.ts';
 import {initializeApp,deleteApp} from 'firebase/app';
 import {getAuth,connectAuthEmulator,createUserWithEmailAndPassword} from 'firebase/auth';
 import {getFirestore,connectFirestoreEmulator,doc,getDocFromServer,setDoc,writeBatch,serverTimestamp,terminate} from 'firebase/firestore';
@@ -76,5 +76,50 @@ await allowed('actual client planner writes both group receipts for mixed room e
   for(const {eventId,...payload} of planned)batch.set(ref('push_events',eventId),{...payload,createdAt:serverTimestamp()});
   await batch.commit();
 });
-console.log(n+' P05 real emulator proof tests PASS (no live service)');
+// Exercise the optional fallback against real Rules, not just a synthetic throw.
+await allowed('push OFF preserves original inventory creation without any receipt',async()=>{
+  await runReceiptFallback(false,'USER_CREATE',()=>true,intent=>make('inventory','i-off',{type:'in',quantity:1,materialName:'fixture'},intent?[group('warehouse_in')]:[]));
+  assert.equal(await adminExists('inventory','i-off'),true);
+  assert.equal(await adminExists('push_events',typedId('inventory','i-off','warehouse_in',1)),false);
+});
+await allowed('push ON atomically creates inventory plus receipt',async()=>{
+  await runReceiptFallback(true,'USER_CREATE',()=>true,intent=>make('inventory','i-on',{type:'in',quantity:1,materialName:'fixture'},intent?[group('warehouse_in')]:[]));
+  assert.equal(await adminExists('inventory','i-on'),true);
+  assert.equal(await adminExists('push_events',typedId('inventory','i-on','warehouse_in',1)),true);
+});
+await allowed('denied stock receipt rolls back original write before single recovery',async()=>{
+  const calls=[];
+  await runReceiptFallback(true,'USER_CREATE',()=>true,async intent=>{
+    calls.push(intent);
+    if(!intent)assert.equal(await adminExists('inventory','i-recover'),false,'failed atomic attempt left no inventory');
+    return make('inventory','i-recover',{type:'in',quantity:1,materialName:'fixture'},intent?[group('warehouse_out')]:[]);
+  });
+  assert.deepEqual(calls,['USER_CREATE',undefined]);
+  assert.equal(await adminExists('inventory','i-recover'),true);
+  assert.equal(await adminExists('push_events',typedId('inventory','i-recover','warehouse_in',1)),false);
+});
+await allowed('highlight OFF saves original geometry and no receipt',async()=>{
+  await make('rooms','r-off',room);
+  await runReceiptFallback(false,'USER_UPDATE',()=>true,intent=>patch('rooms','r-off',2,{x:11},intent?[group('floorplan')]:[]));
+  assert.equal((await getDocFromServer(ref('rooms','r-off'))).data().x,11);
+  assert.equal(await adminExists('push_events',typedId('rooms','r-off','floorplan',2)),false);
+});
+await allowed('highlight ON saves exact geometry and floorplan receipt',async()=>{
+  await runReceiptFallback(true,'USER_UPDATE',()=>true,intent=>patch('rooms','r-off',3,{x:12},intent?[group('floorplan')]:[]));
+  assert.equal((await getDocFromServer(ref('rooms','r-off'))).data().x,12);
+  assert.equal(await adminExists('push_events',typedId('rooms','r-off','floorplan',3)),true);
+});
+await allowed('denied highlight receipt leaves old geometry until fallback ack',async()=>{
+  const calls=[];
+  await runReceiptFallback(true,'USER_UPDATE',()=>true,async intent=>{
+    calls.push(intent);
+    if(!intent){const before=(await getDocFromServer(ref('rooms','r-off'))).data();assert.equal(before.revision,3);assert.equal(before.x,12);}
+    return patch('rooms','r-off',4,{x:13},intent?[group('acceptance')]:[]);
+  });
+  assert.deepEqual(calls,['USER_UPDATE',undefined]);
+  const after=(await getDocFromServer(ref('rooms','r-off'))).data();assert.equal(after.revision,4);assert.equal(after.x,13);
+  assert.equal(await adminExists('push_events',typedId('rooms','r-off','acceptance',4)),false);
+  assert.equal(await adminExists('push_events',typedId('rooms','r-off','floorplan',4)),false);
+});
+console.log(n+' P05/P12 real emulator proof tests PASS (no live service)');
 }finally{await terminate(db).catch(()=>{});await deleteApp(app);}

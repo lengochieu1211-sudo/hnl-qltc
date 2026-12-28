@@ -137,7 +137,7 @@ assert(warehouse.includes('setPendingVoucherPhotos([]);'), 'Photo drafts are cle
 assert(warehouse.includes('initialFiles={photoVoucher.initialFiles}'), 'Staged files are handed to the existing photo picker only after voucher commit');
 assert(photoPicker.includes('void processSelectedFiles(initialFiles)'), 'Staged files must reuse the existing R2/cloud-ready photo processing');
 assert(!warehouse.includes('deleteEntityPhotos('), 'Soft deleting warehouse vouchers cannot eagerly delete recoverable photos');
-assert(app.includes('commitWarehouseTransactionAtomic(activeProjectIdRef.current, normalized)'), 'Creation remains atomic, enforcing stock rules');
+assert(app.includes("await commitWarehouseTransactionAtomic(activeProjectIdRef.current, normalized,'USER_CREATE');"), 'Creation remains atomic, enforcing stock rules');
 assert(app.includes('const newId = item.id || createEntityId'), 'App must preserve the explicit pre-allocated transaction ID');
 assert(cloudSync.includes("binaryUploadState: 'ready'"), 'Photo metadata must not publish before durable binary verification');
 assert(r2.includes('safeSegment(input.entityType)'), 'R2 path namespacing must use photo entity type');

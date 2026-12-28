@@ -2,8 +2,8 @@ import { APP_ENVIRONMENT,FIREBASE_EMULATOR_ENABLED,firebaseApp,getCurrentRealFir
 import { normalizePushGroups,type PushGroup } from './pushPreferences';
 import {deliveryKey,setPushGrant,setPushIdentity} from './pushDeviceGrants';
 import {nativePushAvailable,nativePushRequest} from './nativePushBridge';
-const gateway=String(import.meta.env.VITE_HNL_PUSH_GATEWAY_URL||'').trim().replace(/\/$/,'');
-const vapid=String(import.meta.env.VITE_HNL_PUSH_VAPID_KEY||'').trim();
+const gateway=String(import.meta.env?.VITE_HNL_PUSH_GATEWAY_URL||'').trim().replace(/\/$/,'');
+const vapid=String(import.meta.env?.VITE_HNL_PUSH_VAPID_KEY||'').trim();
 export const pushGatewayConfigured=()=>APP_ENVIRONMENT==='DEV'&&!FIREBASE_EMULATOR_ENABLED && /^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(gateway);
 export const pushTransportConfigured=()=>pushGatewayConfigured() && (nativePushAvailable()||/^[A-Za-z0-9_-]{60,140}$/.test(vapid));
 const current=(uid:string)=>{let u=getCurrentRealFirebaseUser();if(!u||u.uid!==uid)throw Error('PUSH_ACCOUNT_CHANGED');return u;};
