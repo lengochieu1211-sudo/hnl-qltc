@@ -18,7 +18,7 @@ import { LEGACY_DRIVE_READ_FALLBACK } from '../config/runtimeArchitecture';
 import { BINARY_STORAGE_PROVIDER, downloadBinaryBlob, uploadFloorPlanBinaryToCloud } from './binaryStorage';
 import { compressImageToBlob } from '../utils/imageCompressor';
 import { classifyFloorPlanBulkTarget } from '../utils/floorPlanBulkSafety';
-import { appendAtomicPushReceipts,isAtomicPushOutboxEnabled,runWithOptionalPush } from './pushReceiptWriter';
+import { appendAtomicPushReceipts,isAtomicPushOutboxEnabled,runWithOptionalPush } from './pushReceiptWriter.ts';
 import { projectAfterMerge } from './pushIntentRegistry';
 
 const FLOOR_PLAN_OUTBOX_PREFIX = 'floor_plan_image_outbox_v1';

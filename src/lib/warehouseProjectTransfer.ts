@@ -5,7 +5,7 @@
  * All operations require network; no offline replay/automatic local stock mutation.
  */
 import { collection, doc, getDocFromServer, onSnapshot, runTransaction, type Unsubscribe } from 'firebase/firestore';
-import {appendAtomicPushReceipts,runWithOptionalPush} from './pushReceiptWriter';
+import {appendAtomicPushReceipts,runWithOptionalPush} from './pushReceiptWriter.ts';
 import type { InventoryItem, InventoryItemKind } from '../types';
 import { db, getCurrentRealFirebaseUser, sanitizePayloadForCloud } from './firebase';
 import { getWarehouseMaterialKey } from '../utils/warehouseLedgerMath';

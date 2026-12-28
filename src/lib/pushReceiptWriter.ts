@@ -1,5 +1,5 @@
 import {doc,serverTimestamp,type Firestore,type Transaction,type WriteBatch} from 'firebase/firestore';
-import {planAtomicPushReceipts,runReceiptFallback,type PushMutationIntent} from './pushReceiptPlan';
+import {planAtomicPushReceipts,runReceiptFallback,type PushMutationIntent} from './pushReceiptPlan.ts';
 export function isAtomicPushOutboxEnabled(db:Firestore):boolean {
   const env=import.meta.env;
   return Boolean(env?.VITE_APP_ENV==='DEV'&&env?.VITE_HNL_PUSH_ENABLE_ATOMIC_OUTBOX==='true'&&db.app.options.projectId==='hnl-qltc-dev');

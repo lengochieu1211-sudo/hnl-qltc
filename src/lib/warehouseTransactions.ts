@@ -7,7 +7,7 @@ import type { TrashSettings } from './trash';
 import { DEFAULT_TRASH_SETTINGS } from './trash';
 import { createWarehouseTrashMetadata, isWarehouseVoucherRecoverable, matchesWarehouseTrashTarget, type WarehouseTrashTarget, type WarehouseTrashMetadata } from '../utils/warehouseTrashPolicy';
 import { TRUSTED_WAREHOUSE_DEMO_MODE, trustedVoucherDemo } from './warehouseTrustedDemoGateway';
-import { appendAtomicPushReceipts,runWithOptionalPush } from './pushReceiptWriter';
+import { appendAtomicPushReceipts,runWithOptionalPush } from './pushReceiptWriter.ts';
 
 export { getWarehouseMaterialKey } from '../utils/warehouseLedgerMath';
 

@@ -1,6 +1,6 @@
 import { doc, runTransaction, type Firestore } from 'firebase/firestore';
 import type { CrewRecord, TeamInfo } from '../types';
-import { appendAtomicPushReceipts,runWithOptionalPush } from './pushReceiptWriter';
+import { appendAtomicPushReceipts,runWithOptionalPush } from './pushReceiptWriter.ts';
 
 /** Narrow transaction for the automatic team creation route. Both writes commit
  * or neither does. An existing ID (including a tombstone) is never overwritten. */
